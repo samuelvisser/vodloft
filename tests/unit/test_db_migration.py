@@ -1272,7 +1272,7 @@ def test_0_10_0_episodes_without_usable_media_leave_or_stay_removed_from_their_s
                 "VALUES (:id, 'episode', :media, 1, '/downloads/' || :id, 'missing')"
             ), {"id": download_id, "media": episode_id})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
 
     with engine.connect() as connection:
         episodes = connection.execute(text(
@@ -1587,7 +1587,7 @@ def test_dw_episode_number_becomes_source_number_in_episodes_and_saved_templates
             "VALUES (5, 'p', 'P', :template, 'format_1080p', '[]', 'collection')"
         ), {"template": template})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == (
@@ -1851,12 +1851,62 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
         assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
 
 
-def test_events_get_their_severity_and_failing_destinations_their_default_rule(migration_database):
+def test_source_number_is_called_site_number_in_saved_templates(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "927c19d4a79c")
+    template = "/downloads/{{ source_number }} {{ title | default('source_number') }} source_number.ext"
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO local_media_profiles (id, slug, name, output_template, preferred_format, video_codecs, type) "
+            "VALUES (5, 'p', 'P', :template, 'format_1080p', '[]', 'collection')"
+        ), {"template": template})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == (
+            "/downloads/{{ site_number }} {{ title | default('source_number') }} source_number.ext"
+        )
+
+    command.downgrade(config, "927c19d4a79c")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == template
+
+
+def test_collections_no_longer_keep_episode_number_counters(migration_database):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
     command.upgrade(config, "c41e7d09b2a8")
+    with engine.begin() as connection:
+        for parent_table, key in (
+            ("collections", "ep_id.latest_aux_num"), ("collections", "ep_id.latest_trailer_num"),
+            ("collections", "ep_id.latest_ep_date"), ("collections", "other.setting"),
+            ("media_items_episode", "ep_id.latest_aux_num"),
+        ):
+            connection.execute(text(
+                "INSERT INTO metadata (parent_table, parent_id, key, value, created_at, updated_at) "
+                "VALUES (:parent_table, 1, :key, '2', '2026-11-27', '2026-11-27')"
+            ), {"parent_table": parent_table, "key": key})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT parent_table, key FROM metadata ORDER BY parent_table")).all() == [
+            ("collections", "other.setting"), ("media_items_episode", "ep_id.latest_aux_num"),
+        ]
+
+
+def test_events_get_their_severity_and_failing_destinations_their_default_rule(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "069fcefa4bc4")
     with engine.begin() as connection:
         for event in ("disk_almost_full", "new_lists_found", "episode_downloaded"):
             connection.execute(text(
@@ -1869,7 +1919,7 @@ def test_events_get_their_severity_and_failing_destinations_their_default_rule(m
             "VALUES (4, 0, 'task_failing', 1, 'task_failing', 'any', '[]', 1, '[]', 'now', '08:00')"
         ))
 
-    command.upgrade(config, "bcec37451c0d")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         assert dict(connection.execute(text("SELECT event, severity FROM notification_events")).all()) == {

@@ -1,7 +1,7 @@
 """Attention states, and a severity on every event.
 
 Revision ID: bcec37451c0d
-Revises: c41e7d09b2a8
+Revises: 069fcefa4bc4
 Create Date: 2026-11-27
 
 What is true until someone fixes it, such as a destination that keeps failing, becomes a stored state that Home
@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "bcec37451c0d"
-down_revision = "c41e7d09b2a8"
+down_revision = "069fcefa4bc4"
 branch_labels = None
 depends_on = None
 
