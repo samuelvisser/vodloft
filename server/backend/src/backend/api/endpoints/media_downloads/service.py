@@ -27,7 +27,6 @@ from backend.api.models.media_download import (
     MediaDownloadAPIRead,
     MediaDownloadAPIReadView,
     MediaDownloadKeptAPIRequest,
-    KeepQuestionAPIRead,
     KeepQuestionAnswerAPIRead,
     KeepQuestionAnswerAPIRequest,
     MediaDownloadAPIUpdate,
@@ -58,8 +57,9 @@ from backend.types.episode_types import EpisodePublishStatus
 from backend.services.media_access import media_access, media_locked
 from backend.services.unplayable_formats import blocked_by_drm
 from backend.services.local_media_profile_sites import profile_offered_for_site
-from backend.services.removed_downloads import answer_keep_question, downloads_awaiting_keep_answer
-from backend.services.sites import collection_site, collection_site_key, movie_site_key, video_site_key
+from backend.services.attention_checks import keep_questions
+from backend.services.removed_downloads import answer_keep_question
+from backend.services.sites import collection_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
 from downloader.storage.artifacts import remove_download_artifacts
@@ -902,24 +902,9 @@ def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownl
     return MediaDownloadAPIRead.model_validate(item)
 
 
-@dataclass(frozen=True)
-class _KeepQuestion:
-    download: EpisodeMediaDownload
-    site_name: str
-    left_link: Optional[str] = None
-
-
-def get_keep_questions(s: Session) -> list[KeepQuestionAPIRead]:
-    """Downloads whose episode left the Source, waiting for the person to say whether to keep them."""
-    return [
-        KeepQuestionAPIRead.model_validate(_KeepQuestion(
-            download, collection_site(download.media.collection).name,
-            # A video the collection had from a playlist, which the creator took out of it.
-            download.media.season.name if download.media.from_link_season and download.media.season else None,
-        ))
-        for download in downloads_awaiting_keep_answer(s)
-    ]
-
-
 def answer_keep_questions(s: Session, body: KeepQuestionAnswerAPIRequest) -> KeepQuestionAnswerAPIRead:
-    return KeepQuestionAnswerAPIRead(answered=answer_keep_question(s, body.episode_ids, keep=body.keep))
+    answered = answer_keep_question(s, body.episode_ids, keep=body.keep)
+    s.flush()
+    # The question leaves Needs attention with the answer.
+    keep_questions(s, datetime.now(timezone.utc))
+    return KeepQuestionAnswerAPIRead(answered=answered)

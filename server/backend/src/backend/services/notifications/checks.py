@@ -1,4 +1,5 @@
-"""Noticing problems: failed downloads, tasks that keep failing, a full disk, a Source that needs you, and updates."""
+"""Noticing problems: what Needs attention finds, tasks that keep failing, a full disk, a Source that needs you, and
+updates."""
 from __future__ import annotations
 
 import logging
@@ -7,16 +8,14 @@ from datetime import datetime, timedelta, timezone
 from importlib.metadata import PackageNotFoundError, version
 
 import requests
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.db.core import write_when_changed
-from backend.db.models import Episode
 from backend.db.models import NotificationEvent as EventRow
-from backend.db.models.media_download import MediaDownloadBase
-from backend.services.attention import is_open, open_state, resolve_others, resolve_state
+from backend.services import attention_checks
+from backend.services.attention import Found, is_open, open_state, resolve_others, resolve_state, sync_states
 from backend.services.health import disk_space
-from backend.services.media_access import media_locked
 from config import get_settings
 from sources import all_sources
 from task_manager.scheduler.db.TaskDefinition import TaskDefinition
@@ -28,15 +27,10 @@ from .events import emit
 
 logger = logging.getLogger(__name__)
 
-_DOWNLOAD_TASKS = ("download_episode", "download_movie")
 _LOOK_BACK = timedelta(hours=2)
 _FAILURES_IN_A_ROW = 3
 _RELEASES_URL = "https://api.github.com/repos/samuelvisser/vodloft/releases/latest"
 _VERSION = re.compile(r"(\d+)\.(\d+)\.(\d+)")
-
-
-def episode_url(episode: Episode) -> str:
-    return f"/collection/{episode.collection.slug}/episode/{episode.slug}"
 
 
 def _already(session: Session, event: Happening, marker: str) -> bool:
@@ -45,44 +39,10 @@ def _already(session: Session, event: Happening, marker: str) -> bool:
     ).limit(1)) is not None
 
 
-def failed_downloads(session: Session, now: datetime) -> int:
-    """A download that failed after its retries."""
-    runs = session.execute(
-        select(TaskRun)
-        .join(TaskDefinition, TaskDefinition.id == TaskRun.definition_id)
-        .where(
-            TaskDefinition.key.in_(_DOWNLOAD_TASKS), TaskRun.status == TaskStatus.FAILED,
-            TaskRun.finished_at >= now - _LOOK_BACK,
-        )
-    ).scalars().all()
-    emitted = 0
-    for run in runs:
-        marker = f"run:{run.id}"
-        download = session.get(MediaDownloadBase, run.resource_id) if run.resource_id is not None else None
-        if download is None or _already(session, Happening.DOWNLOAD_FAILED, marker):
-            continue
-        media = download.media
-        if media_locked(media):
-            # Members-only and subscriber content is not a failure to tell about.
-            continue
-        episode = media if isinstance(media, Episode) else None
-        reason = (run.last_error or "").strip().splitlines()[0][:160] if run.last_error else "It failed"
-        emit(
-            session, Happening.DOWNLOAD_FAILED, title=f"Download failed: {media.title}", body=reason,
-            collection_id=episode.collection_id if episode else None,
-            url=episode_url(episode) if episode else "/downloads",
-            data={"marker": marker, "collection": episode.collection.title if episode else None, "episode": media.title},
-            dedupe_key=f"download_failed:{episode.collection_id if episode else media.id}:{reason[:80]}",
-            occurred_at=run.finished_at,
-        )
-        emitted += 1
-    return emitted
-
-
 def failing_tasks(session: Session, now: datetime) -> int:
     """A task whose last few runs all failed stays a problem until it runs fine again."""
     failing: set[str] = set()
-    for definition in session.scalars(select(TaskDefinition).where(TaskDefinition.key.notin_(_DOWNLOAD_TASKS))):
+    for definition in session.scalars(select(TaskDefinition).where(TaskDefinition.key.notin_(attention_checks.DOWNLOAD_TASKS))):
         runs = session.scalars(
             select(TaskRun)
             .where(TaskRun.definition_id == definition.id, TaskRun.status.in_((TaskStatus.SUCCEEDED, TaskStatus.FAILED)))
@@ -135,20 +95,17 @@ def sources_with_problems() -> list[tuple[object, list]]:
     return found
 
 
-def source_problems(session: Session, found: list[tuple[object, list]]) -> int:
-    """A Source that needs you: a sign-in that expired, or a site that wants cookies.
+def source_problems(session: Session, found: list[tuple[object, list]]) -> None:
+    """A Source that needs you, such as a sign-in that expired or a site that wants cookies, until it no longer says so.
 
     ``found`` is what ``sources_with_problems()`` returned.
     """
-    emitted = 0
-    for source, problems in found:
-        for problem in problems:
-            emit(
-                session, Happening.SIGN_IN_NEEDED, title=f"{source.name}: {problem.title}", body=problem.detail,
-                url="/settings?tab=sources", dedupe_key=f"source:{source.id}:{problem.title}",
-            )
-            emitted += 1
-    return emitted
+    sync_states(session, Happening.SIGN_IN_NEEDED, {
+        f"source:{source.id}:{problem.title}"[:128]: Found(
+            f"{source.name}: {problem.title}", problem.detail, "/settings?tab=sources",
+        )
+        for source, problems in found for problem in problems
+    })
 
 
 def _version_tuple(text: str) -> tuple[int, int, int] | None:
@@ -185,21 +142,22 @@ def update_check(session: Session, release: dict | None) -> bool:
     return True
 
 
-def run_checks(*, now: datetime | None = None, include_slow: bool = False) -> None:
-    """Every check; the slow ones, which ask outside services, only when asked.
+def run_checks(*, now: datetime | None = None, include_sources: bool = False, include_slow: bool = False) -> None:
+    """Every check; asking the Sources for their problems and the slow ones, which ask outside services, only when
+    asked.
 
     What a check asks outside VODLoft, it asks before its transaction starts.
     """
     now = now or datetime.now(timezone.utc)
-    write_when_changed(lambda session: failed_downloads(session, now))
-    if not include_slow:
-        return
-    for ask, check in (
-        (lambda: now, failing_tasks),
-        (disk_space, disk_check),
-        (sources_with_problems, source_problems),
-        (latest_release, update_check),
-    ):
+    for home_check in attention_checks.CHECKS:
+        try:
+            write_when_changed(lambda session: home_check(session, now))
+        except Exception:
+            logger.exception("A Needs attention check failed")
+    asks = [(sources_with_problems, source_problems)] if include_sources or include_slow else []
+    if include_slow:
+        asks += [(lambda: now, failing_tasks), (disk_space, disk_check), (latest_release, update_check)]
+    for ask, check in asks:
         try:
             facts = ask()
             write_when_changed(lambda session: check(session, facts))

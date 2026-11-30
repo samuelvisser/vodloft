@@ -65,7 +65,7 @@ from backend.services.collection_assets import update_collection_artwork_metadat
 from backend.services.creator_tiers import keep_tiers, tiers_at_source
 from backend.services.media_access import lock_refused, set_access
 from backend.types.season_types import SeasonOrigin
-from backend.services.notifications.emitters import link_seasons_found
+from backend.services.collection_health import note_new_lists
 from backend.services.season_order import arrange
 from backend.services.season_state import EpisodeDraft, SeasonDraft, apply_state, load_state
 from backend.services.source_options import ytdlp_call_options
@@ -287,7 +287,8 @@ def _index_listed_collection(
         if collection is not None and artwork is not None:
             update_collection_artwork_metadata(collection, artwork)
         if collection is not None and listing is not None:
-            link_seasons_found(w, collection, save_lists(w, collection, listing))
+            save_lists(w, collection, listing)
+            note_new_lists(w, collection)
         added = add_listed_episodes(
             w, collection_id=collection_id, found=[*found, *outside], sources=listing.sources if listing is not None else None,
         )

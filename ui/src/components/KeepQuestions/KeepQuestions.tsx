@@ -1,4 +1,4 @@
-import {useMemo, useState} from 'react'
+import {useState} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {useQueryClient} from '@tanstack/react-query'
 import {Link} from 'react-router-dom'
@@ -7,54 +7,23 @@ import {z} from 'zod'
 import {faIcon} from '../../icons/faIcon'
 import {can} from '../../lib/access'
 import {apiJson} from '../../lib/api'
-import type {KeepQuestionRead} from '../../types/schemas/media_download'
-
-type EpisodeQuestion = {
-    episodeId: number
-    title: string
-    href: string
-    collectionTitle: string
-    siteName: string
-    leftLink: string | null
-    profileNames: string[]
-}
+import type {AttentionRead} from '../../types/schemas/attention'
 
 const AnsweredSchema = z.object({answered: z.number()})
-
-/** One question per episode: an episode can have downloads on several Local Media Profiles. */
-function byEpisode(questions: KeepQuestionRead[]): EpisodeQuestion[] {
-    const episodes = new Map<number, EpisodeQuestion>()
-    for (const question of questions) {
-        const episode = episodes.get(question.episodeId)
-        if (episode) {
-            episode.profileNames.push(question.localMediaProfileName)
-            continue
-        }
-        episodes.set(question.episodeId, {
-            episodeId: question.episodeId,
-            title: question.episodeTitle,
-            href: `/collection/${question.collectionSlug}/episode/${question.episodeSlug}`,
-            collectionTitle: question.collectionTitle,
-            siteName: question.siteName,
-            leftLink: question.leftLink,
-            profileNames: [question.localMediaProfileName],
-        })
-    }
-    return [...episodes.values()]
-}
+const KeepQuestionData = z.object({episodeId: z.number(), profiles: z.array(z.string())})
 
 /**
- * Asks on Home whether to keep downloads whose episode the Source no longer has.
+ * Asks in Needs attention whether to keep downloads whose episode the Source no longer has: one question per episode.
  *
  * The question stays until someone answers it, and retention leaves those downloads alone until then.
  */
-export default function KeepQuestions({questions}: {questions: KeepQuestionRead[]}) {
+export default function KeepQuestions({questions}: {questions: AttentionRead[]}) {
     const queryClient = useQueryClient()
-    const episodes = useMemo(() => byEpisode(questions), [questions])
     const [busy, setBusy] = useState<number[] | null>(null)
     const [error, setError] = useState<string | null>(null)
     const mayAnswer = can('managed_downloads', 'manage')
-    if (!episodes.length) return null
+    if (!questions.length) return null
+    const episodes = questions.map((question) => ({question, ...KeepQuestionData.parse(question.data)}))
 
     const answer = async (episodeIds: number[], keep: boolean) => {
         setBusy(episodeIds)
@@ -64,7 +33,7 @@ export default function KeepQuestions({questions}: {questions: KeepQuestionRead[
                 method: 'POST',
                 json: {episodeIds, keep},
             })
-            await queryClient.invalidateQueries({queryKey: ['keepQuestions']})
+            await queryClient.invalidateQueries({queryKey: ['attention']})
             void queryClient.invalidateQueries({queryKey: ['mediaDownloads']})
             void queryClient.invalidateQueries({queryKey: ['mediaDownloadsView']})
         } catch (failure) {
@@ -82,9 +51,9 @@ export default function KeepQuestions({questions}: {questions: KeepQuestionRead[
             <div className="keep-questions-header">
                 <FontAwesomeIcon icon={faIcon('fass', 'thumbtack')}/>
                 <div>
-                    <h2 id="keep-questions-title">
+                    <h3 id="keep-questions-title">
                         {one ? 'Keep a download the Source no longer has?' : `Keep ${episodes.length} downloads the Source no longer has?`}
-                    </h2>
+                    </h3>
                     <p>
                         Removed from {one ? 'its Site' : 'their Site'}, or from the playlist {one ? 'it' : 'they'} came
                         from, after VODLoft downloaded {one ? 'it' : 'them'}, so your copy may be the last one. VODLoft
@@ -95,27 +64,25 @@ export default function KeepQuestions({questions}: {questions: KeepQuestionRead[
             </div>
             {error && <div className="form-error-card" role="alert">{error}</div>}
             <ul className="keep-questions-list">
-                {episodes.map((episode) => (
-                    <li key={episode.episodeId}>
+                {episodes.map(({question, episodeId, profiles}) => (
+                    <li key={question.id}>
                         <span className="keep-question-copy">
-                            <Link to={episode.href}><strong>{episode.title}</strong></Link>
-                            <small>
-                                {episode.collectionTitle} • {episode.leftLink ? `no longer in ${episode.leftLink}` : `no longer on ${episode.siteName}`} • {episode.profileNames.join(', ')}
-                            </small>
+                            {question.url ? <Link to={question.url}><strong>{question.title}</strong></Link> : <strong>{question.title}</strong>}
+                            <small>{question.body} Downloaded to {profiles.join(', ')}.</small>
                         </span>
                         {mayAnswer && (
                             <span className="keep-question-actions">
                                 <button
                                     type="button" className="btn btn-primary" disabled={busy !== null}
-                                    aria-label={`Keep ${episode.title}`}
-                                    onClick={() => void answer([episode.episodeId], true)}
+                                    aria-label={`Keep ${question.title}`}
+                                    onClick={() => void answer([episodeId], true)}
                                 >
-                                    {isBusy(episode.episodeId) ? 'Saving…' : 'Keep'}
+                                    {isBusy(episodeId) ? 'Saving…' : 'Keep'}
                                 </button>
                                 <button
                                     type="button" className="btn btn-secondary" disabled={busy !== null}
-                                    aria-label={`Don't keep ${episode.title}`}
-                                    onClick={() => void answer([episode.episodeId], false)}
+                                    aria-label={`Don't keep ${question.title}`}
+                                    onClick={() => void answer([episodeId], false)}
                                 >
                                     Don't keep
                                 </button>

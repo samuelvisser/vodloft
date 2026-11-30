@@ -119,3 +119,58 @@ def test_an_open_state_tells_the_default_rule_once(db):
     assert len(list(db.scalars(select(NotificationDelivery)))) == 1
     assert resolve_state(db, Happening.DESTINATION_FAILING, "destination:1")
     assert not resolve_state(db, Happening.DESTINATION_FAILING, "destination:1")
+
+
+def test_no_local_media_profile_is_a_problem_until_there_is_one(db):
+    from backend.db.models import LocalMediaProfileBase
+    from backend.services.attention_checks import local_media_profiles
+
+    db.query(LocalMediaProfileBase).delete()
+    local_media_profiles(db, NOW)
+    (state,) = _states(db)
+    assert (state.kind, state.url) == ("no_local_media_profile", "/add-local-media-profile")
+    local_media_profiles(db, NOW)
+    assert len(_states(db, open_only=False)) == 1
+
+
+def test_a_failed_movie_lookup_is_a_problem_until_a_lookup_succeeds(db):
+    from backend.db.models import Movie
+    from backend.services.attention_checks import movie_metadata
+    from backend.types.media_types import MediaType
+
+    movie = Movie(
+        source_key="ytdlp", uuid="m", type=MediaType.MOVIE.value, slug="a-movie", title="A Movie", duration=100,
+        release_date_lookup_status="error", release_date_lookup_error="TMDB did not answer",
+    )
+    db.add(movie)
+    db.flush()
+    movie_metadata(db, NOW)
+    (state,) = _states(db)
+    assert (state.subject_key, state.title, state.body, state.url) == (
+        f"movie:{movie.id}", "A Movie metadata", "TMDB did not answer", "/movie/a-movie",
+    )
+    movie.release_date_lookup_status = "found"
+    movie_metadata(db, NOW)
+    assert _states(db) == []
+
+
+def test_a_tip_may_be_put_off_from_home_but_a_problem_may_not(db):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.endpoints.attention import router
+    from backend.services.attention import open_state
+    from backend.types.happenings import Happening
+
+    tip = open_state(db, Happening.CREATORS_TO_GROUP, "youtube:UCann", title="Group Ann's collections").id
+    problem = open_state(db, Happening.DISK_ALMOST_FULL, "disk", title="The disk is almost full").id
+    db.commit()
+
+    app = FastAPI()
+    app.include_router(router.router, prefix="/api/v1")
+    with TestClient(app) as client:
+        assert [item["mayPutOff"] for item in client.get("/api/v1/attention").json()] == [False, True]
+        assert client.post(f"/api/v1/attention/{problem}/put-off", json={"until": "dismiss"}).status_code == 409
+        assert client.post(f"/api/v1/attention/{tip}/put-off", json={"until": "later"}).status_code == 204
+        assert [item["kind"] for item in client.get("/api/v1/attention").json()] == ["disk_almost_full"]
+
