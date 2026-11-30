@@ -335,6 +335,7 @@ def create_app() -> FastAPI:
         assets_router,
         health_router,
         health_check_router,
+        attention_router,
         regex_router,
         notification_router,
         account_notification_router,
@@ -352,6 +353,7 @@ def create_app() -> FastAPI:
     app.include_router(webdav_router)
     app.include_router(health_check_router)
     app.include_router(health_router, prefix=CURRENT_API_PREFIX)
+    app.include_router(attention_router, prefix=CURRENT_API_PREFIX)
 
     # Protected API endpoints (shielded by middleware above)
     app.include_router(dailywire_router, prefix=CURRENT_API_PREFIX)
