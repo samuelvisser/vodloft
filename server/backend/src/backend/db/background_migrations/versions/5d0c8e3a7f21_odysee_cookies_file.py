@@ -1,6 +1,6 @@
 """Move the cookies file of the odysee Site to the lbry Site.
 
-Odysee's Site key is lbry now, the yt-dlp extractor module its links go to (Alembic revision 4b9e2d7c1a60). A cookies
+Odysee's Site key is lbry now, the yt-dlp extractor module its links go to (the 0.10.1 database migration). A cookies
 file kept under the key odysee becomes the lbry Site's, unless that Site has one already.
 
 Revision ID: 5d0c8e3a7f21

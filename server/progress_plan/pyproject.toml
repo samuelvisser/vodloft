@@ -1,6 +1,6 @@
 [project]
 name = "progress-plan"
-version = "0.10.0"
+version = "0.10.1"
 description = "A plan of weighted steps that a long piece of work reports its progress by"
 authors = [{ name = "Samuël Visser", email = "samuvisser@gmail.com" }]
 requires-python = ">=3.13,<3.14"

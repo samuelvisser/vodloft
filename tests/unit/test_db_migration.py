@@ -25,6 +25,7 @@ RELEASE_REVISIONS = (
     ("0.9.0", "2f7a91c4d8e3"),
     ("0.9.1", "5b8e2d4c9a17"),
     ("0.10.0", "4c7e19a2b6d0"),
+    ("0.10.1", "c41e7d09b2a8"),
 )
 VODLOFT_0_1_0_REVISION = "f4abb559e3ab"
 VODLOFT_0_5_0_REVISION = "817515eb8209"
@@ -33,8 +34,8 @@ VODLOFT_0_7_0_REVISION = "c89f1a5ea2ba"
 VODLOFT_0_8_0_REVISION = "bb0e7c5e17cc"
 VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
+VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 HEAD_REVISION = "c41e7d09b2a8"
-EACH_SOURCE_ITS_OWN_CHOICE_REVISION = "a79d0f6c0f17"
 
 
 @pytest.fixture
@@ -1604,7 +1605,7 @@ def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database):
     from sources.ytdlp_options import check_ytdlp_options
 
     config = get_alembic_config()
-    command.upgrade(config, "4c7e19a2b6d0")
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
     collection_options = "--concurrent-fragments 4\n--limit-rate 2M\n# --test\n--remove-chapters Intro --no-mtime"
     with engine.begin() as connection:
         connection.execute(text(
@@ -1615,7 +1616,7 @@ def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database):
         ), {"options": collection_options})
         connection.execute(text("UPDATE settings SET ytdlp_options = :options"), {"options": "--no-warn\n-N 4"})
 
-    command.upgrade(config, "ee7b43f4d6a1")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         collection = connection.execute(text("SELECT ytdlp_options FROM collections")).scalar_one()
@@ -1630,36 +1631,21 @@ def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database):
     assert all(line.status == "valid" for line in check_ytdlp_options(collection))
     assert all(line.status == "valid" for line in check_ytdlp_options(source))
 
-    command.downgrade(config, "4c7e19a2b6d0")
+    command.downgrade(config, VODLOFT_0_10_0_REVISION)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT ytdlp_options FROM collections")).scalar_one() == collection_options
 
 
-def test_downloads_to_move_become_an_issue_of_the_collections_health(migration_database):
-    _database_path, engine = migration_database
-    from backend.db.migrations import get_alembic_config
+def test_0_10_1_downgrades_to_0_10_0_and_upgrades_again(migration_database):
+    _database_path, _engine = migration_database
+    from backend.db.migrations import check_database, get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "6ab9362820f3")
-    with engine.begin() as connection:
-        for collection_id, waiting in ((1, 0), (2, 3)):
-            connection.execute(text(
-                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
-                "author_name, author_slug, source_key, episode_order, moves_waiting) VALUES (:id, 'uuid-' || :id, "
-                "'c' || :id, 'C', 'https://example.test/' || :id, 'free', 'series', 'seasonal', 'Host', 'host', "
-                "'ytdlp', 'oldest_first', :waiting)"
-            ), {"id": collection_id, "waiting": waiting})
-
+    command.upgrade(config, HEAD_REVISION)
+    command.downgrade(config, VODLOFT_0_10_0_REVISION)
     command.upgrade(config, HEAD_REVISION)
 
-    with engine.connect() as connection:
-        rows = connection.execute(text("SELECT id, healthy, health_issues FROM collections ORDER BY id")).all()
-    assert [(row[0], bool(row[1]), json.loads(row[2])) for row in rows] == [(1, True, {}), (2, False, {"moves": 3})]
-    assert "moves_waiting" not in {column["name"] for column in inspect(engine).get_columns("collections")}
-
-    command.downgrade(config, "6ab9362820f3")
-    with engine.connect() as connection:
-        assert connection.execute(text("SELECT id, moves_waiting FROM collections ORDER BY id")).all() == [(1, 0), (2, 3)]
+    check_database()
 
 
 def test_downloads_get_the_time_of_their_first_download(migration_database):
@@ -1667,7 +1653,7 @@ def test_downloads_get_the_time_of_their_first_download(migration_database):
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "7b3c683c941f")
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         # 1 was downloaded twice, 2 is an adopted file without a completed attempt, 3 has no file.
@@ -1695,42 +1681,29 @@ def test_what_the_channel_season_holds_and_where_videos_in_no_list_go_become_one
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "b7e4c1a9d052")
-    waiting = [
-        {"origin": "seasons", "setting": "channel_season", "before": "unlisted", "after": "everything",
-         "subject_id": None, "subject_title": None},
-        {"origin": "seasons", "setting": "repeat_videos", "before": "one_season", "after": "each_season",
-         "subject_id": None, "subject_title": None},
-    ]
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
     rows = (
         # Playlists off: a season per year, whatever the channel season would have held.
-        (1, "channel", "off", "one_season", "everything", []),
-        (2, "channel", "all", "one_season", "everything", waiting),
-        (3, "channel", "selected", "one_season", "unlisted", []),
-        (4, "channel", "all", "by_year", "everything", []),
-        (5, "list", "off", "one_season", "everything", []),
+        (1, "channel", "off", "one_season", "everything"),
+        (2, "channel", "all", "one_season", "everything"),
+        (3, "channel", "selected", "one_season", "unlisted"),
+        (4, "channel", "all", "by_year", "everything"),
+        (5, "list", "off", "one_season", "everything"),
     )
     with engine.begin() as connection:
-        for collection_id, kind, link_seasons, loose, channel, causes in rows:
+        for collection_id, kind, link_seasons, loose, channel in rows:
             connection.execute(text(
                 "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
-                "author_name, author_slug, source_key, episode_order, kind, link_seasons, loose_videos, channel_season, "
-                "move_causes) VALUES (:id, 'uuid-' || :id, 'c' || :id, 'C', 'https://example.test/' || :id, 'free', "
-                "'series', 'seasonal', 'Host', 'host', 'ytdlp', 'oldest_first', :kind, :link_seasons, :loose, :channel, "
-                ":causes)"
-            ), {"id": collection_id, "kind": kind, "link_seasons": link_seasons, "loose": loose, "channel": channel,
-                "causes": json.dumps(causes)})
+                "author_name, author_slug, source_key, episode_order, kind, link_seasons, loose_videos, channel_season) "
+                "VALUES (:id, 'uuid-' || :id, 'c' || :id, 'C', 'https://example.test/' || :id, 'free', 'series', "
+                "'seasonal', 'Host', 'host', 'ytdlp', 'oldest_first', :kind, :link_seasons, :loose, :channel)"
+            ), {"id": collection_id, "kind": kind, "link_seasons": link_seasons, "loose": loose, "channel": channel})
 
     command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         grouping = dict(connection.execute(text("SELECT id, loose_videos FROM collections")).all())
-        causes = json.loads(connection.execute(text("SELECT move_causes FROM collections WHERE id = 2")).scalar_one())
     assert grouping == {1: "by_year", 2: "everything", 3: "one_season", 4: "by_year", 5: "one_season"}
-    # The waiting change of what the channel season holds is a change of the one setting.
-    assert [(cause["setting"], cause["before"], cause["after"]) for cause in causes] == [
-        ("repeat_videos", "one_season", "each_season"), ("loose_videos", "one_season", "everything"),
-    ]
     assert "channel_season" not in {column["name"] for column in inspect(engine).get_columns("collections")}
 
 
@@ -1739,7 +1712,7 @@ def test_odysee_site_becomes_the_lbry_site_its_links_have(migration_database):
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "1620d5023d82")
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
     with engine.begin() as connection:
         # Odysee added by its home page, and an Odysee channel added by its link before that.
         connection.execute(text(
@@ -1754,7 +1727,7 @@ def test_odysee_site_becomes_the_lbry_site_its_links_have(migration_database):
                 ":site_key)"
             ), {"id": collection_id, "site_key": site_key})
 
-    command.upgrade(config, "4b9e2d7c1a60")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text(
@@ -1763,82 +1736,32 @@ def test_odysee_site_becomes_the_lbry_site_its_links_have(migration_database):
         assert connection.execute(text("SELECT site_key FROM collections ORDER BY id")).scalars().all() == ["lbry", "lbry"]
 
 
-def test_lists_laid_out_by_year_become_contents_only_lists_with_the_other_videos_by_year(migration_database):
-    _database_path, engine = migration_database
-    from backend.db.migrations import get_alembic_config
-
-    config = get_alembic_config()
-    command.upgrade(config, "0421aa4848d2")
-    rows = (
-        # Every list in, and a few chosen; a collection of only its lists keeps its layout; one with lists off and one
-        # laid out a season each stay as they were, but for the layout that meant nothing.
-        (1, "channel", "all", "add", "by_year", "one_season"),
-        (2, "channel", "selected", "add", "by_year", "one_season"),
-        (3, "custom", "all", "only", "by_year", "one_season"),
-        (4, "channel", "off", "add", "by_year", "one_season"),
-        (5, "channel", "all", "add", "season_each", "one_season"),
-    )
-    with engine.begin() as connection:
-        for collection_id, kind, link_seasons, outside, layout, loose in rows:
-            connection.execute(text(
-                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
-                "author_name, author_slug, source_key, episode_order, kind, link_seasons, outside_videos, list_layout, "
-                "loose_videos) VALUES (:id, 'uuid-' || :id, 'c' || :id, 'C', 'https://example.test/' || :id, 'free', "
-                "'series', 'seasonal', 'Host', 'host', 'ytdlp', 'oldest_first', :kind, :link_seasons, :outside, :layout, "
-                ":loose)"
-            ), {"id": collection_id, "kind": kind, "link_seasons": link_seasons, "outside": outside, "layout": layout,
-                "loose": loose})
-            connection.execute(text(
-                "INSERT INTO collection_lists (collection_id, ref, source_key, url, title, as_season) VALUES "
-                "(:id, 'PL' || :id, 'ytdlp', 'https://example.test/PL' || :id, 'List', 1)"
-            ), {"id": collection_id})
-
-    command.upgrade(config, "d571b0dc3805")
-
-    with engine.connect() as connection:
-        found = {row[0]: tuple(row[1:]) for row in connection.execute(text(
-            "SELECT c.id, c.list_layout, c.loose_videos, c.lists_as_seasons, l.as_season FROM collections c "
-            "JOIN collection_lists l ON l.collection_id = c.id"
-        )).all()}
-    assert found == {
-        1: ("season_each", "by_year", 0, 0),
-        2: ("season_each", "by_year", 0, 0),
-        3: ("by_year", "one_season", 1, 1),
-        4: ("season_each", "one_season", 1, 1),
-        5: ("season_each", "one_season", 1, 1),
-    }
-
-
 def test_each_list_has_its_own_choice_and_lists_laid_out_by_year_are_part_of_the_collection(migration_database):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "d571b0dc3805")
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
     rows = (
-        # Every list in as seasons, every list in as contents only, a few picked, a collection of only its lists laid
-        # out by year, and lists off.
-        (1, "channel", "all", 1, "add", "season_each", '{"playlist": "ask"}'),
-        (2, "channel", "all", 0, "add", "season_each", '{"playlist": "ignore"}'),
-        (3, "channel", "selected", 1, "add", "season_each", '{"playlist": "ask"}'),
-        (4, "custom", "all", 1, "only", "by_year", '{}'),
-        (5, "channel", "off", 1, "add", "season_each", '{}'),
-    )
-    causes = (
-        '[{"origin": "seasons", "setting": "lists_as_seasons", "before": "season", "after": "contents"},'
-        ' {"origin": "seasons", "setting": "link_seasons", "before": "all", "after": "selected"},'
-        ' {"origin": "seasons", "setting": "loose_videos", "before": "one_season", "after": "by_year"}]'
+        # Every list in as seasons, every list in laid out by year, a few picked laid out by year, a collection of
+        # only its lists laid out by year, lists off, and a few picked as seasons.
+        (1, "list", "all", "add", "season_each", '{"playlist": "ask"}'),
+        (2, "list", "all", "add", "by_year", '{"playlist": "ignore"}'),
+        (3, "list", "selected", "add", "by_year", '{"playlist": "ask"}'),
+        (4, "custom", "all", "only", "by_year", '{}'),
+        (5, "list", "off", "add", "by_year", '{}'),
+        (6, "list", "selected", "add", "season_each", '{"playlist": "ask"}'),
     )
     with engine.begin() as connection:
-        for collection_id, kind, link_seasons, as_seasons, outside, layout, new_lists in rows:
+        for collection_id, kind, link_seasons, outside, layout, new_lists in rows:
             connection.execute(text(
                 "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
-                "author_name, author_slug, source_key, episode_order, kind, link_seasons, lists_as_seasons, outside_videos, "
-                "list_layout, new_lists, move_causes) VALUES (:id, 'uuid-' || :id, 'c' || :id, 'C', "
-                "'https://example.test/' || :id, 'free', 'series', 'seasonal', 'Host', 'host', 'ytdlp', 'oldest_first', "
-                ":kind, :link_seasons, :as_seasons, :outside, :layout, :new_lists, :causes)"
-            ), {"id": collection_id, "kind": kind, "link_seasons": link_seasons, "as_seasons": as_seasons,
-                "outside": outside, "layout": layout, "new_lists": new_lists, "causes": causes if collection_id == 1 else "[]"})
+                "author_name, author_slug, source_key, episode_order, kind, link_seasons, outside_videos, list_layout, "
+                "new_lists) VALUES (:id, 'uuid-' || :id, 'c' || :id, 'C', 'https://example.test/' || :id, 'free', "
+                "'series', 'seasonal', 'Host', 'host', 'ytdlp', 'oldest_first', :kind, :link_seasons, :outside, :layout, "
+                ":new_lists)"
+            ), {"id": collection_id, "kind": kind, "link_seasons": link_seasons, "outside": outside, "layout": layout,
+                "new_lists": new_lists})
             # A list switched off, which waits for the user's choice.
             connection.execute(text(
                 "INSERT INTO collection_lists (collection_id, ref, source_key, url, title, as_season, enabled, status) "
@@ -1853,22 +1776,19 @@ def test_each_list_has_its_own_choice_and_lists_laid_out_by_year_are_part_of_the
             "JOIN collection_lists l ON l.collection_id = c.id"
         )).all()}
         columns = {column["name"] for column in inspect(engine).get_columns("collections")}
-        stored_causes = connection.execute(text("SELECT move_causes FROM collections WHERE id = 1")).scalar_one()
     assert found == {
-        # Every list was in, as a season or part of the collection, and new ones come in the same way.
+        # Every list was in, and new ones come in the same way.
         1: ("on", "one_season", '{"playlist": "add"}', 1, "known", 1),
-        2: ("on", "one_season", '{"playlist": "contents"}', 1, "known", 0),
+        # Lists laid out by year beside the collection's own videos are part of it, with every video by year.
+        2: ("on", "by_year", '{"playlist": "contents"}', 1, "known", 0),
         # A list that was not picked stays off.
-        3: ("on", "one_season", '{"playlist": "ask"}', 0, "new", 1),
+        3: ("on", "by_year", '{"playlist": "ask"}', 0, "new", 0),
         # The lists decide what is in, and what is part of the collection goes in a season per year.
         4: ("on", "by_year", "{}", 1, "known", 0),
         5: ("off", "one_season", "{}", 0, "new", 1),
+        6: ("on", "one_season", '{"playlist": "ask"}', 0, "new", 1),
     }
     assert {"lists_as_seasons", "list_layout"}.isdisjoint(columns) and "feed_seasons" in columns
-    # The waiting changes keep only the settings that are left, as they read now.
-    assert json.loads(stored_causes) == [
-        {"origin": "seasons", "setting": "loose_videos", "before": "one_season", "after": "by_year"},
-    ]
 
 
 def _own_integer_id_tables() -> list:
@@ -1902,7 +1822,7 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, EACH_SOURCE_ITS_OWN_CHOICE_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
     with engine.begin() as connection:
         for user_id in (1, 2, 3):
             connection.execute(
@@ -1911,11 +1831,10 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
             )
         connection.execute(text("DELETE FROM users WHERE id = 3"))
         indexes_before = connection.exec_driver_sql(
-            "SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name"
+            "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' ORDER BY name"
         ).all()
 
-    # The migration that rebuilt the tables, before later ones add indexes of their own.
-    command.upgrade(config, "d0386f2772fc")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.begin() as connection:
         assert connection.execute(text("SELECT id FROM users ORDER BY id")).scalars().all() == [1, 2]
@@ -1925,6 +1844,6 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
         # The upgrade counts on from the highest id still there; from then on a deleted id never comes back.
         assert connection.execute(text("SELECT id FROM users WHERE username = 'user-5'")).scalar_one() == 4
         assert connection.exec_driver_sql(
-            "SELECT name, sql FROM sqlite_master WHERE type = 'index' ORDER BY name"
+            "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' ORDER BY name"
         ).all() == indexes_before
         assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
