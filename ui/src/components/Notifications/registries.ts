@@ -37,6 +37,27 @@ export function eventRegistry(events: NotificationEventRead[]) {
     )
 }
 
+const SEVERITY_HEADINGS: Record<NotificationEventRead['severity'], string> = {
+    problem: 'Problems',
+    needs_you: 'Needs you',
+    tip: 'Tips',
+    news: 'News',
+}
+
+/** The things a rule can be about under their severity, each with its "any" choice first; everything comes last. */
+export function eventSections(events: NotificationEventRead[]) {
+    const severities = Object.keys(SEVERITY_HEADINGS) as NotificationEventRead['severity'][]
+    const sections = severities.map((severity) => ({
+        label: SEVERITY_HEADINGS[severity],
+        values: [
+            ...events.filter((event) => event.covers === severity),
+            ...events.filter((event) => event.severity === severity && !event.covers && event.event !== 'everything'),
+        ].map((event) => event.event),
+    })).filter((section) => section.values.length > 0)
+    const everything = events.filter((event) => event.event === 'everything').map((event) => event.event)
+    return everything.length ? [...sections, everything] : sections
+}
+
 export const DEFAULT_CHOICE = '__default'
 
 /** An Apprise field with a fixed set of answers, plus "not set" when it may stay empty. */

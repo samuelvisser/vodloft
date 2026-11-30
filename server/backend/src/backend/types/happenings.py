@@ -15,7 +15,7 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Mapping
 
-from backend.security.access import Area, Level
+from backend.security.access import Access, Area, Level
 
 
 class Severity(StrEnum):
@@ -65,6 +65,12 @@ class Happening(StrEnum):
     CREATORS_TO_GROUP = "creators_to_group"
     NO_LOCAL_MEDIA_PROFILE = "no_local_media_profile"
     MOVIE_METADATA_FAILED = "movie_metadata_failed"
+    ANY_PROBLEM = "any_problem"
+    """For rules: every kind of problem."""
+    ANY_NEEDS_YOU = "any_needs_you"
+    """For rules: every kind of choice VODLoft waits for."""
+    ANY_TIP = "any_tip"
+    """For rules: every kind of tip."""
     EVERYTHING = "everything"
     """Only for a daily summary: everything that happened that day."""
 
@@ -89,10 +95,21 @@ class HappeningDefinition:
     """Whether the user may put an open state of it off for a while, or for good."""
     toast: bool = False
     """Whether it shows as a toast to the person it is for (``user_id``), once, wherever they have VODLoft open."""
+    covers: Severity | None = None
+    """For a rule only, never emitted: it stands for every kind of this severity, such as "any problem"."""
 
     @property
     def problem(self) -> bool:
         return self.severity == Severity.PROBLEM
+
+    @property
+    def can_remind(self) -> bool:
+        """Whether what a rule hears about this can stay open on Home, so the rule can remind of it daily."""
+        return self.shape == Shape.STATE or self.covers in (Severity.PROBLEM, Severity.NEEDS_YOU, Severity.TIP)
+
+    def may_be_chosen_by(self, access: Access) -> bool:
+        """Whether a person may choose it on their own page: what is about them, and what they may see on Home."""
+        return self.personal or access.allows(*self.audience)
 
 
 HAPPENINGS: tuple[HappeningDefinition, ...] = (
@@ -169,6 +186,17 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
     HappeningDefinition(
         Happening.CREATORS_TO_GROUP, "collections can be grouped under their creator", Severity.TIP, Tone.INFO,
         Shape.STATE, audience=(Area.LIBRARY, Level.MANAGE), may_put_off=True,
+    ),
+    HappeningDefinition(
+        Happening.ANY_PROBLEM, "any problem happens", Severity.PROBLEM, Tone.FAILURE, collections=True, personal=True,
+        covers=Severity.PROBLEM,
+    ),
+    HappeningDefinition(
+        Happening.ANY_NEEDS_YOU, "VODLoft needs a choice", Severity.NEEDS_YOU, Tone.INFO, collections=True,
+        personal=True, covers=Severity.NEEDS_YOU,
+    ),
+    HappeningDefinition(
+        Happening.ANY_TIP, "VODLoft has a tip", Severity.TIP, Tone.INFO, personal=True, covers=Severity.TIP,
     ),
     HappeningDefinition(
         Happening.EVERYTHING, "anything happens", Severity.NEWS, Tone.INFO, collections=True, personal=True,

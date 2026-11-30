@@ -13,6 +13,10 @@ export const NotificationEventReadSchema = z.object({
     actions: z.boolean(),
     personal: z.boolean(),
     problem: z.boolean(),
+    /** Set for a choice that stands for every kind of a severity, such as "any problem". */
+    covers: SeveritySchema.nullable(),
+    /** Whether what it hears about can stay open on Home, so a rule can remind of it every day. */
+    canRemind: z.boolean(),
 })
 export type NotificationEventRead = z.infer<typeof NotificationEventReadSchema>
 
@@ -91,6 +95,7 @@ export const RuleReadSchema = z.object({
     destinationIds: z.array(z.number().int()),
     delivery: z.enum(['now', 'grouped', 'daily']),
     summaryTime: z.string(),
+    remindDaily: z.boolean(),
 })
 export type RuleRead = z.infer<typeof RuleReadSchema>
 
@@ -198,6 +203,7 @@ export const RuleFormSchema = z.object({
     destinationIds: z.array(z.number().int()).default([]),
     delivery: z.enum(['now', 'grouped', 'daily']).default('now'),
     summaryTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Use a time like 08:00').default('08:00'),
+    remindDaily: z.boolean().default(false),
 }).superRefine((form, ctx) => {
     if (form.collectionScope === 'chosen' && form.collectionIds.length === 0) {
         ctx.addIssue({code: 'custom', path: ['collectionIds'], message: 'Choose at least one Collection'})

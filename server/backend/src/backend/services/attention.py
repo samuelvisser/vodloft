@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.db.models import AttentionState, Collection
@@ -194,3 +194,44 @@ def open_states(
     order = {severity: index for index, severity in enumerate(SEVERITY_ORDER)}
     visible = [row for row in rows if _may_see(session, access, row)]
     return sorted(visible, key=lambda row: order[DEFINITIONS[Happening(row.kind)].severity])
+
+
+REMIND_EVERY = timedelta(days=1)
+"""How often a rule that reminds sends an open state again."""
+
+
+def remind_open_states(session: Session, now: datetime | None = None) -> int:
+    """Send again every state that has been open a day since it opened or was last sent, for the rules that remind.
+
+    Only kinds such a rule hears about are sent, so nothing is stored when no rule reminds. A state put off is not
+    sent until it shows on Home again. Returns how many were sent.
+    """
+    from backend.db.models import NotificationRule
+    from backend.services.notifications.delivery import rule_kinds_for
+    from backend.services.notifications.events import emit
+
+    now = now or _now()
+    wanted = set(session.scalars(select(NotificationRule.event).where(
+        NotificationRule.enabled.is_(True), NotificationRule.remind_daily.is_(True),
+    )))
+    if not wanted:
+        return 0
+    due = now - REMIND_EVERY
+    sent = 0
+    for row in session.scalars(select(AttentionState).where(
+        AttentionState.resolved_at.is_(None),
+        or_(AttentionState.put_off_until.is_(None), AttentionState.put_off_until <= now),
+        func.coalesce(AttentionState.reminded_at, AttentionState.opened_at) <= due,
+    ).order_by(AttentionState.id)):
+        kind = Happening(row.kind)
+        if wanted.isdisjoint(rule_kinds_for(DEFINITIONS[kind])):
+            continue
+        row.reminded_at = now
+        opened = row.opened_at.astimezone()
+        since = f"{opened.day} {opened:%B}"
+        emit(
+            session, kind, title=row.title, body=f"Still open since {since}." + (f"\n{row.body}" if row.body else ""),
+            url=row.url, collection_id=row.collection_id, data=row.data, occurred_at=now, reminder=True,
+        )
+        sent += 1
+    return sent

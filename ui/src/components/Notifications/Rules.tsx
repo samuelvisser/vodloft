@@ -22,7 +22,7 @@ import {getZodDefaults} from '../../utils/defaultZod'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import SimpleSelect from '../common/SimpleSelect'
-import {DeliveryReg, PersonalScopeReg, SharedScopeReg, eventRegistry} from './registries'
+import {DeliveryReg, PersonalScopeReg, SharedScopeReg, eventRegistry, eventSections} from './registries'
 
 type CollectionName = {id: number; title: string}
 
@@ -67,7 +67,8 @@ export function RuleSentence({rule, events, destinations, collections, personal}
         <p className="notif-sentence">
             When <b>{event?.when ?? rule.event}</b>{where ? <> {where}</> : null},{' '}
             {targets.length ? <b>{joinNames(targets)}</b> : <span className="notif-sentence__muted">do nothing yet</span>}
-            {delivery ? <> {delivery}</> : null}.
+            {delivery ? <> {delivery}</> : null}
+            {rule.remindDaily && targets.length ? <>, and again every day while it stays open</> : null}.
         </p>
     )
 }
@@ -178,6 +179,7 @@ function RuleDialog({rule, events, destinations, collections, personal, onDismis
         defaultValues: rule ? {
             enabled: rule.enabled, event: rule.event, collectionScope: rule.collectionScope, collectionIds: rule.collectionIds,
             push: rule.push, destinationIds: rule.destinationIds, delivery: rule.delivery, summaryTime: rule.summaryTime,
+            remindDaily: rule.remindDaily,
         } : {...getZodDefaults(RuleFormSchema), event: events[0]?.event ?? 'episode_downloaded'},
     })
     const {control, register, watch, setValue, formState: {errors, isSubmitting, isDirty}} = form
@@ -187,6 +189,7 @@ function RuleDialog({rule, events, destinations, collections, personal, onDismis
     const event = events.find((item) => item.event === eventKey)
 
     const eventReg = useMemo(() => eventRegistry(events), [events])
+    const sections = useMemo(() => eventSections(events), [events])
     const usable = destinations.filter((destination) => destination.purpose === 'message' || (event?.actions && delivery !== 'daily'))
     const destinationReg = useMemo(() => createSelectRegistry(
         'NotificationDestinations',
@@ -241,9 +244,11 @@ function RuleDialog({rule, events, destinations, collections, personal, onDismis
                 <div className="form-row">
                     <label htmlFor="notif-rule-event">When</label>
                     <Controller control={control} name="event" render={({field}) => (
-                        <SimpleSelect inputId="notif-rule-event" registry={eventReg} value={field.value} onChange={(value) => {
+                        <SimpleSelect inputId="notif-rule-event" registry={eventReg} sections={sections} value={field.value}
+                                      onChange={(value) => {
                             field.onChange(value)
                             if (value === 'everything') setValue('delivery', 'daily')
+                            if (!events.find((item) => item.event === value)?.canRemind) setValue('remindDaily', false)
                         }}/>
                     )}/>
                     {errors.event ? <span className="error">{errors.event.message}</span> : null}
@@ -317,6 +322,15 @@ function RuleDialog({rule, events, destinations, collections, personal, onDismis
                         </div>
                     ) : null}
                 </div>
+                {event?.canRemind ? (
+                    <div className="form-row">
+                        <label className="notif-check">
+                            <input type="checkbox" {...register('remindDaily')}/>
+                            <span>Send it again every day while it stays open on Home</span>
+                        </label>
+                        {errors.remindDaily ? <span className="error">{errors.remindDaily.message}</span> : null}
+                    </div>
+                ) : null}
                 <button type="submit" hidden/>
             </form>
         </ConfirmDialog>

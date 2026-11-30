@@ -14,7 +14,9 @@ from sqlalchemy.orm import Session
 from backend.db.core import write_when_changed
 from backend.db.models import NotificationEvent as EventRow
 from backend.services import attention_checks
-from backend.services.attention import Found, is_open, open_state, resolve_others, resolve_state, sync_states
+from backend.services.attention import (
+    Found, is_open, open_state, remind_open_states, resolve_others, resolve_state, sync_states,
+)
 from backend.services.health import disk_space
 from config import get_settings
 from sources import all_sources
@@ -156,7 +158,10 @@ def run_checks(*, now: datetime | None = None, include_sources: bool = False, in
             logger.exception("A Needs attention check failed")
     asks = [(sources_with_problems, source_problems)] if include_sources or include_slow else []
     if include_slow:
-        asks += [(lambda: now, failing_tasks), (disk_space, disk_check), (latest_release, update_check)]
+        asks += [
+            (lambda: now, failing_tasks), (disk_space, disk_check), (latest_release, update_check),
+            (lambda: now, remind_open_states),
+        ]
     for ask, check in asks:
         try:
             facts = ask()

@@ -11,8 +11,8 @@ type SimpleSelectProps = Omit<
     'options' | 'value' | 'onChange' | 'isMulti' | 'isSearchable' | 'isClearable'
 > & {
     registry: SelectRegistry
-    /** Splits the registry's values into parts shown apart, with a line between them. */
-    sections?: readonly (readonly string[])[]
+    /** Splits the registry's values into parts shown apart, with a line between them, or a heading when labelled. */
+    sections?: readonly (readonly string[] | {readonly label: string; readonly values: readonly string[]})[]
     value?: string | null
     onChange?: (value: string) => void
 }
@@ -28,7 +28,12 @@ type SimpleSelectProps = Omit<
 export default function SimpleSelect({registry, sections, value, onChange, ...props}: SimpleSelectProps) {
     const selectedOption = registry.options.find((option) => option.value === value) ?? null
     const options: SelectOptions<SimpleSelectOption> = sections
-        ? sections.map((values) => ({options: registry.options.filter((option) => values.includes(option.value))}))
+        ? sections.map((section) => {
+            const labelled = !Array.isArray(section)
+            const values: readonly string[] = labelled ? (section as {values: readonly string[]}).values : section as readonly string[]
+            const options = registry.options.filter((option) => values.includes(option.value))
+            return labelled ? {label: (section as {label: string}).label, options} : {options}
+        })
         : registry.options
     return (
         <Select<SimpleSelectOption>

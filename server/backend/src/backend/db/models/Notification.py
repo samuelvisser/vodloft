@@ -58,6 +58,9 @@ class NotificationRule(Base):
     destination_ids: Mapped[list[int]] = mapped_column(JSON, default=list)
     delivery: Mapped[str] = mapped_column(String(16), default="now", comment="now, grouped (per Collection) or daily")
     summary_time: Mapped[str] = mapped_column(String(5), default="08:00", comment="When a daily summary goes out")
+    remind_daily: Mapped[bool] = mapped_column(
+        default=False, comment="Also send a reminder every day while something it sent stays open on Home",
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
 
 
@@ -82,6 +85,9 @@ class NotificationEvent(Base):
     url: Mapped[Optional[str]] = mapped_column(String(512), comment="The page in VODLoft it is about")
     data: Mapped[dict] = mapped_column(JSON, default=dict, comment="Details for actions, such as the file's folder")
     dedupe_key: Mapped[Optional[str]] = mapped_column(String(255), comment="The same problem is sent again only after a day")
+    reminder: Mapped[bool] = mapped_column(
+        default=False, comment="A reminder that a state is still open; only rules that remind send it",
+    )
     toast_seen_at: Mapped[Optional[datetime]] = mapped_column(
         UTCDateTime(), comment="When its person saw it as a toast, for a kind that shows as one",
     )

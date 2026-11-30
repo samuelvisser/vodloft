@@ -35,7 +35,7 @@ VODLOFT_0_8_0_REVISION = "bb0e7c5e17cc"
 VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
-HEAD_REVISION = "58a70dd25daf"
+HEAD_REVISION = "7d2b9e41c6a3"
 
 
 @pytest.fixture
@@ -424,11 +424,10 @@ def test_0_7_0_migration_keeps_what_existing_profiles_and_episodes_did(migration
         assert [key for (key,) in connection.execute(text(
             "SELECT default_key FROM notification_rules ORDER BY position"
         ))] == [
-            "download_failed", "sign_in_needed", "disk_almost_full", "task_failing", "update_available", "daily_summary",
-            # Added for creators in 0.10.0.
-            "new_lists_found",
-            # Added when failing destinations became a problem of their own.
-            "destination_failing",
+            # The problems each had a default rule, until one rule heard about every problem.
+            "problems", "update_available", "daily_summary",
+            # The new playlist question of 0.10.0, now every choice VODLoft waits for.
+            "choices",
         ]
 
 
@@ -1919,7 +1918,7 @@ def test_events_get_their_severity_and_failing_destinations_their_default_rule(m
             "VALUES (4, 0, 'task_failing', 1, 'task_failing', 'any', '[]', 1, '[]', 'now', '08:00')"
         ))
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, "bcec37451c0d")
 
     with engine.connect() as connection:
         assert dict(connection.execute(text("SELECT event, severity FROM notification_events")).all()) == {
@@ -1971,3 +1970,62 @@ def test_stored_collection_health_and_put_off_suggestions_become_attention_state
         assert [str(row[6])[:4] for row in rows[:2]] == ["9999", "2026"]
         assert "health_dismissals" not in inspect(connection).get_table_names()
         assert "health_issues" not in {column["name"] for column in inspect(connection).get_columns("collections")}
+
+
+def _shared_rule(connection, key: str, *, enabled: int = 1, position: int = 1, destinations: str = "[]") -> None:
+    connection.execute(text(
+        "INSERT INTO notification_rules (position, personal, default_key, enabled, event, collection_scope, "
+        "collection_ids, push, destination_ids, delivery, summary_time) "
+        "VALUES (:position, 0, :key, :enabled, :key, 'any', '[]', 1, :destinations, 'now', '08:00')"
+    ), {"key": key, "enabled": enabled, "position": position, "destinations": destinations})
+
+
+_OLD_PROBLEM_DEFAULTS = ("download_failed", "sign_in_needed", "disk_almost_full", "task_failing", "destination_failing")
+
+
+def test_untouched_default_rules_become_one_rule_per_severity(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "58a70dd25daf")
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM notification_rules"))
+        for position, key in enumerate((*_OLD_PROBLEM_DEFAULTS, "update_available", "new_lists_found"), start=1):
+            _shared_rule(connection, key, position=position)
+
+    command.upgrade(config, "7d2b9e41c6a3")
+
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT default_key, event, enabled, push, remind_daily FROM notification_rules ORDER BY position"
+        )).all() == [
+            ("problems", "any_problem", 1, 1, 0), ("update_available", "update_available", 1, 1, 0),
+            ("choices", "any_needs_you", 1, 1, 0),
+        ]
+
+
+def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "58a70dd25daf")
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM notification_rules"))
+        for position, key in enumerate(_OLD_PROBLEM_DEFAULTS, start=1):
+            _shared_rule(connection, key, position=position, enabled=0 if key == "disk_almost_full" else 1)
+        _shared_rule(connection, "new_lists_found", position=9, destinations="[3]")
+
+    command.upgrade(config, "7d2b9e41c6a3")
+
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT default_key, event, enabled FROM notification_rules ORDER BY position, id"
+        )).all()
+        assert ("problems", "any_problem", 0) in rows and ("choices", "any_needs_you", 0) in rows
+        assert (None, "disk_almost_full", 0) in rows and (None, "new_lists_found", 1) in rows
+        assert len(rows) == len(_OLD_PROBLEM_DEFAULTS) + 3
+
+    command.downgrade(config, "58a70dd25daf")
+    command.upgrade(config, "7d2b9e41c6a3")
