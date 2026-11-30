@@ -32,7 +32,7 @@ from .models import (
     VideoRendition,
 )
 
-__version__ = "0.9.0"
+__version__ = "0.9.1"
 
 __all__ = [
     "measure_rendition",
