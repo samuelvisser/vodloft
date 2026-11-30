@@ -4,12 +4,9 @@ Each Site follows its own schedule from ``siteSettings`` in config.yml, its pres
 system schedule (``backend.services.site_settings``); or none when it is off. A schedule
 is a list of offsets after publication; once the last one has passed and the item
 was looked up, its metadata is final. The metadata refresh sweep follows every
-item: those of a Source with ``Feature.METADATA_REFRESH`` are looked up in batches
-through the Source, and those of a Source with ``Feature.EPISODE_LOOKUPS`` one by one.
-A Source that lists its episodes (``Feature.EPISODE_LISTS``) and has no metadata
-refresh keeps them up to date with its daily catalogue refresh instead: The Daily
-Wire's lookup must never touch those, because its "not found" would mark them as
-having no usable media.
+item of a Source with ``Feature.METADATA_REFRESH``, which looks them up through the
+Source. A Source that lists its episodes (``Feature.EPISODE_LISTS``) and has no metadata
+refresh keeps them up to date with its daily catalogue refresh instead.
 """
 from __future__ import annotations
 
@@ -58,18 +55,9 @@ def sweeps_metadata(source_key: str) -> bool:
         return False
 
 
-def refreshes_one_by_one(source_key: str) -> bool:
-    """Whether VODLoft looks this Source's episodes up again one by one, as for The Daily Wire."""
-    try:
-        source = get_source(source_key)
-    except UnknownSourceError:
-        return False
-    return source.has(Feature.EPISODE_LOOKUPS)
-
-
 def refreshes_metadata(source_key: str) -> bool:
     """Whether VODLoft looks this Source's items up again after they are published."""
-    return sweeps_metadata(source_key) or refreshes_one_by_one(source_key)
+    return sweeps_metadata(source_key)
 
 
 def new_item_metadata_is_final(
