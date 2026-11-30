@@ -82,6 +82,9 @@ class NotificationEvent(Base):
     url: Mapped[Optional[str]] = mapped_column(String(512), comment="The page in VODLoft it is about")
     data: Mapped[dict] = mapped_column(JSON, default=dict, comment="Details for actions, such as the file's folder")
     dedupe_key: Mapped[Optional[str]] = mapped_column(String(255), comment="The same problem is sent again only after a day")
+    toast_seen_at: Mapped[Optional[datetime]] = mapped_column(
+        UTCDateTime(), comment="When its person saw it as a toast, for a kind that shows as one",
+    )
 
 
 class NotificationDelivery(Base):

@@ -82,7 +82,7 @@ def run_quick_download(request_input: dict[str, Any], *, progress=None) -> TaskR
             write_manifest(folder, manifest)
             ready = True
         history.record_outcome(request.id, history.READY, size_bytes=manifest.size_bytes)
-        _tell_owner(request)
+        _tell_owner(request, manifest.file_name)
         return TaskResult(
             summary=f"{request.title} is ready to download",
             data={
@@ -116,12 +116,14 @@ def run_quick_download(request_input: dict[str, Any], *, progress=None) -> TaskR
             remove_quick_folder(folder)
 
 
-def _tell_owner(request) -> None:
-    """Messages and actions: the person who asked for it may want to know it is ready."""
+def _tell_owner(request, file_name: str) -> None:
+    """The person who asked for it gets a toast, and a message if they want one, to save it."""
     from backend.services.notifications.emitters import quick_download_finished
 
     def work(session):
-        quick_download_finished(session, owner=request.owner, title=request.title)
+        quick_download_finished(
+            session, owner=request.owner, title=request.title, quick_download_id=request.id, file_name=file_name,
+        )
 
     try:
         run_write_transaction(work)

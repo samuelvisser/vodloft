@@ -36,7 +36,6 @@ def _operation(*, status: str, targets: list[object]):
         result=None,
         context=None,
         error=None,
-        notification_seen_at=None,
         started_at=None,
         finished_at=None,
         created_at=None,

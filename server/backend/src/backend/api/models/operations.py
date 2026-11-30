@@ -5,14 +5,8 @@ from typing import Any, Optional
 
 from pydantic import AliasPath, Field
 
-from backend.api.models.base import RequestBase, ResponseBase
+from backend.api.models.base import ResponseBase
 from task_manager.scheduler.operation_control import OPERATION_CANCELABLE_CONTEXT_KEY
-
-
-class OperationsSeenRequest(RequestBase):
-    """Operations whose finished state a browser has shown and refreshed its data for."""
-
-    operation_ids: list[str] = Field(min_length=1, max_length=500)
 
 
 class TaskOperationAccepted(ResponseBase):
@@ -109,7 +103,6 @@ class TaskOperationRead(ResponseBase):
     # Whether a person may cancel it, as its definition said; every place that offers to cancel it asks this.
     cancelable: bool = Field(default=True, validation_alias=AliasPath("context", OPERATION_CANCELABLE_CONTEXT_KEY))
     error: Optional[str]
-    notification_seen_at: Optional[datetime]
     started_at: Optional[datetime]
     finished_at: Optional[datetime]
     created_at: Optional[datetime]

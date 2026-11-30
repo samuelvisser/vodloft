@@ -3,7 +3,8 @@
 VODLoft tells you things in two ways. A **state** is true until someone fixes or answers it, such as a destination
 that keeps failing: Home shows it under Needs attention while it is open. An **event** happened once, such as a
 finished download: rules send it as a message. Both are kinds in this registry, and each kind's severity sets where
-it goes by default. A state that opens also sends an event of the same kind, so every rule can hear about it.
+it goes by default. A state that opens also sends an event of the same kind, so every rule can hear about it. An event for one person,
+such as how an action they started ended, also shows to them as a toast.
 
 Messages and Home both read their kinds from here, and so can workers and endpoints.
 """
@@ -55,6 +56,9 @@ class Happening(StrEnum):
     DISK_ALMOST_FULL = "disk_almost_full"
     UPDATE_AVAILABLE = "update_available"
     QUICK_DOWNLOAD_FINISHED = "quick_download_finished"
+    OPERATION_FINISHED = "operation_finished"
+    OPERATION_FAILED = "operation_failed"
+    IMPORT_SCANS_DONE = "import_scans_done"
     NEW_LISTS_FOUND = "new_lists_found"
     MOVES_WAITING = "moves_waiting"
     KEEP_QUESTION = "keep_question"
@@ -83,6 +87,8 @@ class HappeningDefinition:
     """Who may see an open state of it on Home: everyone with at least this level in this area."""
     may_put_off: bool = False
     """Whether the user may put an open state of it off for a while, or for good."""
+    toast: bool = False
+    """Whether it shows as a toast to the person it is for (``user_id``), once, wherever they have VODLoft open."""
 
     @property
     def problem(self) -> bool:
@@ -134,6 +140,19 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
     HappeningDefinition(Happening.UPDATE_AVAILABLE, "a VODLoft update is out", Severity.NEWS, Tone.INFO),
     HappeningDefinition(
         Happening.QUICK_DOWNLOAD_FINISHED, "my Quick download finishes", Severity.NEWS, Tone.SUCCESS, personal=True,
+        toast=True,
+    ),
+    HappeningDefinition(
+        Happening.OPERATION_FINISHED, "an action I started finishes", Severity.NEWS, Tone.SUCCESS, personal=True,
+        toast=True,
+    ),
+    HappeningDefinition(
+        Happening.OPERATION_FAILED, "an action I started fails", Severity.PROBLEM, Tone.FAILURE, personal=True,
+        toast=True,
+    ),
+    HappeningDefinition(
+        Happening.IMPORT_SCANS_DONE, "the file scans of my import are done", Severity.NEWS, Tone.INFO, personal=True,
+        toast=True,
     ),
     HappeningDefinition(
         Happening.NEW_LISTS_FOUND, "a collection finds a new playlist", Severity.NEEDS_YOU, Tone.INFO, Shape.STATE,

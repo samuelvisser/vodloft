@@ -2537,6 +2537,12 @@ a.icon-btn { display: inline-block; text-decoration: none; }
     cursor: pointer;
 }
 .toast-close:hover, .toast-close:focus-visible { opacity: 1; }
+/* A toast's title, with a line of detail under it. */
+.toast-text { display: grid; gap: 2px; }
+.toast-text__body { opacity: 0.8; font-size: 0.92em; }
+/* A toast whose text is long enough to put its buttons under it, such as an import's file scans. */
+.toast-with-action--stacked { display: grid; gap: 8px; }
+.toast-with-action__buttons { display: flex; gap: 8px; }
 
 /* A search with filter chips under it, such as above the profile tables and in the Library */
 .filter-bar { display: grid; gap: 10px; margin-bottom: 14px; }

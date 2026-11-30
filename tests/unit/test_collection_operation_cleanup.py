@@ -64,7 +64,6 @@ def test_deleting_collection_removes_metadata_operation_with_episode_targets(tmp
                 result=None,
                 context={},
                 error=None,
-                notification_seen_at=None,
                 started_at=datetime.now(timezone.utc),
                 finished_at=None,
             )

@@ -5,7 +5,6 @@ import {useQueryClient} from '@tanstack/react-query'
 import toast from '../../lib/toast'
 
 import FolderField from '../ExistingFiles/FolderField'
-import {watchImportMatches} from '../ExistingFiles/ImportMatchesWatcher'
 import PathChangeList from '../common/PathChangeList'
 import ProgressBar from '../common/ProgressBar'
 import {useOperations} from '../OperationNotifier/OperationNotifier'
@@ -376,7 +375,6 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
             const summary = await startRun(importer.key, options)
             // Opening the importer elsewhere, such as in Settings after onboarding, then shows this run.
             void queryClient.invalidateQueries({queryKey: IMPORTERS_KEY})
-            if (options.matchExistingFiles && !preview?.records) watchImportMatches(importer.key, summary.id)
             setRun(await readRun(importer.key, summary.id))
         } catch (exc) {
             toast.error(exc instanceof Error ? exc.message : 'The import could not start')
