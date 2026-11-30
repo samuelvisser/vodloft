@@ -1,10 +1,12 @@
+import asyncio
 import threading
 
-from fastapi import APIRouter, HTTPException, Query, Response
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.concurrency import run_in_threadpool
 
 from backend.api.models.source import (
     DownloadOptionsAPIRead, DownloadProfileDefaultsAPIRead, SiteOptionsAPIRead, YtdlpOptionLineAPIRead, YtdlpOptionsAPIRead, YtdlpOptionsAPIUpdate, YtdlpOptionsCheckAPIRequest,
-    ApiKeyAPIUpdate, ApiKeyNoteAPIIn, ApiKeyNoteAPIRead, ApiStatusAPIRead, EpisodeTagAPIRead, PublishStatusLabelAPIRead, SourceProblemAPIRead, BrowserCookiesAPIUpdate, CookiesAPIUpdate, LinkedSiteAPIRead, ProgramStatusAPIRead, ResolveAPIRequest, ResolvedLinkAPIRead, MediaLinksAPIRequest, MediaLinksAPIRead, SearchResultsAPIRead,
+    ApiKeyAPIUpdate, ApiKeyNoteAPIIn, ApiKeyNoteAPIRead, ApiStatusAPIRead, EpisodeTagAPIRead, PublishStatusLabelAPIRead, SourceProblemAPIRead, BrowserCookiesAPIUpdate, CookiesAPIUpdate, LinkedSiteAPIRead, ProgramStatusAPIRead, ResolveAPIRequest, ResolvedLinkAPIRead, MediaLinksAPIRequest, MediaLinksAPIRead, MediaLinkCheckAPIRequest, MediaLinkCheckAPIRead, SearchResultsAPIRead,
     CollectionDetailsAPIRead, SourceAPIRead, SourceSiteAPIRead, SourceSiteAPIUpdate, UpgradeChecksAPIRead,
     SiteAddAPIRequest, SiteAddedAPIRead, SiteChoiceAPIRead, SitesPickAPIRequest, SiteApiValuesAPIUpdate, SiteAuthenticationAPIRead,
     AccountValuesAPIUpdate, CodeSignInAPIRead,
@@ -21,7 +23,6 @@ from backend.services.site_cookies import (
     start_code_sign_in,
 )
 from backend.services.errors import ServiceError
-from backend.services.browser_extension import ZIP_NAME, extension_zip
 from backend.services.sites import SiteLinkError, add_site, episode_tags_named, media_links, site_choices, site_of_link
 from backend.types.collection_contracts import collection_contract
 from backend.types.collection_types import CollectionType
@@ -31,9 +32,9 @@ from backend.services.source_options import save_ytdlp_source_options, ytdlp_sou
 from config.settings.site_settings import SiteSettingGroup
 
 from .service import (
-    LinkNotRecognisedError, SourceFeatureMissingError, UnknownSiteError, api_key_notes, get_api_status, put_off_api_key_note, get_program_status,
+    LinkNotRecognisedError, LinkQuestion, SourceFeatureMissingError, UnknownSiteError, api_key_notes, get_api_status, put_off_api_key_note, get_program_status,
     list_source_problems, list_source_sites,
-    link_preview, link_question, list_sources, lookup_show_details, sources_in_use, resolve_link, search_source, set_site_preference, source_with,
+    link_checks, link_preview, link_question, list_sources, lookup_show_details, sources_in_use, resolve_link, search_source, set_site_preference, source_with,
     update_source_program,
 )
 from backend.security.access import Access, Area, Level
@@ -194,6 +195,22 @@ def known_media_links(body: MediaLinksAPIRequest, access: Access = signed_in()):
         return MediaLinksAPIRead(urls=media_links(s, access, body.urls))
 
 
+@router.post("/media-links/check", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=MediaLinkCheckAPIRead)
+async def check_media_link(body: MediaLinkCheckAPIRequest, access: Access = signed_in()):
+    """Whether Add media finds something to add at a link of a description, so the UI only links those. The page asks
+    after it has shown the description; the lookup runs beside other checks a few at a time, and is kept a while."""
+    def question() -> LinkQuestion | None:
+        with db_session() as s:
+            try:
+                return link_question(s, access, body.url)
+            except (LinkNotRecognisedError, PermissionError):  # Not something this user can add.
+                return None
+
+    asked = await run_in_threadpool(question)
+    works = asked is not None and await asyncio.wrap_future(link_checks.check(access, asked))
+    return MediaLinkCheckAPIRead(works=works)
+
+
 @router.get("/sources/{source_id}/episode-tags", dependencies=[requires_any((Area.LIBRARY, Level.VIEW), (Area.DOWNLOAD_PROFILES, Level.VIEW), (Area.ADD_MEDIA, Level.VIEW))], response_model=list[EpisodeTagAPIRead])
 def episode_tags(
     source_id: str, url: str | None = Query(default=None, max_length=2048), collection_type: CollectionType | None = None,
@@ -268,8 +285,8 @@ def save_ytdlp_options(source_id: str, body: YtdlpOptionsAPIUpdate):
 
 @router.get("/sources/{source_id}/collection", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=CollectionDetailsAPIRead)
 def collection_details(source_id: str, url: str = Query(min_length=1, max_length=2048), access: Access = signed_in()):
-    """Look up a collection to add, at a Source that lists its episodes."""
-    return lookup_show_details(access, _source(source_id, Feature.EPISODE_LISTS), url)
+    """Look up a collection to add, at a Source that looks its collections up."""
+    return lookup_show_details(access, _source(source_id, Feature.COLLECTION_DETAILS), url)
 
 
 @router.get("/sources/{source_id}/search", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=SearchResultsAPIRead)
@@ -315,16 +332,6 @@ def save_site_cookie_file(site_key: str, body: CookiesAPIUpdate):
             raise _field_refused("content", exc) from exc
     _sign_in_changed(listing)
     return SiteAuthenticationAPIRead.model_validate(listing)
-
-
-@router.get("/sources/authentication/browser-extension", dependencies=[requires(Area.SOURCES, Level.MANAGE)], response_class=Response)
-def browser_extension():
-    """VODLoft's browser extension as a zip, to unzip and load into a browser."""
-    try:
-        content = extension_zip()
-    except FileNotFoundError as exc:
-        raise HTTPException(status_code=404, detail=str(exc)) from exc
-    return Response(content, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{ZIP_NAME}"'})
 
 
 @router.get("/sources/authentication/site-of-page", dependencies=[requires(Area.SOURCES, Level.MANAGE)], response_model=LinkedSiteAPIRead)

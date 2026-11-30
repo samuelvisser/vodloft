@@ -32,7 +32,7 @@ class ListedSource(Source):
     id = "listed"
     name = "Listed"
     domains = ("listed.example",)
-    features = frozenset({Feature.COLLECTIONS, Feature.EPISODE_LISTS})
+    features = frozenset({Feature.COLLECTIONS, Feature.EPISODE_LISTS, Feature.COLLECTION_DETAILS, Feature.PAGE_STREAMS})
 
     def __init__(self):
         self.videos: list[VideoDetails] = []
@@ -185,7 +185,7 @@ def test_the_same_video_in_two_collections_is_two_episodes(listed, session):
     assert listed.known_seen[-1] == frozenset({"x"})
 
 
-def test_a_scan_of_a_listed_collection_skips_the_daily_wire(listed, session, monkeypatch):
+def test_a_scan_of_a_listed_collection_adds_its_new_videos(listed, session):
     import asyncio
 
     from backend.db.models import Episode
@@ -193,15 +193,6 @@ def test_a_scan_of_a_listed_collection_skips_the_daily_wire(listed, session, mon
 
     collection = _collection(session)
     listed.videos = [_video("a", 2024)]
-
-    async def no_daily_wire(*_args, **_kwargs):
-        pytest.fail("A listed collection must not be fetched from The Daily Wire")
-
-    def no_token(_self):
-        pytest.fail("A scan of listed collections must not sign in to The Daily Wire")
-
-    monkeypatch.setattr(service, "_fetch_collection", no_daily_wire)
-    monkeypatch.setattr(service.DeviceAuthClient, "get_token", no_token)
     result = asyncio.run(service.run_fetch_new_episodes(session, collection_id=collection.id))
     assert result.collections[0].episodes_found == 1
     assert session.query(Episode).count() == 1
@@ -361,6 +352,33 @@ def test_a_listed_collection_bundle_is_seasonal_and_streams_only_downloads(liste
         create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate({"collection": {**collection, "slug": "x", "sourceKey": "nope"}, "seasons": []}))
 
 
+def test_a_collection_takes_only_a_membership_level_its_source_has(listed, session, monkeypatch):
+    from sources import MembershipLevel
+
+    from backend.api.endpoints.collections.as_bundle.service import create_collection_bundle
+    from backend.api.models.collection_as_bundle import CollectionAPICreateBundle
+    from backend.services.errors import ServiceError
+
+    monkeypatch.setattr(ListedSource, "features", ListedSource.features | {Feature.MEMBERSHIP_LEVELS})
+    monkeypatch.setattr(ListedSource, "membership_levels", (MembershipLevel("FREE", "Free", ""), MembershipLevel("GOLD", "Gold", "")), raising=False)
+    collection = {
+        "slug": "PL1", "sourceKey": "listed", "title": "A playlist", "sharingUrl": "https://listed.example/PL1",
+        "type": "series", "episodeIdentifier": "numbered", "authorName": "A Channel", "authorSlug": "a-channel",
+    }
+
+    with pytest.raises(ServiceError, match="no membership level PLATINUM") as refused:
+        create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate(
+            {"collection": {**collection, "membershipLevel": "PLATINUM"}, "seasons": []},
+        ))
+    assert refused.value.field == "membershipLevel"
+    session.rollback()
+
+    created = create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate(
+        {"collection": {**collection, "membershipLevel": "GOLD"}, "seasons": []},
+    ))
+    assert created.membership_level == "GOLD"
+
+
 @pytest.fixture
 def lookups(monkeypatch):
     answers: dict[tuple[str, ...], dict] = {}
@@ -422,13 +440,13 @@ def test_the_collection_lookup_endpoint(listed):
     from backend.api.endpoints.sources import router as source_router_module
 
     app = FastAPI()
-    app.include_router(source_router_module.router, prefix="/api")
+    app.include_router(source_router_module.router, prefix="/api/v1")
     with TestClient(app) as client:
-        body = client.get("/api/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
+        body = client.get("/api/v1/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
         assert body["slug"] == "PL1"
         assert (body["authorName"], body["authorSlug"], body["sourceKey"]) == ("A Channel", "a-channel", "listed")
         assert body["probableCollectionType"] == "series"
-        assert client.get("/api/sources/dailywire/show", params={"url": "https://x"}).status_code == 404
+        assert client.get("/api/v1/sources/dailywire/show", params={"url": "https://x"}).status_code == 404
 
 
 def test_the_collection_lookup_suggests_a_podcast_from_its_name(listed, monkeypatch):
@@ -439,9 +457,9 @@ def test_the_collection_lookup_suggests_a_podcast_from_its_name(listed, monkeypa
 
     monkeypatch.setattr(ListedSource, "collection_details", lambda self, url: CollectionDetails(slug="UC1", url=url, title="PBD Podcasts"))
     app = FastAPI()
-    app.include_router(source_router_module.router, prefix="/api")
+    app.include_router(source_router_module.router, prefix="/api/v1")
     with TestClient(app) as client:
-        body = client.get("/api/sources/listed/collection", params={"url": "https://listed.example/UC1"}).json()
+        body = client.get("/api/v1/sources/listed/collection", params={"url": "https://listed.example/UC1"}).json()
     assert body["probableCollectionType"] == "podcast"
 
 
@@ -453,9 +471,9 @@ def test_the_collection_lookup_suggests_music_when_the_source_takes_it_for_music
 
     monkeypatch.setattr(ListedSource, "music_reason", lambda self, url, details: "Its channel has releases", raising=False)
     app = FastAPI()
-    app.include_router(source_router_module.router, prefix="/api")
+    app.include_router(source_router_module.router, prefix="/api/v1")
     with TestClient(app) as client:
-        body = client.get("/api/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
+        body = client.get("/api/v1/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
     assert (body["probableCollectionType"], body["musicReason"]) == ("music", "Its channel has releases")
 
 

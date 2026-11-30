@@ -27,6 +27,7 @@ import {lookupSteps} from './progressPlan'
 import {PlanSchema} from '../types/schemas/progress_plan'
 import type {ProgressStep} from '../types/progress'
 import {SitesSettingsReadSchema, type SitesSettingsRead} from '../types/schemas/siteSettings'
+import {AttentionReadSchema, type AttentionRead} from '../types/schemas/attention'
 import {
     CreatorEpisodePageReadSchema, CreatorOfferingsSchema, CreatorPageReadSchema, CreatorReadSchema, type CreatorPageRead, type CreatorRead,
     CollectionCreatorMatchSchema, type CollectionCreatorMatch,
@@ -66,7 +67,6 @@ import {
     EpisodeReadViewPage,
 } from "../types/schemas/episode";
 import {DailywireUserInfoRead, DailywireUserInfoReadSchema} from "../types/schemas/dailywire_user_info";
-import {DailywireShowRead} from "../types/schemas/dailywire_show";
 import {
     DownloadedLocalMediaProfileSchema,
     MediaDownloadDomainViewRead,
@@ -80,7 +80,7 @@ import {VideoRead, VideoReadSchema} from "../types/schemas/video";
 import {
     ApiKeyNoteRead, ApiKeyNoteReadSchema, ApiStatusRead, ApiStatusReadSchema, EpisodeTagRead, EpisodeTagReadSchema, PublishStatusLabelRead, PublishStatusLabelReadSchema, ProgramStatusRead, SourceProblemRead,
     SourceProblemReadSchema, ProgramStatusReadSchema, ResolvedLinkRead,
-    ResolvedLinkReadSchema, LinkFirstLookRead, LinkFirstLookReadSchema, MediaLinksReadSchema, SearchResultsRead, SearchResultsReadSchema, CollectionDetailsRead, CollectionDetailsReadSchema, SourceSiteRead, SourceSiteReadSchema, SiteReadSchema, SourceRead, SiteAuthenticationRead, SiteAuthenticationReadSchema, CodeSignInRead, CodeSignInReadSchema, SiteChoiceRead, SiteChoiceReadSchema,
+    ResolvedLinkReadSchema, LinkFirstLookRead, LinkFirstLookReadSchema, MediaLinksReadSchema, MediaLinkCheckReadSchema, SearchResultsRead, SearchResultsReadSchema, CollectionDetailsRead, CollectionDetailsReadSchema, SourceSiteRead, SourceSiteReadSchema, SiteReadSchema, SourceRead, SiteAuthenticationRead, SiteAuthenticationReadSchema, CodeSignInRead, CodeSignInReadSchema, SiteChoiceRead, SiteChoiceReadSchema,
     SourceReadSchema,
     YtdlpOptionsReadSchema,
 } from "../types/schemas/source";
@@ -635,8 +635,10 @@ export async function saveSourceYtdlpOptions(sourceId: string, text: string): Pr
 /** The tags a Source gives episodes of the show at ``url``, or of any of its shows without one. */
 /** A Source's episode tags for the collection at ``url``; with ``collectionType``, the main one is named as a collection
  *  of that type names its episodes. */
-export function useEpisodeTags(sourceKey?: string | null, url?: string | null, collectionType?: string | null) {
-    return useQuery<EpisodeTagRead[], Error, EpisodeTagRead[], readonly ['episodeTags', string, string | null, string | null]>({
+/** The episode tags of a Source, for a link at it. Add collection's first page starts it for the collection it shows,
+ * so the later pages have it ready. */
+export function episodeTagsQuery(sourceKey?: string | null, url?: string | null, collectionType?: string | null) {
+    return queryOptions<EpisodeTagRead[], Error, EpisodeTagRead[], readonly ['episodeTags', string, string | null, string | null]>({
         queryKey: ['episodeTags', sourceKey ?? '', url ?? null, collectionType ?? null] as const,
         enabled: !!sourceKey,
         staleTime: Infinity,
@@ -647,6 +649,10 @@ export function useEpisodeTags(sourceKey?: string | null, url?: string | null, c
             signal,
         ),
     })
+}
+
+export function useEpisodeTags(sourceKey?: string | null, url?: string | null, collectionType?: string | null) {
+    return useQuery(episodeTagsQuery(sourceKey, url, collectionType))
 }
 
 /** What a Source calls each publish status, by status. */
@@ -781,6 +787,15 @@ export async function putOffApiKeyNotes(action: 'later' | 'never'): Promise<void
     if (!response.ok) throw await responseError(response)
 }
 
+/** What needs attention on Home that VODLoft stores until it is fixed, such as a destination that keeps failing. */
+export function useAttention() {
+    return useQuery<AttentionRead[], Error, AttentionRead[], readonly ['attention']>({
+        queryKey: ['attention'] as const,
+        queryFn: ({signal}) => fetchParsed(`${apiUrl()}/attention`, AttentionReadSchema.array(), signal),
+        refetchInterval: 60_000,
+    })
+}
+
 export function useSourceProblems() {
     return useQuery<SourceProblemRead[], Error, SourceProblemRead[], readonly ['sourceProblems']>({
         queryKey: ['sourceProblems'] as const,
@@ -888,6 +903,30 @@ export function useMediaLinks(urls: string[]) {
         },
         staleTime: 30 * 60 * 1000,
         retry: false,
+    })
+}
+
+/** Which of ``urls`` Add media finds something to add at, each known as soon as its own check is done. The checks
+ * look the links up at their Sites, which takes a while, so they run after the page has shown. */
+export function useWorkingMediaLinks(urls: string[]): Set<string> {
+    return useQueries({
+        queries: urls.map((url) => ({
+            queryKey: ['mediaLinkCheck', url] as const,
+            queryFn: async ({signal}: {signal: AbortSignal}) => {
+                const response = await fetch(`${apiUrl()}/media-links/check`, {
+                    method: 'POST',
+                    credentials: 'include',
+                    headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({url}),
+                    signal,
+                })
+                if (!response.ok) throw await responseError(response)
+                return MediaLinkCheckReadSchema.parse(await response.json()).works
+            },
+            staleTime: 30 * 60 * 1000,
+            retry: false,
+        })),
+        combine: (results) => new Set(urls.filter((_url, index) => results[index].data === true)),
     })
 }
 
@@ -1330,36 +1369,6 @@ export function useRecentlyIndexedEpisodes(limit = 7) {
     })
 }
 
-// Fetch DailyWire show preview by slug for Add Show URL step
-export function useDailywireShow(slug?: string, membershipPlan?: string) {
-    return useQuery<any, Error, DailywireShowRead, readonly ['dwCollection', string | undefined, string | undefined]>({
-        queryKey: ['dwCollection', slug, membershipPlan] as const,
-        enabled: !!slug,
-        queryFn: async ({signal}) => {
-            const urlBase = apiUrl()
-            const params = membershipPlan ? `?membership_plan=${encodeURIComponent(membershipPlan)}` : ''
-            const url = `${urlBase}/dailywire/shows/${encodeURIComponent(slug!)}` + params
-            const r = await fetch(url, {signal, credentials: 'include'})
-            if (!r.ok) {
-                try {
-                    const body = await r.json()
-                    const detail = typeof body?.detail === 'string' ? body.detail : null
-                    const err: any = new Error(detail || `HTTP ${r.status}`)
-                    err.status = r.status
-                    err.detail = detail
-                    throw err
-                } catch (_) {
-                    const err: any = new Error(`HTTP ${r.status}`)
-                    err.status = r.status
-                    throw err
-                }
-            }
-            return r.json()
-        },
-        retry: false,
-    })
-}
-
 export function useDailywireUserInfo() {
     return useQuery<any, any & { status?: number }, DailywireUserInfoRead, readonly ['dwUserInfo']>({
         queryKey: ['dwUserInfo'] as const,
@@ -1480,8 +1489,10 @@ export function useWaitingForCountdown(collectionId?: number, enabled = true) {
 }
 
 /** Choices only some sites offer, for a saved Collection or for the link of one that is being added. */
-export function useSiteOptions({collectionId, sourceKey, url}: {collectionId?: number; sourceKey?: string; url?: string | null}) {
-    return useQuery({
+/** What a collection's Site offers. Add collection's first page starts it for the collection it shows, so the next
+ * page shows only the choices the Site has, without first showing them all. */
+export function siteOptionsQuery({collectionId, sourceKey, url}: {collectionId?: number; sourceKey?: string; url?: string | null}) {
+    return queryOptions({
         queryKey: ['siteOptions', collectionId, sourceKey, url] as const,
         enabled: collectionId !== undefined || (!!sourceKey && !!url),
         queryFn: ({signal}) => fetchParsed(
@@ -1493,6 +1504,10 @@ export function useSiteOptions({collectionId, sourceKey, url}: {collectionId?: n
         ),
         staleTime: Infinity,
     })
+}
+
+export function useSiteOptions(params: {collectionId?: number; sourceKey?: string; url?: string | null}) {
+    return useQuery(siteOptionsQuery(params))
 }
 
 export function useDownloadProfilesByCollectionSlug(collectionSlug?: string) {
