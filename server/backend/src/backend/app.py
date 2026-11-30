@@ -392,4 +392,10 @@ def create_app() -> FastAPI:
     # Last, so its catch-all for paths outside every API version comes after every real route.
     app.include_router(api_versions_router)
 
+    # Last, so every route above wins over the UI's pages.
+    ui_directory = get_settings().ui_directory
+    if ui_directory is not None:
+        from backend.web_ui import add_web_ui
+        add_web_ui(app, ui_directory)
+
     return app
