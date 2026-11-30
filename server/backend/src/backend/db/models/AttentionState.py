@@ -45,3 +45,7 @@ class AttentionState(Base):
     @property
     def severity(self) -> Severity:
         return DEFINITIONS[Happening(self.kind)].severity
+
+    @property
+    def may_put_off(self) -> bool:
+        return DEFINITIONS[Happening(self.kind)].may_put_off

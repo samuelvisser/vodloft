@@ -35,7 +35,7 @@ VODLOFT_0_8_0_REVISION = "bb0e7c5e17cc"
 VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
-HEAD_REVISION = "bcec37451c0d"
+HEAD_REVISION = "ffabbe4bfebc"
 
 
 @pytest.fixture
@@ -1929,3 +1929,45 @@ def test_events_get_their_severity_and_failing_destinations_their_default_rule(m
             "SELECT event, push, position = (SELECT max(position) FROM notification_rules) FROM notification_rules "
             "WHERE default_key = 'destination_failing'"
         )).one() == ("destination_failing", 1, 1)
+
+
+def test_stored_collection_health_and_put_off_suggestions_become_attention_states(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "bcec37451c0d")
+    with engine.begin() as connection:
+        for collection_id, issues in ((1, '{"moves": 3}'), (2, '{"new_lists": 1}'), (3, '{}')):
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+                "author_name, author_slug, source_key, episode_order, healthy, health_issues) VALUES (:id, 'uuid-' || :id, "
+                "'c' || :id, 'C' || :id, 'https://example.test/' || :id, 'free', 'series', 'seasonal', 'Host', 'host', "
+                "'ytdlp', 'oldest_first', :healthy, :issues)"
+            ), {"id": collection_id, "healthy": issues == "{}", "issues": issues})
+        connection.execute(text(
+            "INSERT INTO collection_lists (collection_id, ref, source_key, url, title, as_season, enabled, status) "
+            "VALUES (2, 'PLnew', 'ytdlp', 'https://example.test/PLnew', 'Fresh', 1, 0, 'new')"
+        ))
+        connection.execute(text(
+            "INSERT INTO health_dismissals (kind, subject, until) VALUES ('creators', 'youtube:UCann', NULL), "
+            "('creators', 'youtube:UCbob', '2026-12-05 10:00:00')"
+        ))
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT kind, subject_key, collection_id, title, url, data, put_off_until FROM attention_states "
+            "WHERE resolved_at IS NULL ORDER BY kind, subject_key"
+        )).all()
+        assert [row[:5] for row in rows] == [
+            ("creators_to_group", "youtube:UCann", None, "Group a creator's collections", None),
+            ("creators_to_group", "youtube:UCbob", None, "Group a creator's collections", None),
+            ("moves_waiting", "collection:1", 1, "3 to move in C1", "/collection/c1?move=1"),
+            ("new_lists_found", "collection:2", 2, "New lists for C2", "/edit-collection/2?seasons=1"),
+        ]
+        assert [json.loads(row[5]) for row in rows[2:]] == [{"count": 3}, {"count": 1, "lists": ["Fresh"]}]
+        assert [str(row[6])[:4] for row in rows[:2]] == ["9999", "2026"]
+        assert "health_dismissals" not in inspect(connection).get_table_names()
+        assert "health_issues" not in {column["name"] for column in inspect(connection).get_columns("collections")}

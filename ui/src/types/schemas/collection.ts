@@ -1,5 +1,4 @@
 import {z} from "zod";
-import {HealthIssueKindSchema} from './collection_health'
 import {EpisodeIdentifierReg, EpisodeOrderReg, CollectionTypeReg} from "../collection";
 import {ApiDateTimeSchema} from "./datetime";
 import {NamesSchema, SiteReadSchema, SourcedFields} from "./source";
@@ -151,10 +150,8 @@ export const CollectionReadSchema = z.looseObject({
     updatedAt: ApiDateTimeSchema,
     /** Who added it, with user accounts on. */
     addedBy: z.string().nullable().optional(),
-    /** Whether it needs nothing from the user, as it stored its health. */
-    healthy: z.boolean().default(true),
-    /** What it needs the user for, by kind of issue, with how many things each concerns. */
-    healthIssues: z.partialRecord(HealthIssueKindSchema, z.int()).default({}),
+    /** How many of its downloads wait for its Move action. */
+    movesWaiting: z.int().default(0),
 })
 export type CollectionRead = z.infer<typeof CollectionReadSchema>;
 

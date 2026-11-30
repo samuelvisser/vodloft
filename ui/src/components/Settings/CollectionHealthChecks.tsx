@@ -25,7 +25,7 @@ export default function CollectionHealthChecks() {
         setFailure(null)
         try {
             queryClient.setQueryData(['collectionHealth', 'checks'], await work())
-            await queryClient.invalidateQueries({queryKey: ['collectionHealth']})
+            await queryClient.invalidateQueries({queryKey: ['attention']})
         } catch (problem) {
             setFailure(problem instanceof Error ? problem.message : String(problem))
         } finally {

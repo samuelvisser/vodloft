@@ -56,6 +56,11 @@ class Happening(StrEnum):
     UPDATE_AVAILABLE = "update_available"
     QUICK_DOWNLOAD_FINISHED = "quick_download_finished"
     NEW_LISTS_FOUND = "new_lists_found"
+    MOVES_WAITING = "moves_waiting"
+    KEEP_QUESTION = "keep_question"
+    CREATORS_TO_GROUP = "creators_to_group"
+    NO_LOCAL_MEDIA_PROFILE = "no_local_media_profile"
+    MOVIE_METADATA_FAILED = "movie_metadata_failed"
     EVERYTHING = "everything"
     """Only for a daily summary: everything that happened that day."""
 
@@ -76,6 +81,8 @@ class HappeningDefinition:
     """Whether a person can choose it on their own page."""
     audience: tuple[Area, Level] = (Area.SETTINGS, Level.MANAGE)
     """Who may see an open state of it on Home: everyone with at least this level in this area."""
+    may_put_off: bool = False
+    """Whether the user may put an open state of it off for a while, or for good."""
 
     @property
     def problem(self) -> bool:
@@ -95,8 +102,8 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
         Happening.EPISODE_DELETED, "a download is deleted", Severity.NEWS, Tone.INFO, collections=True, actions=True,
     ),
     HappeningDefinition(
-        Happening.DOWNLOAD_FAILED, "a download fails after its retries", Severity.PROBLEM, Tone.FAILURE,
-        collections=True,
+        Happening.DOWNLOAD_FAILED, "a download fails after its retries", Severity.PROBLEM, Tone.FAILURE, Shape.STATE,
+        collections=True, audience=(Area.MANAGED_DOWNLOADS, Level.VIEW),
     ),
     HappeningDefinition(
         Happening.NEW_EPISODES, "new episodes are found but not downloaded", Severity.NEWS, Tone.INFO,
@@ -104,6 +111,15 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
     ),
     HappeningDefinition(
         Happening.SIGN_IN_NEEDED, "a sign-in expires or a site wants cookies", Severity.PROBLEM, Tone.FAILURE,
+        Shape.STATE, audience=(Area.SOURCES, Level.MANAGE),
+    ),
+    HappeningDefinition(
+        Happening.NO_LOCAL_MEDIA_PROFILE, "there is no Local Media Profile", Severity.PROBLEM, Tone.FAILURE,
+        Shape.STATE, audience=(Area.LOCAL_MEDIA_PROFILES, Level.MANAGE),
+    ),
+    HappeningDefinition(
+        Happening.MOVIE_METADATA_FAILED, "a movie's metadata lookup fails", Severity.PROBLEM, Tone.FAILURE,
+        Shape.STATE, audience=(Area.LIBRARY, Level.VIEW),
     ),
     HappeningDefinition(
         Happening.TASK_FAILING, "a task keeps failing", Severity.PROBLEM, Tone.FAILURE, Shape.STATE,
@@ -120,8 +136,20 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
         Happening.QUICK_DOWNLOAD_FINISHED, "my Quick download finishes", Severity.NEWS, Tone.SUCCESS, personal=True,
     ),
     HappeningDefinition(
-        Happening.NEW_LISTS_FOUND, "a collection finds a new playlist", Severity.NEEDS_YOU, Tone.INFO,
-        collections=True, personal=True,
+        Happening.NEW_LISTS_FOUND, "a collection finds a new playlist", Severity.NEEDS_YOU, Tone.INFO, Shape.STATE,
+        collections=True, personal=True, audience=(Area.LIBRARY, Level.MANAGE),
+    ),
+    HappeningDefinition(
+        Happening.MOVES_WAITING, "downloads wait to be moved to another season", Severity.NEEDS_YOU, Tone.INFO,
+        Shape.STATE, collections=True, personal=True, audience=(Area.LIBRARY, Level.MANAGE),
+    ),
+    HappeningDefinition(
+        Happening.KEEP_QUESTION, "a downloaded episode leaves its Source", Severity.NEEDS_YOU, Tone.INFO, Shape.STATE,
+        collections=True, personal=True, audience=(Area.MANAGED_DOWNLOADS, Level.VIEW),
+    ),
+    HappeningDefinition(
+        Happening.CREATORS_TO_GROUP, "collections can be grouped under their creator", Severity.TIP, Tone.INFO,
+        Shape.STATE, audience=(Area.LIBRARY, Level.MANAGE), may_put_off=True,
     ),
     HappeningDefinition(
         Happening.EVERYTHING, "anything happens", Severity.NEWS, Tone.INFO, collections=True, personal=True,

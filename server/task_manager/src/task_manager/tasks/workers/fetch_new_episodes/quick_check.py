@@ -20,7 +20,7 @@ from backend.services.check_frequency import joins_regular_checks
 from backend.db.models import Episode, Collection
 from config.network import is_no_internet_error
 from sources import Feature, Source, get_source
-from backend.services.notifications.emitters import link_seasons_found
+from backend.services.collection_health import note_new_lists
 from backend.services.link_seasons import (
     list_lists, lists_own_link, own_feeds, place_in_link_seasons, link_seasons_on, save_lists,
 )
@@ -122,7 +122,8 @@ def _check_collection_now(s: Session, *, collection: Collection, source: Source)
     def save(w: Session) -> int:
         collection = w.get(Collection, collection_id)
         if collection is not None and listing is not None:
-            link_seasons_found(w, collection, save_lists(w, collection, listing))
+            save_lists(w, collection, listing)
+            note_new_lists(w, collection)
         added = add_listed_episodes(w, collection_id=collection_id, found=found)
         if collection is not None and listing is not None:
             place_in_link_seasons(w, collection)

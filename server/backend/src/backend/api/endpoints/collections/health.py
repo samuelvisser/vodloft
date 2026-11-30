@@ -1,37 +1,22 @@
-"""The collection health check: what it found that needs the user, its checks, and the user's answers to its
-suggestions."""
+"""The collection health check: its checks, and grouping the collections it suggests grouping. What it finds is on
+Needs attention."""
 from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
 from backend.api.endpoints.creators.service import collection_link, look_up_collection_creator
-from backend.api.models.collection_health import (
-    HealthCheckAPIRead, HealthCheckAPIUpdate, HealthChecksAPIRead, LibraryHealthAPIRead, SuggestionAnswerAPIIn,
-)
+from backend.api.models.collection_health import HealthCheckAPIRead, HealthCheckAPIUpdate, HealthChecksAPIRead
 from backend.app import db_session
 from backend.db.core import run_write_transaction
 from backend.security.access import Access, Area, Level
 from backend.security.deps import requires, signed_in
 from backend.services import collection_health as health
 from backend.services import creators
+from backend.services.attention import bring_back_put_off, put_off_states
 from backend.services.errors import ServiceError
 from backend.types.collection_health_types import HealthIssueKind
 
 router = APIRouter(prefix="/health", tags=["Collection health"])
-
-
-@router.get("", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=LibraryHealthAPIRead)
-def library_health():
-    """Every collection that needs the user, with what for, as each stored its health, and the creators whose
-    collections the user could group."""
-    with db_session() as s:
-        try:
-            return LibraryHealthAPIRead.model_validate({
-                "collections": health.unhealthy_collections(s),
-                "creator_suggestions": health.creator_suggestions(s),
-            }, from_attributes=True)
-        finally:
-            s.rollback()
 
 
 def _checks(s) -> HealthChecksAPIRead:
@@ -41,7 +26,7 @@ def _checks(s) -> HealthChecksAPIRead:
             HealthCheckAPIRead(kind=kind, title=health.TITLES[kind.value], on=kind.value not in off)
             for kind in HealthIssueKind
         ],
-        dismissed=health.dismissed_count(s),
+        dismissed=len(put_off_states(s)),
     )
 
 
@@ -65,21 +50,8 @@ def health_check_update(kind: HealthIssueKind, body: HealthCheckAPIUpdate):
 @router.delete("/dismissals", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=HealthChecksAPIRead)
 def health_dismissals_reset():
     """Show every suggestion the user put off or dismissed again."""
-    run_write_transaction(health.reset_dismissals, concurrent=True)
+    run_write_transaction(bring_back_put_off, concurrent=True)
     return health_checks()
-
-
-@router.post(
-    "/creators/{site_key}/{ref}/answer", dependencies=[requires(Area.LIBRARY, Level.MANAGE)],
-    status_code=status.HTTP_204_NO_CONTENT,
-)
-def creator_suggestion_answer(site_key: str, ref: str, body: SuggestionAnswerAPIIn):
-    """Put a suggestion to group a creator's collections off for a week, or dismiss it for good."""
-    subject = health.creator_subject(site_key, ref)
-    run_write_transaction(
-        lambda s: health.put_off_suggestion(s, HealthIssueKind.CREATORS, subject, for_good=body.answer == "dismiss"),
-        concurrent=True,
-    )
 
 
 @router.post("/creators/{site_key}/{ref}/group", dependencies=[requires(Area.LIBRARY, Level.MANAGE)])
@@ -111,6 +83,8 @@ def creator_suggestion_group(site_key: str, ref: str, access: Access = signed_in
             collection = found.get(slug)
             if collection is not None and collection.creator_id is None:
                 creators.join_creator(w, collection, creator)
+        w.flush()
+        health.sync_creator_suggestions(w)
         return creator.slug
 
     return {"creatorSlug": run_write_transaction(group)}

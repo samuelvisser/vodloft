@@ -417,7 +417,7 @@ function invalidateCollectionHealthCron(
   invalidations: InvalidationCollector,
 ) {
   invalidations.push(
-    ['collectionHealth'],
+    ['attention'],
     ['collections'],
     ['collectionsView'],
   )

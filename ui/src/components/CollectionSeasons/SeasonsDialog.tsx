@@ -351,7 +351,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
             toast.success(moves ? `${season.Plural} saved, moving the downloads` : `${season.Plural} saved`)
             await Promise.all([
                 queryClient.invalidateQueries({queryKey: ['collection', collectionSlug, 'movedEpisodes']}),
-                queryClient.invalidateQueries({queryKey: ['collectionHealth']}),
+                queryClient.invalidateQueries({queryKey: ['attention']}),
                 queryClient.invalidateQueries({queryKey: ['collections']}),
             ])
             onDismiss()
