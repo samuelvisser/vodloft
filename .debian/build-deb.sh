@@ -7,7 +7,7 @@
 #
 # The UI is taken from the released Docker image, so the package shows exactly the UI the image does,
 # Pro icons included, or from a UI you built yourself. The package brings its own Python, because VODLoft
-# needs Python 3.13 and Debian 12 and Ubuntu 22.04/24.04 have older ones.
+# needs Python 3.15 and Debian 12 and Ubuntu 22.04/24.04 have older ones.
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

@@ -4,7 +4,7 @@
 set -euo pipefail
 
 UV_VERSION="${UV_VERSION:-0.11.32}"
-PYTHON_VERSION="${PYTHON_VERSION:-3.13}"
+PYTHON_VERSION="${PYTHON_VERSION:-3.15}"
 SRC=/src
 PKG=/build/pkg
 PREFIX=/opt/vodloft
