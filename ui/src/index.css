@@ -2515,7 +2515,8 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .filter-bar-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
 .filter-bar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .filter-bar-label { margin-right: 2px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.filter-bar-count { display: flex; align-items: center; gap: 10px; min-height: 22px; color: var(--muted); font-size: 13px; }
+/* As tall as bulk edit's Select all chip, so turning bulk edit on moves nothing under it. */
+.filter-bar-count { display: flex; align-items: center; gap: 10px; min-height: 26px; color: var(--muted); font-size: 13px; }
 .filter-bar-count strong { color: var(--text); font-weight: 600; }
 .filter-bar-toggle { display: none; }
 .filter-bar-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #0d6efd; color: #fff; font-size: 11px; font-weight: 700; }
