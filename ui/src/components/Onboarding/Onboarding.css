@@ -602,6 +602,7 @@
 .onboarding-media-choice {
     display: grid;
     justify-items: start;
+    align-content: start;
     gap: 0.35rem;
     padding: 1rem;
     border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35));
@@ -619,4 +620,9 @@
 
 .onboarding-media-choice small {
     opacity: 0.75;
+}
+
+/* Every choice's icon takes the same height, so their titles line up. */
+.onboarding-media-choice svg {
+    height: 1.1rem;
 }

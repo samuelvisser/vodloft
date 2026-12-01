@@ -97,6 +97,9 @@ class AppSettings(SettingsBase):
     # The built UI the backend serves itself, as the Debian package does (VL_UI_DIRECTORY). Unset, it serves only
     # the API, and something in front of it, such as nginx in the Docker image, serves the UI.
     ui_directory: Path | None = Field(default=None, exclude=True)
+    # Offers the import from WireLoft (VL_ENABLE_WIRELOFT_IMPORT). Few installations still come from WireLoft, so it is
+    # hidden unless the deployment turns it on.
+    enable_wireloft_import: bool = Field(default=False, exclude=True)
 
     @property
     def resolved_database_url(self) -> str:
