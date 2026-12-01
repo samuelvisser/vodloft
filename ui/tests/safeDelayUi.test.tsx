@@ -301,7 +301,7 @@ test('scheduled publication-delay wait replaces the normal download button with 
 })
 
 test('The Daily Wire cooldown wait does not expose the manual override', () => {
-    const markup = renderDownloadRow('daily_wire_request_cooldown')
+    const markup = renderDownloadRow('request_cooldown')
     assert.match(markup, /Cooldown\.\.\./)
     assert.doesNotMatch(markup, /aria-label="Download Audio now"/)
 })

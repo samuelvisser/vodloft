@@ -35,7 +35,7 @@ VODLOFT_0_8_0_REVISION = "bb0e7c5e17cc"
 VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
-HEAD_REVISION = "c1e6f150006e"
+HEAD_REVISION = "5b8e2f0c7a91"
 
 
 @pytest.fixture
@@ -2083,3 +2083,48 @@ def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_datab
             (4, "dailywire", None),
         ]
     command.upgrade(config, "c1e6f150006e")
+
+
+def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "c1e6f150006e")
+    old_meta = {
+        "_operation_wait_state": {
+            "reason": "daily_wire_request_queue", "message": "Waiting for a turn to request The Daily Wire",
+        },
+        "_progress_meta": {"stages": [
+            {"id": "prepare", "wait": {"reason": "daily_wire_request_cooldown"}},
+            {"id": "media", "wait": {"reason": "upstream_retry", "message": "Waiting for The Daily Wire retry interval"}},
+        ]},
+        "title": "daily_wire_request_queue explained",
+    }
+    with engine.begin() as connection:
+        connection.execute(text("PRAGMA foreign_keys = OFF"))
+        connection.execute(text(
+            "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
+            "VALUES (9, 'download_media', 'Download', '[]', 0)"
+        ))
+        connection.execute(text(
+            "INSERT INTO task_runs (id, definition_id, resource_type, resource_id, status, attempt_count, "
+            "max_retries, meta) VALUES (1, 9, 'SYSTEM', NULL, 'RUNNING', 0, 0, :meta)"
+        ), {"meta": json.dumps(old_meta)})
+
+    command.upgrade(config, "5b8e2f0c7a91")
+
+    with engine.connect() as connection:
+        meta = json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one())
+    assert meta == {
+        "_operation_wait_state": {"reason": "request_queue", "message": "Waiting for a turn to make a request"},
+        "_progress_meta": {"stages": [
+            {"id": "prepare", "wait": {"reason": "request_cooldown"}},
+            {"id": "media", "wait": {"reason": "upstream_retry", "message": "Waiting for the server's retry interval"}},
+        ]},
+        "title": "daily_wire_request_queue explained",
+    }
+
+    command.downgrade(config, "c1e6f150006e")
+    with engine.connect() as connection:
+        assert json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one()) == old_meta

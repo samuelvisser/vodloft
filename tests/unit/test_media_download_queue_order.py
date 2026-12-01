@@ -466,7 +466,7 @@ def test_download_page_filters_live_progress_status_in_sql():
                         {
                             "id": "media",
                             "wait": {
-                                "reason": "daily_wire_request_cooldown",
+                                "reason": "request_cooldown",
                             },
                         },
                     ],

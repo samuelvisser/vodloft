@@ -51,7 +51,7 @@ def test_waiting_operation_keeps_linked_run_out_of_standalone_watchdog(task_data
         message="Working",
         meta={
             TASK_RUN_WAIT_STATE_META_KEY: {
-                "reason": "daily_wire_request_cooldown",
+                "reason": "request_cooldown",
                 "message": "Waiting for Daily Wire request cooldown. Will resume soon.",
             }
         },
@@ -130,8 +130,8 @@ def test_waiting_standalone_task_is_not_marked_stalled(task_database):
         message="Working",
         meta={
             TASK_RUN_WAIT_STATE_META_KEY: {
-                "reason": "daily_wire_request_queue",
-                "message": "Waiting for a turn to request The Daily Wire",
+                "reason": "request_queue",
+                "message": "Waiting for a turn to make a request",
             },
             # Even stale structured activity must not turn an intentional wait
             # into a watchdog failure.
@@ -179,7 +179,7 @@ def test_waiting_standalone_task_is_not_marked_stalled(task_database):
         assert persisted is not None
         assert persisted.status == TaskStatus.RUNNING
         assert persisted.wait_state is not None
-        assert persisted.wait_state["reason"] == "daily_wire_request_queue"
+        assert persisted.wait_state["reason"] == "request_queue"
     finally:
         session.close()
 
