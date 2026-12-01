@@ -174,7 +174,7 @@ export default function StorageCard({storage}: {storage?: LocalMediaProfilesStor
                     }
                 }}
             >
-                {disks.length === 1 ? '1 disk' : `${disks.length} disks`}
+                {disks.length === 1 ? 'Disk info' : `${disks.length} disks`}
             </button>}
         </div>
         {fullest && fullestLevel && <DiskBar disk={fullest} level={fullestLevel}/>}
