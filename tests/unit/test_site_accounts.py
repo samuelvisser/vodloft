@@ -270,7 +270,7 @@ def test_signing_in_and_out_under_authentication(client, monkeypatch):
     monkeypatch.setattr(requests.Session, "post", lambda self, url, **kwargs: _Answer(data={"key": "api-token"}))
     listed = {site["key"]: site for site in client.get("/api/v1/sources/authentication").json()}
     assert listed["nebula"]["accountSignIn"]["kind"] == "password"
-    assert listed["nebula"]["accountStatus"] == {"signedIn": False, "account": None, "problem": None}
+    assert listed["nebula"]["accountStatus"] == {"signedIn": False, "account": None, "plan": None, "problem": None}
 
     signed_in = client.put("/api/v1/sources/authentication/nebula/account", json={"values": {"email": "me@example.com", "password": "x"}})
     assert signed_in.status_code == 200
@@ -302,7 +302,7 @@ def test_signing_in_with_a_code_under_authentication(client, monkeypatch):
 
     finished = client.post(f"/api/v1/sources/authentication/twitch/account/code/{started['id']}")
     assert finished.status_code == 200
-    assert finished.json()["accountStatus"] == {"signedIn": True, "account": "somebody", "problem": None}
+    assert finished.json()["accountStatus"] == {"signedIn": True, "account": "somebody", "plan": None, "problem": None}
     # A code is used once.
     assert client.post(f"/api/v1/sources/authentication/twitch/account/code/{started['id']}").status_code == 410
 
@@ -321,3 +321,58 @@ def test_cancelling_a_sign_in_with_a_code_stops_asking_twitch(client, monkeypatc
     assert client.delete(f"/api/v1/sources/authentication/twitch/account/code/{started['id']}").status_code == 204
     assert client.post(f"/api/v1/sources/authentication/twitch/account/code/{started['id']}").status_code == 410
     assert asked == ["https://id.twitch.tv/oauth2/device"]
+
+
+# ---- The Daily Wire's sign-in, through the same contract ----
+
+class _DailyWireSignIn:
+    """The Daily Wire's device sign-in, with what it kept."""
+
+    kept = False
+
+    def status(self):
+        from sources.dailywire.auth.config import DeviceAuthStatus
+
+        return DeviceAuthStatus(authenticated=type(self).kept, contains_refresh_token=type(self).kept)
+
+    def start_device_flow(self):
+        return {
+            "device_code": "device", "user_code": "WXYZ-1234", "verification_uri": "https://auth.dailywire.com/activate",
+            "verification_uri_complete": None, "expires_in": 900, "interval": 5,
+        }
+
+    def poll_until_authorized(self, device_code, interval, expires_in, stop=None):
+        if stop is not None and stop(0):
+            raise PermissionError("Signing in was cancelled.")
+        if device_code == "expired":
+            raise RuntimeError("The device_code expired.")
+        type(self).kept = True
+
+    def revoke(self):
+        type(self).kept = False
+
+
+def test_the_daily_wire_signs_in_with_a_code_like_any_site(monkeypatch):
+    from sources import DeviceCode, SignInCodeEnded, SignInKind, get_source
+    from sources.dailywire import source as dailywire_source
+    from sources.dailywire.api.types.user_info import DwMembershipLevel
+
+    monkeypatch.setattr(dailywire_source, "DeviceAuthClient", _DailyWireSignIn)
+    monkeypatch.setattr(dailywire_source, "account_level", lambda: DwMembershipLevel.INSIDER_PLUS)
+    source = get_source("dailywire")
+    site = source.sites[0]
+    assert site.account_sign_in.kind is SignInKind.DEVICE_CODE
+    assert source.account_status(site).signed_in is False
+
+    code = source.start_code_sign_in(site)
+    assert (code.user_code, code.verification_url) == ("WXYZ-1234", "https://auth.dailywire.com/activate")
+    with pytest.raises(SignInCodeEnded):
+        source.finish_code_sign_in(site, code, lambda seconds: True)
+    with pytest.raises(SignInCodeEnded):
+        source.finish_code_sign_in(site, DeviceCode("expired", "X", "https://x", 1, 1), lambda seconds: False)
+
+    status = source.finish_code_sign_in(site, code, lambda seconds: False)
+    # The membership level VODLoft learnt for the account shows as its plan.
+    assert (status.signed_in, status.plan) == (True, "Insider Plus")
+    source.sign_out(site)
+    assert source.account_status(site).signed_in is False

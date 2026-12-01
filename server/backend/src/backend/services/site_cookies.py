@@ -1,5 +1,5 @@
-"""Authentication per Site: a Site's own sign-in, such as The Daily Wire's, a cookies file per Site, a sign-in with
-the user's account that a Source does on a Site, such as yt-dlp's on Nebula or Twitch, the API key a Source uses on a
+"""Authentication per Site: a cookies file per Site, a sign-in with the user's account that a Source does on a Site,
+such as The Daily Wire's or yt-dlp's on Nebula or Twitch, the API key a Source uses on a
 Site, such as YouTube's, and a Site's own API the user registered VODLoft with, such as Twitch's.
 
 Every Source that signs in with cookies uses the cookies file of the Site it fetches, so YouTube and Twitch
@@ -46,8 +46,6 @@ class SiteAuthentication:
     key: str
     name: str
     domains: tuple[str, ...]
-    sign_in_source_key: Optional[str]
-    """The Source made for the Site that has a sign-in of its own, such as The Daily Wire's."""
     cookie_source_keys: tuple[str, ...]
     """The Sources that sign in on the Site with its cookies file."""
     cookie_source_names: tuple[str, ...]
@@ -133,10 +131,6 @@ def _status(site_key: str, sources: list[Source]) -> Optional[CookiesStatus]:
 def _authentication(site: Site, domains: tuple[str, ...], kept: set[str]) -> SiteAuthentication:
     sources = _cookie_sources(site, domains)
     count = _cookie_count(site.key)
-    owner = next(
-        (source for source in all_sources() if source.has(Feature.LOGIN) and any(own.key == site.key for own in source.sites)),
-        None,
-    )
     api_key = next(
         (source for source in (sources_for(f"https://{domains[0]}/") if domains and site.takes_api_key else [])
          if source.has(Feature.API_KEY)),
@@ -145,7 +139,7 @@ def _authentication(site: Site, domains: tuple[str, ...], kept: set[str]) -> Sit
     api_source = _site_api_source(site, domains)
     account_source = _account_source(site, domains)
     return SiteAuthentication(
-        key=site.key, name=site.name, domains=domains, sign_in_source_key=owner.id if owner is not None else None,
+        key=site.key, name=site.name, domains=domains,
         cookie_source_keys=tuple(source.id for source in sources),
         cookie_source_names=tuple(source.name for source in sources), cookies_help=site.cookies_help,
         cookie_count=count, cookies_status=_status(site.key, sources) if count else None,

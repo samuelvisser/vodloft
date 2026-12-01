@@ -293,8 +293,9 @@ videos. It is set up per site, so YouTube, Twitch and NPO Start each have their 
 VODLoft knows: the sites you picked in the first-run setup, and every site you added since. Each site shows whether it is
 signed in and whether it has an API key; open it to change that.
 
-- **The Daily Wire** has a sign-in of its own: follow the steps shown and authorize VODLoft on The Daily Wire's site.
-  It takes no cookies file. See [[Daily-Wire-Integration]].
+- **The Daily Wire** signs in with your account only: choose **Sign in to The Daily Wire**, open its activation page
+  and enter the code VODLoft shows. Once signed in, it shows your membership level. It takes no cookies file. See
+  [[Daily-Wire-Integration]].
 - **Every other site** signs in with a **cookies file**: a `cookies.txt` file (Netscape format) exported from a browser
   where you are signed in on that site, with a browser extension made for that. Every Source that fetches the site uses
   the site's own file, for every lookup and download there: yt-dlp on YouTube, and both NPO Start and yt-dlp on npo.nl.
@@ -302,7 +303,8 @@ signed in and whether it has an API key; open it to change that.
   Choose **Choose file** to pick a `cookies.txt` file you saved, or **Paste cookies** to paste its text, such as a
   cookie-export extension shows.
 - **Some sites also let you sign in with your account**, without a cookies file. The cookies file stays available on
-  them too, and when you use both, the sign-in counts where they overlap.
+  them too, and when you use both, the sign-in counts where they overlap. Every site you can sign in to with your
+  account has the same sign-in card, as The Daily Wire does, with **Refresh status** to show what VODLoft knows now.
   - **Nebula, CuriosityStream, Dropout and Niconico**: fill in your email address and password. Nebula and
     CuriosityStream give VODLoft a sign-in that lasts until you sign out, so VODLoft does not keep your password. Dropout
     and Niconico end their sign-in after a while, so VODLoft keeps your email address and password to sign in again by
