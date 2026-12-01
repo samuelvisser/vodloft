@@ -16,7 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.services.errors import ServiceError
-from backend.db.models import Settings, User, UserAccess, UserSourceAccess
+from backend.db.models import Settings, User, UserAccess, UserSiteAccess
 from backend.security.access import (
     ADMINISTRATOR_TEMPLATE,
     AREA_LEVELS,
@@ -24,12 +24,10 @@ from backend.security.access import (
     Access,
     Area,
     Level,
-    SourceLimit,
     is_administrator_levels,
 )
+from backend.types.site_rules import SiteRules
 from config.security.passwords import hash_password_scrypt, verify_scrypt
-from sources import all_sources
-from sources.contract import link_host
 
 
 USERNAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$")
@@ -56,8 +54,8 @@ class AccessList:
 
     levels: Mapping[Area, Level]
     template_key: Optional[str] = None
-    # ``None``: every Source. Otherwise Source id -> domains (``None``: all its domains).
-    sources: Optional[Mapping[str, Optional[tuple[str, ...]]]] = None
+    # ``None``: every Site.
+    sites: Optional[SiteRules] = None
     members_only: bool = False
     delete_files: bool = False
 
@@ -92,16 +90,11 @@ def levels_of(user: User) -> dict[Area, Level]:
     return {area: Level(stored.get(area.value, Level.NONE.value)) for area in Area}
 
 
-def source_limits_of(user: User) -> Optional[dict[str, SourceLimit]]:
-    if user.all_sources:
+def site_rules_of(user: User) -> Optional[SiteRules]:
+    """The Sites a user may use; ``None`` for every Site."""
+    if user.all_sites:
         return None
-    return {
-        row.source_key: SourceLimit(
-            source_key=row.source_key,
-            domains=None if row.domains is None else tuple(row.domains),
-        )
-        for row in user.source_access
-    }
+    return SiteRules.of({row.site_key: row.allowed for row in user.site_access}, user.other_sites)
 
 
 def access_of(user: User) -> Access:
@@ -109,7 +102,7 @@ def access_of(user: User) -> Access:
         user_id=user.id,
         username=user.username,
         levels=levels_of(user),
-        source_limits=source_limits_of(user),
+        site_rules=site_rules_of(user),
         members_only=user.members_only,
         delete_files=user.delete_files,
         must_change_password=user.must_change_password,
@@ -209,8 +202,8 @@ def _apply_access(user: User, access: AccessList) -> None:
     administrator = is_administrator_levels(levels)
     if access.template_key is not None and access.template_key not in TEMPLATES:
         raise UserError("Unknown template.", field="templateKey")
-    if administrator and access.sources is not None:
-        raise UserError("Administrators may always use every Source.", field="sources")
+    if administrator and access.sites is not None:
+        raise UserError("Administrators may always use every site.", field="sites")
     if administrator:
         # An administrator can give themselves everything, so they are given it.
         levels = dict(TEMPLATES[ADMINISTRATOR_TEMPLATE].levels)
@@ -224,38 +217,24 @@ def _apply_access(user: User, access: AccessList) -> None:
             row.level = level.value
     user.template_key = access.template_key
 
-    if access.sources is None:
-        user.all_sources = True
-        user.source_access.clear()
+    if access.sites is None:
+        user.all_sites = True
+        user.other_sites = False
+        user.site_access.clear()
     else:
-        user.all_sources = False
-        wanted = {key: domains for key, domains in access.sources.items()}
-        known_sources = {source.id for source in all_sources()}
-        user.source_access[:] = [row for row in user.source_access if row.source_key in wanted]
-        by_source = {row.source_key: row for row in user.source_access}
-        for key, domains in wanted.items():
-            if key not in known_sources:
-                raise UserError(f"No Source is called '{key}'.", field="sources")
-            stored = None if domains is None else sorted({clean_domain(d) for d in domains if clean_domain(d)})
-            if stored == []:
-                raise UserError("List at least one domain, or allow all of the Source's domains.", field="sources")
-            row = by_source.get(key)
+        user.all_sites = False
+        user.other_sites = access.sites.other_sites
+        wanted = {key.strip(): allowed for key, allowed in access.sites.sites.items() if key.strip()}
+        user.site_access[:] = [row for row in user.site_access if row.site_key in wanted]
+        by_site = {row.site_key: row for row in user.site_access}
+        for key, allowed in wanted.items():
+            row = by_site.get(key)
             if row is None:
-                user.source_access.append(UserSourceAccess(source_key=key, domains=stored))
+                user.site_access.append(UserSiteAccess(site_key=key, allowed=allowed))
             else:
-                row.domains = stored
+                row.allowed = allowed
     user.members_only = administrator or access.members_only
     user.delete_files = administrator or access.delete_files
-
-
-def clean_domain(value: str) -> str:
-    """The bare domain from what someone typed, such as ``https://www.YouTube.com/watch`` -> ``youtube.com``."""
-    value = value.strip().lower()
-    if not value:
-        return ""
-    host = link_host(value if "://" in value else f"https://{value}")
-    host = host.lstrip(".")
-    return host[4:] if host.startswith("www.") else host
 
 
 def create_user(
@@ -275,7 +254,7 @@ def create_user(
         session_version=1,
         created_by=created_by,
         access=[],
-        source_access=[],
+        site_access=[],
     )
     _apply_access(user, access)
     session.add(user)

@@ -64,7 +64,7 @@ VODLoft keeps the application itself inside the container and stores persistent 
 
 ### `/config` — required
 
-Persist the entire `/config` directory. It contains VODLoft's database, configuration, secret-key material, Daily Wire authentication state, yt-dlp's updates, and each site's cookies file.
+Persist the entire `/config` directory. It contains VODLoft's database, configuration, secret-key material, yt-dlp's updates, and each site's sign-in, cookies file and API key.
 
 If `/config` is lost, VODLoft should be treated as a new installation.
 

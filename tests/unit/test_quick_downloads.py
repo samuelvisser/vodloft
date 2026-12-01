@@ -686,9 +686,14 @@ def test_rules_refuse_what_settings_do_not_allow(api, monkeypatch):
     _rules(monkeypatch, max_file_gigabytes=0, max_duration_minutes=1)
     assert "longer than the 1 minutes" in _start(api, tube).json()["detail"]
 
-    _rules(monkeypatch, max_duration_minutes=0, allowed_sources="clips, wire")
-    assert "from Tube is turned off" in _start(api, tube).json()["detail"]
+    _rules(monkeypatch, max_duration_minutes=0, allowed_sites="generic:clips.example", other_sites=False)
+    assert "from tube.example is turned off" in _start(api, tube).json()["detail"]
     assert _start(api, "https://clips.example/v/abc").status_code == 202
+
+    # A Site without a switch of its own follows the other Sites.
+    _rules(monkeypatch, allowed_sites="", blocked_sites="generic:clips.example", other_sites=True)
+    assert "from clips.example is turned off" in _start(api, "https://clips.example/v/abc").json()["detail"]
+    assert _start(api, tube).status_code == 202
 
 
 def test_locked_defaults_and_a_quality_limit_shape_the_download(api, quick_sources, temporary_root, monkeypatch):

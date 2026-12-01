@@ -176,7 +176,9 @@ export const QuickDownloadSettingsSchema = z.object({
     fixedCodec: z.enum(['auto', 'h264', 'h265', 'vp9', 'av1']),
     maxFileGigabytes: z.number(),
     maxDurationMinutes: z.number(),
-    allowedSources: z.string(),
+    allowedSites: z.string(),
+    blockedSites: z.string(),
+    otherSites: z.boolean(),
     lockToDefaults: z.boolean(),
 })
 export type QuickDownloadSettings = z.infer<typeof QuickDownloadSettingsSchema>
@@ -515,7 +517,9 @@ export const SETTINGS_FIELD_PATHS = [
     'quickDownload.fixedCodec',
     'quickDownload.maxFileGigabytes',
     'quickDownload.maxDurationMinutes',
-    'quickDownload.allowedSources',
+    'quickDownload.allowedSites',
+    'quickDownload.blockedSites',
+    'quickDownload.otherSites',
     'quickDownload.lockToDefaults',
 ] as const
 

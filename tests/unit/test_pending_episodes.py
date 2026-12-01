@@ -357,32 +357,36 @@ def test_a_stream_that_comes_back_is_followed_again(pending, session):
 
 @pytest.fixture
 def monitored(monkeypatch):
-    """The Daily Wire's own monitor, answering from a table instead of The Daily Wire."""
+    """The Daily Wire's pending checks, answering from a table by slug instead of from The Daily Wire."""
     from types import SimpleNamespace
 
-    from backend.db.models import Episode
+    from sources.dailywire.source import DailyWireSource
     from task_manager.tasks.workers.monitor_pending_episode import pending_checks
 
     monkeypatch.setattr(pending_checks, "_last_checked", {})
-    answers: dict[int, EpisodePublishStatus | Exception] = {}
-    checked: list[int] = []
+    answers: dict[str, EpisodePublishStatus | Exception | None] = {}
+    checked: list[str] = []
+    refs: list = []
 
-    def monitor(s, *, episode_id):
-        checked.append(episode_id)
-        answer = answers.get(episode_id, EpisodePublishStatus.LIVE)
-        if isinstance(answer, Exception):
-            raise answer
-        if answer is None:
-            # Gone from The Daily Wire: one without files that never went live is deleted.
-            s.delete(s.get(Episode, episode_id))
-            s.commit()
-            return None
-        s.get(Episode, episode_id).publish_status = answer.value
-        s.commit()
-        return answer
+    def check_pending(self, items):
+        details, removed = {}, set()
+        for item in items:
+            checked.append(item.slug)
+            refs.append(item)
+            answer = answers.get(item.slug, EpisodePublishStatus.LIVE)
+            if isinstance(answer, Exception):
+                raise answer
+            if answer is None:
+                removed.add(item.slug)
+            else:
+                details[item.slug] = VideoDetails(
+                    slug=item.slug, url=item.url, title=item.slug, publish_status=answer, number_text="12",
+                    episode_number=12, published_at=NOW,
+                )
+        return ItemRefresh(details=details, removed=frozenset(removed))
 
-    monkeypatch.setattr(pending_checks, "run_monitor_pending_episode", monitor)
-    return SimpleNamespace(answers=answers, checked=checked)
+    monkeypatch.setattr(DailyWireSource, "check_pending", check_pending)
+    return SimpleNamespace(answers=answers, checked=checked, refs=refs)
 
 
 def _dailywire_episode(session, slug: str, status: str = "live", site=None) -> int:
@@ -393,8 +397,8 @@ def _dailywire_episode(session, slug: str, status: str = "live", site=None) -> i
     season = Season(collection=collection, index=1, slug="season-1", name="One")
     episode = Episode(
         uuid=f"uuid-{slug}", type="episode", source_key="dailywire", collection=collection, season=season, index=1,
-        episode_identifier=f"ep.{slug}", slug=slug, title=slug, publish_status=status, metadata_is_final=False,
-        sharing_url=f"https://example.test/{slug}",
+        episode_identifier=f"ep.{slug}", slug=slug, source_slug=slug, title=slug, publish_status=status,
+        metadata_is_final=False, sharing_url=f"https://www.dailywire.com/episode/{slug}",
     )
     session.add(episode)
     session.commit()
@@ -407,37 +411,89 @@ def _sweep(session, now):
     return run_pending_checks(session, now=now)
 
 
-def test_a_live_daily_wire_episode_follows_the_same_rhythm_one_by_one(monitored, session):
-    live = _dailywire_episode(session, "live")
+def test_a_live_daily_wire_episode_follows_the_same_rhythm(monitored, session):
+    _dailywire_episode(session, "live")
     _dailywire_episode(session, "done", status="published_final")
 
     # Every pending episode is looked up once, also right after a restart.
     assert _sweep(session, NOW).checked == 1
-    assert monitored.checked == [live]
+    assert monitored.checked == ["live"]
+    # The Daily Wire hears what it needs to know about the episode: its collection's membership level and season.
+    assert (monitored.refs[0].membership, monitored.refs[0].season_name) == ("FREE", "One")
     # A live one again after five minutes.
     assert _sweep(session, NOW + timedelta(minutes=4)).checked == 0
     assert _sweep(session, NOW + timedelta(minutes=5)).checked == 1
 
-    monitored.answers[live] = EpisodePublishStatus.PUBLISHED_FINAL
+    monitored.answers["live"] = EpisodePublishStatus.PUBLISHED_FINAL
     result = _sweep(session, NOW + timedelta(minutes=10))
     assert (result.checked, result.changed, result.published) == (1, 1, 1)
     # A published episode is no longer followed.
     assert _sweep(session, NOW + timedelta(minutes=30)).checked == 0
 
 
-def test_a_failed_daily_wire_lookup_is_tried_again_on_the_next_round(monitored, session):
-    flaky = _dailywire_episode(session, "flaky")
-    gone = _dailywire_episode(session, "gone", status="scheduled")
-    monitored.answers[flaky] = RuntimeError("HTTP error 503")
-    monitored.answers[gone] = None
+def test_a_failed_daily_wire_lookup_is_tried_again_on_the_next_round(monitored, session, monkeypatch):
+    from sources.dailywire.source import DailyWireSource
 
+    _dailywire_episode(session, "flaky")
+    _dailywire_episode(session, "gone", status="scheduled")
+    monitored.answers["gone"] = None
+    original = DailyWireSource.check_pending
+
+    def flaky(self, items):
+        # The Daily Wire leaves out what it could not look up this time.
+        answer = original(self, items)
+        return ItemRefresh(details={}, removed=answer.removed)
+
+    monkeypatch.setattr(DailyWireSource, "check_pending", flaky)
     result = _sweep(session, NOW)
     assert (result.checked, result.failed, result.gone) == (2, 1, 1)
 
-    del monitored.answers[flaky]
+    monkeypatch.setattr(DailyWireSource, "check_pending", original)
     # The episode The Daily Wire no longer has is gone.
     assert _sweep(session, NOW + timedelta(minutes=5)).checked == 1
-    assert monitored.checked == [flaky, gone, flaky]
+    assert monitored.checked == ["flaky", "gone", "flaky"]
+
+
+def test_a_daily_wire_episode_gets_its_number_once_it_is_out(monitored, session):
+    from backend.db.models import Episode
+
+    episode_id = _dailywire_episode(session, "live")
+    session.get(Episode, episode_id).source_number = None
+    session.get(Episode, episode_id).collection.sharing_url = "https://www.dailywire.com/show/show-live"
+    session.commit()
+    monitored.answers["live"] = EpisodePublishStatus.PUBLISHED_FINAL
+
+    _sweep(session, NOW)
+
+    session.expire_all()
+    assert session.get(Episode, episode_id).source_number == "12"
+
+
+def test_a_daily_wire_episode_renamed_once_it_is_out_is_found_again_through_its_show(monitored, session, monkeypatch):
+    from backend.db.models import Episode
+    from task_manager.tasks.workers.monitor_pending_episode import pending_checks
+
+    episode_id = _dailywire_episode(session, "live-stream")
+    session.get(Episode, episode_id).collection.sharing_url = "https://www.dailywire.com/show/show-live-stream"
+    session.commit()
+    monitored.answers["live-stream"] = None
+    monitored.answers["ep-12"] = EpisodePublishStatus.PUBLISHED_FINAL
+    listed: list[int] = []
+
+    def index(s, *, collection_id, source):
+        # The show's listing finds the episode out under its new slug, and it takes that slug.
+        listed.append(collection_id)
+        s.get(Episode, episode_id).source_slug = "ep-12"
+        s.commit()
+        return 0
+
+    monkeypatch.setattr(pending_checks, "index_listed_collection", index)
+    result = _sweep(session, NOW)
+
+    assert listed and monitored.checked == ["live-stream", "ep-12"]
+    assert (result.gone, result.published) == (0, 1)
+    session.expire_all()
+    assert session.get(Episode, episode_id).publish_status == EpisodePublishStatus.PUBLISHED_FINAL.value
 
 
 def test_a_daily_wire_episode_follows_the_rhythm_of_its_site(monitored, session, site_settings):

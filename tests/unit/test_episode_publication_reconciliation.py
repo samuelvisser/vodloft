@@ -243,7 +243,8 @@ def _make_collection_and_episode(session, *, identifier: str):
 def test_metadata_refresh_repairs_wrong_main_episode_identifier(monkeypatch):
     import backend.db.models  # noqa: F401
     from backend.db import Base
-    from task_manager.tasks.workers.refresh_episode_metadata import service
+    from sources.dailywire import source
+    from task_manager.tasks.workers.refresh_metadata import service
     engine = create_engine("sqlite+pysqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     use_database(engine)
@@ -258,9 +259,10 @@ def test_metadata_refresh_repairs_wrong_main_episode_identifier(monkeypatch):
 
     from sources.dailywire import status
 
-    monkeypatch.setattr(service, "MiddlewareClient", FakeClient)
+    monkeypatch.setattr(source, "MiddlewareClient", FakeClient)
     monkeypatch.setattr(status, "stream_length", lambda _url: 3600.0)
-    assert service.refresh_dailywire_episode(session, episode.id) is True
+    monkeypatch.setattr(service, "_failed", {})
+    assert service.refresh_episode_now(session, episode.id).as_data()["checked"] == 1
     session.expire_all()
     stored = session.get(type(episode), episode.id)
     assert stored.episode_identifier == "ep.2500"

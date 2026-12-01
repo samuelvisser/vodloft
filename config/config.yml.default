@@ -1,22 +1,14 @@
 # Default VODLoft configuration, seeded into /config/config.yml on first
-# container start (see .docker/app/scripts/entrypoint.sh). Safe to edit
-# in-place afterwards -- it is only ever copied once, when config.yml does
-# not yet exist.
+# container start. Safe to edit in-place afterwards.
 #
-# Only list the settings you actually want to override. Anything left out
-# of a block below keeps its application default (see
-# server/config/src/config/settings/settings.py) -- pydantic-settings merges
-# this file's nested blocks with the built-in defaults field-by-field.
+# VODLoft's UI saves setting changes here too, so it's a unified overview.
+# Settings are only saved here if they differ from the defaults, so that new
+# defaults can still auto-apply.
 #
-# The Settings screen writes changes directly into this same file. It only
-# inserts or updates fields that were actually changed in the UI; opening or
-# saving Settings does not populate config.yml with every application default.
-# VL_* environment variables and .env values take precedence over this file.
-
-# VODLoft keeps its database in SQLite at /config/vodloft.db unless databaseUrl
-# (or VL_DATABASE_URL) names another one, such as PostgreSQL:
-# databaseUrl: postgresql+psycopg://vodloft:password@postgres/vodloft
-# An empty PostgreSQL database is filled from /config/vodloft.db on its first start.
+# Available settings can be found in the wiki:
+# https://github.com/samuelvisser/vodloft/wiki/Settings
+# As mentioned in the wiki, any setting can also be overwritten with an environment
+# variable. VL_* environment variables and .env values take precedence over this file.
 
 crypto:
   # Fallback location for the auto-generated session-signing key, used when

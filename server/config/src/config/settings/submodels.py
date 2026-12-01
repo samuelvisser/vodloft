@@ -639,9 +639,17 @@ class QuickDownloadSettings(SubmodelBase):
     )
     max_file_gigabytes: float = Field(default=0, ge=0, description="Rule: the largest file allowed; 0 is no limit")
     max_duration_minutes: int = Field(default=0, ge=0, description="Rule: the longest video allowed; 0 is no limit")
-    allowed_sources: str = Field(
+    allowed_sites: str = Field(
         default="",
-        description="Rule: comma-separated ids of the Sources quick download may use; empty allows all",
+        description="Rule: comma-separated keys of the Sites quick download may use",
+    )
+    blocked_sites: str = Field(
+        default="",
+        description="Rule: comma-separated keys of the Sites quick download may not use",
+    )
+    other_sites: bool = Field(
+        default=True,
+        description="Rule: quick download may use the Sites in neither list, such as one added later",
     )
     lock_to_defaults: bool = Field(default=False, description="Rule: every quick download uses the defaults")
 

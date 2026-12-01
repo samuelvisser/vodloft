@@ -29,7 +29,7 @@ def test_dailywire_slow_cooldown_notifies_current_execution(monkeypatch):
     states = []
     with pacing.request_context(observer=states.append):
         pacer.wait()
-    assert any(event and event.reason == "daily_wire_request_cooldown" for event in states)
+    assert any(event and event.reason == "request_cooldown" for event in states)
     assert states[-1] is None
 
 
@@ -94,13 +94,13 @@ def test_task_operation_reports_worker_wait_state():
 
         run.meta = {
             TASK_RUN_WAIT_STATE_META_KEY: {
-                "reason": "daily_wire_request_cooldown",
+                "reason": "request_cooldown",
                 "message": "Waiting for Daily Wire request cooldown. Will resume soon.",
             }
         }
         session.flush()
         assert run.wait_state == {
-            "reason": "daily_wire_request_cooldown",
+            "reason": "request_cooldown",
             "message": "Waiting for Daily Wire request cooldown. Will resume soon.",
         }
         refresh_operation(session, operation.id)

@@ -378,32 +378,33 @@ def _dailywire_episode(session, slug: str, published: datetime):
 
 @pytest.fixture
 def daily_wire(monkeypatch, site_settings):
-    """The Daily Wire's own refresh, answering from a list instead of The Daily Wire."""
+    """The Daily Wire's metadata refresh, answering from a list instead of from The Daily Wire: a status, or an error
+    for a lookup that failed."""
+    from sources import EpisodePublishStatus, ItemRefresh, VideoDetails
+    from sources.dailywire.source import DailyWireSource
     from task_manager.tasks.workers.refresh_metadata import service
 
     site_settings(dailywire={"metadata_refresh": "1h,1d"})
 
     monkeypatch.setattr(service, "_failed", {})
-    answers: list[bool | None | Exception] = []
-    asked: list[int] = []
+    answers: list[EpisodePublishStatus | Exception] = []
+    asked: list[str] = []
 
-    def refresh(session, episode_id, *, now):
-        from backend.db.models import Episode
-
-        asked.append(episode_id)
-        answer = answers.pop(0) if answers else True
+    def refresh_metadata(self, items):
+        asked.extend(item.slug for item in items)
+        answer = answers.pop(0) if answers else EpisodePublishStatus.PUBLISHED_FINAL
         if isinstance(answer, Exception):
             raise answer
-        if answer:
-            session.get(Episode, episode_id).metadata_refreshed_at = now
-            session.commit()
-        return answer
+        return ItemRefresh(details={
+            item.slug: VideoDetails(slug=item.slug, url=item.url, title=f"{item.slug} ({len(asked)})", publish_status=answer)
+            for item in items
+        })
 
-    monkeypatch.setattr(service, "refresh_dailywire_episode", refresh)
+    monkeypatch.setattr(DailyWireSource, "refresh_metadata", refresh_metadata)
     return answers, asked
 
 
-def test_a_daily_wire_episode_is_refreshed_one_by_one_on_its_sites_schedule(daily_wire, session):
+def test_a_daily_wire_episode_is_refreshed_on_its_sites_schedule(daily_wire, session):
     from task_manager.tasks.workers.refresh_metadata.service import refresh_episode_now, run_metadata_refresh
 
     answers, asked = daily_wire
@@ -412,9 +413,9 @@ def test_a_daily_wire_episode_is_refreshed_one_by_one_on_its_sites_schedule(dail
 
     assert run_metadata_refresh(session, now=now).summary() == "No metadata refresh is due"
     # A lookup that fails is tried again within the sweep.
-    answers.extend([RuntimeError("HTTP error 503"), True])
+    answers.append(RuntimeError("HTTP error 503"))
     summary = run_metadata_refresh(session, now=now + timedelta(minutes=40)).summary()
-    assert "The Daily Wire: looked up 1, 1 changed" in summary and asked == [episode_id] * 2
+    assert "The Daily Wire: looked up 1, 1 changed" in summary and asked == ["show"] * 2
     assert run_metadata_refresh(session, now=now + timedelta(minutes=50)).summary() == "No metadata refresh is due"
 
     run_metadata_refresh(session, now=now + timedelta(days=1))
@@ -427,19 +428,19 @@ def test_a_daily_wire_episode_is_refreshed_one_by_one_on_its_sites_schedule(dail
     assert len(asked) == 4 and _episode(session, "show").metadata_is_final
 
 
-def test_a_daily_wire_episode_that_changed_hands_is_not_made_final(daily_wire, session):
+def test_a_daily_wire_episode_that_is_live_again_goes_back_to_the_pending_checks(daily_wire, session):
+    from sources import EpisodePublishStatus
     from task_manager.tasks.workers.refresh_metadata.service import run_metadata_refresh
 
     answers, _ = daily_wire
     now = datetime.now(timezone.utc)
     _dailywire_episode(session, "show", now - timedelta(days=2))
 
-    # Live again: the pending checks follow it from here.
-    answers.append(False)
+    answers.append(EpisodePublishStatus.LIVE)
     run_metadata_refresh(session, now=now)
     session.expire_all()
-    assert not _episode(session, "show").metadata_is_final
-
+    episode = _episode(session, "show")
+    assert (episode.publish_status, episode.metadata_is_final) == ("live", False)
 
 
 _MEMBERS_ERROR = "ERROR: [youtube] v2: Join this channel to get access to members-only content like this video"

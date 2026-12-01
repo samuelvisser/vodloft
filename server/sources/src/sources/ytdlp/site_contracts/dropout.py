@@ -8,6 +8,7 @@ class Dropout(OtherSites):
     name = "Dropout"
     initials = "DO"
     domains = ("dropout.tv",)
+    pitch = "Series and episodes, with your subscription"
     # A series lists its episodes in their order.
     list_order = ListOrder.OLDEST_FIRST
     # Every video on Dropout needs a subscription. Its sign-in runs out, so VODLoft signs in again by itself.

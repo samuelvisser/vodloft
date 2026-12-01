@@ -1,4 +1,5 @@
-import {useEffect, useRef, useState} from 'react'
+import {useEffect, useRef, useState, type ReactNode} from 'react'
+import {useQueryClient} from '@tanstack/react-query'
 import {useForm} from 'react-hook-form'
 import {z} from 'zod'
 import {zodResolver} from '@hookform/resolvers/zod'
@@ -9,6 +10,7 @@ import {
     SiteAuthenticationReadSchema, type AccountSignInRead, type CodeSignInRead, type SiteAuthenticationRead,
 } from '../../types/schemas/source'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
+import SiteIcon from '../common/SiteIcon'
 
 type AccountValues = {values: Record<string, string>}
 
@@ -45,10 +47,12 @@ function SignInSteps({signIn}: {signIn: AccountSignInRead}) {
 }
 
 /** Signing in with what the user fills in: an email address and password, or a token. */
-function AccountForm({site, signIn, onSaved}: {
+function AccountForm({site, signIn, onSaved, extra}: {
     site: SiteAuthenticationRead
     signIn: AccountSignInRead
     onSaved: (site: SiteAuthenticationRead) => void
+    /** A button beside Sign in, such as Refresh status. */
+    extra?: ReactNode
 }) {
     const empty = () => ({values: Object.fromEntries(signIn.fields.map((field) => [field.key, '']))})
     const form = useForm<AccountValues>({resolver: zodResolver(accountSchema(signIn)), defaultValues: empty()})
@@ -95,10 +99,11 @@ function AccountForm({site, signIn, onSaved}: {
                     <div className="error" role="alert">{errors.values.message}</div>
                 )}
                 {errors.root && <div className="error" role="alert">{String(errors.root.message)}</div>}
-                <div className="youtube-api-key">
+                <div className="site-sign-in__actions">
                     <button className="btn btn-primary" type="submit" disabled={isSubmitting}>
-                        {isSubmitting ? 'Signing in…' : 'Sign in'}
+                        {isSubmitting ? 'Signing in…' : `Sign in to ${site.name}`}
                     </button>
+                    {extra}
                 </div>
             </form>
             <SignInSteps signIn={signIn}/>
@@ -107,7 +112,12 @@ function AccountForm({site, signIn, onSaved}: {
 }
 
 /** Signing in with a code the user enters on the Site's own page, the way a TV app signs in. */
-function CodeSignIn({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (site: SiteAuthenticationRead) => void}) {
+function CodeSignIn({site, onSaved, extra}: {
+    site: SiteAuthenticationRead
+    onSaved: (site: SiteAuthenticationRead) => void
+    /** A button beside Sign in, such as Refresh status. */
+    extra?: ReactNode
+}) {
     const [code, setCode] = useState<CodeSignInRead | null>(null)
     const [starting, setStarting] = useState(false)
     const [error, setError] = useState<string | null>(null)
@@ -170,10 +180,11 @@ function CodeSignIn({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (si
     if (!code) {
         return (
             <>
-                <div className="youtube-api-key">
+                <div className="site-sign-in__actions">
                     <button className="btn btn-primary" type="button" onClick={() => void start()} disabled={starting}>
                         {starting ? 'Getting a code…' : `Sign in to ${site.name}`}
                     </button>
+                    {extra}
                 </div>
                 {error && <p className="source-setting-error" role="alert">{error}</p>}
             </>
@@ -199,18 +210,22 @@ function CodeSignIn({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (si
                 </li>
             </ol>
             <p className="settings-field__help">Waiting for you to enter the code. It works for {Math.round(code.expiresIn / 60)} minutes.</p>
-            <div className="youtube-api-key">
+            <div className="site-sign-in__actions">
                 <button className="btn" type="button" onClick={cancel}>Cancel</button>
             </div>
         </div>
     )
 }
 
-/** Signing in with the user's own account on a Site, such as Nebula's email and password or Twitch's code. */
+/** The sign-in card of a Site where VODLoft signs in with the user's own account, the same on every such Site,
+ *  such as The Daily Wire's or Twitch's code, or Nebula's email and password: the Site's icon and name on top,
+ *  what signing in gives, and its buttons. What differs per Site comes from its contract. */
 export default function SiteAccountSettings({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (site: SiteAuthenticationRead) => void}) {
     const signIn = site.accountSignIn!
     const status = site.accountStatus
+    const queryClient = useQueryClient()
     const [signingOut, setSigningOut] = useState(false)
+    const [refreshing, setRefreshing] = useState(false)
     const [error, setError] = useState<string | null>(null)
 
     const signOut = async () => {
@@ -225,36 +240,60 @@ export default function SiteAccountSettings({site, onSaved}: {site: SiteAuthenti
         }
     }
 
+    const refresh = async () => {
+        setRefreshing(true)
+        setError(null)
+        try {
+            await queryClient.refetchQueries({queryKey: ['siteAuthentication']})
+        } catch (exc) {
+            setError(errorText(exc))
+        } finally {
+            setRefreshing(false)
+        }
+    }
+
+    const refreshButton = (
+        <button className="btn" type="button" onClick={() => void refresh()} disabled={refreshing}>
+            {refreshing ? 'Refreshing…' : 'Refresh status'}
+        </button>
+    )
+    const signedIn = Boolean(status?.signedIn)
+    const signOutButton = (
+        <button className="btn btn-danger" type="button" onClick={() => void signOut()} disabled={signingOut}>
+            {signingOut ? 'Signing out…' : 'Sign out'}
+        </button>
+    )
+    // Beside Sign in: Refresh status, and Sign out for a sign-in that stopped working.
+    const besideSignIn = <>{refreshButton}{signedIn ? signOutButton : null}</>
     return (
-        <div className="source-setting youtube-api">
-            <div className="source-setting-copy">
-                <h4>
-                    {site.name} account{' '}
-                    {status?.signedIn && (
-                        <span className={`youtube-api-state ${status.problem ? 'is-problem' : 'is-ok'}`}>
-                            {status.problem ? 'Not working' : 'Signed in'}
-                        </span>
-                    )}
-                </h4>
-                <p>{signIn.benefits}</p>
-                {signIn.caution && <p className="settings-field__help">{signIn.caution}</p>}
-                {status?.signedIn && (
-                    <>
-                        <p>{status.account ? `Signed in as ${status.account}.` : `Signed in on ${site.name}.`}</p>
-                        {status.problem && <p className="source-setting-error" role="alert">{status.problem}</p>}
-                        <div className="youtube-api-key">
-                            <button className="btn" type="button" onClick={() => void signOut()} disabled={signingOut}>
-                                {signingOut ? 'Signing out…' : 'Sign out'}
-                            </button>
-                        </div>
-                    </>
+        <section className="site-sign-in" aria-label={`${site.name} sign-in`} aria-live="polite">
+            <header className="site-sign-in__header">
+                <span className="site-sign-in__icon"><SiteIcon site={site}/></span>
+                <h4>{site.name} sign-in</h4>
+                {signedIn && (
+                    <span className={`youtube-api-state ${status?.problem ? 'is-problem' : 'is-ok'}`}>
+                        {status?.problem ? 'Not working' : 'Signed in'}
+                    </span>
                 )}
+            </header>
+            <div className="site-sign-in__body">
+                {signedIn ? (
+                    <>
+                        <p>{status?.account ? `Signed in as ${status.account}.` : `You are signed in to ${site.name}.`}</p>
+                        {status?.plan && <p>Membership: {status.plan}</p>}
+                        {status?.problem && <p className="source-setting-error" role="alert">{status.problem}</p>}
+                    </>
+                ) : (
+                    <p>{signIn.benefits}</p>
+                )}
+                {signIn.caution && <p className="settings-field__help">{signIn.caution}</p>}
                 {/* A sign-in that stopped working can be done again in its place. */}
-                {(!status?.signedIn || status.problem) && (signIn.kind === 'device_code'
-                    ? <CodeSignIn site={site} onSaved={onSaved}/>
-                    : <AccountForm site={site} signIn={signIn} onSaved={onSaved}/>)}
+                {(!signedIn || status?.problem) && (signIn.kind === 'device_code'
+                    ? <CodeSignIn site={site} onSaved={onSaved} extra={besideSignIn}/>
+                    : <AccountForm site={site} signIn={signIn} onSaved={onSaved} extra={besideSignIn}/>)}
+                {signedIn && !status?.problem && <div className="site-sign-in__actions">{refreshButton}{signOutButton}</div>}
                 {error && <p className="source-setting-error" role="alert">{error}</p>}
             </div>
-        </div>
+        </section>
     )
 }

@@ -75,8 +75,8 @@ def download_profiles_bulk_delete(body: BulkSelectionIn):
 def download_profiles_which_episodes(body: WhichEpisodesAPIRequest, request: Request):
     """How many of the Collection's indexed episodes each Which episodes line leaves out, and optionally which."""
     if body.example_collection is not None:
-        if not deps.request_access(request).allows_source(body.example_collection.source_key):
-            raise HTTPException(status_code=404, detail="Source not found")
+        if not deps.request_access(request).allows_link(body.example_collection.source_key, body.example_collection.sharing_url):
+            raise HTTPException(status_code=404, detail="Site not found")
         try:
             with example_session(body.example_collection.example()) as (s, collection, _examples):
                 return count_which_episodes(s, collection, body)
@@ -86,7 +86,7 @@ def download_profiles_which_episodes(body: WhichEpisodesAPIRequest, request: Req
             raise HTTPException(status_code=502, detail=f"Could not look up the newest episodes: {exc}") from exc
     with db_session() as s:
         collection = s.get(Collection, body.collection_id)
-        if collection is None or not deps.request_access(request).allows_source(collection.source_key):
+        if collection is None or not deps.request_access(request).allows_site(collection.site_key):
             raise HTTPException(status_code=404, detail="Collection not found")
         return count_which_episodes(s, collection, body)
 
@@ -96,7 +96,7 @@ def download_profiles_skipped_by_filter(collection_id: int, request: Request):
     """Episodes of the Collection that a Download Profile's own rules leave out, with the rule."""
     with db_session() as s:
         collection = s.get(Collection, collection_id)
-        if collection is None or not deps.request_access(request).allows_source(collection.source_key):
+        if collection is None or not deps.request_access(request).allows_site(collection.site_key):
             raise HTTPException(status_code=404, detail="Collection not found")
         return skipped_by_filter(s, collection_id)
 
@@ -106,7 +106,7 @@ def download_profiles_waiting_for_countdown(collection_id: int, request: Request
     """Episodes of the Collection that a Download Profile downloads once their countdown is gone."""
     with db_session() as s:
         collection = s.get(Collection, collection_id)
-        if collection is None or not deps.request_access(request).allows_source(collection.source_key):
+        if collection is None or not deps.request_access(request).allows_site(collection.site_key):
             raise HTTPException(status_code=404, detail="Collection not found")
         return waiting_for_countdown(s, collection_id)
 
@@ -116,7 +116,7 @@ def download_profiles_site_options(collection_id: int, request: Request):
     """Choices only some sites offer, such as YouTube's auto-generated subtitles, for a saved Collection."""
     with db_session() as s:
         collection = s.get(Collection, collection_id)
-        if collection is None or not deps.request_access(request).allows_source(collection.source_key):
+        if collection is None or not deps.request_access(request).allows_site(collection.site_key):
             raise HTTPException(status_code=404, detail="Collection not found")
         site = collection_site(collection)
         return SiteOptionsAPIRead(

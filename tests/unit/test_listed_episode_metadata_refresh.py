@@ -84,6 +84,7 @@ def _episode(session, collection, slug, identifier, *, status="published_final",
 
 
 def test_the_refresh_never_asks_the_daily_wire_about_a_listed_episode(listed, session, monkeypatch):
+    from sources.dailywire.source import DailyWireSource
     from task_manager.tasks.workers.refresh_metadata import service
 
     collection = _collection(session)
@@ -92,7 +93,7 @@ def test_the_refresh_never_asks_the_daily_wire_about_a_listed_episode(listed, se
     def daily_wire(*_args):
         raise AssertionError("The Daily Wire was asked about a listed episode")
 
-    monkeypatch.setattr(service, "refresh_dailywire_episode", daily_wire)
+    monkeypatch.setattr(DailyWireSource, "refresh_metadata", daily_wire)
     monkeypatch.setattr(service, "_failed", {})
 
     service.run_metadata_refresh(session)

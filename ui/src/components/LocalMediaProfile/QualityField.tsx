@@ -30,6 +30,8 @@ import {
     offersFormat,
     profileDownloadOptions,
     profileSitesOffering,
+    appliesToSites,
+    namesProfileSites,
     siteNames,
     type LocalMediaProfileType,
 } from '../../types/local_media_profile'
@@ -69,15 +71,17 @@ export default function QualityField({form, mode, isCreating}: Props) {
     const qualityChoices = offered?.qualityChoices ?? true
     // Which of the profile's Sites the format choices apply to, and which have fixed versions.
     const appliesTo = useMemo(() => {
-        const choosing = siteNames(profileSitesOffering(sites, mode, siteKeys, includeUpcomingSites, (options) => options.qualityChoices))
+        const choosing = appliesToSites(sites, mode, profileSitesOffering(sites, mode, siteKeys, includeUpcomingSites, (options) => options.qualityChoices))
         const fixed = profileSitesOffering(sites, mode, siteKeys, false, (options) => !options.qualityChoices).sites
         if (!choosing) return ''
-        return `Applies to ${choosing}.${fixed.length ? ` ${siteNames({sites: fixed, upcoming: false})} ${fixed.length > 1 ? 'have' : 'has'} fixed versions.` : ''}`
+        return `${choosing}${fixed.length ? ` ${siteNames({sites: fixed, upcoming: false})} ${fixed.length > 1 ? 'have' : 'has'} fixed versions.` : ''}`
     }, [sites, mode, siteKeys, includeUpcomingSites])
     // What each of the profile's Sites keeps in an HLS bundle.
     const hlsHelp = useMemo(() => {
         const {sites: bundled, upcoming} = profileSitesOffering(sites, mode, siteKeys, includeUpcomingSites, (options) => options.hlsBundle)
         const heights = (list: readonly number[]) => siteNames({sites: list.map((height) => ({name: `${height}p`})), upcoming: false})
+        // With one Site, its heights alone: there is no other Site to tell them apart from.
+        if (!namesProfileSites(sites, mode)) return bundled.map((site) => heights(site.downloadOptions.hlsHeights)).join(', ')
         return [
             ...bundled.map((site) => `${heights(site.downloadOptions.hlsHeights)} from ${site.name}`),
             ...(upcoming && sites ? [`${heights(sites.upcomingDownloadOptions.hlsHeights)} from upcoming sites that have one`] : []),
