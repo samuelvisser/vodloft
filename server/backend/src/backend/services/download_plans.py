@@ -315,6 +315,8 @@ def prepare_download_plan(session: Session, media_download_id: int, tracker: Dow
         default_subtitle_languages=default_languages,
         attempt_id=tracker.attempt_id,
         file_date=file_date, square_artwork=music,
+        # The space the "disk almost full" alert asks for: below it, a download waits instead of failing halfway.
+        keep_free_bytes=get_settings().health.min_free_disk_mb * 1024 * 1024,
         media_lane=(f"source:{media_source.id}", streams) if (streams := media_source.download_streams) else None,
     )
 

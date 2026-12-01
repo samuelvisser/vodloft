@@ -31,6 +31,7 @@ from .storage.publication import PublicationJournal
 from .storage.replacement import (
     PreviousDownload, ReplacementJournal, ReplacementSidecar, publish_replacement,
 )
+from .storage.space import wait_for_free_space
 from .speed import limiter
 from .ytdlp import download_ytdlp, download_ytdlp_hls_bundle
 
@@ -219,6 +220,13 @@ def execute_download_plan(
                 # A pause, such as at night, holds downloads that have not started yet.
                 limiter.wait_while_paused(
                     tracker.is_canceled, waiting=lambda until: tracker.wait("media", "downloads_paused" if until else None, until),
+                )
+                # A full disk holds them too, so a download does not run out of room halfway and fail.
+                wait_for_free_space(
+                    (workspace_root, Path(plan.requested_destination).parent),
+                    needed_bytes=plan.keep_free_bytes + (plan.source.expected_bytes or 0) if plan.keep_free_bytes else 0,
+                    should_cancel=tracker.is_canceled,
+                    waiting=lambda shortage: tracker.wait("media", "disk_space" if shortage else None),
                 )
                 ytdlp_assets = [spec for spec in plan.assets if spec.source_format == "ytdlp"]
                 ytdlp_asset_ids = [spec.id for spec in ytdlp_assets]

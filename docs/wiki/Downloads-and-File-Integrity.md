@@ -78,6 +78,16 @@ After three tries VODLoft keeps the best file it got. When the upgrade check is 
 downloads the better version later (see [[Download-Profiles#upgrade-check]]). A video that really only exists in
 360p is downloaded at once: VODLoft only waits when YouTube says it held better versions back.
 
+### When the disk is almost full
+
+VODLoft keeps some space free on the disk it downloads to: 1 GB unless `minFreeDiskMb` under `health` in `config.yml` says
+otherwise. When the disk has less free than that, downloads do not start, because a download that runs out of room
+fails halfway. They stay in the download queue as **Disk full…**, and the Home page says how much is free and that the
+disk is almost full. Once there is room again, VODLoft starts them by itself within a minute.
+
+A download also waits before it starts when its file would not fit, or when another disk it writes to (such as the
+temporary folder, or a disk mounted inside the download folder) is the one that is full.
+
 ## Direct and temporary download modes
 
 VODLoft supports two ways of handling incomplete downloads.

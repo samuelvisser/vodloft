@@ -18,7 +18,7 @@ from backend.services.attention import (
     Found, is_open, open_state, remind_open_states, resolve_others, resolve_state, sync_states,
 )
 from backend.services.disk_space import read_only_disks
-from backend.services.health import disk_space
+from backend.services.health import disk_almost_full, disk_space
 from config import get_settings
 from sources import all_sources
 from task_manager.scheduler.db.TaskDefinition import TaskDefinition
@@ -77,11 +77,14 @@ def disk_check(session: Session, disk) -> bool:
     if disk is None:
         return False
     minimum = get_settings().health.min_free_disk_mb * 1024 * 1024
-    if disk.free_bytes >= minimum:
+    if not disk_almost_full(disk):
         return resolve_state(session, Happening.DISK_ALMOST_FULL, "disk")
     open_state(
         session, Happening.DISK_ALMOST_FULL, "disk", title="The disk is almost full",
-        body=f"Only {disk.free_bytes / 1024 ** 3:.1f} GB is free in the download folder. Downloads will soon fail.",
+        body=(
+            f"Only {disk.free_bytes / 1024 ** 3:.1f} GB is free in the download folder. "
+            f"Downloads wait until {minimum / 1024 ** 3:.1f} GB is free again."
+        ),
         url="/settings?tab=downloads",
     )
     return True
