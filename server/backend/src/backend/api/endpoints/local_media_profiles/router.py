@@ -226,8 +226,8 @@ def local_media_profile_random_collection_template_source(
 )
 def local_media_profile_example_template_sources(body: ExampleCollectionAPIIn, request: Request):
     """The newest episodes of a collection that is being added, as examples. They are never saved."""
-    if not deps.request_access(request).allows_source(body.source_key):
-        raise HTTPException(status_code=404, detail="Source not found")
+    if not deps.request_access(request).allows_link(body.source_key, body.sharing_url):
+        raise HTTPException(status_code=404, detail="Site not found")
     try:
         return get_example_template_sources(body.example())
     except Exception as exc:

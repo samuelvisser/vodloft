@@ -35,7 +35,7 @@ VODLOFT_0_8_0_REVISION = "bb0e7c5e17cc"
 VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
-HEAD_REVISION = "7d2b9e41c6a3"
+HEAD_REVISION = "c1e6f150006e"
 
 
 @pytest.fixture
@@ -2029,3 +2029,57 @@ def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off
 
     command.downgrade(config, "58a70dd25daf")
     command.upgrade(config, "7d2b9e41c6a3")
+
+
+def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "7d2b9e41c6a3")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO sites (key, name, domains, position) VALUES "
+            "('vimeo', 'Vimeo', '[\"vimeo.com\"]', 6)"
+        ))
+        for user_id, all_sources in ((1, 1), (2, 0), (3, 0), (4, 0)):
+            connection.execute(text(
+                "INSERT INTO users (id, username, password_hash, stream_token, all_sources) "
+                "VALUES (:id, :name, 'x', :name, :all_sources)"
+            ), {"id": user_id, "name": f"user-{user_id}", "all_sources": all_sources})
+        for user_id, source_key, domains in (
+            (2, "ytdlp", '["www.youtube.com", "rumble.com"]'),
+            (2, "npo", None),
+            (3, "ytdlp", None),
+            (3, "dailywire", None),
+            (4, "dailywire", None),
+        ):
+            connection.execute(text(
+                "INSERT INTO user_source_access (user_id, source_key, domains) VALUES (:user_id, :source_key, :domains)"
+            ), {"user_id": user_id, "source_key": source_key, "domains": domains})
+
+    command.upgrade(config, "c1e6f150006e")
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT id, all_sites, other_sites FROM users ORDER BY id")).all() == [
+            (1, 1, 0), (2, 0, 0), (3, 0, 1), (4, 0, 0),
+        ]
+        assert connection.execute(text(
+            "SELECT user_id, site_key, allowed FROM user_site_access ORDER BY user_id, site_key"
+        )).all() == [
+            # rumble.com is on no Site VODLoft knows, so it is left out.
+            (2, "npo", 1), (2, "youtube", 1),
+            (3, "dailywire", 1), (3, "npo", 0),
+            (4, "dailywire", 1),
+        ]
+
+    command.downgrade(config, "7d2b9e41c6a3")
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT user_id, source_key, domains FROM user_source_access ORDER BY user_id, source_key"
+        )).all() == [
+            (2, "npo", None), (2, "ytdlp", '["youtube.com"]'),
+            (3, "dailywire", None), (3, "ytdlp", None),
+            (4, "dailywire", None),
+        ]
+    command.upgrade(config, "c1e6f150006e")

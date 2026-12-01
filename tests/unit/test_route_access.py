@@ -121,7 +121,7 @@ def test_routes_outside_a_template_answer_not_allowed(app, template):
     from backend.security.access import TEMPLATES, Access
 
     access = Access.for_user(
-        user_id=0, username=template, levels=TEMPLATES[template].levels, source_limits=None,
+        user_id=0, username=template, levels=TEMPLATES[template].levels, site_rules=None,
         members_only=False, delete_files=TEMPLATES[template].delete_files,
         must_change_password=False, template_key=template, session_version=1,
     )
@@ -270,11 +270,11 @@ def test_a_limited_user_is_refused_other_links_with_the_reason(app):
         "username": "tim", "passwordHash": password,
         "access": {
             "templateKey": "downloader", "levels": levels,
-            "sources": [{"sourceKey": "ytdlp", "domains": ["https://www.YouTube.com/", "youtu.be"]}],
+            "sites": {"sites": {"youtube": True, "vimeo": False}, "otherSites": True},
         },
     })
     assert created.status_code == 201, created.text
-    assert created.json()["sources"] == [{"sourceKey": "ytdlp", "domains": ["youtu.be", "youtube.com"]}]
+    assert created.json()["sites"] == {"sites": {"youtube": True, "vimeo": False}, "otherSites": True}
 
     tim = TestClient(app)
     tim.post("/api/v1/auth/login", json={"username": "tim", "passwordHash": password})
@@ -288,14 +288,7 @@ def test_a_limited_user_is_refused_other_links_with_the_reason(app):
     ):
         response = tim.post(path, json=body)
         assert response.status_code == 403, (path, response.text)
-        assert "links on vimeo.com" in response.json()["detail"]
-    assert "youtube.com" in tim.post("/api/v1/resolve", json={"url": "https://vimeo.com/1"}).json()["detail"]
-
-
-def test_unknown_sources_cannot_be_given_to_a_user(app):
-    admin = _client_for(app, "administrator")
-    response = admin.post("/api/v1/users", json={
-        "username": "tim", "passwordHash": derive_admin_password_client_value("tim-password"),
-        "access": {"levels": {"quick_downloads": "view"}, "sources": [{"sourceKey": "nope", "domains": None}]},
-    })
-    assert response.status_code == 422
+        assert "may not use Vimeo" in response.json()["detail"]
+    assert "You may use YouTube and other sites." in tim.post(
+        "/api/v1/resolve", json={"url": "https://vimeo.com/1"},
+    ).json()["detail"]

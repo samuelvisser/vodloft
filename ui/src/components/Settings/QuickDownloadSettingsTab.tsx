@@ -1,6 +1,7 @@
 import type {QuickDownloadSettings} from '../../types/schemas/settings'
-import {useSources} from '../../lib/queries'
-import {sourceShown} from '../../types/schemas/source'
+import {useSiteChoices} from '../../lib/queries'
+import {quickSiteRules, quickSiteSettings} from '../../lib/quickDownloads'
+import {siteAllowed, withOtherSites, withSite, type SiteRules} from '../../lib/siteRules'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import type {SettingsTabProps} from './SettingsTabTypes'
 import {NumberField, SelectField, SettingsSection, ToggleField} from './SettingsControls'
@@ -62,7 +63,10 @@ const Mp3BitrateReg = createSelectRegistry('QuickDownloadMp3Bitrate', {
 
 export default function QuickDownloadSettingsTab({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
     const quick = draft.quickDownload
-    const {data: sources} = useSources()
+    // Only the Sites added to VODLoft get a switch of their own; any other Site follows "Other sites".
+    const {data: siteChoices = []} = useSiteChoices()
+    const sites = siteChoices.filter((site) => site.added)
+    const shownKeys = sites.map((site) => site.key)
     const set = <K extends keyof QuickDownloadSettings>(key: K, value: QuickDownloadSettings[K]) => updateDraft((next) => {
         next.quickDownload[key] = value
     })
@@ -70,15 +74,12 @@ export default function QuickDownloadSettingsTab({draft, updateDraft, environmen
         error: errorFor(`quickDownload.${key}`),
         environmentVariable: environmentVariableFor(`quickDownload.${key}`),
     })
-    const allowedSources = quick.allowedSources.split(',').map((key) => key.trim()).filter(Boolean)
-    const sourceAllowed = (key: string) => allowedSources.length === 0 || allowedSources.includes(key)
-    const toggleSource = (key: string, allowed: boolean) => {
-        const all = (sources ?? []).map((source) => source.id)
-        const current = allowedSources.length ? allowedSources : all
-        const next = allowed ? [...new Set([...current, key])] : current.filter((id) => id !== key)
-        // Every Source allowed is the same as no rule, and stays so when a Source is added.
-        set('allowedSources', all.every((id) => next.includes(id)) ? '' : next.join(','))
-    }
+    const siteRules = quickSiteRules(quick)
+    const setSiteRules = (rules: SiteRules) => updateDraft((next) => {
+        Object.assign(next.quickDownload, quickSiteSettings(rules))
+    })
+    const sitesEnvironmentVariable = environmentVariableFor('quickDownload.allowedSites')
+        ?? environmentVariableFor('quickDownload.blockedSites') ?? environmentVariableFor('quickDownload.otherSites')
 
     return (
         <>
@@ -158,12 +159,16 @@ export default function QuickDownloadSettingsTab({draft, updateDraft, environmen
                              onChange={(value) => set('allowM4a', value)}/>
                 <ToggleField id="settings-quick-allow-mp3" label="Allow MP3 audio" checked={quick.allowMp3}
                              onChange={(value) => set('allowMp3', value)}/>
-                {(sources ?? []).filter(sourceShown).map((source) => (
-                    <ToggleField key={source.id} id={`settings-quick-source-${source.id}`}
-                                 label={`Allow ${source.name}`} checked={sourceAllowed(source.id)}
-                                 environmentVariable={environmentVariableFor('quickDownload.allowedSources')}
-                                 onChange={(value) => toggleSource(source.id, value)}/>
+                {sites.map((site) => (
+                    <ToggleField key={site.key} id={`settings-quick-site-${site.key}`}
+                                 label={`Allow ${site.name}`} checked={siteAllowed(siteRules, site.key)}
+                                 environmentVariable={sitesEnvironmentVariable}
+                                 onChange={(value) => setSiteRules(withSite(siteRules, shownKeys, site.key, value))}/>
                 ))}
+                <ToggleField id="settings-quick-other-sites" label="Allow other sites" checked={siteRules.otherSites}
+                             environmentVariable={sitesEnvironmentVariable}
+                             onChange={(value) => setSiteRules(withOtherSites(siteRules, shownKeys, value))}
+                             help="Links to sites that are not listed above, including sites you add later."/>
                 <ToggleField id="settings-quick-lock" label="Lock choices to the defaults" checked={quick.lockToDefaults}
                              environmentVariable={environmentVariableFor('quickDownload.lockToDefaults')}
                              onChange={(value) => set('lockToDefaults', value)}

@@ -28,7 +28,7 @@ def _access(levels):
     from backend.security.access import Access
 
     return Access.for_user(
-        user_id=7, username="viewer", levels=levels, source_limits=None, members_only=False, delete_files=False,
+        user_id=7, username="viewer", levels=levels, site_rules=None, members_only=False, delete_files=False,
         must_change_password=False, template_key=None, session_version=0,
     )
 

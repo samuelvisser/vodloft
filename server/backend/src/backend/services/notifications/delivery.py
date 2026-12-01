@@ -91,7 +91,7 @@ def _rule_wants(session: Session, rule: NotificationRule, event: EventRow) -> bo
         if rule.collection_scope == "added" and collection.added_by_id != rule.user_id:
             return False
         # A person only hears about Collections they can see.
-        if user is not None and not access_of(user).allows_source(collection.source_key):
+        if user is not None and not access_of(user).allows_site(collection.site_key):
             return False
     return True
 

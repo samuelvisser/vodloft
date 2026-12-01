@@ -173,6 +173,9 @@ export const ResolvedLinkReadSchema = z.object({
     collectionSlug: z.string().nullable(),
     collectionUrl: z.string().nullable(),
     site: z.string().nullable(),
+    /** The Site the link is on, which access to it follows, whichever Source fetches it. */
+    siteKey: z.string(),
+    siteName: z.string(),
     drmProtected: z.boolean(),
     access: z.string().nullable().optional().default(null),
     accessLabel: z.string().nullable().optional().default(null),

@@ -1,5 +1,5 @@
 import {FormEvent, useEffect, useRef, useState} from 'react'
-import {canUseSource} from '../lib/access'
+import {canUseSite} from '../lib/access'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {useNavigate, useSearchParams} from 'react-router-dom'
 import {faIcon} from '../icons/faIcon'
@@ -208,9 +208,9 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
 
     // A Source with a catalogue is browsed; one without is searched, each of its search Sites on its own. Only the
     // Sites added to VODLoft are offered.
-    const browseChoices = (sources ?? []).filter((source) => canUseSource(source.id)).flatMap((source): {source: SourceRead, site?: SearchSiteRead}[] => (
-        sourceHas(source, SourceFeature.BROWSE) ? (source.sites.some((site) => site.added) ? [{source}] : [])
-            : sourceHas(source, SourceFeature.SEARCH) ? source.searchSites.filter((site) => site.added && site.ready).map((site) => ({source, site}))
+    const browseChoices = (sources ?? []).flatMap((source): {source: SourceRead, site?: SearchSiteRead}[] => (
+        sourceHas(source, SourceFeature.BROWSE) ? (source.sites.some((site) => site.added && canUseSite(site.key)) ? [{source}] : [])
+            : sourceHas(source, SourceFeature.SEARCH) ? source.searchSites.filter((site) => site.added && site.ready && canUseSite(site.key)).map((site) => ({source, site}))
             : []
     ))
     const browse = (source: SourceRead, site?: SearchSiteRead) => {
@@ -222,7 +222,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
     // A custom collection starts empty and holds only what the lists added to it have, at a Source that allows it.
     const [emptyOpen, setEmptyOpen] = useState(false)
     const emptyCollections = !onboarding && !onCollection
-        && (sources ?? []).some((source) => canUseSource(source.id) && sourceHas(source, SourceFeature.LINK_COLLECTIONS))
+        && (sources ?? []).some((source) => sourceHas(source, SourceFeature.LINK_COLLECTIONS))
 
     // Hand the link to the Quick download page: one video, episode or movie that can be downloaded.
     const quickDownloadable = !!known && known.kind !== 'collection' && known.kind !== 'creator' && !known.drmProtected && !known.accessLocked

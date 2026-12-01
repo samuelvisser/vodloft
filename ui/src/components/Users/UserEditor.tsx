@@ -1,5 +1,5 @@
-import {useMemo, useState} from 'react'
-import {Controller, useFieldArray, useForm, useWatch} from 'react-hook-form'
+import {useMemo} from 'react'
+import {Controller, useForm, useWatch} from 'react-hook-form'
 import {z} from 'zod'
 import {zodResolver} from '@hookform/resolvers/zod'
 import Switch from 'react-switch'
@@ -9,39 +9,25 @@ import toast from '../../lib/toast'
 import {SegmentedOptions} from '../SegmentedOptions'
 import SimpleSelect from '../common/SimpleSelect'
 import {AREAS, LEVELS, type Area, type Level} from '../../lib/access'
-import {AREA_LABELS, DOMAIN_SUGGESTIONS, cleanDomain, describeAccess, levelLabel, sourceTakesAnyDomain} from '../../lib/accessLabels'
+import {AREA_LABELS, describeAccess, levelLabel} from '../../lib/accessLabels'
 import {USERS_KEY, usersRequest} from '../../lib/users'
-import {useSources} from '../../lib/queries'
+import {useSiteChoices} from '../../lib/queries'
+import {SiteRulesSchema, siteAllowed, withOtherSites, withSite} from '../../lib/siteRules'
+import SiteIcon from '../common/SiteIcon'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import {hashPasswordForAdminAuth} from '../../utils/security/adminAuth'
 import type {AccessOptionsRead, UserAccessInput, UserRead} from '../../types/schemas/user'
-import {sourceShown, type SourceRead} from '../../types/schemas/source'
-
-const SourceRowSchema = z.object({
-    sourceKey: z.string(),
-    allowed: z.boolean(),
-    allDomains: z.boolean(),
-    domains: z.array(z.string()),
-})
 
 const UserEditorSchema = z.object({
     username: z.string().trim().regex(/^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$/, 'Use 2 to 64 letters, digits, dots, dashes or underscores, starting with a letter or digit'),
     password: z.string(),
     templateKey: z.string().nullable(),
     levels: z.record(z.string(), z.enum(LEVELS)),
-    allSources: z.boolean(),
-    sources: z.array(SourceRowSchema),
+    allSites: z.boolean(),
+    sites: SiteRulesSchema,
     membersOnly: z.boolean(),
     deleteFiles: z.boolean(),
-}).superRefine((values, ctx) => {
-    if (!values.allSources) {
-        values.sources.forEach((row, index) => {
-            if (row.allowed && !row.allDomains && row.domains.length === 0) {
-                ctx.addIssue({code: 'custom', path: ['sources', index, 'domains'], message: 'Add at least one domain, or allow all of them'})
-            }
-        })
-    }
 })
 type UserEditorValues = z.infer<typeof UserEditorSchema>
 
@@ -51,35 +37,22 @@ type Props = {
     onDone: () => void
 }
 
-function sourceRows(sources: SourceRead[], user: UserRead | null): UserEditorValues['sources'] {
-    return sources.map((source) => {
-        const limit = user?.sources?.find((entry) => entry.sourceKey === source.id)
-        return {
-            sourceKey: source.id,
-            allowed: Boolean(limit),
-            // A Source that takes any site starts limited to listed domains.
-            allDomains: limit ? limit.domains === null : !sourceTakesAnyDomain(source),
-            domains: limit?.domains ?? [],
-        }
-    })
-}
-
 export function toAccessInput(values: UserEditorValues): UserAccessInput {
     return {
         templateKey: values.templateKey,
         levels: values.levels,
-        sources: values.allSources ? null : values.sources
-            .filter((row) => row.allowed)
-            .map((row) => ({sourceKey: row.sourceKey, domains: row.allDomains ? null : row.domains})),
+        sites: values.allSites ? null : values.sites,
         membersOnly: values.membersOnly,
         deleteFiles: values.deleteFiles,
     }
 }
 
-/** Create or change a user: template, a level per area, Source and domain limits, and the summary in words. */
+/** Create or change a user: template, a level per area, the Sites they may use, and the summary in words. */
 export default function UserEditor({user, options, onDone}: Props) {
     const queryClient = useQueryClient()
-    const {data: sources = []} = useSources()
+    // Only the Sites added to VODLoft get a switch of their own; any other Site follows "Other sites".
+    const {data: siteChoices = []} = useSiteChoices()
+    const sites = useMemo(() => siteChoices.filter((site) => site.added), [siteChoices])
     const creating = user === null
     const downloader = options.templates.find((template) => template.key === 'downloader') ?? options.templates[0]
 
@@ -90,8 +63,8 @@ export default function UserEditor({user, options, onDone}: Props) {
             password: '',
             templateKey: user ? user.templateKey : downloader.key,
             levels: user ? {...user.levels} : {...downloader.levels},
-            allSources: user ? user.sources === null : true,
-            sources: sourceRows(sources, user),
+            allSites: user ? user.sites === null : true,
+            sites: user?.sites ?? {sites: {}, otherSites: false},
             membersOnly: user?.membersOnly ?? false,
             deleteFiles: user ? user.deleteFiles : downloader.deleteFiles,
         },
@@ -99,7 +72,6 @@ export default function UserEditor({user, options, onDone}: Props) {
         shouldFocusError: true,
     })
     const {control, register, setValue, getValues, formState: {errors, isSubmitting}} = form
-    const sourceFields = useFieldArray({control, name: 'sources'})
     const watched = useWatch({control}) as UserEditorValues
     const administrator = watched.levels?.users === 'manage'
 
@@ -159,7 +131,10 @@ export default function UserEditor({user, options, onDone}: Props) {
         register('password', {validate: (value) => value.length >= 7 || 'Use at least 7 characters'})
     }
 
-    const summary = describeAccess(toAccessInput(watched), sources, watched.username?.trim() || 'This user')
+    const summary = describeAccess(toAccessInput(watched), sites, watched.username?.trim() || 'This user')
+    const shownKeys = sites.map((site) => site.key)
+    const siteRules = watched.sites ?? {sites: {}, otherSites: false}
+    const setSiteRules = (rules: UserEditorValues['sites']) => setValue('sites', rules, {shouldDirty: true})
     const groups = [...new Set(AREAS.map((area) => AREA_LABELS[area].group))]
 
     return (
@@ -240,54 +215,50 @@ export default function UserEditor({user, options, onDone}: Props) {
                 </div>
 
                 <aside className="user-editor__side">
-                    <h3>Sources {watched.username?.trim() || 'this user'} may use</h3>
+                    <h3>Sites {watched.username?.trim() || 'this user'} may use</h3>
                     {administrator ? (
-                        <p className="user-editor__help">Administrators may use every Source.</p>
+                        <p className="user-editor__help">Administrators may use every site.</p>
                     ) : (
                         <>
                             <Controller
                                 control={control}
-                                name="allSources"
+                                name="allSites"
                                 render={({field}) => (
                                     <SegmentedOptions<string>
-                                        name="all-sources"
-                                        ariaLabel="Sources"
+                                        name="all-sites"
+                                        ariaLabel="Sites"
                                         value={field.value ? 'all' : 'some'}
                                         onChange={(value) => field.onChange(value === 'all')}
-                                        options={[{value: 'all', label: 'Every Source'}, {value: 'some', label: 'Only these'}]}
+                                        options={[{value: 'all', label: 'Every site'}, {value: 'some', label: 'Only these'}]}
                                     />
                                 )}
                             />
-                            {!watched.allSources && sourceFields.fields.map((row, index) => {
-                                const source = sources.find((entry) => entry.id === row.sourceKey)
-                                if (!source) return null
-                                const current = watched.sources?.[index]
-                                // A Source none of whose Sites is added only shows while the user may use it.
-                                if (!sourceShown(source) && !current?.allowed) return null
-                                return (
-                                    <div className="user-editor__source" key={row.id}>
-                                        <label className="user-editor__switch">
-                                            <Controller
-                                                control={control}
-                                                name={`sources.${index}.allowed`}
-                                                render={({field}) => <Switch checked={field.value} onChange={field.onChange} height={20} width={40} />}
+                            {!watched.allSites && (
+                                <div className="user-editor__sites">
+                                    {sites.map((site) => (
+                                        <label className="user-editor__switch" key={site.key}>
+                                            <Switch
+                                                checked={siteAllowed(siteRules, site.key)}
+                                                onChange={(allowed) => setSiteRules(withSite(siteRules, shownKeys, site.key, allowed))}
+                                                height={20} width={40}
                                             />
-                                            <b>{source.name}</b>
+                                            <span className="user-editor__site"><SiteIcon site={site}/><b>{site.name}</b></span>
                                         </label>
-                                        {current?.allowed && (
-                                            <SourceDomains
-                                                source={source}
-                                                allDomains={current.allDomains}
-                                                domains={current.domains}
-                                                error={errors.sources?.[index]?.domains?.message}
-                                                onAllDomains={(all) => setValue(`sources.${index}.allDomains`, all, {shouldDirty: true})}
-                                                onDomains={(domains) => setValue(`sources.${index}.domains`, domains, {shouldDirty: true, shouldValidate: form.formState.isSubmitted})}
-                                            />
-                                        )}
-                                    </div>
-                                )
-                            })}
-                            {errors.sources?.message && <div className="error" role="alert">{String(errors.sources.message)}</div>}
+                                    ))}
+                                    <label className="user-editor__switch">
+                                        <Switch
+                                            checked={siteRules.otherSites}
+                                            onChange={(allowed) => setSiteRules(withOtherSites(siteRules, shownKeys, allowed))}
+                                            height={20} width={40}
+                                        />
+                                        <span>
+                                            <b>Other sites</b>
+                                            <small>Links to sites that are not listed above, including sites you add later.</small>
+                                        </span>
+                                    </label>
+                                </div>
+                            )}
+                            {errors.sites?.message && <div className="error" role="alert">{String(errors.sites.message)}</div>}
                             <label className="user-editor__switch user-editor__members">
                                 <Controller
                                     control={control}
@@ -322,76 +293,5 @@ function FragmentRows({group, children}: {group: string, children: React.ReactNo
             <tr className="user-editor__group"><th colSpan={2}>{group}</th></tr>
             {children}
         </>
-    )
-}
-
-function SourceDomains({source, allDomains, domains, error, onAllDomains, onDomains}: {
-    source: SourceRead
-    allDomains: boolean
-    domains: string[]
-    error?: string
-    onAllDomains: (all: boolean) => void
-    onDomains: (domains: string[]) => void
-}) {
-    const [typed, setTyped] = useState('')
-    const anyDomain = sourceTakesAnyDomain(source)
-    const suggestions = anyDomain
-        ? DOMAIN_SUGGESTIONS.filter((entry) => entry.domains.some((domain) => !domains.includes(domain)))
-        : source.domains.filter((domain) => !domains.includes(domain)).map((domain) => ({label: domain, domains: [domain]}))
-    const add = (more: string[]) => onDomains([...new Set([...domains, ...more.map(cleanDomain).filter(Boolean)])])
-
-    return (
-        <div className="user-editor__domains">
-            <SegmentedOptions<string>
-                name={`domains-${source.id}`}
-                ariaLabel={`Domains of ${source.name}`}
-                value={allDomains ? 'all' : 'some'}
-                onChange={(value) => onAllDomains(value === 'all')}
-                options={[
-                    {value: 'all', label: anyDomain ? 'Every site' : 'All its domains'},
-                    {value: 'some', label: 'Only these domains'},
-                ]}
-            />
-            {!allDomains && (
-                <>
-                    <div className="user-editor__chips">
-                        {domains.map((domain) => (
-                            <button type="button" key={domain} className="user-editor__chip" title="Remove" onClick={() => onDomains(domains.filter((entry) => entry !== domain))}>
-                                {domain} ×
-                            </button>
-                        ))}
-                        <input
-                            className="input user-editor__domain-input"
-                            placeholder="+ domain"
-                            value={typed}
-                            aria-label={`Add a domain for ${source.name}`}
-                            onChange={(event) => setTyped(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter' || event.key === ',') {
-                                    event.preventDefault()
-                                    if (typed.trim()) add([typed])
-                                    setTyped('')
-                                }
-                            }}
-                            onBlur={() => {
-                                if (typed.trim()) add([typed])
-                                setTyped('')
-                            }}
-                        />
-                    </div>
-                    {suggestions.length > 0 && (
-                        <div className="user-editor__suggestions">
-                            {suggestions.map((entry) => (
-                                <button type="button" key={entry.label} className="btn" onClick={() => add(entry.domains)}>
-                                    + {entry.label}
-                                </button>
-                            ))}
-                        </div>
-                    )}
-                    <small className="user-editor__help">Subdomains count too, so youtube.com also allows m.youtube.com.</small>
-                    {error && <div className="error" role="alert">{error}</div>}
-                </>
-            )}
-        </div>
     )
 }

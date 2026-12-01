@@ -27,11 +27,11 @@ Picking a template fills in a level for each part of VODLoft. You can change any
 
 The first time they sign in, they must choose their own password before anything else opens.
 
-### Sites and domains
+### Sites
 
-On the right of the editor you choose which sites the user may use, under **Sources … may use**. A Source is the part of VODLoft that fetches a site: **yt-dlp** fetches YouTube and most other sites, and a few sites, such as The Daily Wire, have their own. Choose **Every Source**, or **Only these** and switch on the ones the user may use. For yt-dlp, which takes links from any site, you can limit them to a few domains. The suggestions add a site's usual domains together, such as `youtube.com` and `youtu.be` for YouTube. A domain also allows its subdomains, so `youtube.com` allows `m.youtube.com`.
+On the right of the editor you choose which sites the user may use, under **Sites … may use**. Choose **Every site**, or **Only these** and switch on the sites the user may use. Every site you added to VODLoft has a switch of its own. **Other sites** covers links to every other site, and also a site you add later, until you set that site's own switch. A site counts with all its addresses, so YouTube also covers `youtu.be` and `m.youtube.com`.
 
-These limits apply to looking up links, Browse and Search, adding collections, movies and videos, and Quick download. VODLoft also checks the link a short link or redirect leads to, so it cannot lead somewhere else. A refused link says why, and which domains the user may use. The limits do not hide library items that came from other sites; that is what the Library level is for.
+These limits apply to looking up links, Browse and Search, adding collections, movies and videos, and Quick download. VODLoft also checks the link a short link or redirect leads to, so it cannot lead somewhere else. A refused link says why, and which sites the user may use. The limits do not hide library items that came from other sites; that is what the Library level is for.
 
 ### Members-only media
 
@@ -47,7 +47,7 @@ Deleting downloaded files from disk is a separate switch, on top of the user's l
 - **Stream Profiles** belong to whoever made them. Users see and change only their own feeds; **Stream Profiles: Everyone's** sees all of them. Profiles made before user accounts were turned on belong to the first administrator.
 - **Operations** (the progress notifications) show only what the user asked for, unless they may see **Tasks**.
 - Collections, movies and videos remember who added them. Administrators see **Added by** on their pages.
-- **Quick download preferences.** The rules in **Settings › Quick download** (highest quality, formats, codec, largest file, longest video, which Sources may be used) apply to everyone. Within them, each user can tick **Use these as my defaults next time** in the format panel to save their own choice of kind, quality, format, codec and audio to their account. **Use this VODLoft's defaults instead of mine** goes back. With **Lock to defaults** on, everyone gets the install's defaults.
+- **Quick download preferences.** The rules in **Settings › Quick download** (highest quality, formats, codec, largest file, longest video, which sites may be used) apply to everyone. Within them, each user can tick **Use these as my defaults next time** in the format panel to save their own choice of kind, quality, format, codec and audio to their account. **Use this VODLoft's defaults instead of mine** goes back. With **Lock to defaults** on, everyone gets the install's defaults.
 - In **Quick downloads: Everyone's**, ready files and history show who asked for them.
 
 When a user is **disabled**, they are signed out everywhere and their feeds stop answering until they are enabled again. When a user is **deleted**, you choose whether their Stream Profiles go to you (the feeds keep working) or are deleted too.
