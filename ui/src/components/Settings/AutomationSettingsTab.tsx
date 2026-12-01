@@ -12,7 +12,7 @@ import {
 } from './SettingsControls'
 import ReadMore from "../../utils/ReadMore";
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
-import {useSources} from '../../lib/queries'
+import {useApiKeySiteAdded, useSources} from '../../lib/queries'
 import {SourceFeature, sourceHas, sourceShown} from '../../types/schemas/source'
 
 const PENDING_SYSTEM_FIELDS = [
@@ -26,6 +26,8 @@ const PENDING_SYSTEM_FIELDS = [
 
 export default function AutomationSettingsTab({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
     const {data: sources} = useSources()
+    // What the YouTube API quota changes is only worth saying while YouTube is added.
+    const apiKeySiteAdded = useApiKeySiteAdded()
     // Only a Source whose episodes go through a lifecycle at the source, such as The Daily Wire's countdown and
     // processing, uses the lifecycle timing, so it shows while one of its Sites is added.
     const lifecycleTiming = (sources ?? []).some((source) => sourceShown(source) && sourceHas(source, SourceFeature.LIVE_EPISODES))
@@ -153,8 +155,9 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                         <ReadMore summary={<span>Looks for new videos in YouTube channels and other yt-dlp collections.</span>}>
                             <p>
                                 Each run looks only at the newest videos of the collections that are due, and adds what is new.
-                                How often a collection is due depends on the YouTube API quota, and is never more often than the
-                                shortest check interval under Sources. These collections are not part of <code>Find new episodes</code>.
+                                {apiKeySiteAdded ? ' How often a collection is due depends on the YouTube API quota, and is never more '
+                                    + 'often than the shortest check interval under Sources.' : null}{' '}
+                                These collections are not part of <code>Find new episodes</code>.
                             </p>
                         </ReadMore>
                     }
@@ -181,8 +184,8 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                     help={
                         <ReadMore summary={<span>Lists the collections with quick checks in full, once a day by default.</span>}>
                             <p>
-                                Catches anything a quick check missed, such as an older video made public later. With a
-                                YouTube API key this costs about 1 unit per 50 videos of each collection.
+                                Catches anything a quick check missed, such as an older video made public later.
+                                {apiKeySiteAdded ? ' With a YouTube API key this costs about 1 unit per 50 videos of each collection.' : null}
                             </p>
                         </ReadMore>
                     }

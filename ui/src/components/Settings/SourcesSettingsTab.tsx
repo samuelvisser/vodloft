@@ -1,4 +1,4 @@
-import {useSiteAuthentication, useSources} from '../../lib/queries'
+import {useApiKeySiteAdded, useSources} from '../../lib/queries'
 import {
     ANY_DOMAIN, SourceFeature, type SourceFeatureValue, SourceRead, sourceHas, sourceShown,
 } from '../../types/schemas/source'
@@ -52,10 +52,10 @@ function shownFeatureLabels(source: SourceRead): string[] {
 
 function SourceCard({source, tabProps}: {source: SourceRead; tabProps: SettingsTabProps}) {
     const {Settings, ApiKey} = sourceComponents(source.id)
-    const {data: sites} = useSiteAuthentication(!!ApiKey)
     // A Source's settings for its API key, such as how to spend the YouTube API quota, only show while a Site that
     // takes the key is added.
-    const settingsShown = Settings && (!ApiKey || !!sites?.some((site) => site.apiKeySourceKey === source.id))
+    const apiKeySiteAdded = useApiKeySiteAdded(source.id)
+    const settingsShown = Settings && (!ApiKey || apiKeySiteAdded)
     const parts = [
         sourceHas(source, SourceFeature.PROGRAM_UPDATES) ? <SourceProgramCard key="program" source={source}/> : null,
         settingsShown ? <Settings key="settings" {...tabProps}/> : null,

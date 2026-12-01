@@ -514,6 +514,13 @@ export async function updateSourceProgram(sourceId: string): Promise<ProgramStat
 }
 
 /** Every Site VODLoft knows, with its sign-in, its cookies file and its API key. */
+/** Whether a Site that takes an API key, such as YouTube, is added; of the given Source's key, or of any Source's.
+ *  What is only about that key, such as how to spend the YouTube API quota, shows only then. */
+export function useApiKeySiteAdded(sourceId?: string): boolean {
+    const {data: sites} = useSiteAuthentication(can('sources', 'manage'))
+    return !!sites?.some((site) => site.apiKeySourceKey !== null && (!sourceId || site.apiKeySourceKey === sourceId))
+}
+
 export function useSiteAuthentication(enabled = true) {
     return useQuery<SiteAuthenticationRead[], Error, SiteAuthenticationRead[], readonly ['siteAuthentication']>({
         queryKey: ['siteAuthentication'] as const,
