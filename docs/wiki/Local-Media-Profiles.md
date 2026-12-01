@@ -537,7 +537,7 @@ on the same disk, and the empty part is free. The line turns amber when less tha
 full within a year, and red whenever less than 5% is free.
 
 When part of the download folder is another disk, such as a NAS share mounted in a subfolder, VODLoft tells the disks
-apart. The card then shows the disk that will fill up first. Tap or hover over the **disks** button on the card to see
+apart. The card then shows the disk that will fill up first. Tap or hover over the **disks** button (**Disk info** with one disk) to see
 every disk: its size, what VODLoft and other files take, whether it is a network share, which profiles save there and,
 once VODLoft has been downloading to it for two weeks, about when it will be full.
 
