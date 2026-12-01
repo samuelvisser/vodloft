@@ -293,6 +293,7 @@ export default function OnboardingFlow({adminPasswordConfigured, onComplete}: Pr
                         initialUrl={addUrl}
                         onCollection={(target: MediaLinkTarget) => void selectCollection(target)}
                         onMovie={(target: MediaLinkTarget) => selectMovie(target)}
+                        onVideo={(videoId) => void completeOnboarding(`/video/${videoId}`)}
                         onBrowse={(sourceId, siteKey) => {
                             if (!siteKey) {
                                 setStep('browse')

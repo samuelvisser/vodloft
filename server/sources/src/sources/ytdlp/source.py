@@ -28,6 +28,7 @@ from ..contract import (
 )
 from .. import pacing, site_accounts, site_api_keys, ytdlp_runner as runner
 from . import sites, thumbnails, youtube_rss
+from .embedded import embedded_link
 from .site_contracts import CONTRACTS
 from .site_implementations import IMPLEMENTATIONS, OtherSitesImplementation
 from .site_implementations.youtube import collection_url, picture, pictures
@@ -701,7 +702,15 @@ class YtDlpSource(Source):
                     raise
                 info = None
         if info is None:
-            return None
+            # A page with a player yt-dlp does not see, such as a film's page that opens Vimeo's player when clicked,
+            # is the page of the video it plays.
+            with plan.step("ytdlp_embedded", "Looking for the video the page plays"):
+                embedded = embedded_link(url)
+            if embedded is None:
+                return None
+            url, implementation = embedded, self._implementation(embedded)
+            with plan.step("ytdlp_embedded_info", f"Reading the video at {implementation.site.name} with yt-dlp"):
+                info = self._info(url)
         site = _site(info, implementation.site)
         if info.get("_type") == "playlist":
             # Named and pictured as Add collection will name and picture it, such as by a SoundCloud artist's own.

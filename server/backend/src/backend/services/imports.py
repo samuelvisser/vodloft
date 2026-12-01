@@ -42,7 +42,8 @@ from config.settings.submodels import FilenameRestrictionMode
 from importer.contract import CollectionPlan, FilePlan, Importer, ImportPlan, ImportWarning, ProfilePlan, SettingPlan
 from importer.profile_merge import merge_profiles
 from importer.paths import DEFAULT_PATH_MAP, PathMap, detect_path_map, map_path, path_map_candidates
-from importer.registry import get_importer as _registered_importer
+from importer.registry import all_importers as _all_importers, get_importer as _registered_importer
+from importer.wireloft import IMPORTER as _WIRELOFT_IMPORTER
 from sources.ytdlp_options import check_ytdlp_options
 
 from backend.db.core import get_session, run_write_transaction
@@ -113,6 +114,24 @@ def get_importer(key: str) -> Importer:
         return _registered_importer(key)
     except KeyError as exc:
         raise ImportServiceError(f"VODLoft has no importer called {key}") from exc
+
+
+def _offered(candidate: Importer) -> bool:
+    """The WireLoft importer is offered only when VL_ENABLE_WIRELOFT_IMPORT turns it on."""
+    return candidate is not _WIRELOFT_IMPORTER or get_settings().enable_wireloft_import
+
+
+def offered_importers() -> tuple[Importer, ...]:
+    """The importers a person can start an import from."""
+    return tuple(candidate for candidate in _all_importers() if _offered(candidate))
+
+
+def get_offered_importer(key: str) -> Importer:
+    """An importer a person can start an import from; one that is turned off is as unknown as a missing one."""
+    candidate = get_importer(key)
+    if not _offered(candidate):
+        raise ImportServiceError(f"VODLoft has no importer called {key}")
+    return candidate
 
 
 @dataclass(frozen=True)

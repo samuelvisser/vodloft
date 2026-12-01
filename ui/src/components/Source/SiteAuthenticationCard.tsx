@@ -102,6 +102,49 @@ function PasteCookiesForm({site, onSaved, onClose}: {
     )
 }
 
+/** Browser extensions that export the cookies of one site as a cookies.txt file, the ones yt-dlp recommends. */
+const COOKIE_EXTENSIONS = [
+    {browser: 'Chrome or Edge', url: 'https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc'},
+    {browser: 'Firefox', url: 'https://addons.mozilla.org/firefox/addon/cookies-txt/'},
+]
+
+/** How to export a cookies.txt file for one Site, folded away until asked for. */
+function CookiesGuide({site}: {site: SiteAuthenticationRead}) {
+    const domain = site.domains[0] ?? site.name
+    return (
+        <details className="youtube-api-guide">
+            <summary>How do I get cookies?</summary>
+            <ol>
+                <li>
+                    <span>Install a browser extension that exports cookies as a cookies.txt file.</span>
+                    {COOKIE_EXTENSIONS.map((extension) => (
+                        <a key={extension.url} className="btn" href={extension.url} target="_blank" rel="noreferrer">
+                            {extension.browser}
+                        </a>
+                    ))}
+                </li>
+                <li>
+                    <span>
+                        Open a private window, allow the extension there, and sign in on {domain}. A private window keeps
+                        these cookies apart from your everyday browsing.
+                    </span>
+                </li>
+                <li><span>While {domain} is open, export its cookies with the extension. Only this site's cookies are needed.</span></li>
+                <li>
+                    <span>
+                        Close the private window without signing out, since signing out makes the cookies stop working.
+                        Then choose the file above, or paste its text.
+                    </span>
+                </li>
+            </ol>
+            <p>
+                Cookies work like a password for your account, so keep the file to yourself. They stop working after a
+                while, or when you sign out on {domain}: then export new ones and replace the file.
+            </p>
+        </details>
+    )
+}
+
 /** The cookies file of one Site. */
 function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (site: SiteAuthenticationRead) => void}) {
     const [saving, setSaving] = useState(false)
@@ -146,16 +189,13 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
                 <p>
                     You can also paste the cookies instead of choosing a file.
                 </p>
-                <p>
-                    {site.hasCookies
-                        ? `The cookies file has ${cookieCount(site.cookieCount)} for ${site.name}.`
-                        : `${site.name} has no cookies file.`}
-                </p>
+                {site.hasCookies && <p>The cookies file has {cookieCount(site.cookieCount)} for {site.name}.</p>}
                 {site.cookiesStatus?.detail && (
                     <p className={site.cookiesStatus.ok ? 'youtube-api-ok' : 'source-setting-error'}>{site.cookiesStatus.detail}</p>
                 )}
                 {error && <p className="source-setting-error" role="alert">{error}</p>}
                 {pasting && <PasteCookiesForm site={site} onSaved={onSaved} onClose={() => setPasting(false)}/>}
+                <CookiesGuide site={site}/>
             </div>
             <div className="source-setting-actions">
                 <CookiesFileButton

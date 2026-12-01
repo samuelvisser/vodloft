@@ -334,3 +334,20 @@ def test_an_imported_season_keeps_its_slug_when_another_collection_uses_it_too(i
 
 def test_dw_episode_number_becomes_site_number():
     assert rename_template_variables("{{ dw_episode_number }} dw_episode_number") == "{{ site_number }} dw_episode_number"
+
+
+def test_the_wireloft_import_is_offered_only_when_its_environment_variable_turns_it_on(monkeypatch):
+    from config import get_settings
+    from backend.services.imports import ImportServiceError, get_offered_importer, offered_importers
+
+    assert get_settings().enable_wireloft_import is False
+    assert wireloft.IMPORTER not in offered_importers()
+    assert get_offered_importer("pinchflat").key == "pinchflat"
+    with pytest.raises(ImportServiceError):
+        get_offered_importer(wireloft.IMPORTER.key)
+
+    monkeypatch.setenv("VL_ENABLE_WIRELOFT_IMPORT", "true")
+    from config.settings.settings import AppSettings
+    monkeypatch.setattr(get_settings(), "enable_wireloft_import", AppSettings().enable_wireloft_import)
+    assert wireloft.IMPORTER in offered_importers()
+    assert get_offered_importer(wireloft.IMPORTER.key) is wireloft.IMPORTER

@@ -25,6 +25,8 @@ type AddMediaPageProps = {
     onboarding?: boolean
     onCollection?: (target: MediaLinkTarget) => void
     onMovie?: (target: MediaLinkTarget) => void
+    /** Open a video once it is in the library, such as onboarding finishing setup before it shows the video. */
+    onVideo?: (videoId: number) => void
     /** Browse a Source's catalogue, or search one of its Sites when a Site is given. */
     onBrowse?: (sourceId: string, siteKey?: string) => void
     onBack?: () => void
@@ -33,7 +35,7 @@ type AddMediaPageProps = {
     initialUrl?: string
 }
 
-export default function AddMediaPage({onboarding = false, onCollection, onMovie, onBrowse, onBack, onSkip, initialUrl}: AddMediaPageProps = {}) {
+export default function AddMediaPage({onboarding = false, onCollection, onMovie, onVideo, onBrowse, onBack, onSkip, initialUrl}: AddMediaPageProps = {}) {
     const navigate = useNavigate()
     const [params] = useSearchParams()
     const {data: sources} = useSources()
@@ -161,9 +163,15 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
         ? localVideos?.find((video) => video.slug === target.slug && video.sourceKey === target.sourceKey)
         : undefined
 
+    // Adding a video opens it straight away.
+    const showVideo = (videoId: number) => {
+        if (onVideo) onVideo(videoId)
+        else navigate(`/video/${videoId}`)
+    }
+
     const openVideo = async (videoTarget: MediaLinkTarget) => {
         if (localVideo) {
-            navigate(`/video/${localVideo.id}`)
+            showVideo(localVideo.id)
             return
         }
         setAddingVideo(true)
@@ -171,7 +179,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
         try {
             const video = await addVideo(videoTarget.url, videoTarget.sourceKey)
             await queryClient.invalidateQueries({queryKey: ['videos']})
-            navigate(`/video/${video.id}`)
+            showVideo(video.id)
         } catch (exc) {
             setError(exc instanceof Error ? exc.message : String(exc))
         } finally {
