@@ -12,6 +12,8 @@ import {
 } from './SettingsControls'
 import ReadMore from "../../utils/ReadMore";
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
+import {useSources} from '../../lib/queries'
+import {SourceFeature, sourceHas, sourceShown} from '../../types/schemas/source'
 
 const PENDING_SYSTEM_FIELDS = [
     {path: 'pendingUpcomingMinutes', label: 'Look upcoming episodes up every', max: 24 * 60,
@@ -23,6 +25,10 @@ const PENDING_SYSTEM_FIELDS = [
 ] as const
 
 export default function AutomationSettingsTab({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
+    const {data: sources} = useSources()
+    // Only a Source whose episodes go through a lifecycle at the source, such as The Daily Wire's countdown and
+    // processing, uses the lifecycle timing, so it shows while one of its Sites is added.
+    const lifecycleTiming = (sources ?? []).some((source) => sourceShown(source) && sourceHas(source, SourceFeature.LIVE_EPISODES))
 
     return (
         <>
@@ -291,7 +297,7 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                 />
             </SettingsSection>
 
-            <SettingsDisclosure
+            {lifecycleTiming && <SettingsDisclosure
                 title="Episode lifecycle timing"
                 description="Fallback and cleanup thresholds used while an episode's state at its source is settling."
             >
@@ -345,7 +351,7 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                         </ReadMore>
                     }
                 />
-            </SettingsDisclosure>
+            </SettingsDisclosure>}
         </>
     )
 }
