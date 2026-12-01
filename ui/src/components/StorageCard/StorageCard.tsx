@@ -53,7 +53,7 @@ function DiskDetails({disk, forecast}: {disk: DownloadDiskRead, forecast?: DiskF
         {!disk.writable && <p className="storage-disk-problem">
             <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')}/> Read-only: VODLoft can't save downloads here.
         </p>}
-        {forecast && <p className="storage-disk-forecast">
+        {forecast?.daysUntilFull != null && <p className="storage-disk-forecast">
             Full in {fullIn(forecast.daysUntilFull)} at the rate new episodes added up here over the last month
         </p>}
         {disk.profileNames.length > 0 && <p className="storage-disk-profiles">Used by {disk.profileNames.join(', ')}</p>}

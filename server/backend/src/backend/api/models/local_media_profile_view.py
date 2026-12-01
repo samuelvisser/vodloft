@@ -38,10 +38,11 @@ class DownloadDiskAPIRead(ResponseBase):
 
 
 class DiskForecastAPIRead(ResponseBase):
-    """When one download disk will be full at the rate VODLoft's library on it grows, and whether that is soon."""
+    """When one download disk will be full at the rate VODLoft's library on it grows, if that can be told, and how
+    full it is."""
 
     path: str
-    days_until_full: int
+    days_until_full: int | None
     level: DiskSpaceLevel
 
 

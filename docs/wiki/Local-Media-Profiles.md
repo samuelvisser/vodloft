@@ -534,8 +534,7 @@ downloads the format it asks for, a button adds one for that format.
 The **Storage used** card on Home adds up what every profile's downloads take. Its top right shows how much room is
 left, and the thin line along its bottom shows how full the disk is: blue for VODLoft's downloads, grey for other files
 on the same disk, and the empty part is free. The line turns amber when less than 10% is free and the disk will be
-full within a year, and red when less than 5% is free and it will be full within six months. A nearly full disk that
-is hardly growing keeps its usual colours.
+full within a year, and red whenever less than 5% is free.
 
 When part of the download folder is another disk, such as a NAS share mounted in a subfolder, VODLoft tells the disks
 apart. The card then shows the disk that will fill up first. Tap or hover over the **disks** button on the card to see

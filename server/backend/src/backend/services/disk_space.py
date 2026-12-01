@@ -23,9 +23,9 @@ from config import get_settings
 
 DOWNLOADS_FOLDER = "/downloads"
 # A disk runs low when less than this share of it is free and it will be full within this time at the rate its library
-# grows, and is almost full below the second share and time. Without an estimate it is neither.
+# grows, and is almost full below the second share however slowly it fills. Without an estimate it never runs low.
 _LOW_SHARE, _LOW_WITHIN_DAYS = 0.10, 365
-_CRITICAL_SHARE, _CRITICAL_WITHIN_DAYS = 0.05, 182
+_CRITICAL_SHARE = 0.05
 # How far back new episodes count toward the growth rate, and how much history a disk needs before it gets an estimate.
 _RATE_WINDOW = timedelta(days=30)
 _MINIMUM_HISTORY = timedelta(days=14)
@@ -139,11 +139,11 @@ def read_only_disks() -> list[str]:
     ]
 
 
-def _level(total: int, free: int, days_until_full: int) -> DiskSpaceLevel:
+def _level(total: int, free: int, days_until_full: int | None) -> DiskSpaceLevel:
     share = free / total if total else 1
-    if share < _CRITICAL_SHARE and days_until_full < _CRITICAL_WITHIN_DAYS:
+    if share < _CRITICAL_SHARE:
         return DiskSpaceLevel.CRITICAL
-    if share < _LOW_SHARE and days_until_full < _LOW_WITHIN_DAYS:
+    if share < _LOW_SHARE and days_until_full is not None and days_until_full < _LOW_WITHIN_DAYS:
         return DiskSpaceLevel.LOW
     return DiskSpaceLevel.OK
 
@@ -187,11 +187,11 @@ def download_disks(s: Session) -> list[DownloadDisk]:
 
 @dataclass(frozen=True)
 class DiskForecast:
-    """When a disk under the download folder will be full at the rate VODLoft's library on it keeps growing, and how
-    soon that is: low, or almost full."""
+    """When a disk under the download folder will be full at the rate VODLoft's library on it keeps growing, when that
+    can be told, and whether it runs low or is almost full."""
 
     path: str
-    days_until_full: int
+    days_until_full: int | None
     level: DiskSpaceLevel
 
 
@@ -214,8 +214,26 @@ def _keeps_growing():
     return not_(replaced)
 
 
+def _days_until_full(s: Session, mount: Path, mounts: list[Path], free: int, now: datetime) -> int | None:
+    first_download = s.scalar(
+        select(func.min(MediaDownloadBase.first_downloaded_at)).where(_on_disk(mount, mounts), is_physical_download())
+    )
+    if first_download is None or now - utc_datetime(first_download, assume_naive_utc=True) < _MINIMUM_HISTORY:
+        return None
+    published = func.coalesce(Episode.published_date, Episode.went_live_date)
+    added = int(s.scalar(
+        select(storage_size_bytes_sum())
+        .select_from(EpisodeMediaDownload)
+        .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)
+        .where(_on_disk(mount, mounts), published >= now - _RATE_WINDOW, _keeps_growing())
+    ) or 0)
+    if added <= 0:
+        return None
+    return int(free / (added / (_RATE_WINDOW / timedelta(days=1))))
+
+
 def disk_forecasts(s: Session) -> list[DiskForecast]:
-    """An estimate for every disk VODLoft has downloaded to for long enough to tell how fast its library grows.
+    """Every disk under the download folder with its level and, when it can be told, when it will be full.
 
     The rate is what the episodes published in the last 30 days take on the disk: the steady growth of the collections.
     What a collection downloads of its back catalogue, files taken in by an import, media added by hand and downloads
@@ -225,27 +243,13 @@ def disk_forecasts(s: Session) -> list[DiskForecast]:
     root = Path(get_settings().download_settings.download_root).resolve()
     mounts = _mount_points(root, _partitions())
     now = datetime.now(timezone.utc)
-    published = func.coalesce(Episode.published_date, Episode.went_live_date)
     forecasts: list[DiskForecast] = []
     for mount in mounts:
-        first_download = s.scalar(
-            select(func.min(MediaDownloadBase.first_downloaded_at)).where(_on_disk(mount, mounts), is_physical_download())
-        )
-        if first_download is None or now - utc_datetime(first_download, assume_naive_utc=True) < _MINIMUM_HISTORY:
-            continue
-        added = int(s.scalar(
-            select(storage_size_bytes_sum())
-            .select_from(EpisodeMediaDownload)
-            .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)
-            .where(_on_disk(mount, mounts), published >= now - _RATE_WINDOW, _keeps_growing())
-        ) or 0)
-        if added <= 0:
-            continue
         try:
             usage = shutil.disk_usage(mount)
         except OSError:
             continue
-        days = int(usage.free / (added / (_RATE_WINDOW / timedelta(days=1))))
+        days = _days_until_full(s, mount, mounts, usage.free, now)
         forecasts.append(DiskForecast(
             path=_display_path(root, mount), days_until_full=days, level=_level(usage.total, usage.free, days),
         ))

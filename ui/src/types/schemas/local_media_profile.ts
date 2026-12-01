@@ -96,7 +96,7 @@ export type DownloadDiskRead = z.infer<typeof DownloadDiskReadSchema>
 
 export const DiskForecastReadSchema = z.object({
     path: z.string(),
-    daysUntilFull: z.int().nonnegative(),
+    daysUntilFull: z.int().nonnegative().nullable(),
     level: z.enum(['ok', 'low', 'critical']),
 })
 export type DiskForecastRead = z.infer<typeof DiskForecastReadSchema>

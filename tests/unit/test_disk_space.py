@@ -100,10 +100,10 @@ def test_every_disk_under_the_download_folder_has_its_own_room(two_disks) -> Non
 
 
 @pytest.mark.parametrize(("free_share", "days", "level"), [
-    (0.09, 364, "low"), (0.09, 400, "ok"), (0.11, 30, "ok"),
-    (0.04, 181, "critical"), (0.04, 200, "low"), (0.04, 400, "ok"), (0.06, 30, "low"),
+    (0.09, 364, "low"), (0.09, 400, "ok"), (0.09, None, "ok"), (0.11, 30, "ok"),
+    (0.04, 30, "critical"), (0.04, 400, "critical"), (0.04, None, "critical"), (0.06, 30, "low"),
 ])
-def test_a_disk_runs_low_when_it_is_nearly_full_and_will_be_full_soon(free_share, days, level) -> None:
+def test_a_disk_runs_low_when_it_will_be_full_soon_and_is_almost_full_below_five_percent(free_share, days, level) -> None:
     from backend.services.disk_space import _level
 
     total = 8 * TIB
@@ -180,7 +180,10 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
         # Ten days of downloads: too little to tell.
         episode("new", 5, TIB // 10, keeps_all, downloaded_days_ago=10)
         session.commit()
-        assert disk_forecasts(session) == []
+        assert disk_forecasts(session) == [
+            DiskForecast(path="/downloads", days_until_full=None, level="ok"),
+            DiskForecast(path="/downloads/nas", days_until_full=None, level="ok"),
+        ]
 
         # Episodes published in the last month that stay: one of a profile that keeps everything, one asked for by
         # hand in a profile whose retention leaves those alone, and one a date line leaves out but the profile does not delete.
@@ -195,7 +198,8 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
         session.commit()
 
         # 0.3 TiB in 30 days fills the 2 TiB left in 200 days.
-        (forecast,) = disk_forecasts(session)
+        forecast, nas = disk_forecasts(session)
+        assert nas == DiskForecast(path="/downloads/nas", days_until_full=None, level="ok")
         assert forecast == DiskForecast(path="/downloads", days_until_full=forecast.days_until_full, level="ok")
         assert 199 <= forecast.days_until_full <= 200
     finally:
