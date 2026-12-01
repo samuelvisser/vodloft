@@ -88,7 +88,6 @@ export const DownloadDiskReadSchema = z.object({
     freeBytes: z.number().int().nonnegative(),
     vodloftBytes: z.number().int().nonnegative(),
     otherBytes: z.number().int().nonnegative(),
-    level: z.enum(['ok', 'low', 'critical']),
     network: z.boolean(),
     writable: z.boolean(),
     profileNames: z.array(z.string()),
@@ -98,6 +97,7 @@ export type DownloadDiskRead = z.infer<typeof DownloadDiskReadSchema>
 export const DiskForecastReadSchema = z.object({
     path: z.string(),
     daysUntilFull: z.int().nonnegative(),
+    level: z.enum(['ok', 'low', 'critical']),
 })
 export type DiskForecastRead = z.infer<typeof DiskForecastReadSchema>
 

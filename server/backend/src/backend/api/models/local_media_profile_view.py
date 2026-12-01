@@ -32,17 +32,17 @@ class DownloadDiskAPIRead(ResponseBase):
     free_bytes: int
     vodloft_bytes: int
     other_bytes: int
-    level: DiskSpaceLevel
     network: bool
     writable: bool
     profile_names: list[str]
 
 
 class DiskForecastAPIRead(ResponseBase):
-    """When one download disk will be full at VODLoft's recent download rate."""
+    """When one download disk will be full at the rate VODLoft's library on it grows, and whether that is soon."""
 
     path: str
     days_until_full: int
+    level: DiskSpaceLevel
 
 
 class LocalMediaProfilesStorageAPIRead(ResponseBase):

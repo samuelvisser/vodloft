@@ -22,9 +22,10 @@ from backend.services.storage_used import is_physical_download, storage_size_byt
 from config import get_settings
 
 DOWNLOADS_FOLDER = "/downloads"
-# Below these shares of free space a disk counts as running low or almost full.
-_LOW_SHARE = 0.10
-_CRITICAL_SHARE = 0.05
+# A disk runs low when less than this share of it is free and it will be full within this time at the rate its library
+# grows, and is almost full below the second share and time. Without an estimate it is neither.
+_LOW_SHARE, _LOW_WITHIN_DAYS = 0.10, 365
+_CRITICAL_SHARE, _CRITICAL_WITHIN_DAYS = 0.05, 182
 # How far back new episodes count toward the growth rate, and how much history a disk needs before it gets an estimate.
 _RATE_WINDOW = timedelta(days=30)
 _MINIMUM_HISTORY = timedelta(days=14)
@@ -51,7 +52,6 @@ class DownloadDisk:
     free_bytes: int
     vodloft_bytes: int
     other_bytes: int
-    level: DiskSpaceLevel
     network: bool
     writable: bool
     profile_names: list[str]
@@ -139,11 +139,11 @@ def read_only_disks() -> list[str]:
     ]
 
 
-def _level(total: int, free: int) -> DiskSpaceLevel:
+def _level(total: int, free: int, days_until_full: int) -> DiskSpaceLevel:
     share = free / total if total else 1
-    if share < _CRITICAL_SHARE:
+    if share < _CRITICAL_SHARE and days_until_full < _CRITICAL_WITHIN_DAYS:
         return DiskSpaceLevel.CRITICAL
-    if share < _LOW_SHARE:
+    if share < _LOW_SHARE and days_until_full < _LOW_WITHIN_DAYS:
         return DiskSpaceLevel.LOW
     return DiskSpaceLevel.OK
 
@@ -178,7 +178,6 @@ def download_disks(s: Session) -> list[DownloadDisk]:
             free_bytes=usage.free,
             vodloft_bytes=vodloft,
             other_bytes=max(0, usage.total - usage.free - vodloft),
-            level=_level(usage.total, usage.free),
             network=bool(partition) and partition.fstype in _NETWORK_FILE_SYSTEMS,
             writable=_writable(mount, partition),
             profile_names=profiles_by_mount.get(mount, []),
@@ -188,10 +187,12 @@ def download_disks(s: Session) -> list[DownloadDisk]:
 
 @dataclass(frozen=True)
 class DiskForecast:
-    """When a disk under the download folder will be full at the rate VODLoft's library on it keeps growing."""
+    """When a disk under the download folder will be full at the rate VODLoft's library on it keeps growing, and how
+    soon that is: low, or almost full."""
 
     path: str
     days_until_full: int
+    level: DiskSpaceLevel
 
 
 def _keeps_growing():
@@ -241,9 +242,11 @@ def disk_forecasts(s: Session) -> list[DiskForecast]:
         if added <= 0:
             continue
         try:
-            free = shutil.disk_usage(mount).free
+            usage = shutil.disk_usage(mount)
         except OSError:
             continue
-        per_day = added / (_RATE_WINDOW / timedelta(days=1))
-        forecasts.append(DiskForecast(path=_display_path(root, mount), days_until_full=int(free / per_day)))
+        days = int(usage.free / (added / (_RATE_WINDOW / timedelta(days=1))))
+        forecasts.append(DiskForecast(
+            path=_display_path(root, mount), days_until_full=days, level=_level(usage.total, usage.free, days),
+        ))
     return forecasts

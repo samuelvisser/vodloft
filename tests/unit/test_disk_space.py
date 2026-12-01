@@ -53,7 +53,7 @@ def two_disks(tmp_path, monkeypatch):
 
 def test_every_disk_under_the_download_folder_has_its_own_room(two_disks) -> None:
     from backend.db.models import Movie, MovieMediaDownload, VideoLocalMediaProfile
-    from backend.services.disk_space import DiskSpaceLevel, download_disks
+    from backend.services.disk_space import download_disks
     from backend.types.media_types import MediaType
 
     def movie(slug: str) -> Movie:
@@ -91,7 +91,7 @@ def test_every_disk_under_the_download_folder_has_its_own_room(two_disks) -> Non
 
     assert (local_disk.path, local_disk.total_bytes, local_disk.free_bytes) == ("/downloads", 8 * TIB, 2 * TIB)
     assert (local_disk.vodloft_bytes, local_disk.other_bytes) == (1 * TIB, 5 * TIB)
-    assert (local_disk.level, local_disk.network, local_disk.writable) == (DiskSpaceLevel.OK, False, True)
+    assert (local_disk.network, local_disk.writable) == (False, True)
     assert local_disk.profile_names == ["Local movies"]
 
     assert (nas_disk.path, nas_disk.vodloft_bytes, nas_disk.other_bytes) == ("/downloads/nas", TIB // 2, TIB // 2)
@@ -99,17 +99,15 @@ def test_every_disk_under_the_download_folder_has_its_own_room(two_disks) -> Non
     assert nas_disk.profile_names == ["NAS movies"]
 
 
-def test_a_disk_with_little_room_left_runs_low_then_almost_full(two_disks, monkeypatch) -> None:
-    from backend.services import disk_space
+@pytest.mark.parametrize(("free_share", "days", "level"), [
+    (0.09, 364, "low"), (0.09, 400, "ok"), (0.11, 30, "ok"),
+    (0.04, 181, "critical"), (0.04, 200, "low"), (0.04, 400, "ok"), (0.06, 30, "low"),
+])
+def test_a_disk_runs_low_when_it_is_nearly_full_and_will_be_full_soon(free_share, days, level) -> None:
+    from backend.services.disk_space import _level
 
-    session, engine = _new_session()
-    try:
-        for free, level in ((int(0.09 * 8 * TIB), "low"), (int(0.04 * 8 * TIB), "critical")):
-            monkeypatch.setattr(disk_space.shutil, "disk_usage", lambda path, free=free: Usage(8 * TIB, 8 * TIB - free, free))
-            assert disk_space.download_disks(session)[0].level == level
-    finally:
-        session.close()
-        engine.dispose()
+    total = 8 * TIB
+    assert _level(total, int(free_share * total), days) == level
 
 
 def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(two_disks) -> None:
@@ -198,7 +196,7 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
 
         # 0.3 TiB in 30 days fills the 2 TiB left in 200 days.
         (forecast,) = disk_forecasts(session)
-        assert forecast == DiskForecast(path="/downloads", days_until_full=forecast.days_until_full)
+        assert forecast == DiskForecast(path="/downloads", days_until_full=forecast.days_until_full, level="ok")
         assert 199 <= forecast.days_until_full <= 200
     finally:
         session.close()
