@@ -16,6 +16,7 @@ def remove_download_artifacts(
     nfo_path: Optional[str] = None,
     *,
     sidecar_paths: tuple[str, ...] = (),
+    keep_media_file: bool = False,
     raise_on_error: bool = False,
 ) -> None:
     """Remove a download's owned final files and every temporary form VODLoft uses.
@@ -32,12 +33,15 @@ def remove_download_artifacts(
     no download attempt has claimed that concrete filesystem name yet. Treat it as
     non-owned so cancellation/delete can never remove an unrelated real ``.ext``
     file while temporary-mode bytes are being staged elsewhere.
+
+    ``keep_media_file`` removes only the temporary forms, for a download that
+    no longer owns the media file (or finished HLS bundle) at its path.
     """
     if file_path:
         base_path = Path(file_path)
         if base_path.suffix != ".ext":
             paths = (
-                base_path,
+                *(() if keep_media_file else (base_path,)),
                 Path(file_path + ".part"),
                 Path(file_path + ".rawts"),
                 Path(file_path + ".rawts.part"),
@@ -57,7 +61,7 @@ def remove_download_artifacts(
             if base_path.suffix.lower() == ".m3u8":
                 asset_root = hls_asset_root(base_path)
                 directories = (
-                    (asset_root, hls_asset_marker(base_path)),
+                    *(() if keep_media_file else ((asset_root, hls_asset_marker(base_path)),)),
                     (
                         Path(f"{asset_root}.part"),
                         Path(f"{asset_root}.part") / ".vodloft-hls-bundle",

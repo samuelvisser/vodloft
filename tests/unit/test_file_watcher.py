@@ -446,3 +446,47 @@ def test_scan_can_be_scoped_to_one_collection(tmp_path):
 
     session.close()
     engine.dispose()
+
+
+def test_missing_download_does_not_claim_another_file_at_its_path(tmp_path):
+    """Another download may render the same name and take the path once this one's file is gone."""
+    from backend.types.download_profile_types import MediaDownloadArtifactStatus
+
+    session, engine, _collection, _episode, download = _db_with_download(tmp_path)
+    path = tmp_path / "episode.m4a"
+    path.unlink()
+    path.write_bytes(b"other video")
+    download.artifact_status = MediaDownloadArtifactStatus.MISSING.value
+    download.artifact_error = "File not found"
+    session.commit()
+
+    _run(session)
+
+    assert download.artifact_status == MediaDownloadArtifactStatus.MISSING.value
+    assert "Another file" in download.artifact_error
+
+    session.close()
+    engine.dispose()
+
+
+@pytest.mark.parametrize("status", ["absent", "missing"])
+def test_retrying_a_download_without_its_own_file_keeps_the_file_at_its_path(tmp_path, status):
+    """A failed or missing download still records its last path, but what is there now is not its file."""
+    from task_manager.tasks.media_download_operations import prepare_media_download_artifact
+
+    session, engine, _collection, _episode, download = _db_with_download(tmp_path)
+    path = tmp_path / "episode.m4a"
+    path.unlink()
+    path.write_bytes(b"another download's video")
+    leftover = tmp_path / "episode.m4a.part"
+    leftover.write_bytes(b"half")
+    download.artifact_status = status
+    session.commit()
+
+    prepare_media_download_artifact(session, download)
+
+    assert path.read_bytes() == b"another download's video"
+    assert not leftover.exists()
+
+    session.close()
+    engine.dispose()

@@ -221,10 +221,15 @@ def _create_current_schema() -> None:
     new installation needs come from the initial seed, never from a migration.
     """
     load_database_models()
-    engine = get_engine()
+    from .models import Settings
+
     tables = [table for table in Base.metadata.sorted_tables if table.name not in _UNMANAGED_TABLES]
-    Base.metadata.create_all(engine, tables=tables)
-    command.stamp(get_alembic_config(), "head")
+    # One transaction, so a failure leaves the database empty and the next start
+    # tries again. The Settings row doubles as Alembic's version store; inserting
+    # it here rather than with ``command.stamp`` fills its other columns' defaults.
+    with get_engine().begin() as connection:
+        Base.metadata.create_all(connection, tables=tables)
+        connection.execute(Settings.__table__.insert().values(alembic_version_num=get_head_revision()))
 
 
 def _is_relative_downgrade(revision: str) -> bool:

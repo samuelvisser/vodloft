@@ -76,8 +76,9 @@ def _recover_download_filesystem(download_settings, scheduled_work_pause) -> Non
             logger.exception("Could not remove the folders of changed folder settings")
         recovery = recover_download_filesystem(download_settings)
         logger.info(
-            "Download filesystem recovery complete: reconciled %s replacement(s), cleaned %s stale path claim(s), %s temporary workspace(s), %s expired Stream Video Cache file(s) and %s quick download(s)",
+            "Download filesystem recovery complete: reconciled %s replacement(s) and %s interrupted rename(s), cleaned %s stale path claim(s), %s temporary workspace(s), %s expired Stream Video Cache file(s) and %s quick download(s)",
             recovery.replacements,
+            recovery.relocations,
             recovery.reservations,
             recovery.temporary_workspaces,
             recovery.stream_cache_files,
