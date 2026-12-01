@@ -430,7 +430,8 @@ export type SiteAuthenticationRead = z.infer<typeof SiteAuthenticationReadSchema
 export const SiteAddedReadSchema = z.object({key: z.string(), name: z.string()})
 export type SiteAddedRead = z.infer<typeof SiteAddedReadSchema>
 
-/** A Site the user can pick as one they use: a popular one VODLoft suggests, or one already added. */
+/** A Site the user can pick as one they use: a popular one VODLoft suggests, one it has a contract for, or one
+ *  already added. */
 export const SiteChoiceReadSchema = z.object({
     key: z.string(),
     name: z.string(),
@@ -440,6 +441,8 @@ export const SiteChoiceReadSchema = z.object({
     added: z.boolean(),
     /** One of the popular Sites VODLoft suggests, rather than one only added before. */
     suggested: z.boolean(),
+    /** VODLoft has a contract of its own for the Site, so it is in the list of every Site the user can pick. */
+    listed: z.boolean(),
     /** The Site starts picked, such as YouTube in onboarding. */
     picked: z.boolean(),
     icon: z.string().nullable(),

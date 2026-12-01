@@ -13,13 +13,13 @@ def _new_session() -> tuple[Session, object]:
     import backend.db.models  # noqa: F401
     from backend.db import Base
 
-    from backend.services.sites import add_suggested_sites
+    from backend.services.sites import add_picked_sites
 
     engine = create_engine("sqlite:///:memory:")
     Base.metadata.create_all(engine)
     session = Session(engine)
     # The Sites a user picked in onboarding.
-    add_suggested_sites(session, ("youtube", "twitch", "tiktok", "soundcloud", "dailywire"))
+    add_picked_sites(session, ("youtube", "twitch", "tiktok", "soundcloud", "dailywire"))
     return session, engine
 
 
@@ -221,7 +221,7 @@ def test_keeping_every_sponsorblock_type_saves_sponsorblock_off():
 def test_a_profile_only_for_movies_only_takes_new_sites_with_movies() -> None:
     from backend.db.initial_seed import _seed_local_media_profiles
     from backend.db.models import LocalMediaProfileBase
-    from backend.services.sites import add_suggested_sites
+    from backend.services.sites import add_picked_sites
 
     import backend.db.models  # noqa: F401
     from backend.db import Base
@@ -233,7 +233,7 @@ def test_a_profile_only_for_movies_only_takes_new_sites_with_movies() -> None:
     _seed_local_media_profiles(session)
     session.flush()
 
-    add_suggested_sites(session, ("youtube", "dailywire"))
+    add_picked_sites(session, ("youtube", "dailywire"))
     _see_site(session, "rumble", "Rumble")
     session.flush()
 

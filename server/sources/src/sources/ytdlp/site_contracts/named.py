@@ -6,12 +6,14 @@ class BBC(OtherSites):
     key, name = "bbc", "BBC"
     initials = "BB"
     domains = ("bbc.co.uk", "bbc.com")
+    pitch = "Programmes and clips from BBC iPlayer"
 
 
 class Bilibili(OtherSites):
     key, name = "bilibili", "Bilibili"
     initials = "BL"
     domains = ("bilibili.com", "b23.tv")
+    pitch = "Channels, collections and videos"
     icon = "fab:bilibili"
 
 
@@ -19,12 +21,14 @@ class BitChute(OtherSites):
     key, name = "bitchute", "BitChute"
     initials = "BT"
     domains = ("bitchute.com",)
+    pitch = "Channels and videos"
 
 
 class Facebook(OtherSites):
     key, name = "facebook", "Facebook"
     initials = "FB"
     domains = ("facebook.com", "fb.watch")
+    pitch = "Pages and their videos"
     icon = "fab:facebook"
 
 
@@ -32,6 +36,7 @@ class Reddit(OtherSites):
     key, name = "reddit", "Reddit"
     initials = "RD"
     domains = ("reddit.com", "redd.it")
+    pitch = "Videos from posts"
     icon = "fab:reddit"
 
 
