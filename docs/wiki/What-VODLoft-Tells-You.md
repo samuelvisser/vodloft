@@ -18,7 +18,7 @@ Everything VODLoft tells you has one of four levels. The level decides where it 
 
 | Level | What it means | Home | Messages out of the box |
 | --- | --- | --- | --- |
-| **Problem** | Something is broken and stays broken until someone acts: a download that keeps failing, a sign-in that expired, the disk almost full, a task or a media server that keeps failing, no Local Media Profile. | Under Needs attention, first | Pushed to administrators |
+| **Problem** | Something is broken and stays broken until someone acts: a download that keeps failing, a sign-in that expired, the disk almost full, a download disk that is read-only, a task or a media server that keeps failing, no Local Media Profile. | Under Needs attention, first | Pushed to administrators |
 | **Needs you** | Nothing is broken, but VODLoft waits for a choice: a new playlist, downloads to move to another season, a video its site no longer has. | Under Needs attention | Pushed to administrators |
 | **Tip** | Advice, such as collections you could group under their creator. Nothing waits for it. | Under Needs attention, last. **Later** hides it for a week, **Dismiss** for good. | Not sent |
 | **News** | Something went as it should: a download, a new episode, a VODLoft update. | Never under Needs attention; the latest show in Recent activity | Only a new VODLoft version is pushed; anyone can choose more |

@@ -103,7 +103,7 @@ Each rule is a sentence: *When an episode is downloaded in any Collection, refre
 - **When**: a whole level, such as *any problem happens*, *VODLoft needs a choice* or *VODLoft has a tip*, or one
   kind of thing under it: an episode is downloaded, replaced by a better version, or deleted; a download fails; new
   episodes are found but not downloaded (for Collections that download nothing by themselves); a sign-in expires; a
-  task or destination keeps failing; the disk is almost full; an update is out; a channel collection finds a new
+  task or destination keeps failing; the disk is almost full; a download disk is read-only; an update is out; a channel collection finds a new
   playlist; or, for a daily summary, anything happens.
 - **In**: any Collection, or only the ones you choose.
 - **Then**: push it to administrators, and/or send it to destinations. Media servers, webhooks and scripts only run for

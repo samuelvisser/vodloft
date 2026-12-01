@@ -12,6 +12,7 @@ from backend.api.models.local_media_profile import (
 )
 from backend.api.models.local_media_profile_view import (
     LocalMediaProfileAPIRead,
+    DiskForecastAPIRead,
     LocalMediaProfilesStorageAPIRead,
     LocalMediaProfileViewAPIRead,
     LocalMediaProfileViewPageRead,
@@ -29,6 +30,7 @@ from backend.api.models.operations import (
     LocalMediaProfileRedownloadOperationAccepted,
 )
 from backend.app import db_session
+from backend.services.disk_space import disk_forecasts
 from backend.services.local_media_profile_sites import profile_sites
 from backend.types.local_media_profile_types import (
     LocalMediaProfileType,
@@ -91,6 +93,13 @@ def local_media_profiles_storage():
     """How much disk space the downloads of all Local Media Profiles take together."""
     with db_session() as s:
         return get_local_media_profiles_storage(s)
+
+
+@router.get("/storage/forecasts", dependencies=[requires(Area.LOCAL_MEDIA_PROFILES, Level.VIEW)], response_model=list[DiskForecastAPIRead])
+def local_media_profiles_storage_forecasts():
+    """When each download disk will be full at VODLoft's recent download rate, for disks with enough history."""
+    with db_session() as s:
+        return [DiskForecastAPIRead.model_validate(forecast) for forecast in disk_forecasts(s)]
 
 
 @router.get("/as-view", dependencies=[requires_any((Area.LOCAL_MEDIA_PROFILES, Level.VIEW), (Area.ADD_MEDIA, Level.VIEW), (Area.LIBRARY, Level.MANAGE))], response_model=LocalMediaProfileViewPageRead)

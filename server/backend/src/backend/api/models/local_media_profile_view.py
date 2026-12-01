@@ -8,6 +8,7 @@ from backend.api.models.base import ResponseBase
 from backend.api.models.pagination import CursorPageRead
 from backend.api.models.collection_local_media_profile import CollectionLocalMediaProfileAPIRead
 from backend.api.models.video_local_media_profile import VideoLocalMediaProfileAPIRead
+from backend.services.disk_space import DiskSpaceLevel
 
 
 LocalMediaProfileAPIRead = Annotated[
@@ -23,10 +24,32 @@ class LocalMediaProfileStatisticsAPIRead(ResponseBase):
     download_profile_count: int
 
 
+class DownloadDiskAPIRead(ResponseBase):
+    """One disk the download folder writes to."""
+
+    path: str
+    total_bytes: int
+    free_bytes: int
+    vodloft_bytes: int
+    other_bytes: int
+    level: DiskSpaceLevel
+    network: bool
+    writable: bool
+    profile_names: list[str]
+
+
+class DiskForecastAPIRead(ResponseBase):
+    """When one download disk will be full at VODLoft's recent download rate."""
+
+    path: str
+    days_until_full: int
+
+
 class LocalMediaProfilesStorageAPIRead(ResponseBase):
-    """The disk space the downloads of every Local Media Profile take together."""
+    """The disk space the downloads of every Local Media Profile take together, and the room left on each disk."""
 
     storage_size_bytes: int
+    disks: list[DownloadDiskAPIRead]
 
 
 class LocalMediaProfileViewAPIRead(ResponseBase):

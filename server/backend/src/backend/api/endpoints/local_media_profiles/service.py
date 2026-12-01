@@ -26,6 +26,7 @@ from backend.db.models import (
     Site,
 )
 from backend.types.local_media_profile_types import CollectionLocalMediaProfileScope, LocalMediaProfileType, VideoLocalMediaProfileScope
+from backend.services.disk_space import download_disks
 from backend.services.storage_used import is_physical_download, storage_size_bytes_sum
 from backend.services.local_media_profile_sites import movie_site_keys
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
@@ -208,11 +209,11 @@ def _get_local_media_profile_statistics(
 
 
 def get_local_media_profiles_storage(s: Session) -> LocalMediaProfilesStorageAPIRead:
-    """The Storage Used of every Local Media Profile added up."""
+    """The Storage Used of every Local Media Profile added up, and the room left on each download disk."""
     storage_size_bytes = s.scalar(
         select(storage_size_bytes_sum()).where(MediaDownloadBase.local_media_profile_id.is_not(None))
     )
-    return LocalMediaProfilesStorageAPIRead(storage_size_bytes=int(storage_size_bytes or 0))
+    return LocalMediaProfilesStorageAPIRead(storage_size_bytes=int(storage_size_bytes or 0), disks=download_disks(s))
 
 
 def _views(s: Session, items: list[LocalMediaProfileBase]) -> list[LocalMediaProfileViewAPIRead]:
