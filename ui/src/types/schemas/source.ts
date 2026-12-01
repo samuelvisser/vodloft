@@ -22,16 +22,21 @@ export const SourceFeature = {
     COOKIES: 'cookies',
     OPTIONAL_COOKIES: 'optional_cookies',
     API_KEY: 'api_key',
+    SITE_API: 'site_api',
+    OWN_SEASONS: 'own_seasons',
     QUICK_CHECK: 'quick_check',
     CATALOGUE_REFRESH: 'catalogue_refresh',
+    FORMAT_CHOICES: 'format_choices',
     YTDLP_OPTIONS: 'ytdlp_options',
     METADATA_REFRESH: 'metadata_refresh',
     EPISODE_LOOKUPS: 'episode_lookups',
     PAGE_STREAMS: 'page_streams',
     OWN_STUDIO: 'own_studio',
     CREATORS: 'creators',
-    CHAPTERS: 'chapters',
+    PENDING_CHECKS: 'pending_checks',
     LINK_COLLECTIONS: 'link_collections',
+    ACCOUNT_SIGN_IN: 'account_sign_in',
+    CHAPTERS: 'chapters',
 } as const
 export type SourceFeatureValue = typeof SourceFeature[keyof typeof SourceFeature]
 

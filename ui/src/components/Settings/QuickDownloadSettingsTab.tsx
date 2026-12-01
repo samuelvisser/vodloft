@@ -1,5 +1,6 @@
 import type {QuickDownloadSettings} from '../../types/schemas/settings'
 import {useSources} from '../../lib/queries'
+import {sourceShown} from '../../types/schemas/source'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import type {SettingsTabProps} from './SettingsTabTypes'
 import {NumberField, SelectField, SettingsSection, ToggleField} from './SettingsControls'
@@ -157,7 +158,7 @@ export default function QuickDownloadSettingsTab({draft, updateDraft, environmen
                              onChange={(value) => set('allowM4a', value)}/>
                 <ToggleField id="settings-quick-allow-mp3" label="Allow MP3 audio" checked={quick.allowMp3}
                              onChange={(value) => set('allowMp3', value)}/>
-                {(sources ?? []).map((source) => (
+                {(sources ?? []).filter(sourceShown).map((source) => (
                     <ToggleField key={source.id} id={`settings-quick-source-${source.id}`}
                                  label={`Allow ${source.name}`} checked={sourceAllowed(source.id)}
                                  environmentVariable={environmentVariableFor('quickDownload.allowedSources')}

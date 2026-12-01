@@ -209,10 +209,10 @@ Stop ytdl-sub's cron job before you turn on the imported Download Profiles, or b
 ## Importing from WireLoft
 
 VODLoft grew out of WireLoft, and imports a WireLoft installation of any release from 1.0 on. Few people still need
-this, so VODLoft only offers it when you start it with the environment variable `VL_ENABLE_WIRELOFT_IMPORT=true`.
-Start VODLoft that way, with its own, empty config folder, and upload WireLoft's config folder from
-**Settings → Import** (or choose **Move over from WireLoft** in first-run setup). Once the import is done, you can
-remove the variable again. VODLoft keeps only
+this, so VODLoft only offers it while The Daily Wire is one of your sites. Start VODLoft with its own, empty config
+folder, pick The Daily Wire as a site in first-run setup (or add it later under **Settings → Sites**), and upload
+WireLoft's config folder from **Settings → Import** (or choose **Move over from WireLoft** in first-run setup).
+VODLoft keeps only
 `wireloft.db` and `config.yml`, plus WireLoft's keyring file if you choose to bring your Daily Wire sign-in. WireLoft's
 folder is only read; VODLoft works on its own copy.
 

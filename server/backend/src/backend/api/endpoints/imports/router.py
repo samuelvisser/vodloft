@@ -34,7 +34,8 @@ _ADMIN = [requires(Area.USERS, Level.MANAGE)]
 
 def _importer(key: str):
     try:
-        return get_offered_importer(key)
+        with db_session() as s:
+            return get_offered_importer(s, key)
     except ImportServiceError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -58,7 +59,7 @@ def importers_list():
     """Every importer on offer, with its upload and its last run."""
     with db_session() as s:
         out = []
-        for importer in offered_importers():
+        for importer in offered_importers(s):
             out.append(ImporterAPIRead.model_validate({
                 "key": importer.key, "name": importer.name, "upload": upload_status(importer),
                 "files": [rule.pattern for rule in importer.upload_files if not rule.secret],

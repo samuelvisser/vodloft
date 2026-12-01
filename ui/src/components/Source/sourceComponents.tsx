@@ -10,6 +10,8 @@ import YouTubeApiSettings, {YouTubeApiKey} from './YouTubeApiSettings'
 type SourceComponents = {
     SignIn?: ComponentType
     ApiKey?: ComponentType
+    /** The Source's own settings under Settings › Sites. Beside an ApiKey they are the key's settings, so they only
+     *  show while a Site that takes the key is added. */
     Settings?: ComponentType<SettingsTabProps>
     /** What an API key makes better, for the note on Home that asks for one. */
     apiKeyBenefits?: string

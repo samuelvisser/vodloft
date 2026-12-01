@@ -37,7 +37,7 @@ Private RSS feeds do not use this administrator login. Each feed has its own sec
 
 ## 3. Your media: start fresh or bring your library
 
-Choose **Start fresh** to build a new library, or **Move over from Pinchflat** or **Move over from ytdl-sub** to bring an existing one. **Move over from WireLoft** only shows when VODLoft runs with `VL_ENABLE_WIRELOFT_IMPORT=true`. Moving over opens the same screens as **Settings › Import**: upload the other program's config folder, check the preview, and start the import. When the import finishes, setup finishes too. **Skip and start fresh** goes back to a new library. See [[Existing-Files-and-Imports]].
+Choose **Start fresh** to build a new library, or **Move over from Pinchflat** or **Move over from ytdl-sub** to bring an existing one. **Move over from WireLoft** only shows when you picked The Daily Wire as a site. Moving over opens the same screens as **Settings › Import**: upload the other program's config folder, check the preview, and start the import. When the import finishes, setup finishes too. **Skip and start fresh** goes back to a new library. See [[Existing-Files-and-Imports]].
 
 Starting fresh adds two Local Media Profiles for collections, **VODLoft Collections (Video)** and **VODLoft Collections (Audio)**. An import during setup doesn't add them, so your profiles are the imported ones, plus **VODLoft Movies** and **VODLoft Videos**, which every installation has.
 

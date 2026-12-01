@@ -25,6 +25,8 @@ type Props = {
 const SITE_QUERIES = [
     'siteChoices', 'siteAuthentication', 'sitesSettings', 'sourceSites', 'localMediaProfileSites',
     'localMediaProfilesView', 'sources',
+    // An importer for a program made for one Site, such as WireLoft, is offered only while that Site is added.
+    'importers',
 ] as const
 
 function SiteTile({site, picked, onToggle}: {site: SiteChoiceRead; picked: boolean; onToggle: () => void}) {

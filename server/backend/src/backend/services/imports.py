@@ -30,6 +30,7 @@ from typing import Any, Literal
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.site_settings import download_profile_defaults, local_media_profile_defaults
 from backend.services.sites import CollectionAlreadyAddedError, collection_site, site_record
 from backend.services.seasons import collection_indexed
@@ -43,7 +44,6 @@ from importer.contract import CollectionPlan, FilePlan, Importer, ImportPlan, Im
 from importer.profile_merge import merge_profiles
 from importer.paths import DEFAULT_PATH_MAP, PathMap, detect_path_map, map_path, path_map_candidates
 from importer.registry import all_importers as _all_importers, get_importer as _registered_importer
-from importer.wireloft import IMPORTER as _WIRELOFT_IMPORTER
 from sources.ytdlp_options import check_ytdlp_options
 
 from backend.db.core import get_session, run_write_transaction
@@ -116,20 +116,21 @@ def get_importer(key: str) -> Importer:
         raise ImportServiceError(f"VODLoft has no importer called {key}") from exc
 
 
-def _offered(candidate: Importer) -> bool:
-    """The WireLoft importer is offered only when VL_ENABLE_WIRELOFT_IMPORT turns it on."""
-    return candidate is not _WIRELOFT_IMPORTER or get_settings().enable_wireloft_import
+def _offered(s: Session, candidate: Importer) -> bool:
+    """An importer for a program made for one Site, such as WireLoft for The Daily Wire, is offered only while that
+    Site is added to VODLoft."""
+    return candidate.site_key is None or candidate.site_key in known_site_keys(s)
 
 
-def offered_importers() -> tuple[Importer, ...]:
+def offered_importers(s: Session) -> tuple[Importer, ...]:
     """The importers a person can start an import from."""
-    return tuple(candidate for candidate in _all_importers() if _offered(candidate))
+    return tuple(candidate for candidate in _all_importers() if _offered(s, candidate))
 
 
-def get_offered_importer(key: str) -> Importer:
-    """An importer a person can start an import from; one that is turned off is as unknown as a missing one."""
+def get_offered_importer(s: Session, key: str) -> Importer:
+    """An importer a person can start an import from; one that is not offered is as unknown as a missing one."""
     candidate = get_importer(key)
-    if not _offered(candidate):
+    if not _offered(s, candidate):
         raise ImportServiceError(f"VODLoft has no importer called {key}")
     return candidate
 

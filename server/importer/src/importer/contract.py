@@ -244,6 +244,9 @@ class Importer(Protocol):
     """The database inside the config folder, such as ``db/pinchflat.db``."""
     extras: str | None
     """The folder of extra files inside the config folder, or None."""
+    site_key: str | None
+    """The one Site the other program was made for, such as The Daily Wire's for WireLoft, or None for a program of
+    many sites. Such an importer is offered only while its Site is added to VODLoft."""
 
     def read(self, location: ImportLocation) -> ImportPlan:
         """Describe everything at ``location`` that VODLoft can take over."""
