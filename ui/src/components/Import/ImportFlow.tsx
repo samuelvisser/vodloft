@@ -5,7 +5,7 @@ import {useQueryClient} from '@tanstack/react-query'
 import toast from '../../lib/toast'
 
 import FolderField from '../ExistingFiles/FolderField'
-import PathChangeList from '../common/PathChangeList'
+import PathChangeList from '../common/ChangePreview/PathChangeList'
 import ProgressBar from '../common/ProgressBar'
 import {useOperations} from '../OperationNotifier/OperationNotifier'
 import OpaqueOutputTemplateCode from '../LocalMediaProfile/OpaqueOutputTemplateCode'

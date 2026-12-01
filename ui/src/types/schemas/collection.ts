@@ -3,6 +3,7 @@ import {EpisodeIdentifierReg, EpisodeOrderReg, CollectionTypeReg} from "../colle
 import {ApiDateTimeSchema} from "./datetime";
 import {NamesSchema, SiteReadSchema, SourcedFields} from "./source";
 import {OutsideVideosValues} from "./collection_seasons";
+import {ChangePreviewSchema} from "./change_preview";
 
 
 /** Ensure https:// if a scheme is missing */
@@ -167,3 +168,13 @@ export const CollectionReadViewSchema = CollectionReadSchema.extend({
     lastOpenedAt: ApiDateTimeSchema.nullable().optional(),
 });
 export type CollectionReadView = z.infer<typeof CollectionReadViewSchema>;
+
+/** What changing a collection's episode identification would do. */
+/** What numbering a collection's episodes another way does: its effects are the episodes that get a new number, what
+ * that does to each Local Media Profile's files and to what each Download Profile downloads. */
+export const CollectionIdentificationPreviewSchema = ChangePreviewSchema.extend({
+    episodeIdentifier: z.enum(EpisodeIdentifierReg.values),
+    episodes: z.number(),
+    becomeAuxiliary: z.number(),
+})
+export type CollectionIdentificationPreview = z.infer<typeof CollectionIdentificationPreviewSchema>

@@ -6,6 +6,7 @@ from datetime import date, datetime
 from pydantic import AliasChoices, AliasPath, computed_field, Field, StringConstraints, ValidationInfo, field_validator, model_validator
 
 from backend.api.models.base import RequestBase, ResponseBase, response_model_config
+from backend.api.models.change_preview import ChangePreviewAPIRead
 from backend.api.models.custom_metadata import CustomMetadataResponseBase
 from backend.api.models.profile_bulk import BulkChangeIn, BulkChangesIn, BulkFieldSummaryRead, BulkSummaryRead
 from backend.api.models.source import NamesAPIRead, SiteAPIRead, SourcedResponse
@@ -362,44 +363,17 @@ class CollectionIdentificationChangeAPIRequest(RequestBase):
     episode_identifier: EpisodeIdentifier
     episode_order: Optional[EpisodeOrder] = None
     """The order the collection lists its episodes in from now on; left out, it keeps its own."""
+    fingerprint: Optional[str] = Field(default=None, max_length=64)
+    """The preview the user agreed to; the change is refused when it would now do something else."""
 
 
-class CollectionIdentificationChangeItemAPIRead(ResponseBase):
-    """One episode that gets a new number."""
-
-    title: str
-    before: str
-    after: str
-
-
-class CollectionIdentificationProfileFilesAPIRead(ResponseBase):
-    name: str
-    files_renamed: int
-    metadata_rewritten: int
-
-
-class CollectionIdentificationDownloadProfileAPIRead(ResponseBase):
-    name: str
-    removed: int
-    """Downloads on disk the profile's cleanup would delete, which it would not have before."""
-    no_longer_wanted: int
-    """Other downloads on disk the profile's filters would leave out; they stay until someone deletes them."""
-    newly_wanted: int
-
-
-class CollectionIdentificationPreviewAPIRead(ResponseBase):
-    """What changing the collection's episode identification would do."""
+class CollectionIdentificationPreviewAPIRead(ChangePreviewAPIRead):
+    """What changing the collection's episode identification would do: its effects are the episodes that get a new
+    number, what that does to each Local Media Profile's files and to what each Download Profile downloads."""
 
     episode_identifier: EpisodeIdentifier = Field(validation_alias="identification")
     episodes: int
-    episodes_renumbered: int
-    changes: list[CollectionIdentificationChangeItemAPIRead]
-    """Every episode that gets a new number, newest first."""
     become_auxiliary: int
-    profiles: list[CollectionIdentificationProfileFilesAPIRead]
-    download_profiles: list[CollectionIdentificationDownloadProfileAPIRead]
-    busy: Optional[str] = None
-    """Why the change can't start now."""
 
 
 class CollectionMetadataRewriteAPIRequest(RequestBase):
@@ -467,6 +441,9 @@ class CollectionBulkChangeIn(BulkChangeIn[CollectionBulkChangesIn]):
     the review let the user choose; the others number them again, as the Seasons dialog does by default."""
     saving_token: Optional[str] = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
     """The review's token, by which it follows how far each collection's save is, as the Seasons dialog does."""
+    fingerprints: dict[int, str] = Field(default_factory=dict, max_length=10_000)
+    """By Collection id, the review the user agreed to; saving is refused when it would now do something else to any
+    of them."""
 
 
 class CollectionBulkFeedRead(ResponseBase):

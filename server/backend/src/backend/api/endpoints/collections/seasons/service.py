@@ -13,11 +13,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.api.models.collection_seasons import (
-    CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate, MovedEpisodesAPIRead, SeasonChangeAPIIn, ReviewFilesAPIRead, ReviewVideosAPIRead,
-    SeasonsListingsAPIIn, SeasonsPreviewAPIRead, SeasonsReviewAPIRead, WaitingSeasonAPIRead,
+    CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate, MovedEpisodesAPIRead, SeasonChangeAPIIn,
+    SeasonsListingsAPIIn, SeasonsPreviewAPIRead, WaitingSeasonAPIRead,
 )
 from backend.db.models import Collection, CollectionList, CollectionListItem, Episode, LocalMediaProfileBase, MediaDownloadBase
 from backend.services.collections import reindex_collection
+from backend.services.change_preview import Busy, ChangePreview, FilesDeleted, Videos
 from backend.services.errors import ServiceError
 from backend.services.file_moves import files_stamp
 from backend.services.new_lists import checked_new_link_seasons
@@ -802,10 +803,22 @@ def preview_seasons(
 _EXAMPLES = 50
 
 
+@dataclass(frozen=True, kw_only=True)
+class SeasonsReview(ChangePreview):
+    """What saving the Seasons dialog does, for its review. Its effects add to what the Move dialog would say of the
+    moves the seasons it makes and removes, the videos that join and leave, and the files deleted with them."""
+
+    seasons: list = field(default_factory=list)
+    """The seasons saving leaves, in order."""
+    waiting: list = field(default_factory=list)
+    renumber_offered: bool = False
+    files_follow: bool = False
+
+
 def review_seasons(
     s: Session, collection_slug: str, body: CollectionSeasonsAPIUpdate, listed: Listed = Listed(),
     wanted: Callable[[], bool] = lambda: True, kept: dict | None = None,
-) -> SeasonsReviewAPIRead:
+) -> SeasonsReview:
     """What saving the dialog with ``body`` does, for its review: the settings it changes, the seasons it makes and
     removes, the downloads it moves and the numbering after that, the videos that leave and the files deleted with
     them, and how many new videos join. Nothing is saved. While VODLoft works on the collection, or still lists a list
@@ -817,7 +830,7 @@ def review_seasons(
     # Saving stops the work it replaces, so the review does not wait for that; other work it waits for.
     work = collection_work(s, collection, downloads=False, besides=REPLACED_KINDS)
     if work is not None:
-        return SeasonsReviewAPIRead(busy=work.waiting(), busy_operation=work.operation_id)
+        return SeasonsReview(busy=Busy(work.waiting(), work.operation_id))
     replaces = replaced_operations(s, collection.id)
     on = {change.id for change in body.playlists if change.enabled}
     titles = {playlist.id: playlist.title for playlist in collection.lists}
@@ -827,7 +840,7 @@ def review_seasons(
         if (listing.list_id in on and listing.list_id in titles) or listing.link in asked
     ]
     if still:
-        return SeasonsReviewAPIRead(busy=(
+        return SeasonsReview(busy=Busy(
             f"Listing the videos of {Names.joined([Names(name_in_text(title), name_in_text(title)) for title in still]).plural}, "
             "to show exactly what saving changes."
         ))
@@ -851,20 +864,24 @@ def review_seasons(
         joining = len({slug for playlist in lists_in(state.collection) for slug in playlist.items} - known)
     else:
         joining = 0
-    return SeasonsReviewAPIRead(
-        replaces=replaces, seasons=_seasons(state), waiting=_waiting_seasons(state),
+    waiting = _waiting_seasons(state)
+    return SeasonsReview(
+        replaces=replaces, seasons=_seasons(state), waiting=waiting,
         causes=changed_settings(state.collection, MoveCauseOrigin.SEASONS, copy.was_settings),
-        new_seasons=[
-            *(season.name for season in state.ordered_seasons() if season.id < 0),
-            *(waiting.title for waiting in _waiting_seasons(state) if waiting.list_id not in copy.was_waiting),
-        ],
-        deleted_seasons=[name for season_id, name in copy.was_seasons.items() if season_id not in state.seasons],
-        moves=replace(moves, causes=[]),
-        already_waiting=ReviewVideosAPIRead(count=len(already), examples=_titles(s, already)),
-        leaving=ReviewVideosAPIRead(count=len(gone), examples=_titles(s, gone)),
-        extra=ReviewVideosAPIRead(count=len(extra), examples=_titles(s, extra)),
-        deleted_files=ReviewFilesAPIRead(count=len(deleted), examples=_titles(s, deleted), profiles=_profiles(s, deleted)),
-        joining=joining,
+        renumber_offered=moves.renumber_offered, files_follow=moves.files_follow, no_room=moves.no_room,
+        effects=replace(
+            moves.effects,
+            new_seasons=[
+                *(season.name for season in state.ordered_seasons() if season.id < 0),
+                *(season.title for season in waiting if season.list_id not in copy.was_waiting),
+            ],
+            deleted_seasons=[name for season_id, name in copy.was_seasons.items() if season_id not in state.seasons],
+            already_waiting=Videos(len(already), _titles(s, already)),
+            leaving=Videos(len(gone), _titles(s, gone)),
+            extra=Videos(len(extra), _titles(s, extra)),
+            deleted_files=FilesDeleted(len(deleted), _titles(s, deleted), _profiles(s, deleted)),
+            joining=joining,
+        ),
     )
 
 

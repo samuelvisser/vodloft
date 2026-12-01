@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {ChangePreviewSchema} from './change_preview'
 
 export const EpisodeMoveOutcomeSchema = z.enum([
     'move', 'replace', 'target_has_file', 'path_taken', 'same_path', 'file_missing', 'busy',
@@ -40,10 +41,9 @@ export const LocalMediaProfileMoveCollectionSchema = z.looseObject({
 })
 export type LocalMediaProfileMoveCollection = z.infer<typeof LocalMediaProfileMoveCollectionSchema>
 
-export const LocalMediaProfileMovePreviewSchema = z.looseObject({
+/** What moving a profile's episodes does: its effects are the files that get another path, by collection. */
+export const LocalMediaProfileMovePreviewSchema = ChangePreviewSchema.extend({
     target: z.looseObject({id: z.int(), slug: z.string(), name: z.string()}),
     collections: z.array(LocalMediaProfileMoveCollectionSchema),
-    /** Why the move is refused: the files moving to another disk do not fit there. */
-    noRoom: z.string().nullable().default(null),
 })
 export type LocalMediaProfileMovePreview = z.infer<typeof LocalMediaProfileMovePreviewSchema>

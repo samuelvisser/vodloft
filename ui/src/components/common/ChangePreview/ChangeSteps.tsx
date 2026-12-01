@@ -2,14 +2,15 @@ import {createContext, useCallback, useContext, useId, useState, type ReactNode}
 import type {IconProp} from '@fortawesome/fontawesome-svg-core'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 
-import {faIcon} from '../../icons/faIcon'
-import {useLoadMoreOnScroll} from '../../lib/useLoadMoreOnScroll'
+import {faIcon} from '../../../icons/faIcon'
+import {useLoadMoreOnScroll} from '../../../lib/useLoadMoreOnScroll'
+import type {IdentificationChange, ProfileFilesChange} from '../../../types/schemas/change_preview'
+import './ChangePreview.css'
 
-/** The parts of the dialogs that say what numbering episodes again does: one framed row per thing it does, and the
- * episodes that get a new number. Their styles are in ChangeIdentificationDialog.css, under a dialog with the
- * change-identification-dialog class. */
+/** The parts of every review that says what a save does: one framed row per thing it does, and the episodes it
+ * touches, such as the ones that get a new number. They show under an element with the change-preview class, which
+ * ``ChangePreview.css`` styles. */
 
-export type IdentificationChange = {title: string; before: string; after: string}
 
 // Shown before the list is opened up.
 const EXAMPLES = 3
@@ -34,33 +35,33 @@ export function ChangeList({changes, total = changes.length, titlesOnly = false}
     const {rootRef, endRef} = useLoadMoreOnScroll<HTMLUListElement, HTMLLIElement>(all && shown < changes.length, more)
     return (
         <>
-            <ul ref={rootRef} className={`change-identification-examples${all ? ' is-all' : ''}`}>
+            <ul ref={rootRef} className={`change-preview-examples${all ? ' is-all' : ''}`}>
                 {changes.slice(0, shown).map((change, index) => (
                     <li key={index} className={titlesOnly ? 'is-title-only' : undefined}>
                         {!titlesOnly && (
                             <>
-                                <span className="change-identification-before">{change.before}</span>
-                                <span className="change-identification-arrow" aria-label="becomes">→</span>
-                                <b className="change-identification-after">{change.after}</b>
+                                <span className="change-preview-before">{change.before}</span>
+                                <span className="change-preview-arrow" aria-label="becomes">→</span>
+                                <b className="change-preview-after">{change.after}</b>
                             </>
                         )}
-                        <span className="change-identification-title">{change.title}</span>
+                        <span className="change-preview-title">{change.title}</span>
                     </li>
                 ))}
                 {all && shown < changes.length && (
-                    <li ref={endRef} className="change-identification-end" role="status">
+                    <li ref={endRef} className="change-preview-end" role="status">
                         <FontAwesomeIcon icon={faIcon('fass', 'spinner')} spin aria-hidden="true"/>
                         Loading more…
                     </li>
                 )}
             </ul>
             {total > EXAMPLES && (all ? (
-                <button type="button" className="change-identification-show-fewer" aria-expanded={true} onClick={() => setShown(EXAMPLES)}>
+                <button type="button" className="change-preview-show-fewer" aria-expanded={true} onClick={() => setShown(EXAMPLES)}>
                     Show fewer
                     <FontAwesomeIcon icon={faIcon('fass', 'chevron-up')}/>
                 </button>
             ) : (
-                <button type="button" className="btn change-identification-show-all" aria-expanded={false} onClick={more}>
+                <button type="button" className="btn change-preview-show-all" aria-expanded={false} onClick={more}>
                     {total > changes.length ? `Show the newest ${changes.length.toLocaleString()}` : `Show all ${total.toLocaleString()}`}
                     <FontAwesomeIcon icon={faIcon('fass', 'chevron-down')}/>
                 </button>
@@ -72,10 +73,10 @@ export function ChangeList({changes, total = changes.length, titlesOnly = false}
 /** A setting as it was and as it becomes, as two chips with an arrow between them. */
 export function ChangeChips({before, after}: {before: ReactNode, after: ReactNode}) {
     return (
-        <p className="change-identification-change">
-            <span className="change-identification-chip">{before}</span>
-            <span className="change-identification-arrow" aria-label="to">→</span>
-            <span className="change-identification-chip is-target">{after}</span>
+        <p className="change-preview-change">
+            <span className="change-preview-chip">{before}</span>
+            <span className="change-preview-arrow" aria-label="to">→</span>
+            <span className="change-preview-chip is-target">{after}</span>
         </p>
     )
 }
@@ -83,6 +84,11 @@ export function ChangeChips({before, after}: {before: ReactNode, after: ReactNod
 /** Whether the steps below fold to one line each, which opens to show its details: on a phone, where a list of them
  * otherwise runs off the screen. A step that warns starts open. */
 export const FoldSteps = createContext(false)
+
+/** The things a save does, one framed row (``Step``) each. */
+export function Steps({children}: {children: ReactNode}) {
+    return <ul className="change-preview-steps">{children}</ul>
+}
 
 /** One thing the change does: an icon, what it is, and how many it touches. */
 export function Step({icon, headline, detail, value, danger = false, children}: {
@@ -95,26 +101,55 @@ export function Step({icon, headline, detail, value, danger = false, children}: 
     const folded = folds && !open
     const text = (
         <>
-            <span className="change-identification-step-icon" aria-hidden="true"><FontAwesomeIcon icon={icon}/></span>
-            <span className="change-identification-step-text">
+            <span className="change-preview-step-icon" aria-hidden="true"><FontAwesomeIcon icon={icon}/></span>
+            <span className="change-preview-step-text">
                 <b>{headline}</b>
                 {!folded && detail && <span>{detail}</span>}
             </span>
-            <span className={`change-identification-step-count${typeof value === 'string' ? ' is-text' : ''}`}>
+            <span className={`change-preview-step-count${typeof value === 'string' ? ' is-text' : ''}`}>
                 {typeof value === 'number' ? value.toLocaleString() : value}
             </span>
         </>
     )
     return (
-        <li className={`change-identification-step${danger ? ' is-danger' : ''}${folds ? ' is-foldable' : ''}`}>
+        <li className={`change-preview-step${danger ? ' is-danger' : ''}${folds ? ' is-foldable' : ''}`}>
             {folds ? (
-                <button type="button" className="change-identification-step-fold" aria-expanded={open} aria-controls={moreId}
+                <button type="button" className="change-preview-step-fold" aria-expanded={open} aria-controls={moreId}
                         onClick={() => setOpen((current) => !current)}>
                     {text}
                 </button>
             ) : text}
-            {children && !folded && <div id={moreId} className="change-identification-step-more">{children}</div>}
+            {children && !folded && <div id={moreId} className="change-preview-step-more">{children}</div>}
         </li>
+    )
+}
+
+/** The files a save renames and the files whose metadata it writes again, over every Local Media Profile. ``renames``
+ * and ``rewrites`` leave either out, such as when the user chose to keep the numbers that rename them. */
+export function ProfileFileSteps({profiles, renames = true, rewrites = true}: {
+    profiles: ProfileFilesChange[]; renames?: boolean; rewrites?: boolean
+}) {
+    const files = renames ? profiles.reduce((sum, profile) => sum + profile.filesRenamed, 0) : 0
+    const metadata = rewrites ? profiles.reduce((sum, profile) => sum + profile.metadataRewritten, 0) : 0
+    return (
+        <>
+            {files > 0 && (
+                <Step
+                    icon={faIcon('fass', 'file-pen')}
+                    headline="Files renamed"
+                    detail={`In ${names(profiles.filter((profile) => profile.filesRenamed > 0).map((profile) => profile.name))}.`}
+                    value={files}
+                />
+            )}
+            {metadata > 0 && (
+                <Step
+                    icon={faIcon('fass', 'tags')}
+                    headline="Metadata rewritten"
+                    detail="In and next to the downloaded files, without downloading them again."
+                    value={metadata}
+                />
+            )}
+        </>
     )
 }
 

@@ -1,11 +1,10 @@
-import {useEffect, useState} from 'react'
-
 import {
     LocalMediaProfilePreviewPlanSchema,
     LocalMediaProfilePreviewSchema,
     type LocalMediaProfilePreview,
 } from '../types/schemas/local_media_profile_preview'
 import {apiUrl} from './api'
+import {postDraft, usePreview} from './usePreview'
 
 type PreviewRequest = {
     type: 'collection' | 'video'
@@ -27,97 +26,34 @@ export type LocalMediaProfilePreviewState = {
     error: string
 }
 
-type Snapshot = {
-    request: string
-    result: LocalMediaProfilePreview | null
-    error: string
-}
-
-type PlanSnapshot = {
-    request: string
-    simulatesCustomIndexes: boolean
-}
-
+/** The preview of an unsaved Local Media Profile, for the example the form shows. A template that uses a custom
+ * index asks first whether the preview has to work through the collection's history, so the form can say so while that
+ * longer preview runs. */
 export function useLocalMediaProfilePreview(request: PreviewRequest | null): LocalMediaProfilePreviewState {
-    const serialized = request ? JSON.stringify(request) : null
-    const [snapshot, setSnapshot] = useState<Snapshot | null>(null)
-    const [planSnapshot, setPlanSnapshot] = useState<PlanSnapshot | null>(null)
-
-    useEffect(() => {
-        if (serialized === null) return
-        const controller = new AbortController()
-        const timer = window.setTimeout(async () => {
-            const requestOptions = {
-                method: 'POST',
-                credentials: 'include' as RequestCredentials,
-                headers: {'Content-Type': 'application/json'},
-                signal: controller.signal,
-                body: serialized,
-            }
-
-            // Planning is intentionally separate from the full preview so the
-            // UI can announce the historical simulation while that longer
-            // request is still running.
-            if (request?.type === 'collection' && request.outputTemplate.includes('custom_index')) {
-                void fetch(
-                    `${apiUrl()}/local-media-profiles/preview/plan`,
-                    requestOptions,
-                ).then(async (response) => {
-                    if (!response.ok) return
-                    const plan = LocalMediaProfilePreviewPlanSchema.parse(await response.json())
-                    if (!controller.signal.aborted) {
-                        setPlanSnapshot({
-                            request: serialized,
-                            simulatesCustomIndexes: plan.simulatesCustomIndexes,
-                        })
-                    }
-                }).catch(() => undefined)
-            } else {
-                setPlanSnapshot({request: serialized, simulatesCustomIndexes: false})
-            }
-
-            try {
-                const response = await fetch(
-                    `${apiUrl()}/local-media-profiles/preview`,
-                    requestOptions,
-                )
-                const payload = await response.json()
-                if (controller.signal.aborted) return
-                if (!response.ok) {
-                    const detail = payload?.detail
-                    setSnapshot({
-                        request: serialized,
-                        result: null,
-                        error: typeof detail === 'string' ? detail : detail?.[0]?.msg ?? 'The profile could not be previewed.',
-                    })
-                    return
-                }
-                setSnapshot({request: serialized, result: LocalMediaProfilePreviewSchema.parse(payload), error: ''})
-            } catch {
-                if (!controller.signal.aborted) {
-                    setSnapshot({request: serialized, result: null, error: 'The preview is temporarily unavailable.'})
-                }
-            }
-        }, 300)
-        return () => {
-            window.clearTimeout(timer)
-            controller.abort()
-        }
-    }, [serialized])
-
-    // Once a preview has settled, keep it visible while the next debounced
-    // request is in flight. The response replaces the snapshot atomically,
-    // and aborted/out-of-order requests can never overwrite the latest one.
-    const active = serialized !== null
-    const current = active && snapshot?.request === serialized
-    const loading = active && !current
+    const draft = request ? JSON.stringify(request) : null
+    const preview = usePreview({
+        key: ['localMediaProfilePreview'],
+        draft,
+        request: postDraft(`${apiUrl()}/local-media-profiles/preview`),
+        schema: LocalMediaProfilePreviewSchema,
+        failure: 'The profile could not be previewed.',
+        unreachable: 'The preview is temporarily unavailable.',
+        // Once a preview has settled, it stays while the next one loads.
+        keepPrevious: true,
+    })
+    const plan = usePreview({
+        key: ['localMediaProfilePreviewPlan'],
+        draft,
+        request: postDraft(`${apiUrl()}/local-media-profiles/preview/plan`),
+        schema: LocalMediaProfilePreviewPlanSchema,
+        failure: 'The preview could not be planned.',
+        enabled: request?.type === 'collection' && request.outputTemplate.includes('custom_index'),
+    })
+    const loading = draft !== null && !preview.current
     return {
-        result: active ? snapshot?.result ?? null : null,
-        error: current ? snapshot.error : '',
+        result: draft !== null && !preview.isError ? preview.data ?? null : null,
+        error: draft !== null && preview.isError && !preview.isFetching ? preview.error.message : '',
         loading,
-        simulatingCustomIndexes:
-            loading
-            && planSnapshot?.request === serialized
-            && planSnapshot.simulatesCustomIndexes,
+        simulatingCustomIndexes: loading && plan.current && !!plan.data?.simulatesCustomIndexes,
     }
 }

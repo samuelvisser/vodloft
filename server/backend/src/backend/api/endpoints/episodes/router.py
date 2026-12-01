@@ -3,7 +3,7 @@ from fastapi import APIRouter, Query, status
 from .service import *
 from ...models.episode import *
 from ...models.reconcile import MovePreviewAPIRead, ReconcileAPIIn, ReconcileAPIRead
-from ..reconcile import episode_scope, move, preview_move
+from ..reconcile import episode_scope, move_as_shown, preview_move
 from ...models.media_download import EpisodeDownloadAPICreate
 from ...models.operations import EpisodeMetadataOperationAccepted, MediaDownloadOperationAccepted, TaskOperationAccepted
 from ..media_downloads.service import create_episode_download
@@ -165,7 +165,7 @@ def episode_reconcile_preview(episode_slug: str):
 )
 def episode_reconcile(episode_slug: str, body: ReconcileAPIIn):
     """Move the episode, with its files, to the season it belongs in now."""
-    return run_write_transaction(lambda s: move(s, episode_scope(episode_slug), body))
+    return move_as_shown(episode_scope(episode_slug), body)
 
 
 @router.get("/{episode_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=EpisodeAPIRead)

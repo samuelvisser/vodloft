@@ -33,6 +33,9 @@ from backend.services.episode_filters import (
     EpisodeSelection, evaluate, filter_leaving_out, retention_downloads, retention_removes,
 )
 from backend.services.episode_numbering import CountedNumbers, Numbering, identify
+from backend.services.change_preview import (
+    Busy, ChangePreview, DownloadProfileChange, Effects, IdentificationChange, ProfileFilesChange,
+)
 from backend.services.errors import ServiceError
 from backend.services.link_seasons import numbered_in_list_order
 from backend.services.season_order import number_lists
@@ -85,51 +88,15 @@ class IdentificationPlan:
     """Episode id -> its new identifier, for the episodes whose identifier changes."""
 
 
-@dataclass(frozen=True)
-class IdentificationChange:
-    """One episode that gets a new identifier."""
+@dataclass(frozen=True, kw_only=True)
+class IdentificationPreview(ChangePreview):
+    """What numbering the collection's episodes another way does. Its effects are the episodes that get a new number,
+    what that does to each Local Media Profile's files and to what each Download Profile downloads."""
 
-    title: str
-    before: str
-    after: str
-
-
-@dataclass(frozen=True)
-class ProfileFilesChange:
-    """What the change does to one Local Media Profile's files."""
-
-    name: str
-    files_renamed: int
-    metadata_rewritten: int
-    """Files whose tags or NFO are written again: every downloaded file of a profile that keeps metadata."""
-
-
-@dataclass(frozen=True)
-class DownloadProfileChange:
-    """What the change does to what one Download Profile downloads and keeps."""
-
-    name: str
-    removed: int
-    """Downloads on disk its cleanup would delete, which it would not have before."""
-    no_longer_wanted: int
-    """Other downloads on disk its filters would leave out; they stay until someone deletes them."""
-    newly_wanted: int
-    """Episodes it would download that it does not download now."""
-
-
-@dataclass(frozen=True)
-class IdentificationPreview:
     identification: EpisodeIdentifier
     episodes: int
-    episodes_renumbered: int
-    changes: list[IdentificationChange]
-    """Every episode that gets a new identifier, newest first."""
     become_auxiliary: int
     """Main episodes that get an auxiliary number, because their Source gives them none under this identification."""
-    profiles: list[ProfileFilesChange]
-    download_profiles: list[DownloadProfileChange]
-    busy: str | None
-    """Why the change can't start now, such as downloads of the collection that are running."""
 
 
 def _episodes(state: SeasonsState) -> list[EpisodeDraft]:
@@ -230,8 +197,11 @@ def _plan(state: SeasonsState, identification: EpisodeIdentifier) -> dict[int, s
     }
 
 
+_DOING = "changing how its episodes are numbered"
+
+
 def _busy(s: Session, collection: Collection) -> str | None:
-    return collection_busy(s, collection, "changing how its episodes are numbered")
+    return collection_busy(s, collection, _DOING)
 
 
 @dataclass(frozen=True)
@@ -417,7 +387,7 @@ def preview_identification(
 ) -> IdentificationPreview:
     """What changing the collection's identification would do, as saving it numbers the planner's copy of the
     collection: nothing is saved."""
-    busy = _busy(s, collection)
+    work = collection_work(s, collection)
     state = load_state(s, collection)
     number_episodes(state, identification)
     changed = state.changed_identifiers()
@@ -427,12 +397,14 @@ def preview_identification(
         if _tag(after) == EpIdType.AUX.value and _tag(before) in {EpIdType.EP.value, EpIdType.EP_EXTRA.value}
     )
     return IdentificationPreview(
-        identification=identification, episodes=len(state.episodes), episodes_renumbered=len(changed), changes=changes,
-        become_auxiliary=become_auxiliary, profiles=profile_file_changes(s, collection, set(changed)),
-        download_profiles=_download_profile_changes(s, collection, {
-            episode_id: after for episode_id, (_before, after) in changed.items()
-        }),
-        busy=busy,
+        identification=identification, episodes=len(state.episodes), become_auxiliary=become_auxiliary,
+        effects=Effects(
+            renumbered=changes, profile_files=profile_file_changes(s, collection, set(changed)),
+            downloads=_download_profile_changes(s, collection, {
+                episode_id: after for episode_id, (_before, after) in changed.items()
+            }),
+        ),
+        busy=Busy(work.refusal(_DOING), work.operation_id) if work is not None else None,
     )
 
 
