@@ -234,7 +234,10 @@ class HealthSettings(SubmodelBase):
     min_free_disk_mb: int = Field(
         default=1024,
         ge=0,
-        description="The health check warns when the download folder has less free space than this, in MB",
+        description=(
+            "The space in MB to keep free on each disk VODLoft downloads to. Below it, the health check warns, "
+            "VODLoft says the disk is almost full, and downloads wait until there is room again"
+        ),
     )
 
 

@@ -62,3 +62,5 @@ class LocalMediaProfileMoveCollectionAPIRead(ResponseBase):
 class LocalMediaProfileMovePreviewAPIRead(ResponseBase):
     target: LocalMediaProfileMoveTargetAPIRead
     collections: list[LocalMediaProfileMoveCollectionAPIRead]
+    no_room: Optional[str] = None
+    """Why the move is refused: the files moving to another disk do not fit there."""

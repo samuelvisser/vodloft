@@ -9,6 +9,7 @@ from backend.api.models.local_media_profile_move import (
     LocalMediaProfileMovePreviewAPIRead,
 )
 from backend.db.models import CollectionLocalMediaProfile
+from backend.services.download_relocation import move_room_problem
 from backend.services.profile_moves import ProfileMoveError, plan_profile_move
 from task_manager.scheduler.operation_factory import create_operation
 from task_manager.scheduler.operations import queue_operation_target_dispatch
@@ -23,6 +24,14 @@ def _collection_profile(s: Session, slug: str) -> CollectionLocalMediaProfile:
     return profile
 
 
+def _no_room(plans) -> str | None:
+    """Whether the files that move fit on the disks they go to; ``plans`` are the ``CollectionMove``s that move."""
+    return move_room_problem(
+        (item.source, item.destination)
+        for plan in plans for item in plan.episodes if item.outcome.moves and item.destination is not None
+    )
+
+
 def get_move_preview(s: Session, source_slug: str, target_slug: str) -> LocalMediaProfileMovePreviewAPIRead:
     source = _collection_profile(s, source_slug)
     target = _collection_profile(s, target_slug)
@@ -30,7 +39,9 @@ def get_move_preview(s: Session, source_slug: str, target_slug: str) -> LocalMed
         plans = plan_profile_move(s, source, target)
     except ProfileMoveError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
-    return LocalMediaProfileMovePreviewAPIRead.model_validate({"target": target, "collections": plans})
+    return LocalMediaProfileMovePreviewAPIRead.model_validate(
+        {"target": target, "collections": plans, "no_room": _no_room(plans)},
+    )
 
 
 def request_move(s: Session, source_slug: str, request: LocalMediaProfileMoveAPIRequest) -> dict[str, bool | int | str]:
@@ -70,6 +81,8 @@ def request_move(s: Session, source_slug: str, request: LocalMediaProfileMoveAPI
 
     if not collections:
         raise HTTPException(status_code=422, detail="None of the chosen episodes can be moved")
+    if (problem := _no_room(plans[collection_id] for collection_id, _, _ in collections)) is not None:
+        raise HTTPException(status_code=422, detail=problem)
 
     operation = create_operation(
         s,

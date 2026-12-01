@@ -1330,7 +1330,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                             )}
                             <button type="button" className="btn" onClick={onDismiss} disabled={isSubmitting}>Cancel</button>
                             {reviewing ? (
-                                <button type="submit" className="btn btn-primary" disabled={!reviewReady || isSubmitting}>
+                                <button type="submit" className="btn btn-primary" disabled={!reviewReady || isSubmitting || !!review?.moves?.noRoom}>
                                     {isSubmitting ? 'Saving…' : moves ? 'Save and move' : `Save ${season.plural}`}
                                 </button>
                             ) : (

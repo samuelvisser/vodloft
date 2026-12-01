@@ -75,7 +75,7 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
             onDismiss={onDismiss}
             icon={faIcon('fass', 'arrow-right-arrow-left')}
             className="change-identification-dialog move-sections-dialog"
-            confirmButton={{label: 'Move', onClick: confirm, className: 'btn btn-primary', disabled: !ready || nothing}}
+            confirmButton={{label: 'Move', onClick: confirm, className: 'btn btn-primary', disabled: !ready || nothing || !!preview.noRoom}}
         >
             <p className="help">
                 What is downloaded waits where it is until you move it: moving renames its files into their new place, or
@@ -119,6 +119,7 @@ export function CollectionMoves({preview, renumber, onRenumber, reason = true, l
     const metadata = touched ? preview.profiles.reduce((sum, profile) => sum + profile.metadataRewritten, 0) : 0
     return (
         <section className="move-sections-collection" aria-label={preview.title}>
+            {preview.noRoom && <p className="error" role="alert">{preview.noRoom}</p>}
             {!reason ? null : preview.causes.length > 0 ? <MoveCauses collectionSlug={preview.slug} causes={preview.causes}/> : (
                 // Downloads can wait without a recorded change, such as after an older VODLoft placed them differently.
                 <p className="help move-reason">

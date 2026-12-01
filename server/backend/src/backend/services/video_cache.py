@@ -12,6 +12,7 @@ from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS
 from backend.utils.keyed_locks import KeyedLocks
 from config import get_settings
 from config.network import NO_INTERNET_CONNECTION_MESSAGE, message_indicates_no_internet
+from downloader.storage.space import space_shortage
 from sources import Site
 
 
@@ -39,6 +40,14 @@ def artwork_cache_path(url: str, image_format: str) -> Path:
     """Where the cache keeps a picture from ``url``, for a WebDAV share that lists it."""
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
     return Path(get_settings().download_settings.stream_cache_root) / _ARTWORK_CACHE_DIRECTORY / f"{digest}.{image_format}"
+
+
+def room_for_new_videos() -> bool:
+    """Whether the cache's disk has more free than VODLoft keeps free, as for downloads. While it does not, the cache
+    prepares no new videos and serves only those it already has."""
+    return space_shortage(
+        (_video_cache_root(),), needed_bytes=get_settings().health.min_free_disk_mb * 1024 * 1024,
+    ) is None
 
 
 def _cache_retention_seconds() -> int:
@@ -183,6 +192,8 @@ def prepare_cached_mp4(source_url: str, *, episode_uuid: str) -> Path:
             target.parent,
             retention_seconds=_cache_retention_seconds(),
         )
+        if not room_for_new_videos():
+            raise VideoCacheError(503, "The disk is almost full, so VODLoft prepares no new videos until there is room")
         temporary = target.with_name(f".{target.stem}.{uuid4().hex}.part")
         try:
             try:

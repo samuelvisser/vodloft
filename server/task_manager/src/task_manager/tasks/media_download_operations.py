@@ -18,6 +18,7 @@ from backend.types.episode_types import EpisodePublishStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.types.media_types import MediaType
 from backend.services.episode_download_delay import episode_download_delay_ready_at
+from backend.services.health import disk_almost_full, disk_space
 from backend.services.media_access import media_site_key
 from backend.services.site_settings import site_setting
 from backend.services.throttle_guard import last_throttled, site_paused
@@ -73,6 +74,9 @@ MEDIA_DOWNLOAD_COUNTDOWN_WAIT_REASON = "publication_countdown"
 MEDIA_DOWNLOAD_COUNTDOWN_WAIT_MESSAGE = "Waiting for the episode countdown to finish"
 MEDIA_DOWNLOAD_SITE_THROTTLED_REASON = "site_throttled"
 MEDIA_DOWNLOAD_DAILY_LIMIT_REASON = "site_daily_limit"
+MEDIA_DOWNLOAD_DISK_SPACE_REASON = "disk_space"
+_DISK_SPACE_CHECK_JOB_ID = "media-download-disk-space"
+_DISK_SPACE_CHECK_EVERY = timedelta(minutes=1)
 _DAILY_LIMIT_WINDOW = timedelta(hours=24)
 _PUBLICATION_DELAY_BYPASSED_CONTEXT_KEY = "publication_delay_bypassed"
 _DOWNLOAD_TASK_KEYS = ("download_episode", "download_movie")
@@ -1273,6 +1277,19 @@ def _refresh_waiting_media_download_operations(session: Session) -> None:
         .where(MediaDownloadBase.id.in_(countdown_download_ids))
     ).all()) if countdown_download_ids else {}
 
+    disk_waits = [
+        operation for operation in waiting
+        if (state := wait_states[operation.id]) is not None and state["reason"] == MEDIA_DOWNLOAD_DISK_SPACE_REASON
+    ]
+    if disk_waits:
+        if not disk_almost_full(disk_space()):
+            for operation in disk_waits:
+                clear_operation_admission_wait(operation)
+                refresh_operation(session, operation.id)
+                wait_states[operation.id] = None
+        else:
+            _schedule_disk_space_check()
+
     for operation in waiting:
         wait_state = wait_states[operation.id]
         if wait_state is None:
@@ -1320,6 +1337,14 @@ def dispatch_queued_media_download_operations(
     """
     _hold_download_dispatch_lock_until_transaction_end(session)
     _refresh_waiting_media_download_operations(session)
+    # Downloads wait exactly while the "disk is almost full" alert is open, so the alert follows the disk here too.
+    # Before the budget: downloads held for room keep their slots, and the queue behind them must say why it waits.
+    from backend.services.notifications.checks import disk_check
+
+    disk = disk_space()
+    disk_check(session, disk)
+    if disk_almost_full(disk):
+        _wait_for_disk_space(session)
 
     available = remaining_media_download_budget(session)
     effective_budget = available if budget is None else min(max(0, int(budget)), available)
@@ -1356,6 +1381,53 @@ def dispatch_queued_media_download_operations(
         if not progressed:
             break
     return quick + dispatched
+
+
+def _wait_for_disk_space(session: Session) -> None:
+    """Hold every queued download while the disk is almost full, so none of them starts and fails halfway."""
+    queued = _ordered_queued_media_download_operations(session)
+    if not queued:
+        return
+    # How much is free changes while they wait; the alert on Home says that, so the message here does not.
+    keep_free = get_settings().health.min_free_disk_mb * 1024 * 1024
+    message = (
+        f"The disk is almost full. Downloads start once {keep_free / 1024 ** 3:.1f} GB is free in the download "
+        f"folder again."
+    )
+    for operation in queued:
+        set_operation_admission_wait(operation, reason=MEDIA_DOWNLOAD_DISK_SPACE_REASON, message=message)
+        refresh_operation(session, operation.id)
+    _schedule_disk_space_check()
+
+
+def _schedule_disk_space_check() -> None:
+    """One check for all downloads that wait for room, however many there are."""
+    from apscheduler.triggers.date import DateTrigger
+    from task_manager.scheduler.scheduler import start_scheduler
+
+    start_scheduler().add_job(
+        _check_disk_space,
+        trigger=DateTrigger(run_date=datetime.now(timezone.utc) + _DISK_SPACE_CHECK_EVERY),
+        id=_DISK_SPACE_CHECK_JOB_ID,
+        replace_existing=True,
+        coalesce=True,
+        max_instances=1,
+        misfire_grace_time=None,
+    )
+
+
+def _check_disk_space() -> None:
+    """Let the downloads that wait for room go once there is room; until then only look again later."""
+    if not disk_almost_full(disk_space()):
+        on_media_download_task_terminal()
+        return
+    with get_session() as session:
+        waiting = session.scalar(select(exists().where(
+            TaskOperation.kind == MEDIA_DOWNLOAD_OPERATION_KIND,
+            TaskOperation.status == OperationStatus.WAITING.value,
+        )))
+    if waiting:
+        _schedule_disk_space_check()
 
 
 def _wait_for_throttled_site(session: Session, operation: TaskOperation, now: datetime) -> bool:
