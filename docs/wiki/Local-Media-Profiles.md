@@ -528,3 +528,16 @@ profile type, **Available for** and Site it needs, as broad as fits: for every S
 Podcasts and Series. Change any of them and a note under the field says when the new profile would no longer be
 offered where you came from. A Download Profile that a Stream Profile asks for works the same way: when no profile
 downloads the format it asks for, a button adds one for that format.
+
+## Storage and free space
+
+The **Storage used** card on Home adds up what every profile's downloads take. Its top right shows how much room is
+left, and the thin line along its bottom shows how full the disk is: blue for VODLoft's downloads, grey for other files
+on the same disk, and the empty part is free. The line turns amber when less than 10% is free and red below 5%.
+
+When part of the download folder is another disk, such as a NAS share mounted in a subfolder, VODLoft tells the disks
+apart. The card then shows the disk that will fill up first. Tap or hover over the **disks** button on the card to see
+every disk: its size, what VODLoft and other files take, whether it is a network share, which profiles save there and,
+once VODLoft has been downloading to it for two weeks, about when it will be full at the rate of the last month.
+
+A disk VODLoft cannot write to, for example a share mounted read-only, shows up under **Needs attention** on Home.
