@@ -29,11 +29,9 @@ from backend.api.models.media_download import (
     MediaDownloadKeptAPIRequest,
     KeepQuestionAnswerAPIRead,
     KeepQuestionAnswerAPIRequest,
-    MediaDownloadAPIUpdate,
     MediaDownloadPageRead,
     MediaDownloadAPICreate,
 )
-from backend.db.model_mapping import update_database_fields
 from backend.db.models import (
     CreatorTier,
     Episode,
@@ -881,13 +879,6 @@ def suppress_media_download_automatic_retry(s: Session, media_download_id: int) 
     return download
 
 
-def update_media_download(s: Session, media_download_id: int, body: MediaDownloadAPIUpdate) -> MediaDownloadAPIRead:
-    item: Optional[MediaDownloadBase] = s.query(MediaDownloadBase).filter_by(id=media_download_id).one_or_none()
-    if item is None:
-        raise HTTPException(status_code=404, detail="Media download not found")
-    update_database_fields(item, body)
-    s.flush()
-    return MediaDownloadAPIRead.model_validate(item)
 
 
 def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownloadKeptAPIRequest) -> MediaDownloadAPIRead:

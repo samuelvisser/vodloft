@@ -142,3 +142,21 @@ def test_any_collection_value_of_the_template_counts_and_episode_values_never_do
     values = {collection.external_id: collection.settings.get("custom_metadata")
               for collection in merge_profiles(plan).collections}
     assert values == {"plain": None, "same": None, "up": None, "named": {"folder": "Uploader"}}
+
+
+def test_an_imported_template_cannot_reach_python_while_profiles_are_merged(tmp_path):
+    """Templates come from another program's files, which may be shared online: render them only in the sandbox."""
+    marker = tmp_path / "ran"
+    hostile = "{{ cycler.__init__.__globals__.os.system('touch " + str(marker) + "') }}"
+    plan = ImportPlan(
+        importer="test",
+        profiles=(
+            _profile("p:1", "Hostile", f"/downloads/V/{hostile}/{{{{ title }}}}.ext"),
+            _profile("p:2", "Plain", "/downloads/V/Plain/{{ title }}.ext"),
+        ),
+        collections=(_collection("a", "p:1"), _collection("b", "p:2")),
+    )
+
+    merge_profiles(plan)
+
+    assert not marker.exists()

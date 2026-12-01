@@ -16,6 +16,7 @@ from collections.abc import Collection as Some, Sequence
 from dataclasses import dataclass, field, replace
 
 from jinja2 import Environment, TemplateError, meta
+from jinja2.sandbox import ImmutableSandboxedEnvironment
 from jinja_analysis import Alignment, AlignmentFailure, align_templates
 
 from .contract import CollectionPlan, ImportPlan, ImportWarning, ProfilePlan
@@ -58,7 +59,9 @@ def _align(profiles: Sequence[ProfilePlan], max_fields: int) -> Alignment | Alig
     )
 
 
-_RENDER = Environment()
+# Templates come from another program's files, which may be shared online: render them only in
+# the sandbox, as VODLoft renders its own. What the sandbox refuses is a TemplateError, never the same text.
+_RENDER = ImmutableSandboxedEnvironment()
 # Typed text is cleaned like the template's own text when VODLoft names files; it reads the same.
 _RENDER.filters["as_typed"] = str
 
