@@ -538,6 +538,11 @@ on the same disk, and the empty part is free. The line turns amber when less tha
 When part of the download folder is another disk, such as a NAS share mounted in a subfolder, VODLoft tells the disks
 apart. The card then shows the disk that will fill up first. Tap or hover over the **disks** button on the card to see
 every disk: its size, what VODLoft and other files take, whether it is a network share, which profiles save there and,
-once VODLoft has been downloading to it for two weeks, about when it will be full at the rate of the last month.
+once VODLoft has been downloading to it for two weeks, about when it will be full.
+
+That estimate follows how fast your collections grow: it counts the episodes published in the last month that stay on
+the disk. A collection's back catalogue, files you imported, and episodes a Download Profile deletes again once they
+are older than its date limit don't count, because they happen once or replace an older episode. Without such
+episodes there is no estimate.
 
 A disk VODLoft cannot write to, for example a share mounted read-only, shows up under **Needs attention** on Home.

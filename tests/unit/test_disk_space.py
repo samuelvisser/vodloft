@@ -112,44 +112,94 @@ def test_a_disk_with_little_room_left_runs_low_then_almost_full(two_disks, monke
         engine.dispose()
 
 
-def test_a_disk_gets_an_estimate_of_when_it_is_full_once_it_has_two_weeks_of_downloads(two_disks) -> None:
+def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(two_disks) -> None:
+    import itertools
     from datetime import datetime, timedelta, timezone
 
-    from backend.db.models import Movie, MovieMediaDownload, VideoLocalMediaProfile
-    from backend.services.disk_space import DiskForecast, disk_forecasts
-    from backend.types.media_types import MediaType
-
-    profile = VideoLocalMediaProfile(
-        slug="local", name="Local movies", output_template="/downloads/movies/{{ title }}.ext",
-        preferred_format="format_1080p",
+    from backend.db.models import (
+        Collection, CollectionLocalMediaProfile, DownloadProfile, Episode, EpisodeMediaDownload, Season,
     )
+    from backend.services.disk_space import DiskForecast, disk_forecasts
+    from backend.types.collection_types import CollectionType, EpisodeIdentifier
+    from profile_filters import filter_rows, latest, published_days
 
-    def download(slug: str, days_ago: int, size: int, folder: str = "movies") -> MovieMediaDownload:
-        return MovieMediaDownload(
-            media=Movie(
-                source_key="dailywire", uuid=f"{slug}-movie", type=MediaType.MOVIE.value, slug=slug, title=slug,
-                extended_title=slug, author_name="Director", mature_rating="PG", description=None, duration=60,
-            ),
-            local_media_profile=profile, file_path=str(two_disks / folder / f"{slug}.mp4"),
-            first_downloaded_at=datetime.now(timezone.utc) - timedelta(days=days_ago),
-            **(available_artifact() | {"artifact_size_bytes": size}),
-        )
-
+    now = datetime.now(timezone.utc)
     session, engine = _new_session()
     try:
-        # Ten days of history on the local disk and a NAS VODLoft never downloaded to: too little to tell.
-        session.add(download("recent", 10, TIB // 10))
+        locals_ = [
+            CollectionLocalMediaProfile(
+                slug=slug, name=slug, preferred_format="format_1080p",
+                output_template=f"/downloads/{slug}/{{{{ episode_title }}}}.ext",
+            )
+            for slug in ("all", "rolling", "kept", "rolling-with-manual", "latest")
+        ]
+        collection = Collection(
+            source_key="ytdlp", uuid="show", slug="show", title="Show", description=None, membership_level="FREE",
+            sharing_url="https://www.youtube.com/@show", type=CollectionType.PODCAST.value,
+            episode_identifier=EpisodeIdentifier.NUMBERED.value, author_name="Host", author_slug="host",
+        )
+        season = Season(collection=collection, index=1, slug="show-videos", name="Videos", season_type="regular")
+        session.add_all([*locals_, collection, season])
+        session.flush()
+
+        def profile(local, *filters, delete_older_episodes: bool, manual: bool = False) -> DownloadProfile:
+            row = DownloadProfile(
+                collection_id=collection.id, local_media_profile_id=local.id, enable_profile=True,
+                filters=filter_rows(*filters), download_with_countdown=False, redownload_final=False,
+                delete_older_episodes=delete_older_episodes, retention_includes_manual=manual,
+            )
+            session.add(row)
+            session.flush()
+            return row
+
+        keeps_all = profile(locals_[0], delete_older_episodes=True)
+        rolling = profile(locals_[1], published_days(7), delete_older_episodes=True)
+        stays_on_disk = profile(locals_[2], published_days(7), delete_older_episodes=False)
+        with_manual = profile(locals_[3], published_days(7), delete_older_episodes=True, manual=True)
+        latest_few = profile(locals_[4], latest(5), delete_older_episodes=True)
+
+        indexes = itertools.count()
+
+        def episode(slug: str, published_days_ago: int, size: int, download_profile: DownloadProfile,
+                    downloaded_days_ago: int = 1, manual: bool = False) -> None:
+            item = Episode(
+                uuid=slug, source_key="ytdlp", collection_id=collection.id, season_id=season.id, index=next(indexes),
+                episode_identifier=slug, slug=slug, source_slug=slug, publish_status="PUBLISHED",
+                sharing_url=f"https://www.youtube.com/watch?v={slug}", title=slug,
+                published_date=now - timedelta(days=published_days_ago),
+            )
+            session.add(item)
+            session.flush()
+            session.add(EpisodeMediaDownload(
+                type="episode", media_item_id=item.id, local_media_profile_id=download_profile.local_media_profile_id,
+                download_profile_id=None if manual else download_profile.id,
+                file_path=str(two_disks / "show" / f"{slug}.mp4"),
+                first_downloaded_at=now - timedelta(days=downloaded_days_ago),
+                **(available_artifact() | {"artifact_size_bytes": size}),
+            ))
+            session.flush()
+
+        # Ten days of downloads: too little to tell.
+        episode("new", 5, TIB // 10, keeps_all, downloaded_days_ago=10)
         session.commit()
         assert disk_forecasts(session) == []
 
-        # A download 60 days ago gives enough history; only the last 30 days count toward the rate:
-        # 0.1 TiB + 0.2 TiB in 30 days fills the 2 TiB left in 200 days.
-        session.add_all([download("old", 60, 5 * TIB), download("newer", 20, TIB // 5)])
+        # Episodes published in the last month that stay: one of a profile that keeps everything, one asked for by
+        # hand in a profile whose retention leaves those alone, and one a date line leaves out but the profile does not delete.
+        episode("first", 60, 5 * TIB, keeps_all, downloaded_days_ago=60)
+        episode("by-hand", 20, TIB // 10, rolling, manual=True)
+        episode("kept", 25, TIB // 10, stays_on_disk)
+        # The back catalogue downloaded this month, and the episodes a last-N-days or latest-N line deletes again, do not count.
+        episode("back-catalogue", 400, 3 * TIB, keeps_all)
+        episode("rolling", 3, TIB, rolling)
+        episode("by-hand-rolling", 3, TIB, with_manual, manual=True)
+        episode("latest", 2, TIB, latest_few)
         session.commit()
+
+        # 0.3 TiB in 30 days fills the 2 TiB left in 200 days.
         (forecast,) = disk_forecasts(session)
-        assert forecast.path == "/downloads"
+        assert forecast == DiskForecast(path="/downloads", days_until_full=forecast.days_until_full)
         assert 199 <= forecast.days_until_full <= 200
-        assert isinstance(forecast, DiskForecast)
     finally:
         session.close()
         engine.dispose()

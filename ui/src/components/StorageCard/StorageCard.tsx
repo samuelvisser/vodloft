@@ -53,7 +53,7 @@ function DiskDetails({disk, daysUntilFull}: {disk: DownloadDiskRead, daysUntilFu
             <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')}/> Read-only: VODLoft can't save downloads here.
         </p>}
         {daysUntilFull !== undefined && <p className="storage-disk-forecast">
-            Full in {fullIn(daysUntilFull)} at VODLoft's download rate of the last month
+            Full in {fullIn(daysUntilFull)} at the rate new episodes added up here over the last month
         </p>}
         {disk.profileNames.length > 0 && <p className="storage-disk-profiles">Used by {disk.profileNames.join(', ')}</p>}
     </div>
