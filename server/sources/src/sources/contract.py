@@ -1540,6 +1540,11 @@ class Source(ABC):
         defaults it offers any site."""
         return self.site_of(site_key) is not None
 
+    def site_contracts(self) -> tuple[Site, ...]:
+        """Every Site this Source has a contract of its own for: its ``sites``, unless it tells more Sites apart,
+        as yt-dlp does."""
+        return self.sites
+
     def collection_ref(self, url: str) -> str | None:
         """The id one of this Source's ``sites`` gives the collection at the link, told from the
         link alone, or None when it is not a collection's link. A Source that names Sites implements it."""

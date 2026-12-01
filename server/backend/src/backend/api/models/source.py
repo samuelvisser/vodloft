@@ -686,7 +686,8 @@ class ListKindAPIRead(ResponseBase):
 
 
 class SiteChoiceAPIRead(ResponseBase):
-    """A Site the user can pick as one they use: a popular one VODLoft suggests, or one already added."""
+    """A Site the user can pick as one they use: a popular one VODLoft suggests, one it has a contract for, or one
+    already added."""
 
     key: str
     name: str
@@ -696,6 +697,8 @@ class SiteChoiceAPIRead(ResponseBase):
     """VODLoft knows the Site already."""
     suggested: bool
     """One of the popular Sites VODLoft suggests, rather than one only added before."""
+    listed: bool
+    """VODLoft has a contract of its own for the Site, so it is in the list of every Site the user can pick."""
     picked: bool
     """The Site starts picked, such as YouTube in onboarding."""
 

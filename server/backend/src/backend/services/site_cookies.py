@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models import Site as SiteRecord
 from backend.services.errors import ServiceError
-from backend.services.sites import SiteLinkError, add_suggested_sites, remove_site, site_choices, site_of_link, site_record, site_removable, sites_kept
+from backend.services.sites import SiteLinkError, add_picked_sites, remove_site, site_choices, site_of_link, site_record, site_removable, sites_kept
 from sources import (
     ANY_DOMAIN, GENERIC_PREFIX, AccountSignIn, AccountStatus, CookiesStatus, DeviceCode, Feature, SignInCodeEnded, Site, SiteApi,
     SiteApiStatus, Source, all_sources, site_of, sources_for,
@@ -371,9 +371,9 @@ def remove_known_site(site_key: str) -> None:
 
 
 def pick_sites(keys: list[str]) -> None:
-    """Make the picked Sites the ones VODLoft knows, such as in onboarding: add the suggested ones it does not know
-    yet, then remove every other Site that has nothing in VODLoft. A Site picked must be suggested or known, and at
-    least one is picked, so VODLoft always keeps one."""
+    """Make the picked Sites the ones VODLoft knows, such as in onboarding: add the ones it does not know yet, then
+    remove every other Site that has nothing in VODLoft. A Site picked must be one VODLoft offers to pick or knows,
+    and at least one is picked, so VODLoft always keeps one."""
     wanted = set(keys)
     if not wanted:
         raise ServiceError("Pick at least one site", status_code=422, field="keys")
@@ -382,7 +382,7 @@ def pick_sites(keys: list[str]) -> None:
     unknown = sorted(wanted - choices)
     if unknown:
         raise ServiceError(f"VODLoft does not know the site '{unknown[0]}'. Add it by its address first", status_code=422, field="keys")
-    run_write_transaction(lambda s: add_suggested_sites(s, wanted))
+    run_write_transaction(lambda s: add_picked_sites(s, wanted))
     with _reading() as s:
         dropped = [key for key in _known_sites(s) if key not in wanted and site_removable(key, sites_kept(s))]
     for key in dropped:

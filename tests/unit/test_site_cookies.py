@@ -45,9 +45,9 @@ def _site(session, key: str, name: str, *domains: str) -> None:
 
 def _fresh(session) -> None:
     """The Sites a user picked in onboarding."""
-    from backend.services.sites import add_suggested_sites
+    from backend.services.sites import add_picked_sites
 
-    add_suggested_sites(session, ("youtube", "twitch", "tiktok", "soundcloud", "dailywire"))
+    add_picked_sites(session, ("youtube", "twitch", "tiktok", "soundcloud", "dailywire"))
     session.commit()
 
 
@@ -321,17 +321,27 @@ def test_a_site_that_takes_no_cookies_never_gets_a_cookies_file(session):
     assert cookies_for("https://www.dailywire.com/episode/an-episode") is None
 
 
-def test_onboarding_suggests_popular_sites_and_any_other_site_vodloft_knows(session):
+def test_onboarding_suggests_popular_sites_then_every_site_with_a_contract_and_any_other_site_vodloft_knows(session):
     from backend.services.sites import site_choices
+    from sources import contract_sites
 
-    _site(session, "nebula", "Nebula", "nebula.tv")
+    _site(session, "generic:example.com", "example.com", "example.com")
     _site(session, "twitch", "Twitch", "twitch.tv")
     choices = site_choices(session)
+    suggested = ["youtube", "twitch", "dailywire", "soundcloud", "tiktok", "vimeo"]
 
-    assert [choice.key for choice in choices] == ["youtube", "twitch", "dailywire", "soundcloud", "tiktok", "vimeo", "nebula"]
-    assert [choice.key for choice in choices if choice.added] == ["twitch", "nebula"]
-    assert [choice.key for choice in choices if choice.suggested] == ["youtube", "twitch", "dailywire", "soundcloud", "tiktok", "vimeo"]
+    assert [choice.key for choice in choices][:6] == suggested
+    assert [choice.key for choice in choices if choice.suggested] == suggested
     assert all(choice.pitch for choice in choices[:6])
+    # Every Site with a contract and a domain of its own is listed once, such as Nebula and NPO Start; PeerTube is on
+    # many servers and is only added by a link.
+    listed = [choice.key for choice in choices if choice.listed]
+    assert sorted(listed) == sorted(site.key for site in contract_sites() if site.domains)
+    assert len(listed) == len(set(listed))
+    assert {"nebula", "npo", "bbc"} <= set(listed) and "peertube" not in listed
+    # A Site the user added by its address comes last and is not listed.
+    assert choices[-1].key == "generic:example.com" and not choices[-1].listed
+    assert [choice.key for choice in choices if choice.added] == ["twitch", "generic:example.com"]
     # Only YouTube starts picked, also where an older VODLoft added other Sites.
     assert [choice.key for choice in choices if choice.picked] == ["youtube"]
 
@@ -344,6 +354,11 @@ def test_picking_sites_keeps_only_those(session):
     site_cookies.pick_sites(["youtube", "dailywire"])
     session.expire_all()
     assert {site.key for site in session.query(Site)} == {"youtube", "dailywire"}
+
+    # A Site from the list of every Site VODLoft has a contract for is added the same way.
+    site_cookies.pick_sites(["youtube", "nebula", "npo"])
+    session.expire_all()
+    assert {site.key for site in session.query(Site)} == {"youtube", "nebula", "npo"}
 
     # Going back and picking again adds and drops Sites the same way.
     site_cookies.pick_sites(["youtube"])

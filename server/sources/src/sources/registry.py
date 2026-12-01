@@ -72,6 +72,16 @@ def has_site_contract(site_key: str) -> bool:
     return any(source.has_site_contract(site_key) for source in _sources.values())
 
 
+def contract_sites() -> list[Site]:
+    """Every Site some Source has a contract of its own for, such as YouTube and The Daily Wire, each once: the
+    contract of the first Source that has one."""
+    found: dict[str, Site] = {}
+    for source in _sources.values():
+        for site in source.site_contracts():
+            found.setdefault(site.key, site)
+    return list(found.values())
+
+
 def named_site_for(url: str) -> Site | None:
     """The Site a Source is made for that the link is on, by the most specific domain."""
     host = link_host(url)
