@@ -65,7 +65,7 @@ These are configured under **Settings → Downloads**.
 
 The concurrency limit applies to primary-media transfers. A completed transfer releases its slot while local processing continues; auxiliary downloads and expensive local work have separate bounded capacity.
 
-Higher concurrency is not always faster. Your internet connection, Daily Wire, CPU, FFmpeg work, and storage can all become bottlenecks.
+Higher concurrency is not always faster. Your internet connection, the site, CPU, FFmpeg work, and storage can all become bottlenecks.
 
 ### When YouTube only offers 360p
 
@@ -169,7 +169,7 @@ An RSS Stream Profile with **Use Downloads** can serve suitable completed files 
 
 If no acceptable local file is available:
 
-- a hybrid feed can fall back to Daily Wire when **Use DailyWire stream** is also enabled;
+- a feed for a site that can stream, such as YouTube, streams the episode from the site when its stream, such as **Use YouTube stream**, is also enabled;
 - a downloads-only feed cannot serve that episode until a suitable local file exists.
 
 See [[Podcast-RSS-Feeds]].

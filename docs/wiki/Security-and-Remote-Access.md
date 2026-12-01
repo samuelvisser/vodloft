@@ -18,7 +18,7 @@ environment:
 
 Restart/recreate the container after changing deployment environment variables.
 
-If no administrator password is configured, anyone who can reach the VODLoft interface can control the application. That can include starting downloads, changing configuration, and using the Daily Wire account connected to the instance.
+If no administrator password is configured, anyone who can reach the VODLoft interface can control the application. That can include starting downloads, changing configuration, and using the accounts VODLoft is signed in with on your sites.
 
 A password is therefore strongly recommended whenever VODLoft is reachable outside a fully trusted network.
 
@@ -28,9 +28,9 @@ To share VODLoft with other people, turn on [[User Accounts|User-Accounts]] unde
 
 A signed-in browser stays authenticated for 30 days by default. You can change **Session lifetime** under **Settings → General**.
 
-## Protect the Daily Wire connection
+## Protect your site sign-ins
 
-VODLoft does not store your Daily Wire password, but its persistent `/config` data contains the application state needed to keep the Daily Wire connection working.
+The persistent `/config` data contains what VODLoft needs to stay signed in on your sites: each site's cookies file, the sign-ins of sites you signed in to with your account, and API keys such as a YouTube Data API key. A cookies file signs in as you, like a password. VODLoft never stores your password on sites that give it a lasting sign-in, such as The Daily Wire, Twitch and Nebula; for Dropout and Niconico it keeps your email address and password beside the cookies files, to sign in again by itself.
 
 Treat `/config` as private data:
 
@@ -39,7 +39,7 @@ Treat `/config` as private data:
 - protect the host filesystem it lives on;
 - keep the application secret key with the rest of the configuration when restoring a backup.
 
-Anyone with full control of your VODLoft instance may be able to use media access available to the connected Daily Wire account.
+Anyone with full control of your VODLoft instance may be able to use the media access of the accounts it is signed in with. With [[User-Accounts]], the **Members-only media** switch decides who else may use them.
 
 ## RSS feed URLs are credentials
 
@@ -59,7 +59,7 @@ Treat the complete URL like an API key:
 - avoid sharing it with people who should not have feed access;
 - use HTTPS whenever it travels over an untrusted network.
 
-This is especially important for feeds that can use member-exclusive Daily Wire media through your VODLoft instance.
+This is especially important for feeds that stream members-only media through your VODLoft instance.
 
 ### If a feed URL leaks
 
