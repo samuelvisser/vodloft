@@ -332,7 +332,9 @@ def test_onboarding_suggests_popular_sites_then_every_site_with_a_contract_and_a
 
     assert [choice.key for choice in choices][:6] == suggested
     assert [choice.key for choice in choices if choice.suggested] == suggested
-    assert all(choice.pitch for choice in choices[:6])
+    # Every Site with a contract of its own says in a few words what VODLoft adds from it.
+    assert all(site.pitch for site in contract_sites())
+    assert all(choice.pitch for choice in choices if choice.listed)
     # Every Site with a contract and a domain of its own is listed once, such as Nebula and NPO Start; PeerTube is on
     # many servers and is only added by a link.
     listed = [choice.key for choice in choices if choice.listed]

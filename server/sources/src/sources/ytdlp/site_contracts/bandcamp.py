@@ -7,6 +7,7 @@ class Bandcamp(OtherSites):
     name = "Bandcamp"
     initials = "BC"
     domains = ("bandcamp.com",)
+    pitch = "Artists, albums and tracks"
     icon = "fab:bandcamp"
     audio_only = True
     creators = True
