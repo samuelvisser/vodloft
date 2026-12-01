@@ -2493,6 +2493,8 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .youtube-api-quota__line > span:first-child { color: var(--muted); }
 .youtube-api-meter { height: 8px; border-radius: 4px; background: rgba(100, 116, 139, 0.25); overflow: hidden; }
 .youtube-api-meter > span { display: block; height: 100%; background: var(--accent, #3b82f6); }
+.youtube-api-guide { font-size: 14px; }
+.source-setting-copy > p + .youtube-api-guide { margin-top: 8px; }
 .youtube-api-guide summary { cursor: pointer; font-weight: 600; }
 .youtube-api-guide ol { display: grid; gap: 10px; margin: 10px 0; padding-left: 1.4em; }
 .youtube-api-guide li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
