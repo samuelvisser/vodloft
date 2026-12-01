@@ -616,6 +616,9 @@ class ResolvedLinkAPIRead(ResponseBase):
     collection_slug: Optional[str] = None
     collection_url: Optional[str] = None
     site: Optional[str] = None
+    site_key: str
+    """The key of the Site the link is on, which access to it follows."""
+    site_name: str
     drm_protected: bool = False
     access: Optional[str] = None
     """The key of the access the video needs."""

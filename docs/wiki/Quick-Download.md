@@ -53,7 +53,8 @@ The **History** list shows finished quick downloads: what was downloaded, from w
 | Largest file | Checked before starting when the site reports a size, and again while the file downloads. |
 | Longest video | Checked when the site reports how long a video is. |
 | Allow MP4, MKV, M4A, MP3 | A format that is not allowed shows a lock. |
-| Allow yt-dlp, Allow The Daily Wire, … | One switch per Source, the part of VODLoft that fetches a site: yt-dlp fetches YouTube and most other sites. Quick download from a Source that is turned off does not start. |
+| Allow YouTube, Allow The Daily Wire, … | One switch per site you added to VODLoft. Quick download from a site that is turned off does not start. |
+| Allow other sites | Links to sites that have no switch of their own above, including sites you add later until you set their own switch. |
 | Lock choices to the defaults | The page shows only the link box and the defaults. |
 
 VODLoft checks the rules itself when a quick download starts, so a choice the rules do not allow never starts, even when someone sends the request without the page.
@@ -80,5 +81,7 @@ VODLoft checks the rules itself when a quick download starts, so a choice the ru
 | `quickDownload.fixedCodec` | `VL_QUICK_DOWNLOAD__FIXED_CODEC` | `auto` | Rule: only video in this codec; `auto` is no rule. |
 | `quickDownload.maxFileGigabytes` | `VL_QUICK_DOWNLOAD__MAX_FILE_GIGABYTES` | `0` | Rule: the largest file; 0 is no limit. |
 | `quickDownload.maxDurationMinutes` | `VL_QUICK_DOWNLOAD__MAX_DURATION_MINUTES` | `0` | Rule: the longest video; 0 is no limit. |
-| `quickDownload.allowedSources` | `VL_QUICK_DOWNLOAD__ALLOWED_SOURCES` | empty | Rule: comma-separated Source ids, such as `ytdlp,dailywire`; empty allows all. |
+| `quickDownload.allowedSites` | `VL_QUICK_DOWNLOAD__ALLOWED_SITES` | empty | Rule: comma-separated keys of the sites that are switched on, such as `youtube,dailywire`. |
+| `quickDownload.blockedSites` | `VL_QUICK_DOWNLOAD__BLOCKED_SITES` | empty | Rule: comma-separated keys of the sites that are switched off. |
+| `quickDownload.otherSites` | `VL_QUICK_DOWNLOAD__OTHER_SITES` | `true` | Rule: whether sites in neither list may be used. |
 | `quickDownload.lockToDefaults` | `VL_QUICK_DOWNLOAD__LOCK_TO_DEFAULTS` | `false` | Rule: only the defaults can be downloaded. |

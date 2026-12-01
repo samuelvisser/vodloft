@@ -147,7 +147,9 @@ SettingFieldPath = Literal[
     "quickDownload.fixedCodec",
     "quickDownload.maxFileGigabytes",
     "quickDownload.maxDurationMinutes",
-    "quickDownload.allowedSources",
+    "quickDownload.allowedSites",
+    "quickDownload.blockedSites",
+    "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
 ]
 
@@ -258,7 +260,9 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "quickDownload.fixedCodec",
     "quickDownload.maxFileGigabytes",
     "quickDownload.maxDurationMinutes",
-    "quickDownload.allowedSources",
+    "quickDownload.allowedSites",
+    "quickDownload.blockedSites",
+    "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
 )
 
@@ -501,7 +505,9 @@ class QuickDownloadSettingsValue(QuickDownloadPreferencesValue):
     fixed_codec: QuickDownloadCodec
     max_file_gigabytes: float = Field(ge=0)
     max_duration_minutes: int = Field(ge=0)
-    allowed_sources: str
+    allowed_sites: str
+    blocked_sites: str
+    other_sites: bool
     lock_to_defaults: bool
 
 

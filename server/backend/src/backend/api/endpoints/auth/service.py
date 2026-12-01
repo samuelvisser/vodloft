@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from backend.api.models.auth import AuthMeRead, AuthUserRead, SourceLimitRead
+from backend.api.models.auth import AuthMeRead, AuthUserRead, SiteRulesRead
 from backend.db.models import User
 from backend.security.access import Access
 from backend.services import users
@@ -16,10 +16,7 @@ def describe_access(session: Session, access: Access) -> AuthMeRead:
         user=None if user is None else AuthUserRead.model_validate(user),
         levels={area.value: level.value for area, level in access.levels.items()},
         administrator=access.is_administrator,
-        sources=None if access.source_limits is None else [
-            SourceLimitRead(source_key=limit.source_key, domains=None if limit.domains is None else list(limit.domains))
-            for limit in access.source_limits.values()
-        ],
+        sites=None if access.site_rules is None else SiteRulesRead.model_validate(access.site_rules, from_attributes=True),
         members_only=access.members_only,
         delete_files=access.delete_files,
     )

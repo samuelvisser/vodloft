@@ -179,7 +179,7 @@ def _may_see(session: Session, access: Access, row: AttentionState) -> bool:
     if row.collection_id is None or access.user_id is None or definition.severity == Severity.PROBLEM:
         return False
     collection = session.get(Collection, row.collection_id)
-    return collection is not None and collection.added_by_id == access.user_id and access.allows_source(collection.source_key)
+    return collection is not None and collection.added_by_id == access.user_id and access.allows_site(collection.site_key)
 
 
 def open_states(

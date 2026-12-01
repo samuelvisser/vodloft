@@ -1,5 +1,5 @@
 import {useEffect, useState} from 'react'
-import {canUseSource} from '../lib/access'
+import {canUseSite} from '../lib/access'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom'
 import {faIcon} from '../icons/faIcon'
@@ -42,7 +42,7 @@ export default function SourceSearchPage({sourceId: givenSourceId, siteKey: give
     const siteKey = givenSiteKey ?? routeParams.siteKey
     const source = useSourceLookup().get(sourceId ?? '')
     const site = source?.searchSites.find((candidate) => candidate.key === siteKey)
-    const canSearch = !!site && sourceHas(source, SourceFeature.SEARCH) && canUseSource(source?.id ?? '')
+    const canSearch = !!site && sourceHas(source, SourceFeature.SEARCH) && canUseSite(site.key)
     // Every Site's search has a Search button. A Site whose searches cost nothing also searches while the user types;
     // each search costs something on the others, so they search only when asked.
     const asYouType = !site?.costlySearch

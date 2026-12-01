@@ -28,9 +28,11 @@ class PasswordChangeInput(RequestBase):
     new_password_hash: str
 
 
-class SourceLimitRead(ResponseBase):
-    source_key: str
-    domains: Optional[list[str]] = Field(description="Domains within the Source; null: all of them")
+class SiteRulesRead(ResponseBase):
+    """The Sites a limited user may use."""
+
+    sites: dict[str, bool] = Field(description="Site key -> whether the user may use it")
+    other_sites: bool = Field(description="Whether the user may use a Site without a switch of its own")
 
 
 class AuthUserRead(ResponseBase):
@@ -48,6 +50,6 @@ class AuthMeRead(ResponseBase):
     user: Optional[AuthUserRead]
     levels: dict[str, str] = Field(description="Level per area: none, view or manage")
     administrator: bool
-    sources: Optional[list[SourceLimitRead]] = Field(description="The Sources this user may use; null: every Source")
+    sites: Optional[SiteRulesRead] = Field(description="The Sites this user may use; null: every Site")
     members_only: bool
     delete_files: bool

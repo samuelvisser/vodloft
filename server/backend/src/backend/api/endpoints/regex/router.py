@@ -28,7 +28,7 @@ def check(body: RegexCheckRequest, request: Request):
     if body.collection_id is not None:
         with get_session() as session:
             collection = session.get(Collection, body.collection_id)
-            if collection is None or not deps.request_access(request).allows_source(collection.source_key):
+            if collection is None or not deps.request_access(request).allows_site(collection.site_key):
                 raise HTTPException(status_code=404, detail="Collection not found")
             column = Episode.title if body.field == RegexSampleField.TITLE else Episode.description
             episodes = [
@@ -41,8 +41,8 @@ def check(body: RegexCheckRequest, request: Request):
                 )
             ]
     elif body.example_collection is not None:
-        if not deps.request_access(request).allows_source(body.example_collection.source_key):
-            raise HTTPException(status_code=404, detail="Source not found")
+        if not deps.request_access(request).allows_link(body.example_collection.source_key, body.example_collection.sharing_url):
+            raise HTTPException(status_code=404, detail="Site not found")
         try:
             with example_session(body.example_collection.example()) as (_session, _collection, examples):
                 episodes = [

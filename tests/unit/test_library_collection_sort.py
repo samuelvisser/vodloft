@@ -53,7 +53,7 @@ def _collection(session: Session, slug: str, *published: datetime):
 def _user(user_id: int) -> Access:
     template = TEMPLATES["downloader"]
     return Access.for_user(
-        user_id=user_id, username=f"user{user_id}", levels=template.levels, source_limits=None,
+        user_id=user_id, username=f"user{user_id}", levels=template.levels, site_rules=None,
         members_only=False, delete_files=False, must_change_password=False,
         template_key="downloader", session_version=1,
     )

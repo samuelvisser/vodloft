@@ -14,7 +14,7 @@ from .Settings import Settings
 from .Site import Site
 from .CreatorTier import CreatorTier
 from .QuickDownloadHistory import QuickDownloadHistory
-from .user import User, UserAccess, UserSourceAccess
+from .user import User, UserAccess, UserSiteAccess
 from .Collection import Collection
 from .CollectionLocalAsset import CollectionLocalAsset
 from .Creator import Creator, CreatorAccount
