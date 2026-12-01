@@ -1,10 +1,10 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useQuery, useQueryClient} from '@tanstack/react-query'
+import {useQueryClient} from '@tanstack/react-query'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import toast from '../../lib/toast'
 
 import {faIcon} from '../../icons/faIcon'
-import PathChangeList, {type PathChange} from '../common/PathChangeList'
+import PathChangeList, {type PathChange} from '../common/ChangePreview/PathChangeList'
 import SimpleSelect from '../common/SimpleSelect'
 import Modal from '../Modal/Modal'
 import DownloadLogDialog from '../MediaDownload/DownloadLogDialog'
@@ -18,9 +18,9 @@ import {
     type LocalMediaProfileMoveEpisode,
     LocalMediaProfileMovePreviewSchema,
 } from '../../types/schemas/local_media_profile_move'
-import {getErrorMessageFromResponse} from '../../utils/helpers'
 import './MoveEpisodesDialog.css'
 import {apiUrl} from '../../lib/api'
+import {usePreview} from '../../lib/usePreview'
 import {collectionWords, Noun} from '../../lib/collectionWords'
 
 type Props = {
@@ -233,19 +233,16 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
     const [starting, setStarting] = useState(false)
     const [finished, setFinished] = useState(false)
 
-    const preview = useQuery({
-        queryKey: ['localMediaProfileMovePreview', profile.slug, target?.slug] as const,
-        enabled: Boolean(target),
-        queryFn: async ({signal}) => {
-            const params = new URLSearchParams({target: target!.slug})
-            const response = await fetch(
-                `${api()}/local-media-profiles/${encodeURIComponent(profile.slug)}/move-episodes/preview?${params}`,
-                {credentials: 'include', signal},
-            )
-            if (!response.ok) throw new Error((await getErrorMessageFromResponse(response)).error)
-            return LocalMediaProfileMovePreviewSchema.parse(await response.json())
-        },
-        refetchOnMount: 'always',
+    const preview = usePreview({
+        key: ['localMediaProfileMovePreview', profile.slug],
+        draft: target?.slug ?? null,
+        settleMs: 0,
+        request: (targetSlug, signal) => fetch(
+            `${api()}/local-media-profiles/${encodeURIComponent(profile.slug)}/move-episodes/preview?${new URLSearchParams({target: targetSlug})}`,
+            {credentials: 'include', signal},
+        ),
+        schema: LocalMediaProfileMovePreviewSchema,
+        failure: 'VODLoft could not work out what moves.',
     })
     const collections = preview.data?.collections ?? []
 

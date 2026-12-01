@@ -1,5 +1,6 @@
 import {z} from 'zod'
 import {NamesSchema} from './source'
+import {IdentificationChangeSchema, MovedFileSchema, ProfileFilesChangeSchema} from './change_preview'
 
 /** One setting change that made downloads wait for the Move action, as it was and is now, by where it is changed. */
 export const MoveCauseSchema = z.object({
@@ -26,7 +27,7 @@ export const MovedPartSchema = z.object({
     /** Downloaded files that get another path in their new season. */
     filesMoved: z.number().default(0),
     /** Those files, with the path each has now and gets, newest first; no new path when only moving it tells. */
-    files: z.array(z.object({title: z.string(), fromPath: z.string(), toPath: z.string().nullable().default(null)})).default([]),
+    files: z.array(MovedFileSchema).default([]),
 })
 export type MovedPart = z.infer<typeof MovedPartSchema>
 
@@ -43,8 +44,8 @@ export const MovePreviewSchema = z.object({
     seasonsPlan: z.string(),
     /** It can number its episodes again: not when it numbers them by date. */
     renumberOffered: z.boolean(),
-    changes: z.array(z.object({title: z.string(), before: z.string(), after: z.string()})),
-    profiles: z.array(z.object({name: z.string(), filesRenamed: z.number(), metadataRewritten: z.number()})),
+    changes: z.array(IdentificationChangeSchema),
+    profiles: z.array(ProfileFilesChangeSchema),
     /** Files moved, so its files are renamed and their metadata rewritten also when it keeps its numbers. */
     filesFollow: z.boolean(),
     /** What the move waits for, such as the listing a saved change started; what moves shows once it is done. */

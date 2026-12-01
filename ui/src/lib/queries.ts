@@ -32,7 +32,7 @@ import {
     CreatorEpisodePageReadSchema, CreatorOfferingsSchema, CreatorPageReadSchema, CreatorReadSchema, type CreatorPageRead, type CreatorRead,
     CollectionCreatorMatchSchema, type CollectionCreatorMatch,
 } from '../types/schemas/creator'
-import {MovePreviewSchema, type MovePreview, ReconcileResultSchema, type ReconcileResult} from '../types/schemas/reconcile'
+import {ReconcileResultSchema, type ReconcileResult} from '../types/schemas/reconcile'
 import {HealthChecksSchema, type HealthChecks, type HealthIssueKind} from '../types/schemas/collection_health'
 import {downloadStatusesForApi} from './downloadStatusFilters'
 import {
@@ -1009,14 +1009,6 @@ export async function addCreatorMovies(slug: string, accountId: number, refs: st
     })
     if (!response.ok) throw await responseError(response)
     return CreatorPageReadSchema.parse(await response.json())
-}
-
-/** What the Move action of a collection or episode does, by its API path such as `/collections/<slug>`: moving its
- * Moved episodes to the seasons they belong in now. Changes nothing. */
-export async function previewReconcile(path: string, signal?: AbortSignal): Promise<MovePreview> {
-    const response = await fetch(`${apiUrl()}${path}/reconcile/preview`, {method: 'POST', credentials: 'include', signal})
-    if (!response.ok) throw await responseError(response)
-    return MovePreviewSchema.parse(await response.json())
 }
 
 /** Move the Moved episodes of a collection or episode, with whether the collection numbers its episodes again. */

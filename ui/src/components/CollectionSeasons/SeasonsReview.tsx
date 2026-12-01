@@ -3,10 +3,9 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {faIcon} from '../../icons/faIcon'
 import {capitalized, joinedNames} from '../../types/creator'
 import type {CollectionSeasonsRead, SeasonsReviewRead} from '../../types/schemas/collection_seasons'
-import {FoldSteps, names, Step, TitleList} from '../ChangeIdentificationDialog/ChangeSteps'
-import '../ChangeIdentificationDialog/ChangeIdentificationDialog.css'
+import {FoldSteps, names, Step, Steps, TitleList} from '../common/ChangePreview/ChangeSteps'
 import {CollectionMoves} from '../ReconcileDialog/ReconcileDialog'
-import {type CauseRow, seasonsRows} from '../ReconcileDialog/MoveCauses'
+import {type CauseRow, seasonsRows} from '../common/ChangePreview/MoveCauses'
 import type {Words} from './seasonsSettings'
 import ProgressSteps from '../common/ProgressSteps'
 import type {ProgressStep} from '../../types/progress'
@@ -137,7 +136,7 @@ export default function SeasonsReview({view, review, failed, changes, words, lis
         </>
     )
     return (
-        <div className="change-identification-dialog seasons-review">
+        <div className="change-preview seasons-review">
             {alone && <SavingDoes/>}
             <Replaces ids={review.replaces}/>
             {rows.length > 0 && (
@@ -160,7 +159,7 @@ export default function SeasonsReview({view, review, failed, changes, words, lis
                 {moves && moving ? (
                     <CollectionMoves preview={moves} renumber={renumber} onRenumber={onRenumber} reason={false} leading={<>{newSeasons}{alreadyWaiting}</>} trailing={others}/>
                 ) : (
-                    <ul className="change-identification-steps">{newSeasons}{others}</ul>
+                    <Steps>{newSeasons}{others}</Steps>
                 )}
             </FoldSteps.Provider>
             {nothing && (

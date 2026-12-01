@@ -1,32 +1,20 @@
 import {useEffect, useState} from 'react'
-import {useQuery} from '@tanstack/react-query'
 import Switch from 'react-switch'
 import {toast} from '../../lib/toast'
 
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import {faIcon} from '../../icons/faIcon'
 import {apiUrl} from '../../lib/api'
+import {usePreview} from '../../lib/usePreview'
 import {OperationStartError, useStartOperation} from '../../lib/operations'
 import {episodeIdentifierRegFor, EpisodeOrderReg, type EpisodeIdentifierValue, type EpisodeOrderValue} from '../../types/collection'
-import {ChangeChips, ChangeList, names, Step} from './ChangeSteps'
+import {ChangeChips, ChangeList, ProfileFileSteps, Step, Steps} from '../common/ChangePreview/ChangeSteps'
 import './ChangeIdentificationDialog.css'
 import {collectionWords, CollectionWords} from '../../lib/collectionWords'
 
-import type {IdentificationChange} from './ChangeSteps'
+import {CollectionIdentificationPreviewSchema} from '../../types/schemas/collection'
 import {nameInText} from '../../lib/nameInText'
 import LoadingNote from '../common/LoadingNote'
-
-type Preview = {
-    episodeIdentifier: EpisodeIdentifierValue
-    episodes: number
-    episodesRenumbered: number
-    /** Every episode that gets a new number, newest first. */
-    changes: IdentificationChange[]
-    becomeAuxiliary: number
-    profiles: {name: string; filesRenamed: number; metadataRewritten: number}[]
-    downloadProfiles: {name: string; removed: number; noLongerWanted: number; newlyWanted: number}[]
-    busy: string | null
-}
 
 type Props = {
     open: boolean
@@ -75,18 +63,18 @@ export default function ChangeIdentificationDialog({
         }
     }, [open, target, episodeOrder, current])
 
-    const {data: preview, isLoading, isError} = useQuery({
-        queryKey: ['collection', collectionSlug, 'identificationPreview', target],
-        enabled: open && target !== null,
-        gcTime: 0,
-        queryFn: async ({signal}) => {
-            const response = await fetch(
-                `${apiUrl()}/collections/${encodeURIComponent(collectionSlug)}/episode-identification?episodeIdentifier=${target}`,
-                {signal, credentials: 'include'},
-            )
-            if (!response.ok) throw new Error('Could not look up what the change does')
-            return await response.json() as Preview
-        },
+    const {data: preview, isLoading, isError} = usePreview({
+        key: ['collection', collectionSlug, 'identificationPreview'],
+        draft: open ? target : null,
+        settleMs: 0,
+        request: (identifier, signal) => fetch(
+            `${apiUrl()}/collections/${encodeURIComponent(collectionSlug)}/episode-identification?episodeIdentifier=${identifier}`,
+            {signal, credentials: 'include'},
+        ),
+        schema: CollectionIdentificationPreviewSchema,
+        failure: 'Could not look up what the change does',
+        // While VODLoft works on the collection the change waits; it can start once that is done.
+        busy: (found) => !!found.busy,
     })
 
     const confirm = async () => {
@@ -109,7 +97,6 @@ export default function ChangeIdentificationDialog({
     }
 
     const files = preview?.profiles.reduce((sum, profile) => sum + profile.filesRenamed, 0) ?? 0
-    const metadata = preview?.profiles.reduce((sum, profile) => sum + profile.metadataRewritten, 0) ?? 0
     const removed = preview?.downloadProfiles.filter((profile) => profile.removed > 0) ?? []
     const noLongerWanted = preview?.downloadProfiles.filter((profile) => profile.noLongerWanted > 0) ?? []
     const newlyWanted = preview?.downloadProfiles.filter((profile) => profile.newlyWanted > 0) ?? []
@@ -121,7 +108,7 @@ export default function ChangeIdentificationDialog({
             onDismiss={onDismiss}
             icon={faIcon('fass', 'list-ol')}
             iconTone={removed.length > 0 ? 'danger' : 'default'}
-            className="change-identification-dialog"
+            className="change-preview change-identification-dialog"
             confirmButton={{
                 // Where "Renumber and rename" would not fit on one line, the button only says "Renumber".
                 label: files > 0
@@ -145,7 +132,7 @@ export default function ChangeIdentificationDialog({
                         after={episodeIdentifierRegFor(collectionType).getLabelLoose(target)}
                     />
                     {preview.episodesRenumbered === 0 && <p>The {episode.plural} of {nameInText(collectionTitle)} keep their numbers.</p>}
-                    <ul className="change-identification-steps">
+                    <Steps>
                         {preview.episodesRenumbered > 0 && (
                             <Step
                                 icon={faIcon('fass', 'list-ol')}
@@ -156,22 +143,7 @@ export default function ChangeIdentificationDialog({
                                 {preview.changes.length > 0 && <ChangeList changes={preview.changes}/>}
                             </Step>
                         )}
-                        {files > 0 && (
-                            <Step
-                                icon={faIcon('fass', 'file-pen')}
-                                headline="Files renamed"
-                                detail={`In ${names(preview.profiles.filter((profile) => profile.filesRenamed > 0).map((profile) => profile.name))}.`}
-                                value={files}
-                            />
-                        )}
-                        {metadata > 0 && (
-                            <Step
-                                icon={faIcon('fass', 'tags')}
-                                headline="Metadata rewritten"
-                                detail="In and next to the downloaded files, without downloading them again."
-                                value={metadata}
-                            />
-                        )}
+                        <ProfileFileSteps profiles={preview.profiles}/>
                         {removed.map((profile) => (
                             <Step
                                 key={`removed-${profile.name}`}
@@ -200,9 +172,9 @@ export default function ChangeIdentificationDialog({
                                 value={profile.newlyWanted}
                             />
                         ))}
-                    </ul>
+                    </Steps>
                     {offerOrder && (
-                        <label className="change-identification-order">
+                        <label className="change-preview-order">
                             <Switch
                                 checked={switchOrder}
                                 onChange={setSwitchOrder}

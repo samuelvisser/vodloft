@@ -1,18 +1,20 @@
 import {type ReactNode, useEffect, useState} from 'react'
-import {useQuery, useQueryClient} from '@tanstack/react-query'
+import {useQueryClient} from '@tanstack/react-query'
 import Switch from 'react-switch'
 import {Link} from 'react-router-dom'
 import toast from '../../lib/toast'
 
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
-import PathChangeList from '../common/PathChangeList'
-import MoveCauses from './MoveCauses'
-import '../ChangeIdentificationDialog/ChangeIdentificationDialog.css'
+import PathChangeList from '../common/ChangePreview/PathChangeList'
+import MoveCauses from '../common/ChangePreview/MoveCauses'
 import {faIcon} from '../../icons/faIcon'
-import {previewReconcile, reconcile} from '../../lib/queries'
+import {reconcile} from '../../lib/queries'
+import {apiUrl} from '../../lib/api'
+import {usePreview} from '../../lib/usePreview'
+import {MovePreviewSchema} from '../../types/schemas/reconcile'
 import {collectionWords} from '../../lib/collectionWords'
 import {capitalized} from '../../types/creator'
-import {ChangeList, names, Step, TitleList} from '../ChangeIdentificationDialog/ChangeSteps'
+import {ChangeList, ProfileFileSteps, Step, Steps, TitleList} from '../common/ChangePreview/ChangeSteps'
 import type {MovePreview, MovedPart, ReconcileResult} from '../../types/schemas/reconcile'
 import LoadingNote from '../common/LoadingNote'
 
@@ -39,13 +41,15 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
         }
     }, [open])
 
-    const {data: preview, isLoading, isError, error: previewError} = useQuery({
-        queryKey: ['reconcilePreview', path],
-        enabled: open,
-        gcTime: 0,
-        queryFn: ({signal}) => previewReconcile(path, signal),
+    const {data: preview, isLoading, isError, error: previewError} = usePreview({
+        key: ['reconcilePreview'],
+        draft: open ? path : null,
+        settleMs: 0,
+        request: (moved, signal) => fetch(`${apiUrl()}${moved}/reconcile/preview`, {method: 'POST', credentials: 'include', signal}),
+        schema: MovePreviewSchema,
+        failure: 'VODLoft could not look up what moves.',
         // While VODLoft works on the collection, such as listing it again after a saved change, the preview waits.
-        refetchInterval: (query) => query.state.data?.busy ? 2000 : false,
+        busy: (found) => !!found.busy,
     })
     const ready = preview && !preview.busy
     const nothing = ready && preview.parts.length === 0
@@ -74,7 +78,7 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
             title={`Move ${what}?`}
             onDismiss={onDismiss}
             icon={faIcon('fass', 'arrow-right-arrow-left')}
-            className="change-identification-dialog move-sections-dialog"
+            className="change-preview move-sections-dialog"
             confirmButton={{label: 'Move', onClick: confirm, className: 'btn btn-primary', disabled: !ready || nothing}}
         >
             <p className="help">
@@ -115,8 +119,6 @@ export function CollectionMoves({preview, renumber, onRenumber, reason = true, l
     const renumbered = renumber ? preview.changes : []
     // Kept numbers rename and rewrite nothing, unless files moved, which go where the collection keeps them.
     const touched = renumber || preview.filesFollow
-    const files = touched && renumber ? preview.profiles.reduce((sum, profile) => sum + profile.filesRenamed, 0) : 0
-    const metadata = touched ? preview.profiles.reduce((sum, profile) => sum + profile.metadataRewritten, 0) : 0
     return (
         <section className="move-sections-collection" aria-label={preview.title}>
             {!reason ? null : preview.causes.length > 0 ? <MoveCauses collectionSlug={preview.slug} causes={preview.causes}/> : (
@@ -128,7 +130,7 @@ export function CollectionMoves({preview, renumber, onRenumber, reason = true, l
                     {' '}instead of moving them.
                 </p>
             )}
-            <ul className="change-identification-steps">
+            <Steps>
                 {leading}
                 {preview.parts.map((part, index) => <PartStep key={index} part={part} season={season.singular}/>)}
                 {renumbered.length > 0 && (
@@ -136,26 +138,11 @@ export function CollectionMoves({preview, renumber, onRenumber, reason = true, l
                         <ChangeList changes={renumbered}/>
                     </Step>
                 )}
-                {files > 0 && (
-                    <Step
-                        icon={faIcon('fass', 'file-pen')}
-                        headline="Files renamed"
-                        detail={`In ${names(preview.profiles.filter((profile) => profile.filesRenamed > 0).map((profile) => profile.name))}.`}
-                        value={files}
-                    />
-                )}
-                {metadata > 0 && (
-                    <Step
-                        icon={faIcon('fass', 'tags')}
-                        headline="Metadata rewritten"
-                        detail="In and next to the downloaded files, without downloading them again."
-                        value={metadata}
-                    />
-                )}
+                <ProfileFileSteps profiles={preview.profiles} renames={touched && renumber} rewrites={touched}/>
                 {trailing}
-            </ul>
+            </Steps>
             {preview.renumberOffered && (
-                <label className="change-identification-order">
+                <label className="change-preview-order">
                     <Switch
                         checked={renumber}
                         onChange={onRenumber}

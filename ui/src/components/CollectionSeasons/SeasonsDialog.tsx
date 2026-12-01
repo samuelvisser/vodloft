@@ -7,6 +7,7 @@ import Switch from 'react-switch'
 import toast from '../../lib/toast'
 
 import {apiUrl} from '../../lib/api'
+import {postDraft, previewFailure, usePreview} from '../../lib/usePreview'
 import {faIcon} from '../../icons/faIcon'
 import {removeEpisodePreviewFromStorage, removeSeasonsFromStorage} from '../../lib/cache'
 import {episodeQueryKeys} from '../../lib/collectionQueryOptions'
@@ -19,7 +20,7 @@ import ChoiceBar from '../common/ChoiceBar'
 import {useDismissOnEscape} from '../Modal/useDismissOnEscape'
 import SegmentedOptions from '../SegmentedOptions/SegmentedOptions'
 import {
-    AddedLinkReadSchema, type AddedLinkRead, CollectionSeasonsFormSchema, LinkSeasonAddFormSchema, SeasonsPreviewReadSchema, seasonsFormValues, type SeasonsPreviewRead,
+    AddedLinkReadSchema, type AddedLinkRead, CollectionSeasonsFormSchema, LinkSeasonAddFormSchema, SeasonsPreviewReadSchema, seasonsFormValues,
     type CollectionListRead, type CollectionSeasonsFormIn, type CollectionSeasonsFormOut, type CollectionSeasonsRead,
     type LinkSeasonAddFormIn, type LinkSeasonAddFormOut, type NewLinkSeason, type CollectionSeasonRead,
     SeasonsListingsReadSchema, SeasonsReviewReadSchema,
@@ -29,7 +30,7 @@ import {dialogWords, namesOf, newToken, readSeasons, registries, type SourceRole
 import SeasonsReview, {SavingProgress} from './SeasonsReview'
 import {useSavingSteps} from './savingProgress'
 import type {ProgressStep} from '../../types/progress'
-import type {CauseRow} from '../ReconcileDialog/MoveCauses'
+import type {CauseRow} from '../common/ChangePreview/MoveCauses'
 import {collectionWords, CollectionWords, wordsOf} from '../../lib/collectionWords'
 import {nameInText} from '../../lib/nameInText'
 import type {Names} from '../../types/schemas/source'
@@ -47,12 +48,6 @@ type Props = {
     words?: CollectionWords
 }
 
-
-async function failure(response: Response, fallback: string): Promise<Error> {
-    const body = await response.json().catch(() => null)
-    const detail = body?.detail
-    return new Error(typeof detail === 'string' ? detail : Array.isArray(detail) && detail[0]?.msg ? String(detail[0].msg) : fallback)
-}
 
 const counted = (count: number, singular: string, plural: string) => `${count} ${count === 1 ? singular : plural}`
 
@@ -257,7 +252,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                 signal, method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({token, listIds: asked.lists, links: asked.links}),
             })
-            if (!response.ok) throw await failure(response, 'Could not list them')
+            if (!response.ok) throw await previewFailure(response, 'Could not list them')
             return SeasonsListingsReadSchema.parse(await response.json())
         },
         refetchInterval: (query) => query.state.data?.listings.some((listing) => listing.state === 'listing') ? 2000 : false,
@@ -274,24 +269,15 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         return parsed.success ? JSON.stringify(requestBody(parsed.data)) : null
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, isDirty, JSON.stringify(formNow)])
-    const [ahead, setAhead] = useState<string | null>(null)
-    useEffect(() => {
-        const timer = setTimeout(() => setAhead(aheadOf), 500)
-        return () => clearTimeout(timer)
-    }, [aheadOf])
-    const reviewBody = reviewing ? JSON.stringify(requestBody(reviewing)) : ahead
-    const {data: review, error: reviewError} = useQuery({
-        queryKey: [...queryKey, 'review', reviewBody],
-        enabled: open && !!reviewBody,
-        gcTime: 0,
-        queryFn: async ({signal}) => {
-            const response = await fetch(`${endpoint}/review`, {
-                signal, method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: reviewBody!,
-            })
-            if (!response.ok) throw await failure(response, 'VODLoft could not look up what saving does.')
-            return SeasonsReviewReadSchema.parse(await response.json())
-        },
-        refetchInterval: (query) => query.state.data?.busy ? 2000 : false,
+    // On the review step the review is of what it shows, at once; on the first step it waits until the user pauses.
+    const {data: review, error: reviewError} = usePreview({
+        key: [...queryKey, 'review'],
+        draft: open ? reviewing ? JSON.stringify(requestBody(reviewing)) : aheadOf : null,
+        settleMs: reviewing ? 0 : 500,
+        request: postDraft(`${endpoint}/review`),
+        schema: SeasonsReviewReadSchema,
+        failure: 'VODLoft could not look up what saving does.',
+        busy: (found) => !!found.busy,
     })
     const reviewReady = !!review && !review.busy
     const moves = reviewReady && (review.moves?.parts.length ?? 0) > 0
@@ -311,20 +297,14 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         }))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, JSON.stringify(formValues)])
-    const [askedPreview, setAskedPreview] = useState<string | null>(null)
-    useEffect(() => {
-        const timer = setTimeout(() => setAskedPreview(previewBody), 300)
-        return () => clearTimeout(timer)
-    }, [previewBody])
-    const {data: previewed} = useQuery<SeasonsPreviewRead | null>({
-        queryKey: [...queryKey, 'preview', askedPreview],
-        enabled: open && !!askedPreview,
+    const {data: previewed} = usePreview({
+        key: [...queryKey, 'preview'],
+        draft: open ? previewBody : null,
+        request: postDraft(`${endpoint}/preview`),
+        schema: SeasonsPreviewReadSchema,
+        failure: `VODLoft could not work out the ${season.plural}.`,
+        keepPrevious: true,
         staleTime: Infinity,
-        gcTime: 0,
-        placeholderData: keepPreviousData,
-        queryFn: ({signal}) => fetch(`${endpoint}/preview`, {
-            signal, method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: askedPreview!,
-        }).then(async (response) => response.ok ? SeasonsPreviewReadSchema.parse(await response.json()) : null),
     })
     const after: CollectionSeasonRead[] | null = previewBody && previewed ? previewed.seasons : null
 
