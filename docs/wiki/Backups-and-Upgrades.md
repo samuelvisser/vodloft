@@ -11,7 +11,7 @@ Back up the entire `/config` directory. It contains the state needed to restore 
 - the SQLite database (unless you use PostgreSQL, see below);
 - `config.yml`;
 - the application secret key;
-- Daily Wire authentication state;
+- each site's sign-in, cookies file and API key;
 - other persistent application data stored alongside the configuration.
 
 Backing up the complete directory is safer than maintaining a hand-picked file list as VODLoft evolves.
@@ -24,7 +24,7 @@ Installed VODLoft with apt on Debian or Ubuntu? Then this folder is `/var/lib/vo
 
 Back it up when those files are important or expensive to recreate. You may choose not to back it up when downloads are treated as replaceable media and you are comfortable fetching them again.
 
-Remember that VODLoft cannot guarantee The Daily Wire will continue to make every old file available forever, especially member-exclusive media.
+Remember that sites do not keep every video available forever: creators delete videos, and members-only media can disappear behind a paywall.
 
 ## Make a consistent database backup
 
@@ -165,7 +165,7 @@ A typical restore is:
 4. Confirm the container has permission to read and write the restored directories.
 5. Start VODLoft.
 6. Check Home and Library.
-7. Verify the Daily Wire connection under Settings.
+7. Check that your sites are still signed in under **Settings → Sites → Authentication**.
 8. Open a known completed download and confirm the file is available.
 9. Test any private RSS feeds you rely on.
 
