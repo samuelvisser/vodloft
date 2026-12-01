@@ -15,8 +15,10 @@ from backend.services.media_access import lock_refused, set_access
 from backend.services.sites import episode_site
 from backend.services.thumbnails import is_own_thumbnail
 from backend.services.upgrade_check import check_refreshed_changes_now
+from backend.services.episode_numbering import Numbering
 from sources import VideoDetails
 from task_manager.scheduler.transactional import queue_task_after_commit
+from .episodes.identifier_reconciliation import reconcile_episode_identifier
 
 _UPGRADE_CHECK_TASK_KEY = "upgrade_check"
 
@@ -63,3 +65,18 @@ def check_upgrades_after_refresh(s: Session, episode: Episode) -> None:
     episode's downloads count as better changed. When a refresh cannot tell, the check keeps its own schedule."""
     if check_refreshed_changes_now(episode, episode_site(episode), datetime.now(timezone.utc)):
         queue_task_after_commit(s, def_key=_UPGRADE_CHECK_TASK_KEY, resource_type="system", resource_id=0)
+
+
+def take_site_number(
+    s: Session, episode: Episode, details: VideoDetails, *, previous_publish_status: str | None = None,
+) -> bool:
+    """On a Site with episode numbers of its own (``Site.show_numbers``), take the number the Source gives the episode
+    now, such as the number an upcoming episode only gets once it is out, and the identifier that number calls for.
+    Returns whether the Source gave a number to take."""
+    if details.site_number is None or not episode_site(episode).show_numbers:
+        return False
+    episode.source_number = details.site_number
+    reconcile_episode_identifier(
+        s, episode, Numbering.of_video(details, episode.published_date), previous_publish_status=previous_publish_status,
+    )
+    return True
