@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from types import MappingProxyType
+
+import requests
 
 from progress_plan import PlanTracker, StageSpec
 
 from ..contract import (
+    AccountSignIn, AccountStatus, DeviceCode, SignInCodeEnded, SignInKind, SignInRejected,
     Access, CollectionArtwork, CollectionDetails, CreatorDetails, FREE_LEVEL, HIGHEST_LEVEL, MembershipLevel, cheapest, Names, SectionType, MAIN_TAG, MIN_NEWEST_EPISODES, SectionKind, SectionRef, EpisodeMedia, EpisodePublishStatus, EpisodeTag, Feature, LinkKind, Playback,
     DownloadOptions, PublishStatusLabel, ResolvedLink, RssEpisodeType, SeasonRef, Site, SiteSetting, SiteSettings, Source, StreamMethod,
     ReleaseDate, UpgradeChecks, UpgradeImprovement, UpgradeOffer, VideoDetails, publish_status_labels_with,
@@ -195,8 +198,13 @@ class DailyWireSource(Source):
         "dailywire", "The Daily Wire", domains,
         # A custom icon in VODLoft's Font Awesome Kit: The Daily Wire's DW letters.
         icon="fak:dailywire", initials="DW",
-        # Its own sign-in is how VODLoft signs in; no Source signs in on it with cookies.
+        # VODLoft signs in with the user's account the way a TV app does; no Source signs in on it with cookies.
         takes_cookies=False,
+        account_sign_in=AccountSignIn(
+            SignInKind.DEVICE_CODE,
+            benefits="Sign in with your Daily Wire account to download what your membership includes, such as "
+                     "members-only episodes and movies. This is optional.",
+        ),
         stream_methods=frozenset({StreamMethod.FILE, StreamMethod.HLS, StreamMethod.LIVE}),
         stream_video_heights=_VIDEO_HEIGHTS,
         # Fixed versions: an HLS stream of 480p, 720p and 1080p, and audio, with its own subtitles.
@@ -250,7 +258,7 @@ class DailyWireSource(Source):
         Feature.MOVIES,
         Feature.MOVIE_EXTRAS,
         Feature.BROWSE,
-        Feature.LOGIN,
+        Feature.ACCOUNT_SIGN_IN,
         Feature.LIVE_EPISODES,
         Feature.MEMBERSHIP_LEVELS,
         Feature.EPISODE_LOOKUPS,
@@ -489,6 +497,41 @@ class DailyWireSource(Source):
             is_extra=is_extra, extra_slug=extra_slug, is_official_trailer=is_official_trailer,
         )
         return Playback(url=selection.url, metadata=selection.metadata)
+
+    def account_status(self, site: Site) -> AccountStatus:
+        """Signed in while VODLoft keeps a sign-in, with the membership level it learnt for the account."""
+        if not DeviceAuthClient().status().authenticated:
+            return AccountStatus(signed_in=False)
+        level = account_level()
+        known = {known.key: known.name for known in self.membership_levels}
+        return AccountStatus(signed_in=True, plan=known.get(level.value) if level is not None else None)
+
+    def start_code_sign_in(self, site: Site) -> DeviceCode:
+        try:
+            flow = DeviceAuthClient().start_device_flow()
+        except requests.RequestException as exc:
+            raise SignInRejected(f"The Daily Wire gave no sign-in code ({exc}). Try again later.") from None
+        return DeviceCode(
+            device_code=flow["device_code"], user_code=flow["user_code"],
+            verification_url=flow["verification_uri_complete"] or flow["verification_uri"],
+            expires_in=flow["expires_in"], interval=flow["interval"],
+        )
+
+    def finish_code_sign_in(self, site: Site, code: DeviceCode, stop: Callable[[float], bool]) -> AccountStatus:
+        try:
+            DeviceAuthClient().poll_until_authorized(code.device_code, code.interval, code.expires_in, stop=stop)
+        except PermissionError as exc:
+            raise SignInCodeEnded(str(exc) if "cancelled" in str(exc) else "The code was turned down. Start again for a new code.") from None
+        except RuntimeError as exc:
+            if "expired" in str(exc):
+                raise SignInCodeEnded("The code ran out before it was entered. Start again for a new code.") from None
+            raise SignInRejected(f"The Daily Wire did not sign in ({exc}). Try again later.") from None
+        except requests.RequestException as exc:
+            raise SignInRejected(f"The Daily Wire did not sign in ({exc}). Try again later.") from None
+        return self.account_status(site)
+
+    def sign_out(self, site: Site) -> None:
+        DeviceAuthClient().revoke()
 
     def import_sign_in(self, records: Mapping[str, str]) -> None:
         store = TokenStore()

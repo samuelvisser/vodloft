@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
 from conftest import use_database
+from sources import SignInKind
 
 YOUTUBE = "#HttpOnly_.youtube.com\tTRUE\t/\tTRUE\t0\tSID\tyoutube"
 TWITCH = ".twitch.tv\tTRUE\t/\tTRUE\t0\tauth-token\ttwitch"
@@ -245,8 +246,10 @@ def test_every_site_lists_how_it_authenticates(session):
     _site(session, "npo", "NPO Start", "npo.nl")
     site_cookies.save_site_cookies(session, "youtube", _file(YOUTUBE))
     sites = {site.key: site for site in site_cookies.list_site_authentication(session)}
-    assert sites["dailywire"].sign_in_source_key == "dailywire"
-    # The Daily Wire signs in its own way only, so no Source uses a cookies file there.
+    # The Daily Wire signs in with the user's account only, so no Source uses a cookies file there.
+    assert sites["dailywire"].account_source_key == "dailywire"
+    assert sites["dailywire"].account_sign_in.kind is SignInKind.DEVICE_CODE
+    assert sites["dailywire"].account_status.signed_in is False
     assert sites["dailywire"].cookie_source_names == ()
     assert sites["npo"].cookie_source_names == ("NPO Start", "yt-dlp") and sites["npo"].cookies_help
     assert (sites["youtube"].cookie_source_names, sites["youtube"].cookie_count) == (("yt-dlp",), 1)

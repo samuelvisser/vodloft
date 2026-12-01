@@ -11,7 +11,6 @@ export const SourceFeature = {
     MOVIES: 'movies',
     MOVIE_EXTRAS: 'movie_extras',
     BROWSE: 'browse',
-    LOGIN: 'login',
     LIVE_EPISODES: 'live_episodes',
     MEMBERSHIP_LEVELS: 'membership_levels',
     VIDEOS: 'videos',
@@ -390,8 +389,10 @@ export const SiteAuthenticationReadSchema = z.object({
     key: z.string(),
     name: z.string(),
     domains: z.array(z.string()),
-    /** The Source made for the Site with a sign-in of its own, such as The Daily Wire's. */
-    signInSourceKey: z.string().nullable(),
+    /** The Site's Font Awesome icon as prefix:name, such as fab:twitch. */
+    icon: z.string().nullable(),
+    /** The Site's name in at most two letters, shown beside a globe where it has no icon. */
+    initials: z.string(),
     /** The Sources that sign in on the Site with its cookies file. */
     cookieSourceNames: z.array(z.string()),
     /** How to export a cookies file for the Site, when it needs more than the usual. */
@@ -412,10 +413,12 @@ export const SiteAuthenticationReadSchema = z.object({
     }).nullable().default(null),
     /** How the user signs in with their account on the Site, on a Site that offers it. */
     accountSignIn: AccountSignInReadSchema.nullable().default(null),
-    /** Whether the user signed in with their account, as who, and the last problem with the sign-in. */
+    /** Whether the user signed in with their account, as who, with which membership, and the last problem with the
+     *  sign-in. */
     accountStatus: z.object({
         signedIn: z.boolean(),
         account: z.string().nullable(),
+        plan: z.string().nullable(),
         problem: z.string().nullable(),
     }).nullable().default(null),
     /** The user can remove the Site: VODLoft has nothing from it and no Source is made for it. */

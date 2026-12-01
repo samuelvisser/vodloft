@@ -228,7 +228,6 @@ function useApiKeyBadge(sourceKey: string | null) {
 
 function badges(site: SiteAuthenticationRead, apiKey: ReturnType<typeof useApiKeyBadge>) {
     const shown = []
-    if (site.signInSourceKey) shown.push(<SiteBadge key="sign-in" tone="own">Own sign-in</SiteBadge>)
     if (site.accountStatus?.signedIn) {
         shown.push(site.accountStatus.problem
             ? <SiteBadge key="account" tone="problem">Sign-in not working</SiteBadge>
@@ -255,7 +254,6 @@ function SiteAuthenticationRow({site, onSaved, alone}: {
     /** The only Site listed. */
     alone: boolean
 }) {
-    const {SignIn} = site.signInSourceKey ? sourceComponents(site.signInSourceKey) : {}
     const {ApiKey} = site.apiKeySourceKey ? sourceComponents(site.apiKeySourceKey) : {}
     const apiKeyBadge = useApiKeyBadge(ApiKey ? site.apiKeySourceKey : null)
     const takesCookies = site.cookieSourceNames.length > 0
@@ -265,17 +263,16 @@ function SiteAuthenticationRow({site, onSaved, alone}: {
             removable={site.removable} alone={alone}
             bodyClassName="source-section__body site-authentication__body"
         >
-            {SignIn ? <SignIn/> : null}
             {ApiKey ? <ApiKey/> : null}
             {site.accountSignIn ? <SiteAccountSettings site={site} onSaved={onSaved}/> : null}
             {site.siteApi ? <SiteApiSettings site={site} onSaved={onSaved}/> : null}
             {takesCookies ? <SiteCookies site={site} onSaved={onSaved}/> : null}
-            {!SignIn && !ApiKey && !site.accountSignIn && !site.siteApi && !takesCookies ? <p className="settings-field__help">VODLoft can't sign in on {site.name}.</p> : null}
+            {!ApiKey && !site.accountSignIn && !site.siteApi && !takesCookies ? <p className="settings-field__help">VODLoft can't sign in on {site.name}.</p> : null}
         </SiteRow>
     )
 }
 
-/** Every Site VODLoft knows, with how it signs in there: its own sign-in, its API key or its cookies file.
+/** Every Site VODLoft knows, with how it signs in there: the user's account, its API key or its cookies file.
  *  ``addSites`` offers to add another Site by its address below them. */
 export function SiteAuthentication({addSites = true}: {addSites?: boolean} = {}) {
     const queryClient = useQueryClient()

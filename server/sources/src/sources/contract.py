@@ -29,7 +29,6 @@ class Feature(StrEnum):
     MOVIES = "movies"
     MOVIE_EXTRAS = "movie_extras"
     BROWSE = "browse"
-    LOGIN = "login"
     LIVE_EPISODES = "live_episodes"
     MEMBERSHIP_LEVELS = "membership_levels"
     VIDEOS = "videos"
@@ -1099,7 +1098,7 @@ class SignInKind(StrEnum):
 @dataclass(frozen=True)
 class AccountSignIn:
     """Signing in on a Site with the user's own account there, which a Source with ``Feature.ACCOUNT_SIGN_IN`` does
-    itself, such as Twitch's sign-in with a code. It stands in for a cookies file on the Site, and works beside one."""
+    itself, such as The Daily Wire's or Twitch's sign-in with a code. It stands in for a cookies file on the Site, and works beside one."""
 
     kind: SignInKind
     benefits: str
@@ -1119,6 +1118,8 @@ class AccountStatus:
     signed_in: bool
     account: str | None = None
     """The name or email address of the account, when the Site tells it."""
+    plan: str | None = None
+    """The account's membership on a Site that has them, such as Insider Plus, when VODLoft knows it."""
     problem: str | None = None
 
 
@@ -1810,7 +1811,7 @@ class Source(ABC):
 
     def import_sign_in(self, records: Mapping[str, str]) -> None:
         """Take over the sign-in another program kept, such as WireLoft's, for a Source with
-        ``Feature.LOGIN``: each record in this Source's own stored form, by its store key."""
+        ``Feature.ACCOUNT_SIGN_IN``: each record in this Source's own stored form, by its store key."""
         raise NotImplementedError(f"{self.name} has no sign-in to take over")
 
     def needs_cookies(self, error: str) -> bool:

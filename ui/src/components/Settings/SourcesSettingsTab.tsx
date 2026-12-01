@@ -24,7 +24,6 @@ const FEATURE_LABELS: Record<ShownFeature, string> = {
     [SourceFeature.MOVIES]: 'Movies',
     [SourceFeature.MOVIE_EXTRAS]: 'Movie extras',
     [SourceFeature.BROWSE]: 'Browse',
-    [SourceFeature.LOGIN]: 'Sign-in',
     [SourceFeature.ACCOUNT_SIGN_IN]: 'Account sign-in',
     [SourceFeature.LIVE_EPISODES]: 'Live episodes',
     [SourceFeature.PENDING_CHECKS]: 'Upcoming and live videos',
