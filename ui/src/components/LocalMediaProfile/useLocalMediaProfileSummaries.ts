@@ -3,6 +3,7 @@ import {type UseFormReturn, useWatch} from 'react-hook-form'
 import {useLocalMediaProfileSites} from '../../lib/queries'
 import {useLibraryDefaults} from '../../lib/settings'
 import {
+    namesProfileSites,
     CollectionLocalMediaProfileScopeReg,
     FilenameRestrictionModeReg,
     type LocalMediaProfileType,
@@ -62,7 +63,7 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
     const profile = [
         name || 'No name yet',
         mode === 'collection' ? CollectionLocalMediaProfileScopeReg.getLabelLoose(scope ?? 'podcast-and-series') : '',
-        [...siteNames, ...(upcoming ? ['upcoming sites'] : [])].join(', '),
+        namesProfileSites(sites, mode) ? [...siteNames, ...(upcoming ? ['upcoming sites'] : [])].join(', ') : '',
     ].filter(Boolean).join(' · ')
 
     const quality = [

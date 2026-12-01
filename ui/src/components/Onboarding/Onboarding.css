@@ -546,6 +546,8 @@
     gap: 2px;
     min-width: 0;
 }
+/* A long one-word name, such as CuriosityStream, breaks rather than run out of a narrow tile. */
+.onboarding-site__copy strong { overflow-wrap: anywhere; }
 .onboarding-site__copy small {
     color: var(--muted);
     font-size: 12.5px;
@@ -565,6 +567,21 @@
     font-size: 11px;
 }
 .onboarding-site.is-picked .onboarding-site__tick { display: grid; }
+.onboarding-sites-more-note {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    margin: 0 0 12px;
+    color: var(--muted);
+    font-size: 13.5px;
+    line-height: 1.45;
+}
+.onboarding-sites-toggle {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 14px;
+}
+.onboarding-sites-toggle .btn { gap: 8px; }
 .onboarding-sites-other {
     border: 1px dashed rgba(148, 163, 184, 0.35);
     border-radius: 14px;
@@ -602,6 +619,7 @@
 .onboarding-media-choice {
     display: grid;
     justify-items: start;
+    align-content: start;
     gap: 0.35rem;
     padding: 1rem;
     border: 1px solid var(--border-color, rgba(127, 127, 127, 0.35));
@@ -619,4 +637,9 @@
 
 .onboarding-media-choice small {
     opacity: 0.75;
+}
+
+/* Every choice's icon takes the same height, so their titles line up. */
+.onboarding-media-choice svg {
+    height: 1.1rem;
 }

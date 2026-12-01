@@ -7,8 +7,11 @@
 - [[First-Run-Setup]]
 - [[Coming-from-ytdl-sub-or-Pinchflat]]
 
+**Sites**
+- [[Sites]]
+- [[The-Daily-Wire]]
+
 **Using VODLoft**
-- [[Sources]]
 - [[Collections-and-Library]]
 - [[Local-Media-Profiles]]
 - [[Download-Profiles]]
@@ -22,7 +25,6 @@
 - [[Messages-and-Actions]]
 
 **How VODLoft stays current**
-- [[Daily-Wire-Integration]]
 - [[Automation-and-Background-Tasks]]
 
 **Administration**

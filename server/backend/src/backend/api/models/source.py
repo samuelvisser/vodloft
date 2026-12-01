@@ -360,6 +360,8 @@ class AccountStatusAPIRead(ResponseBase):
     signed_in: bool
     account: Optional[str] = None
     """The name or email address of the account, when the Site tells it."""
+    plan: Optional[str] = None
+    """The account's membership on a Site that has them, such as Insider Plus."""
     problem: Optional[str] = None
 
 
@@ -379,14 +381,12 @@ class CodeSignInAPIRead(ResponseBase):
 
 
 class SiteAuthenticationAPIRead(ResponseBase):
-    """A Site, and how VODLoft signs in on it or gets at its API: a Source's own sign-in, the Site's cookies
+    """A Site, and how VODLoft signs in on it or gets at its API: the user's account there, the Site's cookies
     file, or a Source's API key."""
 
     key: str
     name: str
     domains: list[str]
-    sign_in_source_key: Optional[str] = None
-    """The Source made for the Site with a sign-in of its own, such as The Daily Wire's."""
     cookie_source_names: list[str]
     """The Sources that sign in on the Site with its cookies file; none when nothing uses one there."""
     cookies_help: Optional[str] = None
@@ -403,6 +403,18 @@ class SiteAuthenticationAPIRead(ResponseBase):
     account_status: Optional[AccountStatusAPIRead] = None
     removable: bool
     """The user can remove the Site: VODLoft has nothing from it and no Source is made for it."""
+
+    @computed_field
+    @property
+    def icon(self) -> str | None:
+        """The Site's Font Awesome icon as ``prefix:name``, such as ``fab:twitch``."""
+        return site_of(self.key).icon
+
+    @computed_field
+    @property
+    def initials(self) -> str:
+        """The Site's name in at most two letters, such as TW, shown beside a globe where it has no icon."""
+        return site_of(self.key).initials
 
 
 class MediaLinksAPIRequest(RequestBase):
@@ -674,7 +686,8 @@ class ListKindAPIRead(ResponseBase):
 
 
 class SiteChoiceAPIRead(ResponseBase):
-    """A Site the user can pick as one they use: a popular one VODLoft suggests, or one already added."""
+    """A Site the user can pick as one they use: a popular one VODLoft suggests, one it has a contract for, or one
+    already added."""
 
     key: str
     name: str
@@ -684,6 +697,8 @@ class SiteChoiceAPIRead(ResponseBase):
     """VODLoft knows the Site already."""
     suggested: bool
     """One of the popular Sites VODLoft suggests, rather than one only added before."""
+    listed: bool
+    """VODLoft has a contract of its own for the Site, so it is in the list of every Site the user can pick."""
     picked: bool
     """The Site starts picked, such as YouTube in onboarding."""
 

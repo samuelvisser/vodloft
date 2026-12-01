@@ -4,7 +4,7 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 
 import {faIcon} from '../../icons/faIcon'
 import {useLocalMediaProfileSites} from '../../lib/queries'
-import {profileSitesWithSetting, siteNames, type LocalMediaProfileType} from '../../types/local_media_profile'
+import {appliesToSites, profileSitesWithSetting, type LocalMediaProfileType} from '../../types/local_media_profile'
 import ReadMore from '../../utils/ReadMore'
 import './SiteSettingsSection.css'
 
@@ -35,7 +35,7 @@ export default function ChaptersSection({form, mode}: {form: UseFormReturn<any>;
         control, name: ['siteKeys', 'includeUpcomingSites', 'keepChapters', 'cutChapters'],
     }) as [string[] | null, boolean, boolean | undefined, string[] | undefined]
     const {data: sites} = useLocalMediaProfileSites()
-    const withChapters = siteNames(profileSitesWithSetting(sites, mode, siteKeys, includeUpcomingSites, 'chapters'))
+    const appliesTo = appliesToSites(sites, mode, profileSitesWithSetting(sites, mode, siteKeys, includeUpcomingSites, 'chapters'))
     const patterns = cut ?? []
     const fieldErrors = errors.cutChapters as any
 
@@ -51,7 +51,7 @@ export default function ChaptersSection({form, mode}: {form: UseFormReturn<any>;
                     aria-describedby="mp-keep-chapters-help"
                 />
                 <div className="help" id="mp-keep-chapters-help">
-                    <ReadMore summary={`Write the chapters a video comes with into the file, so your player can jump between them. Applies to ${withChapters}.`}>
+                    <ReadMore summary={`Write the chapters a video comes with into the file, so your player can jump between them.${appliesTo ? ` ${appliesTo}` : ''}`}>
                         <p>Many videos split themselves into named chapters, such as “Intro” or “Q&A”. VODLoft writes those into MP4, MKV and M4A files.
                             SponsorBlock chapters bring the video's own chapters along, even when this is off.</p>
                     </ReadMore>
@@ -91,7 +91,7 @@ export default function ChaptersSection({form, mode}: {form: UseFormReturn<any>;
                 </div>
                 {fieldErrors?.message && <div className="field-error">{String(fieldErrors.message)}</div>}
                 <div className="help">
-                    <ReadMore summary={`A chapter whose title matches is cut out of the file. Applies to ${withChapters}.`}>
+                    <ReadMore summary={`A chapter whose title matches is cut out of the file.${appliesTo ? ` ${appliesTo}` : ''}`}>
                         <p>Each line is a regular expression, matched anywhere in the chapter's title.
                             {' '}<code>^Sponsor</code> cuts chapters whose title starts with “Sponsor”; start with <code>(?i)</code> to ignore upper and lower case.
                             Cutting is final: the cut part isn't kept anywhere.</p>

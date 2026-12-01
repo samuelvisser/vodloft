@@ -44,8 +44,8 @@ the collection's newest episodes instead, as many as the site gives in one cheap
 A new profile starts with these filters, which you can change, move or remove:
 
 - for a seasonal collection, its **latest season and upcoming seasons**;
-- the **episode types** the Source downloads by default. The types come from the show's Source: The Daily Wire has
-  Episode, Ep. Extra, Trailer and Auxiliary, and YouTube has Video, Short and Livestream;
+- the **episode types** the collection's site downloads by default. The types come from the site: YouTube has Video,
+  Short and Livestream, and starts with Video and Livestream; most other sites only have Video;
 - the **latest 25 episodes**, deleting older ones.
 
 Without any filters, a profile downloads every episode. **Add filter** adds a filter where its kind usually goes:
@@ -110,10 +110,10 @@ By default a profile only deletes its own downloads: episodes you downloaded by 
 manual downloads**, below the delete switch, and the date filter also deletes the episodes of this collection you
 downloaded by hand to the same Local Media Profile, once they fall outside it. Pin one to keep it.
 
-When the Source removes an episode VODLoft already downloaded, your file may be the last copy. The Home page then asks
+When the site removes an episode VODLoft already downloaded, your file may be the last copy. The Home page then asks
 whether to keep it, and the question stays until you answer. Until then no date filter deletes that download.
 **Keep** pins it, as the pin button below does. **Don't keep** lets the date filter handle it as if the episode were
-still at the Source.
+still on the site.
 
 Leave the switch off if you only want the date filter to decide which new episodes are downloaded while keeping older
 files already on disk.
@@ -126,19 +126,17 @@ again to let the date filter delete it as usual. Kept downloads are still listed
 ## Upgrade check
 
 A download isn't always the best version of an episode. YouTube adds higher resolutions hours after an upload,
-SponsorBlock segments come in over the days after it, and subtitles get added later. The Daily Wire sometimes edits an
-episode after it is out, such as cutting a long live stream down to its highlights. The **Upgrade check** card, under
+SponsorBlock segments come in over the days after it, and subtitles get added later. Some creators edit an episode
+after it is out, such as cutting a long live stream down to its highlights. The **Upgrade check** card, under
 Which episodes, downloads an episode again after a while, but only when something you care about changed.
 
-What the card shows depends on the Collection's site, and on the Source that downloads it. Every site can check for a
-different length. The Daily Wire also has countdown downloads; YouTube also checks for a higher resolution, SponsorBlock
-segments, subtitles and the preferred codec; other sites yt-dlp downloads check for all of those except SponsorBlock.
-NPO Start can only check for a different length. A Daily Wire show added through yt-dlp gets
-what yt-dlp offers any site.
-Subtitles only show when the Local Media Profile stores them.
+What the card shows depends on the Collection's site. Every site can check for a different length. YouTube also checks
+for a higher resolution, SponsorBlock segments, subtitles and the preferred codec, and most other sites for all of those
+except SponsorBlock. A few sites can only check for a different length, such as NPO Start, and The Daily Wire also has
+countdown downloads. Subtitles only show when the Local Media Profile stores them.
 
 - **Download again when a better version is out** turns the check on. A new profile has it on when something counts
-  as better by default, and off when nothing does, such as on NPO Start. Saving a profile with nothing ticked under
+  as better by default, and off when nothing does, as on sites that can only check for a different length. Saving a profile with nothing ticked under
   **Better means** turns the check off.
 
 A new profile starts with its site's defaults (see [[Settings#per-site-defaults]]), which you can
@@ -163,18 +161,17 @@ checked.
 When a metadata refresh shows that one of your improvements changed, the check runs right away instead of waiting
 for its schedule. This includes a refresh you start yourself. Today a refresh can only tell a different length, such as
 a site listing a new length for an episode; for anything else the check keeps its own schedule. Before downloading
-again, VODLoft asks the site for the length again; for The Daily Wire it measures the stream it actually serves, so a
+again, VODLoft asks the site for the length again; on The Daily Wire it measures the stream it actually serves, so a
 wrong length on the site does not cause a download. A countdown download waits for its final version
-first. Each download remembers how long its file is; VODLoft reads this from the files you already had when you
-updated, and checks Daily Wire downloads of the last 30 days right away.
+first. Each download remembers how long its file is.
 
 The episode's download history shows each check and what it found, such as **Better version found: Higher resolution
 (720p → 1080p)** or **Different length (7h 12m → 3h 31m)**. On the Collection page, an episode says when it will be checked, or that it was upgraded or checked.
 
 ### Countdown and final versions
 
-Some Daily Wire episodes appear with temporary countdown media before the final episode is ready. Both choices are in
-the Upgrade check card:
+This is only on The Daily Wire, whose live episodes first appear with a countdown at the start of the recording,
+before the final episode is ready. Both choices are in the Upgrade check card:
 
 - **Download with countdown** allows VODLoft to download that early version.
 - **Download again as the final version** replaces the early version as soon as the final media is out.
@@ -205,7 +202,7 @@ A common setup is:
 
 1. keep recent episodes downloaded locally;
 2. enable **Use Downloads** in the RSS profile;
-3. also enable **Use DailyWire stream** as a fallback for older episodes that are no longer stored locally.
+3. on a site that can stream, such as YouTube, also enable **Use YouTube stream** as a fallback for older episodes that are no longer stored locally.
 
 See [[Podcast-RSS-Feeds]].
 

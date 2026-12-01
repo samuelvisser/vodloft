@@ -1,6 +1,6 @@
 # Podcast RSS Feeds
 
-VODLoft can expose a managed collection as a private podcast or video RSS feed. The feed can use downloaded files, stream episodes straight from the collection's site, or combine both approaches. The Daily Wire and YouTube can stream; feeds for NPO Start and other yt-dlp sites use downloaded files only.
+VODLoft can expose a managed collection as a private podcast or video RSS feed. The feed can use downloaded files, stream episodes straight from the collection's site, or combine both approaches. YouTube and The Daily Wire can stream; feeds for other sites use downloaded files only.
 
 > [!CAUTION]
 > **Treat the complete RSS feed URL like a password or API key.** It contains a secret token that gives access to the feed without requiring the VODLoft administrator login. Anyone who obtains the URL can use the feed access you configured.
@@ -12,7 +12,7 @@ If a URL leaks, regenerate it from the Stream Profile. The old token stops worki
 You need:
 
 1. the collection in your VODLoft Library;
-2. a Daily Wire account connected if the feed needs member-exclusive Daily Wire media;
+2. a sign-in on the collection's site if the feed streams members-only media from it;
 3. suitable local downloads if you want the feed to use downloaded files;
 4. a VODLoft hostname that the podcast client can reach.
 
@@ -26,13 +26,13 @@ An RSS Stream Profile has two independent media sources.
 
 VODLoft serves suitable completed files already stored in your local download library.
 
-This is the best option when you want predictable local playback and do not want the podcast client to fetch that episode from Daily Wire again.
+This is the best option when you want predictable local playback and do not want the podcast client to fetch that episode from its site again.
 
-### Use stream
+### Use the site's stream
 
-VODLoft obtains the episode media from the collection's site, such as The Daily Wire or YouTube, when the podcast client requests it.
+The switch is named after the collection's site, such as **Use YouTube stream**. VODLoft obtains the episode media from the site when the podcast client requests it.
 
-This makes it possible to expose episodes you have not kept locally, including a much larger back catalog. The option is only offered for collections on a site that can stream: The Daily Wire and YouTube.
+This makes it possible to expose episodes you have not kept locally, including a much larger back catalog. The option is only offered for collections on a site that can stream: YouTube and The Daily Wire.
 
 ### Use both
 
@@ -52,16 +52,16 @@ When **Use Downloads** is enabled, VODLoft looks for completed local files that 
 
 ### Prefer exact match
 
-- Enabled: VODLoft prefers an exact downloaded video format. If only a different local video resolution exists, VODLoft falls back to Daily Wire instead.
-- Disabled: VODLoft can use another suitable downloaded video resolution before falling back to Daily Wire.
+- Enabled: VODLoft prefers an exact downloaded video format. If only a different local video resolution exists, VODLoft streams from the site instead.
+- Disabled: VODLoft can use another suitable downloaded video resolution before streaming from the site.
 
 VODLoft never treats audio as a substitute for a local video file or vice versa.
 
-If no acceptable local file exists and Daily Wire streaming is enabled, the feed can fall back to Daily Wire.
+If no acceptable local file exists and the site's stream is enabled, the feed streams the episode from the site.
 
 ## Episode types
 
-Choose which episode types should appear in the feed. Each Source has its own: The Daily Wire has **Episode**, **Ep. Extra**, **Trailer** and **Auxiliary**, and a normal podcast setup commonly includes Episode and Auxiliary. YouTube has **Video**, **Short** and **Livestream**.
+Choose which episode types should appear in the feed. Each site has its own: YouTube has **Video**, **Short** and **Livestream**, and most other sites only **Video**. The Daily Wire has **Episode**, **Ep. Extra**, **Trailer** and **Auxiliary**.
 
 Items outside the selected types are left out of the feed.
 
@@ -76,35 +76,18 @@ This only limits the RSS listing. It does not delete episodes or downloaded file
 
 A smaller value can help podcast apps that struggle with very large feeds.
 
-## Daily Wire video delivery
+## Video podcast output
 
-If a video feed uses Daily Wire streaming, VODLoft offers three delivery choices.
+A video feed chooses how its video reaches your podcast app. Podcast apps differ a lot in what they can play, so most outputs come with a fallback.
 
-### Podcasting 2.0 direct stream with audio fallback
+- **HLS video stream with audio fallback** (recommended): streams the video in several qualities, so the app can pick one that suits its connection. An app that cannot play HLS video gets the audio instead.
+- **Serve as mp4 with audio fallback**: a normal MP4 file, which almost every video podcast app plays, with audio for apps that can't. When the episode is streamed from its site, VODLoft may first have to prepare the MP4, so the first play can take a while.
+- **Serve mp4 video only**: a normal MP4 file without an audio fallback. Not recommended while the site's stream is used.
+- **HLS video stream with mp4 fallback**: HLS for apps that can play it, and an MP4 for the rest, so an app that plays video at all always gets video.
 
-This is the fastest true-streaming option. Podcast apps with good Podcasting 2.0 HLS support can begin playing the Daily Wire video quickly.
+The HLS outputs are offered when the episodes have HLS video: streamed from YouTube or The Daily Wire, or downloaded with a profile that keeps an **HLS bundle**.
 
-Because support differs between apps, an incompatible client may use the audio fallback instead of video.
-
-Choose this when immediate streaming is more important than compatibility with every video podcast client.
-
-### Serve as locally cached MP4
-
-VODLoft prepares a conventional MP4 and serves that to the podcast client.
-
-This has the broadest compatibility with normal video podcast apps and does not intentionally replace the requested video with audio. The trade-off is that the first request can take noticeably longer because the complete MP4 must be prepared before it can be served.
-
-### Direct stream with cached MP4 fallback
-
-This combines both approaches. Compatible clients can use the direct HLS stream, while clients that need a conventional enclosure can use the MP4 fallback.
-
-Preparing the MP4 may still take time the first time it is needed.
-
-### Local downloads take priority
-
-These video-delivery choices only matter when VODLoft needs the Daily Wire fallback. If a suitable downloaded file is available, VODLoft serves that local file directly.
-
-A useful video setup is to keep a small number of recent episodes downloaded while allowing older episodes to use Daily Wire.
+A suitable downloaded file always comes first: these choices only change what happens when VODLoft streams the episode from its site. A useful setup is to keep a small number of recent episodes downloaded while older episodes stream.
 
 ## Streaming from YouTube
 
@@ -129,10 +112,10 @@ A YouTube feed with an HLS output can also list videos while they are live (see 
 
 A video feed that uses HLS can also list episodes while they are still live, so you can listen or watch along.
 
-Live episodes are available for Daily Wire shows and YouTube channels and playlists.
+Live episodes are available for YouTube channels and playlists and for The Daily Wire's shows.
 
-- With streaming from The Daily Wire or YouTube enabled, live episodes always appear.
-- Without that streaming, the feed only shows what your downloads can provide. A live episode is then listed only when your Download Profiles will download all of its media once it is published, for example both the audio and the HLS video for **Podcasting 2.0 direct stream with audio fallback**. If only part of the media is set to download, live episodes do not appear, and the Stream Profile shows a warning.
+- With the site's stream enabled, live episodes always appear.
+- Without it, the feed only shows what your downloads can provide. A live episode is then listed only when your Download Profiles will download all of its media once it is published, for example both the audio and the HLS video for **HLS video stream with audio fallback**. If only part of the media is set to download, live episodes do not appear, and the Stream Profile shows a warning.
 
 ## Copy and edit the feed URL
 
@@ -172,11 +155,11 @@ When using a reverse proxy:
 
 See [[Security-and-Remote-Access]].
 
-## Premium content
+## Members-only content
 
-VODLoft requests Daily Wire media using the account connected to your VODLoft instance. That account must already have access to member-exclusive content.
+VODLoft streams members-only media with the sign-in of your VODLoft instance on that site. That account must already have access to it.
 
-The RSS token does not create a Daily Wire entitlement. It delegates access to the feed capability your VODLoft instance already has, which is why the URL must be kept private.
+The RSS token does not give anyone a membership of the site. It delegates access to the feed capability your VODLoft instance already has, which is why the URL must be kept private.
 
 ## Regenerate a leaked URL
 
@@ -201,7 +184,7 @@ The feed probably uses a LAN-only hostname or your remote-access path is not for
 
 ### Video plays as audio
 
-If you selected **Podcasting 2.0 direct stream with audio fallback**, the app may not support the HLS video method properly. Try **Serve as locally cached MP4** for broader compatibility or **Direct stream with cached MP4 fallback**.
+If you selected **HLS video stream with audio fallback**, the app may not support HLS video properly. Try **HLS video stream with mp4 fallback**, or **Serve as mp4 with audio fallback** for broader compatibility.
 
 ### MP4 video takes a long time to begin
 
@@ -214,7 +197,7 @@ Check:
 - selected episode types;
 - preferred format;
 - **Prefer exact match**;
-- **Use Downloads** / **Use stream**;
+- **Use Downloads** / the site's stream;
 - **Maximum episodes in RSS feed**.
 
 A downloads-only feed cannot serve an episode without a suitable completed local file.

@@ -210,8 +210,8 @@ export function YouTubeApiKey() {
     )
 }
 
-/** The yt-dlp Source's own settings: how to spend the YouTube API quota. The key itself is on YouTube's
- *  row under Authentication. */
+/** The yt-dlp Source's own settings: how to spend the YouTube API quota, shown while YouTube is added. The key
+ *  itself is on YouTube's row under Authentication. */
 export default function YouTubeApiSettings({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
     const {data: status} = useSourceApi(SOURCE_ID)
     const quota = draft.youtubeApi

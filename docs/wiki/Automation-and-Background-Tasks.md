@@ -2,15 +2,18 @@
 
 VODLoft performs routine work automatically so you do not have to keep refreshing collections or manually checking every download.
 
-For most installations, the defaults are a good balance between keeping content current and avoiding unnecessary Daily Wire requests.
+For most installations, the defaults are a good balance between keeping content current and avoiding unnecessary requests to the sites you use.
 
 ## Default automation
 
 | What VODLoft checks | Default |
 | --- | --- |
-| New episodes on managed collections | Every 30 minutes |
-| Known episodes that are still publishing | Every 2 minutes |
-| Recent episode metadata | 15m, 30m, 1h, 3h, 6h, 24h, 3d after publication |
+| New videos on YouTube and most other sites (quick check) | About every 10 minutes |
+| A full re-scan of those collections | Once a day, at 04:00 |
+| New episodes on other collections, such as The Daily Wire's shows | Every 30 minutes |
+| Upcoming streams and premieres | Every hour, every 2 minutes around their start, every 5 minutes while live |
+| Recent episode metadata | 1h, 6h, 24h and 3d after publication; YouTube 30m, 2h, 6h, 24h, 3d, 7d and 14d |
+| Collection health check | Once a night, at 04:00 |
 | Download verification | Every 2 hours |
 | Tracked files on disk | Every 10 minutes |
 | Stalled task timeout | 20 minutes without progress |
@@ -20,41 +23,39 @@ The yt-dlp update runs on its own schedule. You can also start it from the Sites
 
 ## Finding new episodes
 
-Every 30 minutes by default, VODLoft checks the collections in your Library for newly known episodes.
+For YouTube and most other sites, a **quick check** looks only at a collection's newest videos and adds what is new, about every 10 minutes. With a YouTube Data API key, VODLoft checks each YouTube collection as often as the key's daily quota allows. A full re-scan once a day catches anything a quick check missed, and refreshes the titles, descriptions and thumbnails of videos VODLoft already has. Collections on sites without quick checks, such as The Daily Wire, are checked every 30 minutes. See [[Settings#episode-discovery-and-monitoring]].
 
 This is the normal automatic discovery process. It does not mean every episode is downloaded; Download Profiles decide what happens after an episode has been found.
 
 ### Sync now
 
-Use a collection's **Sync now** action when you know something new has appeared on The Daily Wire and you do not want to wait for the next scheduled check.
+Use a collection's **Sync now** action when you know something new has appeared on its site and you do not want to wait for the next scheduled check.
 
 The collection keeps recent synchronization results so you can see whether VODLoft checked successfully and whether anything new was found.
 
 ## Following live and newly published episodes
 
-An episode can become visible before its final media is ready. VODLoft therefore keeps checking recent episodes that are still scheduled, live, processing, or using temporary countdown media.
+An episode can become visible before it can be downloaded, such as an announced livestream or premiere. VODLoft therefore keeps looking up episodes that are still upcoming, live or being processed by their site: every hour while upcoming, every 2 minutes from 15 minutes before the start until an hour after, and every 5 minutes while live. Once the episode is published, the frequent lookups stop and your Download Profiles take over. See [[Collections-and-Library#upcoming-streams-and-premieres]].
 
-By default, these episodes are rechecked every two minutes. Once the episode settles into its final state, the frequent monitoring stops automatically.
-
-Podcast Download Profiles can decide whether they should wait for the final media or download an early countdown version. See [[Download-Profiles]].
+On The Daily Wire, live episodes first appear with a countdown at the start of their recording; Download Profiles can wait for the final version or download the countdown version. See [[Download-Profiles#countdown-and-final-versions]].
 
 ## Recent metadata updates
 
-Creators often change a title, description or thumbnail shortly after publishing. The Daily Wire also corrects episode numbers.
+Creators often change a title, description or thumbnail shortly after publishing, and some sites correct episode numbers.
 
 VODLoft therefore looks each new episode and video up again at several gradually increasing intervals after it is published. Once the last one has passed, its information is considered final. Each **Site**, the website an item comes from such as YouTube, has its own setting under **Settings → Automation**:
 
 - **System schedule**: the default for every Site, `1h,6h,24h,3d` unless you change it.
-- **Own schedule**: The Daily Wire starts with `15m,30m,1h,3h,6h,24h,3d`, and YouTube with `30m,2h,6h,24h,3d,7d,14d`, because YouTube creators keep testing titles and thumbnails for up to two weeks.
+- **Own schedule**: YouTube starts with `30m,2h,6h,24h,3d,7d,14d`, because YouTube creators keep testing titles and thumbnails for up to two weeks, and The Daily Wire with `15m,30m,1h,3h,6h,24h,3d`.
 - **Off**: the Site's new uploads are not looked up again.
 
-With a YouTube API key, VODLoft refreshes up to 50 YouTube videos for a single unit of quota. A video YouTube no longer has is marked as removed from its Source.
+With a YouTube API key, VODLoft refreshes up to 50 YouTube videos for a single unit of quota. A video YouTube no longer has is marked as removed.
 
 A refresh only changes what VODLoft shows and what its RSS feeds serve. Files you already downloaded keep their names and the information they were saved with.
 
 ## Episodes their site no longer has
 
-When a site takes an episode down, or has nothing usable for it, such as a Daily Wire episode that was removed or a stream that was cancelled, VODLoft treats it the same way on every site:
+When a site takes an episode down, or has nothing usable for it, such as a deleted video or a stream that was cancelled, VODLoft treats it the same way on every site:
 
 - **Without downloaded files**, the episode is removed from VODLoft.
 - **With downloaded files**, it stays and gets a **Removed** tag. The Home page asks whether to keep its files, and they are kept until you answer. If the site lists the episode again, the tag goes away.
@@ -117,7 +118,7 @@ Examples:
 
 Schedules use VODLoft's configured timezone (`TZ`). Each cron editor has a compact **Enabled** switch; the enable flag and cron expression are stored as separate settings.
 
-VODLoft validates enabled worker schedules against its Daily Wire request-pacing settings, so schedules that are unreasonably frequent may be rejected rather than creating constant upstream traffic.
+A scheduled task can run at most every 2 minutes, so a schedule that is more frequent is refused.
 
 ## Tuning advice
 

@@ -9,6 +9,7 @@ class Instagram(OtherSites):
     name = "Instagram"
     initials = "IG"
     domains = ("instagram.com",)
+    pitch = "Accounts, reels and videos"
     icon = "fab:instagram"
     # yt-dlp titles a post "Video by <account>"; what it is about is in its caption.
     titles_from_description = True

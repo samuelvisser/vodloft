@@ -209,6 +209,22 @@ export function siteNames({sites, upcoming}: {sites: readonly {name: string}[], 
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '')
 }
 
+/** Whether the form says which Sites a setting is for. With only one Site a profile of this type can be for, every
+ * setting is for that Site, so notes such as "Applies to YouTube." are left out. */
+export function namesProfileSites(sites: LocalMediaProfileSitesRead | undefined, type: LocalMediaProfileType): boolean {
+    return sitesForLocalMediaProfileType(sites, type).length > 1
+}
+
+/** "Applies to NPO Start, YouTube and upcoming sites.", or nothing when the form names no Sites. */
+export function appliesToSites(
+    sites: LocalMediaProfileSitesRead | undefined,
+    type: LocalMediaProfileType,
+    which: {sites: readonly {name: string}[], upcoming: boolean},
+): string {
+    const names = namesProfileSites(sites, type) ? siteNames(which) : ''
+    return names ? `Applies to ${names}.` : ''
+}
+
 /** Whether a profile of this type can get media from Sites VODLoft has not seen yet. */
 export function takesUpcomingSites(sites: LocalMediaProfileSitesRead | undefined, type: LocalMediaProfileType): boolean {
     return !!sites?.upcomingProfileTypes.includes(type)
