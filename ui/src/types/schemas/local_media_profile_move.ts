@@ -43,5 +43,7 @@ export type LocalMediaProfileMoveCollection = z.infer<typeof LocalMediaProfileMo
 export const LocalMediaProfileMovePreviewSchema = z.looseObject({
     target: z.looseObject({id: z.int(), slug: z.string(), name: z.string()}),
     collections: z.array(LocalMediaProfileMoveCollectionSchema),
+    /** Why the move is refused: the files moving to another disk do not fit there. */
+    noRoom: z.string().nullable().default(null),
 })
 export type LocalMediaProfileMovePreview = z.infer<typeof LocalMediaProfileMovePreviewSchema>

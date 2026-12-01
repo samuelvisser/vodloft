@@ -12,7 +12,7 @@ from downloader.lifecycle import DownloadTracker
 from downloader.models import DownloadResult
 from downloader.plan import ResolvedDownloadSource, build_download_plan
 from downloader.storage import space
-from downloader.storage.space import space_shortage, wait_for_free_space
+from downloader.storage.space import move_shortage, space_shortage, wait_for_free_space
 
 _Usage = namedtuple("_Usage", "total used free")
 _GB = 1024 ** 3
@@ -105,3 +105,54 @@ def test_a_download_waits_for_room_before_it_starts(tmp_path, monkeypatch):
     assert "disk_space" in reasons
     assert reasons[reasons.index("disk_space") + 1] is None
     assert started == [True]
+
+
+def test_a_move_on_one_disk_is_a_rename_that_needs_no_room(tmp_path, monkeypatch):
+    source = tmp_path / "old" / "episode.mp4"
+    source.parent.mkdir()
+    source.write_bytes(b"x" * 1000)
+    monkeypatch.setattr(shutil, "disk_usage", _free(0))
+    assert move_shortage([(source, tmp_path / "new" / "episode.mp4")], keep_free_bytes=_GB) is None
+
+
+def _other_disk(tmp_path: Path) -> Path:
+    other = Path("/dev/shm")
+    if not other.is_dir() or other.stat().st_dev == tmp_path.stat().st_dev:
+        pytest.skip("No second file system to move to")
+    return other
+
+
+def test_files_moving_to_another_disk_need_room_there_together(tmp_path, monkeypatch):
+    other = _other_disk(tmp_path)
+    sources = []
+    for name in ("one.mp4", "two.mp4"):
+        sources.append(tmp_path / name)
+        sources[-1].write_bytes(b"x" * 600)
+    moves = [(source, other / "vodloft-test-missing" / source.name) for source in sources]
+    # The two files take 1200 bytes there, with 100 to keep free.
+    monkeypatch.setattr(shutil, "disk_usage", _free(1299))
+    shortage = move_shortage(moves, keep_free_bytes=100)
+    assert shortage is not None
+    assert shortage.path == other
+    assert (shortage.free_bytes, shortage.needed_bytes) == (1299, 1300)
+    monkeypatch.setattr(shutil, "disk_usage", _free(1300))
+    assert move_shortage(moves, keep_free_bytes=100) is None
+
+
+def test_relocating_downloads_refuses_before_a_file_moves(tmp_path, monkeypatch):
+    from backend.services import download_relocation
+    from downloader.storage.relocation import PathMove
+    from downloader.storage.space import InsufficientSpaceError
+
+    other = _other_disk(tmp_path)
+    source = tmp_path / "episode.mp4"
+    source.write_bytes(b"x" * 600)
+    destination = other / "vodloft-test-missing" / "episode.mp4"
+    monkeypatch.setattr(shutil, "disk_usage", _free(_GB // 2))
+    move = download_relocation.DownloadRelocation(
+        download_id=1, source=source, destination=destination, paths=(PathMove(source, destination),), assets=(),
+    )
+    with pytest.raises(InsufficientSpaceError, match="not enough room"):
+        download_relocation.relocate_downloads([move])
+    assert source.read_bytes() == b"x" * 600
+    assert not destination.exists()

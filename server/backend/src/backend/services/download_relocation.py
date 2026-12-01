@@ -22,6 +22,7 @@ from downloader import hls_asset_marker, hls_asset_root
 from downloader.storage.empty_folders import remove_emptied_folders
 from downloader.storage.identity import inspect_artifact
 from downloader.storage.relocation import PathMove, RelocationTransaction
+from downloader.storage.space import InsufficientSpaceError, move_shortage
 
 logger = logging.getLogger(__name__)
 
@@ -132,6 +133,25 @@ def filter_relocation_conflicts(moves: list[DownloadRelocation]) -> tuple[list[D
     return remaining, skipped
 
 
+def _gigabytes(value: int) -> str:
+    return f"{value / 1024 ** 3:.1f} GB"
+
+
+def move_room_problem(moves: Iterable[tuple[str | Path, str | Path]]) -> str | None:
+    """Why files moving to another disk do not fit there, or None when they do. A file that stays on its disk is only
+    renamed and takes no room; one that goes to another disk needs room there for all of it, and the space VODLoft keeps
+    free, before the old file goes."""
+    keep_free = get_settings().health.min_free_disk_mb * 1024 * 1024
+    shortage = move_shortage(moves, keep_free_bytes=keep_free)
+    if shortage is None:
+        return None
+    return (
+        f"There is not enough room on the disk of {shortage.path}: it has {_gigabytes(shortage.free_bytes)} free, and "
+        f"moving these files there needs {_gigabytes(shortage.needed_bytes)}, with the {_gigabytes(keep_free)} VODLoft "
+        f"keeps free. Make room on that disk first."
+    )
+
+
 def relocate_downloads(
     moves: list[DownloadRelocation], *, progress=None, skip_existing: bool = False,
     reason: str = 'output_template_rename',
@@ -144,6 +164,9 @@ def relocate_downloads(
     if skip_existing:
         moves, skipped = filter_relocation_conflicts(moves)
     paths = tuple(path for move in moves for path in move.paths)
+    if (problem := move_room_problem((path.source, path.destination) for path in paths)) is not None:
+        # Refused before a file moves: a copy that runs out of room halfway leaves both disks in a mess.
+        raise InsufficientSpaceError(problem)
     transaction = RelocationTransaction(paths, progress if callable(progress) else lambda: False)
     with file_lock(_relocation_lock(), shared=True):
         try:

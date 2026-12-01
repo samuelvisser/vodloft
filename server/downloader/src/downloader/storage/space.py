@@ -12,12 +12,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Iterable
 
-from ..errors import DownloadCanceled
+from ..errors import DownloadCanceled, DownloadError
 from .filesystem import _existing_ancestor
 
 logger = logging.getLogger(__name__)
 
 _CHECK_EVERY_SECONDS = 30.0
+
+
+class InsufficientSpaceError(DownloadError):
+    """A disk does not have room for the files and the space to keep free there."""
 
 
 @dataclass(frozen=True)
@@ -85,3 +89,37 @@ def wait_for_free_space(
             if should_cancel and should_cancel():
                 raise DownloadCanceled("Canceled while waiting for free disk space")
             time.sleep(min(1.0, max(0.05, deadline - time.monotonic())))
+
+
+def _bytes_of(path: Path) -> int:
+    if path.is_dir():
+        return sum(item.stat().st_size for item in path.rglob("*") if item.is_file())
+    return path.stat().st_size
+
+
+def move_shortage(
+    moves: Iterable[tuple[str | Path, str | Path]], *, keep_free_bytes: int,
+) -> SpaceShortage | None:
+    """The first disk that files moving onto it from another disk do not fit on, with ``keep_free_bytes`` left over.
+
+    A file that stays on its disk is renamed and takes no room. One that goes to another disk is copied there in full
+    before the old one goes, so every file moving onto a disk needs room there at the same time.
+    """
+    incoming: dict[int, tuple[Path, int]] = {}
+    for source, destination in moves:
+        source, destination = Path(source).absolute(), Path(destination).absolute()
+        target = _existing_ancestor(destination.parent)
+        try:
+            device = target.stat().st_dev
+            if source.stat().st_dev == device:
+                continue
+            size = _bytes_of(source)
+        except OSError:
+            continue
+        held = incoming.get(device, (target, 0))
+        incoming[device] = (held[0], held[1] + size)
+    for target, size in incoming.values():
+        shortage = space_shortage((target,), needed_bytes=size + keep_free_bytes)
+        if shortage is not None:
+            return shortage
+    return None

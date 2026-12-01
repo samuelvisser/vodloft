@@ -49,6 +49,8 @@ export const MovePreviewSchema = z.object({
     filesFollow: z.boolean(),
     /** What the move waits for, such as the listing a saved change started; what moves shows once it is done. */
     busy: z.string().nullable().default(null),
+    /** Why the move is refused: the files moving to another disk do not fit there. */
+    noRoom: z.string().nullable().default(null),
 })
 export type MovePreview = z.infer<typeof MovePreviewSchema>
 

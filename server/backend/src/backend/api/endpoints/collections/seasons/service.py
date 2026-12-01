@@ -26,7 +26,7 @@ from backend.services.episode_identification import collection_work, queue_renum
 from backend.services.removed_downloads import remove_left_episodes
 from backend.services.replaced_work import REPLACED_KINDS, ReplacedWork, replaced_operations
 from backend.services.list_previews import Listing, ListingState, ListToList
-from backend.services.reconcile import MovesMade, list_labels, move_preview, moves_made
+from backend.services.reconcile import MovesMade, list_labels, move_preview, moves_made, no_room_for
 from backend.services.link_seasons import (
     adds_outside_videos, collection_list_kinds, collection_new_lists, feed_season_ids, held_back, leaving, lists_in, moved,
     place,
@@ -461,6 +461,8 @@ def update_seasons(
         place(state, with_files={episode.id for episode in moved(state)}, drop=False)
     with plan_step(plan, "files"):
         done = moves_made(s, state, before, list_labels(state))
+        if (problem := no_room_for(done)) is not None:
+            raise ServiceError(problem)
     with plan_step(plan, "save"):
         apply_state(s, state)
         s.flush()

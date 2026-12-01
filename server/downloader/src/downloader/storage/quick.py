@@ -22,7 +22,7 @@ from typing import Literal
 
 from ..errors import DownloadError
 from .helpers import _path_is_within, _write_all
-from .space import space_shortage
+from .space import InsufficientSpaceError, space_shortage
 
 logger = logging.getLogger(__name__)
 
@@ -33,10 +33,6 @@ _MAX_MANIFEST_BYTES = 64 * 1024
 _ID = re.compile(r"^[0-9a-f]{32}$")
 
 QuickState = Literal["ready", "delivered"]
-
-
-class InsufficientSpaceError(DownloadError):
-    """The temporary folder does not have room for this file and the space to keep free."""
 
 
 @dataclass(frozen=True)

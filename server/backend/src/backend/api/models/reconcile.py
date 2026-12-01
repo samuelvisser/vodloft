@@ -75,6 +75,8 @@ class MovePreviewAPIRead(ResponseBase):
     """Files moved, so its files are renamed and their metadata rewritten also when it keeps its numbers."""
     busy: Optional[str] = None
     """What the move waits for, such as the listing a saved change started; what moves shows once it is done."""
+    no_room: Optional[str] = None
+    """Why the move is refused: the files moving to another disk do not fit there."""
 
 
 class ReconcileAPIIn(RequestBase):
