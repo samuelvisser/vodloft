@@ -187,6 +187,8 @@ class ChangePreview:
     """What the preview waits for; the effects are empty meanwhile."""
     replaces: list[str] = field(default_factory=list)
     """The ids of the work on what changes that saving stops, and starts again with what the change needs."""
+    no_room: str | None = None
+    """Why saving is refused: the files moving to another disk do not fit there."""
 
     @property
     def fingerprint(self) -> str:

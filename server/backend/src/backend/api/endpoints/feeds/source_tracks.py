@@ -39,7 +39,9 @@ from config import get_settings
 from sources import MediaStream, MediaTracks, Site, Source
 
 from backend.services.source_options import ytdlp_call_options
-from backend.services.video_cache import get_cached_mp4_path, joined_key, joins_mp4, mark_used, mp4_cache_path, stream_height
+from backend.services.video_cache import (
+    get_cached_mp4_path, joined_key, joins_mp4, mark_used, mp4_cache_path, room_for_new_videos, stream_height,
+)
 from .upstream import NO_CACHE_HEADERS, LinkCache, first_range, look_up_at_site, seconds_until_expiry, stream_bytes
 
 
@@ -387,6 +389,9 @@ def _join(video: MediaStream, audio: MediaStream, target: Path) -> None:
 def join_in_background(source: Source, episode: EpisodeRef, height: int) -> None:
     """Start joining the episode's MP4 at this resolution, unless it is ready or being joined."""
     key = joined_key(episode.uuid, height)
+    if not room_for_new_videos():
+        # The disk is almost full: the feed keeps offering what it can stream without the joined file.
+        return
     with _guard:
         if key in _joining or get_cached_mp4_path(key) is not None:
             return

@@ -99,6 +99,8 @@ export const ChangePreviewSchema = z.object({
     busy: BusySchema.nullable().default(null),
     /** The work saving stops, and starts again with what the change needs. */
     replaces: z.array(z.string()).default([]),
+    /** Why saving is refused: the files moving to another disk do not fit there. */
+    noRoom: z.string().nullable().default(null),
     /** What saving sends back: it is refused when the change would now do something else that matters. */
     fingerprint: z.string().default(''),
 })

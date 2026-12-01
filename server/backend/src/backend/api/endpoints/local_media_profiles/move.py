@@ -12,6 +12,7 @@ from backend.api.models.local_media_profile_move import (
 )
 from backend.db.models import CollectionLocalMediaProfile
 from backend.services.change_preview import ChangePreview, Effects, MovedFile, RenamedFiles, check_unchanged
+from backend.services.download_relocation import move_room_problem
 from backend.services.profile_moves import CollectionMove, ProfileMoveError, plan_profile_move
 from task_manager.scheduler.operation_factory import create_operation
 from task_manager.scheduler.operations import queue_operation_target_dispatch
@@ -24,6 +25,14 @@ def _collection_profile(s: Session, slug: str) -> CollectionLocalMediaProfile:
     if profile is None:
         raise HTTPException(status_code=404, detail="Collection Local Media Profile not found")
     return profile
+
+
+def _no_room(plans) -> str | None:
+    """Whether the files that move fit on the disks they go to; ``plans`` are the ``CollectionMove``s that move."""
+    return move_room_problem(
+        (item.source, item.destination)
+        for plan in plans for item in plan.episodes if item.outcome.moves and item.destination is not None
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -50,7 +59,9 @@ def _move_preview(s: Session, source_slug: str, target_slug: str) -> ProfileMove
         ]
         if files:
             renamed.append(RenamedFiles(plan.collection.title, len(files), files))
-    return ProfileMovePreview(target=target, collections=plans, effects=Effects(renamed=renamed))
+    return ProfileMovePreview(
+        target=target, collections=plans, effects=Effects(renamed=renamed), no_room=_no_room(plans),
+    )
 
 
 def get_move_preview(s: Session, source_slug: str, target_slug: str) -> LocalMediaProfileMovePreviewAPIRead:
@@ -100,6 +111,8 @@ def request_move(s: Session, source_slug: str, request: LocalMediaProfileMoveAPI
 
     if not collections:
         raise HTTPException(status_code=422, detail="None of the chosen episodes can be moved")
+    if (problem := _no_room(plans[collection_id] for collection_id, _, _ in collections)) is not None:
+        raise HTTPException(status_code=422, detail=problem)
 
     operation = create_operation(
         s,

@@ -197,6 +197,8 @@ class DownloadPlan:
     """The date the published files get, such as when the media was published; None keeps when they were written."""
     square_artwork: bool = False
     """Embedded artwork is cut to a square from its middle, as music players show album covers."""
+    keep_free_bytes: int = 0
+    """The space to leave free on each disk the download writes to; the download waits until there is room."""
 
     def __post_init__(self) -> None:
         stages = {stage.id: stage for stage in self.stages}
@@ -277,6 +279,7 @@ def build_download_plan(
     default_subtitle_languages: tuple[str, ...] = (),
     file_date: datetime | None = None,
     square_artwork: bool = False,
+    keep_free_bytes: int = 0,
 ) -> DownloadPlan:
     """Resolve optional work once; the coordinator executes this plan verbatim."""
     if download_mode not in ("direct", "temporary"):
@@ -394,5 +397,5 @@ def build_download_plan(
         artwork_asset_id, tuple(stages), copying, media_lane=media_lane,
         subtitle_asset_ids=tuple(subtitle_asset_ids),
         default_subtitle_languages=tuple(default_subtitle_languages),
-        file_date=file_date, square_artwork=square_artwork,
+        file_date=file_date, square_artwork=square_artwork, keep_free_bytes=keep_free_bytes,
     )

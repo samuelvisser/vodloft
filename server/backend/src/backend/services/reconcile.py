@@ -25,6 +25,7 @@ from backend.services.link_seasons import (
     belonging, holder_titles, moved, moved_episodes, place, seasons_plan,
 )
 from backend.services.collection_health import note_collection_health
+from backend.services.download_relocation import move_room_problem
 from backend.services.file_moves import FileMove, FileMoves
 from backend.services.season_state import SeasonsState, apply_state, load_state
 from backend.services.move_causes import clear_move_causes, move_causes
@@ -247,6 +248,14 @@ def move_preview(s: Session, collection: Collection, state: SeasonsState, done: 
             moved=parts, renumbered=changes,
             profile_files=profile_file_changes(s, collection, changed_ids) if follow or changes else [],
         ),
+        no_room=no_room_for(done),
+    )
+
+
+def no_room_for(done: MovesMade) -> str | None:
+    """Why the files ``done`` moves to another disk do not fit there, or None when they do."""
+    return move_room_problem(
+        (move.from_path, move.to_path) for group in done.groups for move in group.files if move.to_path is not None
     )
 
 
@@ -258,6 +267,8 @@ def reconcile(s: Session, scope: ReconcileScope, *, renumber: Mapping[str, bool]
     ``s`` is a write transaction's session."""
     state = load_state(s, scope.collection)
     done = _plan(s, state, scope)
+    if (problem := no_room_for(done)) is not None:
+        raise ServiceError(problem)
     apply_state(s, state)
     collection = s.get(Collection, scope.collection.id)
     note_collection_health(s, collection)
@@ -271,6 +282,7 @@ def reconcile(s: Session, scope: ReconcileScope, *, renumber: Mapping[str, bool]
 
 
 __all__ = [
-    "MovePreview", "MovesMade", "ReconcileScope", "list_labels", "move_preview", "moves_made", "preview_reconcile", "reconcile",
+    "MovePreview", "MovesMade", "ReconcileScope", "list_labels", "move_preview", "moves_made", "no_room_for",
+    "preview_reconcile", "reconcile",
     "seasons_of", "waiting",
 ]

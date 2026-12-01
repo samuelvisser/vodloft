@@ -126,4 +126,6 @@ class ChangePreviewAPIRead(ResponseBase):
     """What the preview waits for; the effects are empty meanwhile."""
     replaces: list[str] = Field(default_factory=list)
     """The ids of the work saving stops, and starts again with what the change needs."""
+    no_room: Optional[str] = None
+    """Why saving is refused: the files moving to another disk do not fit there."""
     fingerprint: str = ""

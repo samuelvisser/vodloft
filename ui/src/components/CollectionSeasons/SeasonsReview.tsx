@@ -86,6 +86,7 @@ export default function SeasonsReview({view, review, failed, changes, words, lis
         <div className="change-preview seasons-review">
             {alone && <SavingDoes/>}
             <Replaces ids={review.replaces}/>
+            {review.noRoom && <p className="error" role="alert">{review.noRoom}</p>}
             {rows.length > 0 && (
                 <section className="seasons-review-changes" aria-labelledby="seasons-review-changed">
                     <h3 id="seasons-review-changed">What you changed</h3>

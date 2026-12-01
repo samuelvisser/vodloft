@@ -343,6 +343,7 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
 
                 {target && preview.isLoading && <p className="move-episodes-muted">Working out what moves…</p>}
                 {preview.error && <p role="alert">{preview.error.message}</p>}
+                {target && preview.data?.noRoom && <p className="error" role="alert">{preview.data.noRoom}</p>}
                 {target && preview.data && collections.length === 0 && (
                     <p className="move-episodes-muted">"{profile.name}" has no downloaded {noun.plural} left to move.</p>
                 )}
@@ -370,7 +371,7 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
                 <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={running || episodes === 0}
+                    disabled={running || episodes === 0 || !!preview.data?.noRoom}
                     onClick={() => void move()}
                 >
                     {starting ? 'Starting…' : episodes ? `Move ${plural(episodes, noun)}` : `Move ${noun.plural}`}

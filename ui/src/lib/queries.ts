@@ -48,6 +48,7 @@ import {
     LocalMediaProfileReadSchema,
     LocalMediaProfilesStorageRead,
     LocalMediaProfilesStorageReadSchema,
+    DiskForecastReadSchema,
     LocalMediaProfileViewRead,
     LocalMediaProfileViewReadSchema,
 } from "../types/schemas/local_media_profile";
@@ -126,6 +127,20 @@ export function useLocalMediaProfileSites() {
             LocalMediaProfileSitesReadSchema,
             signal,
         ),
+    })
+}
+
+/** When each download disk will be full, asked apart from the storage so it never holds up a page. */
+export function useDiskForecasts(enabled: boolean) {
+    return useQuery({
+        queryKey: ['localMediaProfilesStorage', 'forecasts'] as const,
+        enabled: enabled && can('local_media_profiles'),
+        queryFn: ({signal}) => fetchParsed(
+            `${apiUrl()}/local-media-profiles/storage/forecasts`,
+            z.array(DiskForecastReadSchema),
+            signal,
+        ),
+        staleTime: 60 * 60 * 1000,
     })
 }
 
