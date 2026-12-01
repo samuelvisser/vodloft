@@ -279,11 +279,8 @@ These are safeguards for unusual Daily Wire publication states. Most users shoul
 
 ## Import
 
-**Settings › Import** brings over the library of Pinchflat or ytdl-sub. See [[Existing-Files-and-Imports]].
-
-| Setting | Environment variable | Default | What it does |
-| --- | --- | --- | --- |
-| `enableWireloftImport` | `VL_ENABLE_WIRELOFT_IMPORT` | `false` | Also offer the import from WireLoft, in first-run setup and under **Settings › Import**. Turn it on only while you move over from WireLoft. |
+**Settings › Import** brings over the library of Pinchflat or ytdl-sub, and of WireLoft while The Daily Wire is one of
+your sites. See [[Existing-Files-and-Imports]].
 
 ## Sites
 

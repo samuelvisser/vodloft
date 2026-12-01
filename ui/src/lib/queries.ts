@@ -613,6 +613,8 @@ export function useRemoveSite() {
             queryClient.invalidateQueries({queryKey: ['siteChoices']}),
             // Add Media only offers the search of a Site that is added.
             queryClient.invalidateQueries({queryKey: ['sources']}),
+            // An importer for a program made for one Site, such as WireLoft, is offered only while that Site is added.
+            queryClient.invalidateQueries({queryKey: ['importers']}),
         ])
     }
 }
