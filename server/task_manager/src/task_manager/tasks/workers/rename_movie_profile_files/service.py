@@ -2,8 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from backend.services.no_ascii_names import settle_no_ascii_name
-from backend.services.download_options import effective_filename_mode
+from backend.services.media_paths import media_destination
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -13,7 +12,6 @@ from backend.db.models.media_download import MediaDownloadBase
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.media_types import MediaType
 from backend.types.local_media_profile_types import LocalMediaProfileType
-from backend.utils.output_template import resolve_movie_output_path, resolve_video_output_path
 from backend.services.download_relocation import (
     DownloadRelocation, number_shared_destinations, plan_download_relocation, relocate_downloads,
 )
@@ -98,32 +96,9 @@ def _plan_renames(
                 f"'{download.file_path}' does not exist"
             )
 
-        media = download.media
-        extension = source.suffix.removeprefix(".")
-        if not extension:
-            raise ValueError(
-                f"Cannot determine extension for media download {download.id}"
-            )
-        if isinstance(media, Video):
-            destination = resolve_video_output_path(
-                profile.output_template,
-                video=media,
-                filename_mode=effective_filename_mode(profile),
-                extension=extension,
-            )
-        elif isinstance(media, (Movie, MovieExtra)):
-            destination = resolve_movie_output_path(
-                profile.output_template,
-                movie=media if isinstance(media, Movie) else media.movie,
-                media_item=media,
-                filename_mode=effective_filename_mode(profile),
-                extension=extension,
-            )
-        else:
-            raise ValueError(
-                f"Media download {download.id} is not a movie, movie extra or video"
-            )
-        planned.append((download, source, settle_no_ascii_name(download, destination, session=session)))
+        if not isinstance(download.media, (Video, Movie, MovieExtra)):
+            raise ValueError(f"Media download {download.id} is not a movie, movie extra or video")
+        planned.append((download, source, media_destination(session, download, profile, source)))
 
     destinations = number_shared_destinations([(source, destination) for _download, source, destination in planned])
     for (download, source, _wanted), destination in zip(planned, destinations):

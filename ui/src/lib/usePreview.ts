@@ -90,3 +90,9 @@ export function postDraft(url: string) {
         method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: draft, signal,
     })
 }
+
+/** Whether a save was refused because what it does changed since the user saw its preview, in a way that matters:
+ * the form then shows the preview again, with the server's message, and the user saves once more. */
+export function previewChanged(error: unknown): boolean {
+    return typeof error === 'object' && error !== null && (error as {status?: unknown}).status === 409
+}

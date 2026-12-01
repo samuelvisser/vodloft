@@ -1,21 +1,19 @@
-import {type ReactNode, useEffect, useState} from 'react'
+import {useEffect, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
-import Switch from 'react-switch'
 import {Link} from 'react-router-dom'
 import toast from '../../lib/toast'
 
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
-import PathChangeList from '../common/ChangePreview/PathChangeList'
 import MoveCauses from '../common/ChangePreview/MoveCauses'
+import EffectSteps, {RenumberSwitch} from '../common/ChangePreview/EffectSteps'
 import {faIcon} from '../../icons/faIcon'
 import {reconcile} from '../../lib/queries'
 import {apiUrl} from '../../lib/api'
-import {usePreview} from '../../lib/usePreview'
+import {previewChanged, usePreview} from '../../lib/usePreview'
 import {MovePreviewSchema} from '../../types/schemas/reconcile'
 import {collectionWords} from '../../lib/collectionWords'
-import {capitalized} from '../../types/creator'
-import {ChangeList, ProfileFileSteps, Step, Steps, TitleList} from '../common/ChangePreview/ChangeSteps'
-import type {MovePreview, MovedPart, ReconcileResult} from '../../types/schemas/reconcile'
+import {Steps} from '../common/ChangePreview/ChangeSteps'
+import type {MovePreview, ReconcileResult} from '../../types/schemas/reconcile'
 import LoadingNote from '../common/LoadingNote'
 
 type Props = {
@@ -41,7 +39,7 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
         }
     }, [open])
 
-    const {data: preview, isLoading, isError, error: previewError} = usePreview({
+    const {data: preview, isLoading, isError, error: previewError, refetch} = usePreview({
         key: ['reconcilePreview'],
         draft: open ? path : null,
         settleMs: 0,
@@ -52,12 +50,12 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
         busy: (found) => !!found.busy,
     })
     const ready = preview && !preview.busy
-    const nothing = ready && preview.parts.length === 0
+    const nothing = ready && preview.effects.moved.length === 0
 
     const confirm = async () => {
         setError(null)
         try {
-            const result = await reconcile(path, preview ? {[preview.slug]: renumber} : {})
+            const result = await reconcile(path, preview ? {[preview.slug]: renumber} : {}, preview?.fingerprint)
             toast.success(`Moving ${what}`)
             await Promise.all([
                 queryClient.invalidateQueries({queryKey: ['collection']}),
@@ -69,6 +67,8 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
             onDismiss()
         } catch (exc) {
             setError(exc instanceof Error ? exc.message : 'VODLoft could not move them.')
+            // What moves changed since the user looked: show it again, to move once more.
+            if (previewChanged(exc)) await refetch()
         }
     }
 
@@ -98,7 +98,7 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
             )}
             {preview?.busy && (
                 <LoadingNote>
-                    {preview.busy}
+                    {preview.busy.text}
                 </LoadingNote>
             )}
             {nothing && <p role="status">Everything is where it belongs now: there is nothing to move.</p>}
@@ -108,85 +108,26 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
     )
 }
 
-/** What the Move action does to the collection, with its switch to number its episodes again. A dialog that moves
- * episodes as part of a change of its own, such as the Seasons dialog, says why they move itself (``reason`` off) and
- * adds what else its change does as steps of its own, before and after these. */
-export function CollectionMoves({preview, renumber, onRenumber, reason = true, leading, trailing}: {
-    preview: MovePreview, renumber: boolean, onRenumber: (again: boolean) => void, reason?: boolean
-    leading?: ReactNode, trailing?: ReactNode
+/** What the Move action does to the collection, with its switch to number its episodes again. */
+export function CollectionMoves({preview, renumber, onRenumber}: {
+    preview: MovePreview, renumber: boolean, onRenumber: (again: boolean) => void
 }) {
-    const {episode, season} = collectionWords(preview.type)
-    const renumbered = renumber ? preview.changes : []
-    // Kept numbers rename and rewrite nothing, unless files moved, which go where the collection keeps them.
-    const touched = renumber || preview.filesFollow
+    const words = collectionWords(preview.type)
     return (
         <section className="move-sections-collection" aria-label={preview.title}>
-            {!reason ? null : preview.causes.length > 0 ? <MoveCauses collectionSlug={preview.slug} causes={preview.causes}/> : (
+            {preview.causes.length > 0 ? <MoveCauses collectionSlug={preview.slug} causes={preview.causes}/> : (
                 // Downloads can wait without a recorded change, such as after an older VODLoft placed them differently.
                 <p className="help move-reason">
                     <b>Why they move:</b> {preview.seasonsPlan}{' '}
                     Not what you want? Change it under{' '}
-                    <Link to={`/edit-collection/${encodeURIComponent(preview.slug)}?seasons=1`}>{season.Plural}</Link>
+                    <Link to={`/edit-collection/${encodeURIComponent(preview.slug)}?seasons=1`}>{words.season.Plural}</Link>
                     {' '}instead of moving them.
                 </p>
             )}
             <Steps>
-                {leading}
-                {preview.parts.map((part, index) => <PartStep key={index} part={part} season={season.singular}/>)}
-                {renumbered.length > 0 && (
-                    <Step icon={faIcon('fass', 'list-ol')} headline={`${episode.Plural} get a new number`} detail={null} value={renumbered.length}>
-                        <ChangeList changes={renumbered}/>
-                    </Step>
-                )}
-                <ProfileFileSteps profiles={preview.profiles} renames={touched && renumber} rewrites={touched}/>
-                {trailing}
+                <EffectSteps effects={preview.effects} words={words} renumber={renumber} filesFollow={preview.filesFollow}/>
             </Steps>
-            {preview.renumberOffered && (
-                <label className="change-preview-order">
-                    <Switch
-                        checked={renumber}
-                        onChange={onRenumber}
-                        onColor="#0ea5e9" offColor="#d1d5db" uncheckedIcon={false} checkedIcon={false}
-                        height={18} width={34} handleDiameter={14}
-                    />
-                    <span>
-                        <b>Number the {episode.plural} again</b>
-                        <span className="help">
-                            {renumber
-                                ? `Numbers each ${season.singular} again, with the ${episode.plural} that moved in it.`
-                                : `The ${episode.plural} keep their numbers.`}
-                        </span>
-                    </span>
-                </label>
-            )}
+            {preview.renumberOffered && <RenumberSwitch renumber={renumber} onRenumber={onRenumber} words={words}/>}
         </section>
-    )
-}
-
-/** The videos of one list that move to another season. */
-function PartStep({part, season}: {part: MovedPart, season: string}) {
-    const what = part.count === 1 ? part.names.singular : part.names.plural
-    const files = part.filesMoved > 0
-        ? ` ${part.filesMoved === 1 ? 'Its file moves' : `Their ${part.filesMoved.toLocaleString()} files move`} into its folder, without downloading ${part.filesMoved === 1 ? 'it' : 'them'} again.` : ''
-    // The list they are of, unless that is what they are called already.
-    const label = part.label.toLocaleLowerCase() === part.names.plural.toLocaleLowerCase() ? '' : `${part.label}.`
-    return (
-        <Step
-            icon={faIcon('fass', 'arrow-right-arrow-left')}
-            headline={`${capitalized(what)} ${part.count === 1 ? 'moves' : 'move'} to the ${season} ${part.toSeason}`}
-            detail={`${label}${files}`.trim() || undefined}
-            value={part.count}
-        >
-            {part.files.length > 0 ? (
-                <PathChangeList
-                    changes={part.files.map((file, index) => ({
-                        key: index, from: file.fromPath, to: file.toPath,
-                        toNote: file.toPath === null ? 'Worked out when the move runs' : undefined,
-                        header: <b>{file.title}</b>,
-                    }))}
-                    fromLabel="Now" toLabel="After" endless
-                />
-            ) : part.examples.length > 0 && <TitleList titles={part.examples} total={part.count}/>}
-        </Step>
     )
 }

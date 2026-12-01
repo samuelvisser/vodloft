@@ -6,13 +6,12 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.services.media_paths import media_destination
+
 from backend.db.models import Collection
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.operations.collections import CollectionFileRenameOperation
-from backend.services.download_options import effective_filename_mode
-from backend.services.no_ascii_names import settle_no_ascii_name
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
-from backend.utils.output_template import resolve_episode_output_path
 from task_manager.scheduler.operation_factory import create_operation
 from task_manager.scheduler.operations import complete_operation, queue_operation_target_dispatch
 
@@ -71,10 +70,7 @@ def follow_new_place(s: Session, download: EpisodeMediaDownload) -> bool:
     ``s`` is a write transaction's session, in which the finished download is recorded."""
     profile = download.local_media_profile
     path = Path(download.file_path)
-    destination = settle_no_ascii_name(download, resolve_episode_output_path(
-        profile.output_template, episode=download.media, local_media_profile=profile, media_download=download,
-        filename_mode=effective_filename_mode(profile), extension=path.suffix.removeprefix("."),
-    ), session=s)
+    destination = media_destination(s, download, profile, path)
     if destination == path:
         return False
     operation = create_operation(s, CollectionFileRenameOperation(

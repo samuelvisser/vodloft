@@ -57,13 +57,17 @@ def effective_thumbnail_mode(local_media_profile) -> ThumbnailMode:
 
 def effective_filename_mode(local_media_profile) -> FilenameRestrictionMode:
     """Resolve a Local Media Profile filename mode against the system default."""
-    profile_mode = LocalMediaProfileFilenameMode(
+    return filename_mode_of(LocalMediaProfileFilenameMode(
         getattr(
             local_media_profile,
             "filename_restriction_mode",
             LocalMediaProfileFilenameMode.SYSTEM.value,
         )
-    )
+    ))
+
+
+def filename_mode_of(profile_mode: LocalMediaProfileFilenameMode) -> FilenameRestrictionMode:
+    """A profile's filename mode, such as one a form is about to save, against the system default."""
     if profile_mode is LocalMediaProfileFilenameMode.SYSTEM:
         return FilenameRestrictionMode(get_settings().download_settings.filename_restriction_mode)
     return FilenameRestrictionMode(profile_mode.value)

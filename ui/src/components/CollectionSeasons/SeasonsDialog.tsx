@@ -7,7 +7,7 @@ import Switch from 'react-switch'
 import toast from '../../lib/toast'
 
 import {apiUrl} from '../../lib/api'
-import {postDraft, previewFailure, usePreview} from '../../lib/usePreview'
+import {postDraft, previewChanged, previewFailure, usePreview} from '../../lib/usePreview'
 import {faIcon} from '../../icons/faIcon'
 import {removeEpisodePreviewFromStorage, removeSeasonsFromStorage} from '../../lib/cache'
 import {episodeQueryKeys} from '../../lib/collectionQueryOptions'
@@ -270,7 +270,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, isDirty, JSON.stringify(formNow)])
     // On the review step the review is of what it shows, at once; on the first step it waits until the user pauses.
-    const {data: review, error: reviewError} = usePreview({
+    const {data: review, error: reviewError, refetch: refetchReview} = usePreview({
         key: [...queryKey, 'review'],
         draft: open ? reviewing ? JSON.stringify(requestBody(reviewing)) : aheadOf : null,
         settleMs: reviewing ? 0 : 500,
@@ -280,7 +280,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         busy: (found) => !!found.busy,
     })
     const reviewReady = !!review && !review.busy
-    const moves = reviewReady && (review.moves?.parts.length ?? 0) > 0
+    const moves = reviewReady && review.effects.moved.length > 0
 
     // The seasons saving the dialog would leave, as the server works them out, so the list below shows a change
     // as soon as it is made. The names play no part in it, so typing one asks nothing.
@@ -308,12 +308,18 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     })
     const after: CollectionSeasonRead[] | null = previewBody && previewed ? previewed.seasons : null
 
-    const save = buildServerAwareSubmit<CollectionSeasonsFormIn, CollectionSeasonsFormOut, CollectionSeasonsRead>(form, (data) => fetch(endpoint, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({...requestBody(data), renumber}),
-    }), {
+    // Saving does what the review showed: when it would now do something else that matters, the save is refused with
+    // why, on top of the review, and the review shows what saving does now.
+    const save = buildServerAwareSubmit<CollectionSeasonsFormIn, CollectionSeasonsFormOut, CollectionSeasonsRead>(form, async (data) => {
+        const response = await fetch(endpoint, {
+            method: 'PUT',
+            credentials: 'include',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({...requestBody(data), renumber, fingerprint: review?.fingerprint}),
+        })
+        if (previewChanged(response)) void refetchReview()
+        return response
+    }, {
         parseSuccess: readSeasons,
         fallbackField: 'seasons',
         fieldAlias: {linkSeasons: 'linkSeasonsOn', removedLinks: 'playlists'},

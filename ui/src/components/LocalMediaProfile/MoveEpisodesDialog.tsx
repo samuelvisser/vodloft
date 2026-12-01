@@ -20,7 +20,7 @@ import {
 } from '../../types/schemas/local_media_profile_move'
 import './MoveEpisodesDialog.css'
 import {apiUrl} from '../../lib/api'
-import {usePreview} from '../../lib/usePreview'
+import {previewChanged, usePreview} from '../../lib/usePreview'
 import {collectionWords, Noun} from '../../lib/collectionWords'
 
 type Props = {
@@ -277,12 +277,15 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
                         collectionId: collection.collectionId,
                         moveDownloadProfile: collection.canMoveDownloadProfile && choiceOf(collection).moveDownloadProfile,
                     })),
+                    fingerprint: preview.data?.fingerprint,
                 }),
             })
             setFinished(false)
             toast.success(`Moving ${plural(episodes, noun)} to ${target.name}`)
         } catch (error) {
             toast.error(error instanceof OperationStartError || error instanceof Error ? error.message : 'Could not start the move')
+            // What moves changed since the user looked: show it again, to move once more.
+            if (previewChanged(error)) await preview.refetch()
         } finally {
             setStarting(false)
         }

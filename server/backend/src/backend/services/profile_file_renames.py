@@ -1,9 +1,17 @@
 from __future__ import annotations
 
+from pathlib import Path
+
+from jinja2.exceptions import TemplateError
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.services.change_preview import ChangePreview, Effects, MovedFile, RenamedFiles
+from backend.services.download_relocation import number_shared_destinations
 from backend.services.errors import NotFoundError, ServiceError
+from backend.services.media_paths import PathRules, media_destination
+from backend.utils.custom_index import CustomIndexNotReadyError
 from backend.db.models import (
     Episode,
     LocalMediaProfileBase,
@@ -167,3 +175,60 @@ def request_local_media_profile_file_rename(
         return request_movie_local_media_profile_file_rename(s, video_profile)
 
     raise ServiceError("This Local Media Profile type does not support file renaming")
+
+
+# Files a preview shows of each collection, newest first.
+_FILES = 500
+
+
+def preview_file_renames(s: Session, profile: LocalMediaProfileBase, rules: PathRules | None = None) -> ChangePreview:
+    """What renaming the profile's downloaded files does, under its own rules or the draft ``rules`` a form is about to
+    save: each file that gets another path, by collection, as the rename gives it (``media_destination``). A file
+    whose path needs a custom index VODLoft has not worked out yet has no new path: the rename works it out. Nothing
+    is saved, and no file is touched. Reading only."""
+    media_types = (
+        (MediaType.EPISODE.value,) if LocalMediaProfileType(profile.type).for_collections
+        else (MediaType.VIDEO.value, MediaType.MOVIE.value, MediaType.MOVIE_EXTRA.value)
+    )
+    downloads = list(s.scalars(
+        select(MediaDownloadBase).where(
+            MediaDownloadBase.local_media_profile_id == profile.id,
+            MediaDownloadBase.type.in_(media_types),
+            MediaDownloadBase.artifact_status.in_(_PHYSICAL_ARTIFACT_STATUSES),
+            MediaDownloadBase.file_path.is_not(None),
+        ).order_by(MediaDownloadBase.id.asc())
+    ))
+    planned: list[tuple[MediaDownloadBase, Path, Path | None]] = []
+    for download in downloads:
+        source = Path(download.file_path)
+        try:
+            destination = media_destination(s, download, profile, source, rules)
+        except CustomIndexNotReadyError:
+            destination = None
+        except (TemplateError, ValueError, TypeError, ArithmeticError) as exc:
+            raise ServiceError(f"The output template can't name the files: {exc}", field="outputTemplate") from exc
+        planned.append((download, source, destination))
+
+    known = [(source, destination) for _download, source, destination in planned if destination is not None]
+    numbered = iter(number_shared_destinations(known))
+    groups: dict[str, list[tuple[MediaDownloadBase, Path, Path | None]]] = {}
+    for download, source, destination in planned:
+        settled = next(numbered) if destination is not None else None
+        if settled == source:
+            continue
+        media = download.media
+        holder = media.collection.title if isinstance(media, Episode) else profile.name
+        groups.setdefault(holder, []).append((download, source, settled))
+
+    def newest(item: tuple[MediaDownloadBase, Path, Path | None]):
+        published = getattr(item[0].media, "published_date", None)
+        return (published is not None, published or 0, item[0].id)
+
+    renamed = []
+    for holder in sorted(groups, key=str.casefold):
+        files = sorted(groups[holder], key=newest, reverse=True)
+        renamed.append(RenamedFiles(holder, len(files), [
+            MovedFile(download.media.title, str(source), str(destination) if destination is not None else None)
+            for download, source, destination in files[:_FILES]
+        ]))
+    return ChangePreview(effects=Effects(renamed=renamed))

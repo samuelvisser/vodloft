@@ -1012,12 +1012,14 @@ export async function addCreatorMovies(slug: string, accountId: number, refs: st
 }
 
 /** Move the Moved episodes of a collection or episode, with whether the collection numbers its episodes again. */
-export async function reconcile(path: string, renumber: Record<string, boolean>): Promise<ReconcileResult> {
+/** Move what the Move dialog showed: ``fingerprint`` is the preview the user agreed to, and the move is refused (409)
+ * when it would now do something else that matters. */
+export async function reconcile(path: string, renumber: Record<string, boolean>, fingerprint?: string): Promise<ReconcileResult> {
     const response = await fetch(`${apiUrl()}${path}/reconcile`, {
         method: 'POST',
         credentials: 'include',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({renumber}),
+        body: JSON.stringify({renumber, fingerprint}),
     })
     if (!response.ok) throw await responseError(response)
     return ReconcileResultSchema.parse(await response.json())

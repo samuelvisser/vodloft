@@ -3,7 +3,7 @@ import {EpisodeIdentifierReg, EpisodeOrderReg, CollectionTypeReg} from "../colle
 import {ApiDateTimeSchema} from "./datetime";
 import {NamesSchema, SiteReadSchema, SourcedFields} from "./source";
 import {OutsideVideosValues} from "./collection_seasons";
-import {DownloadProfileChangeSchema, IdentificationChangeSchema, ProfileFilesChangeSchema} from "./change_preview";
+import {ChangePreviewSchema} from "./change_preview";
 
 
 /** Ensure https:// if a scheme is missing */
@@ -170,16 +170,11 @@ export const CollectionReadViewSchema = CollectionReadSchema.extend({
 export type CollectionReadView = z.infer<typeof CollectionReadViewSchema>;
 
 /** What changing a collection's episode identification would do. */
-export const CollectionIdentificationPreviewSchema = z.object({
+/** What numbering a collection's episodes another way does: its effects are the episodes that get a new number, what
+ * that does to each Local Media Profile's files and to what each Download Profile downloads. */
+export const CollectionIdentificationPreviewSchema = ChangePreviewSchema.extend({
     episodeIdentifier: z.enum(EpisodeIdentifierReg.values),
     episodes: z.number(),
-    episodesRenumbered: z.number(),
-    /** Every episode that gets a new number, newest first. */
-    changes: z.array(IdentificationChangeSchema),
     becomeAuxiliary: z.number(),
-    profiles: z.array(ProfileFilesChangeSchema),
-    downloadProfiles: z.array(DownloadProfileChangeSchema),
-    /** Why the change can't start now. */
-    busy: z.string().nullable().default(null),
 })
 export type CollectionIdentificationPreview = z.infer<typeof CollectionIdentificationPreviewSchema>

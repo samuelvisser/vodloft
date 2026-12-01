@@ -3,7 +3,8 @@ import {test} from 'node:test'
 import {QueryClient, QueryObserver} from '@tanstack/react-query'
 import {z} from 'zod'
 
-import {postDraft, previewQuery} from '../src/lib/usePreview'
+import {postDraft, previewChanged, previewQuery} from '../src/lib/usePreview'
+import {ChangePreviewSchema, effectsEmpty} from '../src/types/schemas/change_preview'
 
 /** Every preview asks the server the same way; these follow one through a real QueryClient, as a dialog's would. */
 
@@ -114,4 +115,21 @@ test('a draft is posted as JSON with the session', async () => {
     assert.equal(sent[0].init.method, 'POST')
     assert.equal(sent[0].init.body, '{"a":1}')
     assert.equal(sent[0].init.credentials, 'include')
+})
+
+test('a save refused because what it does changed is told apart from other refusals', () => {
+    assert.equal(previewChanged(new Response('', {status: 409})), true)
+    assert.equal(previewChanged(Object.assign(new Error('changed'), {status: 409})), true)
+    assert.equal(previewChanged(new Response('', {status: 422})), false)
+    assert.equal(previewChanged(new Error('offline')), false)
+})
+
+test('every preview reads the same envelope, with each category empty until the change touches it', () => {
+    const preview = ChangePreviewSchema.parse({})
+    assert.equal(effectsEmpty(preview.effects), true)
+    assert.equal(preview.busy, null)
+    const moving = ChangePreviewSchema.parse({effects: {renamed: [{collection: 'Show', count: 2}]}, fingerprint: 'abc'})
+    assert.equal(effectsEmpty(moving.effects), false)
+    assert.deepEqual(moving.effects.renamed[0].files, [])
+    assert.equal(moving.fingerprint, 'abc')
 })

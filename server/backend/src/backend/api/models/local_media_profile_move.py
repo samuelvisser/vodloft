@@ -8,6 +8,7 @@ from pydantic import AliasPath, Field
 from backend.types.local_media_profile_types import EpisodeMoveOutcome
 
 from .base import RequestBase, ResponseBase
+from .change_preview import ChangePreviewAPIRead
 
 
 class LocalMediaProfileMoveCollectionAPIRequest(RequestBase):
@@ -18,6 +19,8 @@ class LocalMediaProfileMoveCollectionAPIRequest(RequestBase):
 class LocalMediaProfileMoveAPIRequest(RequestBase):
     target_slug: str = Field(min_length=1)
     collections: list[LocalMediaProfileMoveCollectionAPIRequest] = Field(min_length=1)
+    fingerprint: Optional[str] = Field(default=None, max_length=64)
+    """The preview the user agreed to; the move is refused when it would now do something else."""
 
 
 class LocalMediaProfileMoveTargetAPIRead(ResponseBase):
@@ -59,6 +62,8 @@ class LocalMediaProfileMoveCollectionAPIRead(ResponseBase):
     episodes: list[LocalMediaProfileMoveEpisodeAPIRead]
 
 
-class LocalMediaProfileMovePreviewAPIRead(ResponseBase):
+class LocalMediaProfileMovePreviewAPIRead(ChangePreviewAPIRead):
+    """What the move does: its effects are the files that get another path, by collection."""
+
     target: LocalMediaProfileMoveTargetAPIRead
     collections: list[LocalMediaProfileMoveCollectionAPIRead]
