@@ -25,6 +25,8 @@ type Props = {
     downloadProfileDefaults?: StreamDownloadProfileDefault[]
     episodeTypesManuallyChanged?: boolean
     onEpisodeTypesManuallyChanged?: () => void
+    /** The wizard is adding the collection: every button waits until it is done. */
+    finishing?: boolean
 }
 
 export default function StreamProfileStep({
@@ -40,6 +42,7 @@ export default function StreamProfileStep({
     downloadProfileDefaults,
     episodeTypesManuallyChanged,
     onEpisodeTypesManuallyChanged,
+    finishing = false,
 }: Props) {
     const form = useForm<RssStreamProfileBundleIn>({
         resolver: zodResolver(RssStreamProfileBundleSchema),
@@ -81,9 +84,9 @@ export default function StreamProfileStep({
                         canOpenDownloadProfiles={false}
                     />
                     <div className="actions">
-                        <button type="button" className="btn" onClick={onBack}>Back</button>
-                        <input type="submit" className="btn btn-primary" value="Save collection" disabled={isSubmitting}/>
-                        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+                        <button type="button" className="btn" onClick={onBack} disabled={finishing}>Back</button>
+                        <input type="submit" className="btn btn-primary" value={finishing ? 'Saving…' : 'Save collection'} disabled={isSubmitting || finishing}/>
+                        <button type="button" className="btn" onClick={onCancel} disabled={finishing}>Cancel</button>
                     </div>
                 </form>
             </div>

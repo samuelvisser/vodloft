@@ -84,11 +84,11 @@ export default function CollectionActionStep({value, onChange, onBack, onContinu
             )}
 
             <div className="actions">
-                <button type="button" className="btn" onClick={onBack}>Back</button>
+                <button type="button" className="btn" onClick={onBack} disabled={isSubmitting}>Back</button>
                 <button type="button" className="btn btn-primary" disabled={!value || isSubmitting || loading} onClick={onContinue}>
                     {value === 'index' ? (isSubmitting ? 'Saving…' : 'Save collection') : 'Continue'}
                 </button>
-                <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+                <button type="button" className="btn" onClick={onCancel} disabled={isSubmitting}>Cancel</button>
             </div>
         </div>
     )
