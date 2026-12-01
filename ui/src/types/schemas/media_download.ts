@@ -129,18 +129,3 @@ export const DownloadedLocalMediaProfileSchema = z.object({
 })
 export type DownloadedLocalMediaProfile = z.infer<typeof DownloadedLocalMediaProfileSchema>
 
-/** A download whose episode its Source no longer has; retention leaves it alone until someone says whether to keep it. */
-export const KeepQuestionReadSchema = z.object({
-    id: z.number(),
-    episodeId: z.number(),
-    episodeTitle: z.string(),
-    episodeSlug: z.string(),
-    collectionTitle: z.string(),
-    collectionSlug: z.string(),
-    localMediaProfileName: z.string(),
-    downloadedAt: ApiDateTimeSchema.nullable(),
-    siteName: z.string(),
-    /** The season of the playlist the creator took the video out of, for a video the collection only had from it. */
-    leftLink: z.string().nullable().default(null),
-})
-export type KeepQuestionRead = z.infer<typeof KeepQuestionReadSchema>

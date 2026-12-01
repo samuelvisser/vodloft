@@ -18,6 +18,7 @@
 - [[Podcast-RSS-Feeds]]
 - [[IPTV-Channels]]
 - [[WebDAV-Shares]]
+- [[What-VODLoft-Tells-You]]
 - [[Messages-and-Actions]]
 
 **How VODLoft stays current**

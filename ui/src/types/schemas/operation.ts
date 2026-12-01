@@ -25,7 +25,6 @@ export const TaskOperationReadSchema = z.looseObject({
   // Whether a person may cancel it: every button that cancels an operation asks this.
   cancelable: z.boolean(),
   error: z.string().nullable().optional(),
-  notificationSeenAt: ApiDateTimeStringSchema.nullable().optional(),
   startedAt: ApiDateTimeStringSchema.nullable().optional(),
   finishedAt: ApiDateTimeStringSchema.nullable().optional(),
   createdAt: ApiDateTimeStringSchema.nullable().optional(),

@@ -80,7 +80,9 @@ Each importer has its own card:
    untick collections you don't want, edit a profile's template and see whether existing files keep their paths, and
    tick the settings to bring over. Download Profiles stay off unless you turn on **Turn on Download Profiles**.
 3. **Import.** The card follows the run per collection. **Download report** saves what was created, linked, kept and
-   refused as a text file. Earlier imports stay listed with their reports.
+   refused as a text file. Earlier imports stay listed with their reports. When the import also matches existing
+   files, VODLoft tells whoever started it once every scan is done, with a **Review matches** button, also when the
+   page was closed meanwhile (see [[What-VODLoft-Tells-You]]).
 
 **Upload again** replaces the upload with a newer one, for example to run the import again later.
 

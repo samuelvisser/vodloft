@@ -6,6 +6,9 @@ from backend.security.access import Access
 
 from backend.api.endpoints.operations.service import list_operations
 from backend.api.models.puller import FrontendPullAPIRead, FrontendPullData
+from backend.api.models.toasts import ToastRead
+from backend.db.core import get_session
+from backend.services.toasts import unseen_toasts
 from task_manager.scheduler.types import OperationStatus
 
 
@@ -29,9 +32,14 @@ def get_frontend_pull(access: Access) -> FrontendPullAPIRead:
         operation.status in _ACTIVE_OPERATION_STATUSES
         for operation in operations
     )
+    with get_session() as session:
+        try:
+            toasts = [ToastRead.model_validate(row) for row in unseen_toasts(session, access)]
+        finally:
+            session.rollback()
     return FrontendPullAPIRead(
         app_version=get_settings().app_version,
         build_id=get_settings().build_id,
         mode="fast" if has_active_operation else "slow",
-        data=FrontendPullData(operations=operations),
+        data=FrontendPullData(operations=operations, toasts=toasts),
     )

@@ -265,12 +265,3 @@
     }
 }
 
-.import-matches-toast {
-    display: grid;
-    gap: 0.5rem;
-}
-
-.import-matches-toast__actions {
-    display: flex;
-    gap: 0.5rem;
-}

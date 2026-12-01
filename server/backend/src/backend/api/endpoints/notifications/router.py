@@ -150,20 +150,20 @@ def account_notifications(access: Access = Depends(signed_in)):
 
 @account_router.get("/events", response_model=list[EventRead])
 def account_notification_events(access: Access = Depends(signed_in)):
-    return [definition for definition in HAPPENINGS if definition.personal]
+    return [definition for definition in HAPPENINGS if definition.may_be_chosen_by(access)]
 
 
 @account_router.post("/rules", response_model=RuleRead, status_code=status.HTTP_201_CREATED)
 def account_notification_rule_create(body: RuleInput, access: Access = Depends(signed_in)):
     return run_write_transaction(
-        lambda s: RuleRead.model_validate(service.add_rule(s, body, personal=True, user_id=access.user_id)),
+        lambda s: RuleRead.model_validate(service.add_rule(s, body, personal=True, user_id=access.user_id, access=access)),
     )
 
 
 @account_router.put("/rules/{rule_id}", response_model=RuleRead)
 def account_notification_rule_update(rule_id: int, body: RuleInput, access: Access = Depends(signed_in)):
     return run_write_transaction(
-        lambda s: RuleRead.model_validate(service.change_rule(s, rule_id, body, personal=True, user_id=access.user_id)),
+        lambda s: RuleRead.model_validate(service.change_rule(s, rule_id, body, personal=True, user_id=access.user_id, access=access)),
     )
 
 

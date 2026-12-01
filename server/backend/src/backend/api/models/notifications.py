@@ -97,6 +97,7 @@ class RuleInput(RequestBase):
     destination_ids: list[int] = Field(default_factory=list, max_length=50)
     delivery: Literal["now", "grouped", "daily"] = "now"
     summary_time: SummaryTime = "08:00"
+    remind_daily: bool = False
 
     @model_validator(mode="after")
     def _sensible(self):
@@ -134,6 +135,9 @@ class EventRead(ResponseBase):
     actions: bool
     personal: bool
     problem: bool
+    covers: Severity | None
+    """Set for a choice that stands for every kind of a severity, such as "any problem"."""
+    can_remind: bool
 
 
 class ServiceFieldChoiceRead(ResponseBase):
@@ -207,6 +211,7 @@ class RuleRead(ResponseBase):
     destination_ids: list[int]
     delivery: str
     summary_time: str
+    remind_daily: bool
 
 
 class ScriptsRead(ResponseBase):

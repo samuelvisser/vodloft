@@ -1,13 +1,12 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, HTTPException, Response
+from fastapi import APIRouter, HTTPException
 
-from backend.api.models.operations import OperationsSeenRequest, TaskOperationRead
+from backend.api.models.operations import TaskOperationRead
 from .service import (
     cancel_operation,
     get_operation,
     list_operations,
-    mark_operations_seen,
     restart_operation,
 )
 from backend.security.access import Access, Area, Level
@@ -40,13 +39,6 @@ def operations(
         relevant=relevant,
         limit=limit,
     )
-
-
-@router.post("/seen", status_code=204)
-def operations_seen(body: OperationsSeenRequest, access: Access = signed_in()):
-    """Acknowledge finished operations after their notifications were shown, all in one go."""
-    mark_operations_seen(access, body.operation_ids)
-    return Response(status_code=204)
 
 
 @router.get("/{operation_id}", response_model=TaskOperationRead)

@@ -40,8 +40,15 @@ class AttentionState(Base):
     data: Mapped[dict] = mapped_column(JSON, default=dict)
     opened_at: Mapped[datetime] = mapped_column(UTCDateTime())
     put_off_until: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), comment="Hidden from Home until then")
+    reminded_at: Mapped[Optional[datetime]] = mapped_column(
+        UTCDateTime(), comment="When rules that remind daily last sent it again",
+    )
     resolved_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), index=True)
 
     @property
     def severity(self) -> Severity:
         return DEFINITIONS[Happening(self.kind)].severity
+
+    @property
+    def may_put_off(self) -> bool:
+        return DEFINITIONS[Happening(self.kind)].may_put_off

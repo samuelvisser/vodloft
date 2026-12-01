@@ -132,7 +132,7 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Configure scheduler tests with a file-backed, disposable SQLite DB."""
     from backend.db import core
     from backend.db.core import Base
-    from backend.db.models import Settings
+    from backend.db.models import NotificationEvent, NotificationRule, Settings
     from task_manager.scheduler.db import (
         TaskDefinition,
         TaskOperation,
@@ -165,6 +165,9 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             TaskOperationDependency.__table__,
             TaskOperationTarget.__table__,
             TaskOperationRun.__table__,
+            # How an action someone started ended is an event of theirs.
+            NotificationEvent.__table__,
+            NotificationRule.__table__,
         ],
     )
 

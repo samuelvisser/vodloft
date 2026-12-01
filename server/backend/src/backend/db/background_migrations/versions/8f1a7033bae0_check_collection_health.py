@@ -42,5 +42,5 @@ async def migrate(context) -> None:
     context.update_progress(0, total, _TITLE)
     for done, collection_id in enumerate(ids, start=1):
         context.raise_if_canceled()
-        await asyncio.to_thread(check_collection_health, collection_id)
+        await asyncio.to_thread(check_collection_health, collection_id, tell=False)
         context.update_progress(done, total, _TITLE)

@@ -93,7 +93,7 @@ def test_default_rules_come_back_without_doubling(db):
     from backend.services.notifications.rules import DEFAULT_RULES, restore_default_rules
 
     assert restore_default_rules(db) == len(DEFAULT_RULES)
-    first = db.scalar(select(NotificationRule).where(NotificationRule.default_key == "download_failed"))
+    first = db.scalar(select(NotificationRule).where(NotificationRule.default_key == "problems"))
     db.delete(first)
     db.flush()
     assert restore_default_rules(db) == 1
@@ -513,3 +513,80 @@ def test_a_crash_fails_at_once_and_a_retry_shows_when_it_is_tried_again(db, monk
     retried = history(db)[0]
     assert retried.status == "PENDING" and retried.error == "The push service answered 503"
     assert retried.retry_at is not None
+
+
+def test_a_rule_for_any_problem_hears_every_problem_and_nothing_else(db):
+    from backend.types.happenings import Happening
+
+    _rule(db, "any_problem")
+    _device(db)
+    _emit(db, Happening.DISK_ALMOST_FULL)
+    _emit(db, Happening.TASK_FAILING)
+    _emit(db, Happening.NEW_LISTS_FOUND)
+    _emit(db, Happening.EPISODE_DOWNLOADED)
+    assert [delivery.event_id for delivery in _deliveries(db)] == [1, 2]
+
+
+def test_how_an_action_ended_only_reaches_whoever_started_it(db):
+    from backend.db.models import User
+    from backend.types.happenings import Happening
+
+    alice = User(username="alice", password_hash="x")
+    db.add(alice)
+    db.flush()
+    _rule(db, "any_problem")
+    _rule(db, "any_problem", personal=True, user_id=alice.id)
+    _device(db)
+    alice_phone = _device(db, alice.id, "Alice")
+    _emit(db, Happening.OPERATION_FAILED, user_id=alice.id)
+    assert [delivery.subscription_id for delivery in _deliveries(db)] == [alice_phone.id]
+
+
+def test_a_person_hears_only_kinds_they_may_see(db):
+    from backend.db.models import User
+    from backend.services.users import access_of
+    from backend.types.happenings import DEFINITIONS, Happening
+
+    viewer = User(username="viewer", password_hash="x")
+    db.add(viewer)
+    db.flush()
+    assert not DEFINITIONS[Happening.DISK_ALMOST_FULL].may_be_chosen_by(access_of(viewer))
+    assert DEFINITIONS[Happening.ANY_PROBLEM].may_be_chosen_by(access_of(viewer))
+    _rule(db, "any_problem", personal=True, user_id=viewer.id)
+    _device(db, viewer.id, "Viewer")
+    _emit(db, Happening.DISK_ALMOST_FULL)
+    assert not _deliveries(db)
+
+
+def test_rules_that_remind_send_what_stays_open_once_a_day(db):
+    from backend.db.models import NotificationEvent
+    from backend.services.attention import open_state, remind_open_states, resolve_state
+    from backend.types.happenings import Happening
+
+    _rule(db, "any_problem")
+    _device(db)
+    open_state(db, Happening.DISK_ALMOST_FULL, "disk", title="The disk is almost full", now=NOW)
+    assert remind_open_states(db, NOW + timedelta(days=2)) == 0  # No rule reminds yet.
+    assert len(_deliveries(db)) == 1
+
+    _rule(db, "any_problem", remind_daily=True, position=2)
+    assert remind_open_states(db, NOW + timedelta(hours=12)) == 0
+    assert remind_open_states(db, NOW + timedelta(days=1)) == 1
+    assert remind_open_states(db, NOW + timedelta(days=1, hours=1)) == 0
+    reminder = db.scalars(select(NotificationEvent).where(NotificationEvent.reminder.is_(True))).one()
+    assert reminder.body.startswith("Still open since")
+    # Only the rule that reminds sends the reminder.
+    assert len(_deliveries(db)) == 2
+    resolve_state(db, Happening.DISK_ALMOST_FULL, "disk")
+    assert remind_open_states(db, NOW + timedelta(days=3)) == 0
+
+
+def test_a_rule_can_remind_only_of_what_stays_open(db):
+    from backend.api.endpoints.notifications import service
+    from backend.api.models.notifications import RuleInput
+    from backend.services.errors import ServiceError
+
+    with pytest.raises(ServiceError) as news:
+        service.add_rule(db, RuleInput(event="episode_downloaded", push=True, remind_daily=True))
+    assert news.value.field == "remindDaily"
+    assert service.add_rule(db, RuleInput(event="any_problem", push=True, remind_daily=True)).remind_daily

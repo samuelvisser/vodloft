@@ -603,7 +603,6 @@ def test_operation_restart_bypasses_publication_wait(monkeypatch):
             context=operation.context,
             progress_meta=None,
             error=None,
-            notification_seen_at=None,
             started_at=None,
             finished_at=None,
             created_at=None,
@@ -779,9 +778,6 @@ def test_system_download_operation_uses_durable_completion_acknowledgement():
 
         assert operation.status == "QUEUED"
         assert operation.prioritized_at is None
-        # System/API work does not need a toast, but its terminal state must stay
-        # discoverable until a frontend invalidates the ordinary domain queries.
-        assert operation.notification_seen_at is None
     finally:
         session.close()
         engine.dispose()
