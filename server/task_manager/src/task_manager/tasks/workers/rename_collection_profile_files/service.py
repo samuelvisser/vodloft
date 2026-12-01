@@ -3,7 +3,6 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
-from backend.services.no_ascii_names import settle_no_ascii_name
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
@@ -11,9 +10,8 @@ from backend.db.core import run_write_transaction
 from backend.db.models import Episode, Collection, CollectionLocalMediaProfile
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.services.custom_indexes import ensure_episode_custom_indexes_ready
-from backend.services.download_options import effective_filename_mode
+from backend.services.media_paths import media_destination
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
-from backend.utils.output_template import resolve_episode_output_path
 from backend.services.download_relocation import (
     DownloadRelocation, number_shared_destinations, plan_download_relocation, relocate_downloads,
 )
@@ -118,25 +116,12 @@ def _plan_renames(
         if expected_sources is not None and str(source) != expected_sources.get(str(download.media_item_id)):
             unchanged += 1
             continue
-        extension = source.suffix.removeprefix(".")
-        if not extension:
-            raise ValueError(f"Cannot determine extension for media download {download.id}")
         episode = session.get(Episode, download.media_item_id)
         if episode is None:
             raise ValueError(f"Episode for media download {download.id} no longer exists")
 
         ensure_episode_custom_indexes_ready(session, episode=episode, profile=profile)
-        destination = resolve_episode_output_path(
-            profile.output_template,
-            episode=episode,
-            local_media_profile=profile,
-            media_download=download,
-            filename_mode=effective_filename_mode(profile),
-            extension=extension,
-        )
-        if not season_folders:
-            destination = source.parent / destination.name
-        planned.append((download, source, settle_no_ascii_name(download, destination, session=session)))
+        planned.append((download, source, media_destination(session, download, profile, source, season_folders=season_folders)))
 
     destinations = number_shared_destinations([(source, destination) for _download, source, destination in planned])
     for (download, source, _wanted), destination in zip(planned, destinations):

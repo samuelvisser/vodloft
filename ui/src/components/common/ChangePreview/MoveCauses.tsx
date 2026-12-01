@@ -2,13 +2,13 @@ import type {ComponentType} from 'react'
 import {useQuery} from '@tanstack/react-query'
 import {Link} from 'react-router-dom'
 
-import {apiUrl} from '../../lib/api'
-import {wordsOf} from '../../lib/collectionWords'
-import {capitalized} from '../../types/creator'
-import type {CollectionSeasonsRead} from '../../types/schemas/collection_seasons'
-import type {MoveCause, MoveCauseOrigin} from '../../types/schemas/reconcile'
-import {ChangeChips, names} from '../ChangeIdentificationDialog/ChangeSteps'
-import {dialogWords, namesOf, readSeasons, registries} from '../CollectionSeasons/seasonsSettings'
+import {apiUrl} from '../../../lib/api'
+import {wordsOf} from '../../../lib/collectionWords'
+import {capitalized} from '../../../types/creator'
+import type {CollectionSeasonsRead} from '../../../types/schemas/collection_seasons'
+import type {MoveCause, MoveCauseOrigin} from '../../../types/schemas/reconcile'
+import {ChangeChips, names} from './ChangeSteps'
+import {dialogWords, namesOf, readSeasons, registries} from '../../CollectionSeasons/seasonsSettings'
 
 /** Why the Move dialog moves what it moves: the setting changes that put the downloads in another season, each as
  * it was and is now. Every origin of such changes, such as the Seasons dialog, names its settings and their values in

@@ -5,6 +5,7 @@ import {z} from 'zod'
 
 import {faIcon} from '../../icons/faIcon'
 import {apiUrl} from '../../lib/api'
+import {postDraft, previewQuery} from '../../lib/usePreview'
 import {wordsOf} from '../../lib/collectionWords'
 import {CollectionSeasonsReadSchema, SeasonsReviewReadSchema} from '../../types/schemas/collection_seasons'
 import type {BulkSaving} from '../ProfileBulkEdit/BulkChangeDialog'
@@ -27,23 +28,14 @@ const BulkReviewSchema = z.object({
 })
 type BulkReviewItem = z.infer<typeof BulkReviewSchema>['collections'][number]
 
-async function fetchReview(id: number, changes: Record<string, unknown>, signal: AbortSignal) {
-    const response = await fetch(`${apiUrl()}/collections/bulk/review`, {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'include',
-        body: JSON.stringify({ids: [id], changes}), signal,
-    })
-    if (!response.ok) throw new Error(`Could not look at what changes (HTTP ${response.status})`)
-    return BulkReviewSchema.parse(await response.json()).collections
-}
-
 /** In a few words, what saving does to one collection, for its folded card. */
 function inShort(item: BulkReviewItem): string {
     if (item.skipped || !item.review || !item.view) return ''
-    if (item.review.busy) return item.review.busy
+    if (item.review.busy) return item.review.busy.text
     const {season} = dialogWords(wordsOf(item.view.words), item.view)
     const videos = item.view.mediaNames.plural
-    const review = item.review
-    const moving = (review.moves?.parts ?? []).reduce((sum, part) => sum + part.count, 0)
+    const review = item.review.effects
+    const moving = review.moved.reduce((sum, part) => sum + part.count, 0)
     const parts = [
         review.newSeasons.length > 0 && `${review.newSeasons.length} new ${review.newSeasons.length === 1 ? season.singular : season.plural}`,
         moving > 0 && `${moving.toLocaleString()} download${moving === 1 ? '' : 's'} move`,
@@ -72,15 +64,17 @@ export default function BulkSeasonsReview({ids, changes, onReady, onBack, saving
     // By which the save of each collection says how far it is.
     const [token] = useState(newToken)
     const reviews = useQueries({
-        queries: ids.map((id) => ({
-            queryKey: ['collectionsBulkReview', id, changes] as const,
-            queryFn: ({signal}: {signal: AbortSignal}) => fetchReview(id, changes, signal),
-            staleTime: 0, gcTime: 0, retry: false,
+        queries: ids.map((id) => previewQuery({
+            key: ['collectionsBulkReview', id],
+            draft: JSON.stringify({ids: [id], changes}),
+            request: postDraft(`${apiUrl()}/collections/bulk/review`),
+            schema: BulkReviewSchema,
+            failure: 'Could not look at what changes',
             // A collection VODLoft works on is asked again, as the Seasons dialog's review waits.
-            refetchInterval: (query: {state: {data?: BulkReviewItem[]}}) => query.state.data?.some((item) => item.review?.busy) ? 2000 : false,
+            busy: (found) => found.collections.some((item) => !!item.review?.busy),
         })),
     })
-    const items = reviews.flatMap((query) => query.data ?? [])
+    const items = reviews.flatMap((query) => query.data?.collections ?? [])
     const pending = reviews.filter((query) => query.isPending).length
     const failed = reviews.find((query) => query.isError)?.error
     const ready = pending === 0 && !failed && !items.some((item) => item.review?.busy)
@@ -88,7 +82,9 @@ export default function BulkSeasonsReview({ids, changes, onReady, onBack, saving
 
     useEffect(() => {
         // Each collection whose seasons change saves on its own, so its card can show when it is done.
-        onReady(ready ? {extra: {keepNumbers: keep, savingToken: token}, oneByOne: items.filter((item) => !item.skipped).map((item) => item.id)} : null)
+        // Each save does what its review showed, or is refused and says so.
+        const fingerprints = Object.fromEntries(items.flatMap((item) => item.review ? [[item.id, item.review.fingerprint]] : []))
+        onReady(ready ? {extra: {keepNumbers: keep, savingToken: token, fingerprints}, oneByOne: items.filter((item) => !item.skipped).map((item) => item.id)} : null)
     }, [ready, keep, items.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const savingNow = saving?.at != null ? items.find((item) => item.id === saving.at) : undefined
@@ -121,10 +117,10 @@ export default function BulkSeasonsReview({ids, changes, onReady, onBack, saving
             <ul className="bulk-seasons-review-list">
                 {items.map((item) => {
                     // A collection whose downloaded files would be deleted shows it at once.
-                    const shown = open.includes(item.id) !== (item.review?.deletedFiles.count ?? 0) > 0
+                    const shown = open.includes(item.id) !== (item.review?.effects.deletedFiles.count ?? 0) > 0
                     const bodyId = `bulk-seasons-review-${item.id}`
                     return (
-                        <li key={item.id} className={`bulk-seasons-review-item${item.skipped ? ' is-skipped' : ''}${item.review?.deletedFiles.count ? ' is-danger' : ''}`}>
+                        <li key={item.id} className={`bulk-seasons-review-item${item.skipped ? ' is-skipped' : ''}${item.review?.effects.deletedFiles.count ? ' is-danger' : ''}`}>
                             {item.skipped || !item.view ? (
                                 <div className="bulk-seasons-review-head">
                                     <FontAwesomeIcon icon={faIcon('fass', 'ban')} aria-hidden="true"/>

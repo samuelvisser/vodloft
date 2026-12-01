@@ -25,20 +25,19 @@ from backend.db.models.media_download import EpisodeMediaDownload, MediaDownload
 from backend.services.adoption import sidecar_assets
 from backend.services.custom_indexes import profile_offered_for_collection_type
 from backend.services.download_metadata import build_episode_metadata, select_thumbnail
-from backend.services.download_options import effective_filename_mode, effective_metadata_mode, effective_thumbnail_mode
+from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode
 from backend.services.local_media_profile_sites import profile_offered_for_site
+from backend.services.media_paths import media_destination
 from backend.services.sites import collection_site_key
 from backend.services.download_relocation import (
     DownloadRelocation, filter_relocation_conflicts, plan_download_relocation, relocate_downloads,
 )
 from backend.services.media_download_history import record_media_download_history
-from backend.services.no_ascii_names import settle_no_ascii_name
 from backend.services.episode_filters import EpisodeSelection, date_line_leaves_out, evaluate, is_date_line, protected
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.local_media_profile_types import EpisodeMoveOutcome
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.utils.custom_index import CustomIndexNotReadyError
-from backend.utils.output_template import resolve_episode_output_path
 from config.settings.submodels import MetadataMode, ThumbnailMode
 from downloader.metadata import nfo_fingerprint, render_nfo
 from downloader.storage.identity import inspect_artifact
@@ -198,14 +197,10 @@ def _plan_episode(
 def target_destination(
     session: Session, download: EpisodeMediaDownload, target: CollectionLocalMediaProfile, source: Path,
 ) -> Path:
-    extension = source.suffix.removeprefix(".")
-    if not extension:
-        raise ProfileMoveError(f"Cannot tell the extension of {source}")
-    destination = resolve_episode_output_path(
-        target.output_template, episode=download.media, local_media_profile=target,
-        media_download=download, filename_mode=effective_filename_mode(target), extension=extension,
-    )
-    return settle_no_ascii_name(download, destination, session=session)
+    try:
+        return media_destination(session, download, target, source)
+    except ValueError as exc:
+        raise ProfileMoveError(str(exc)) from exc
 
 
 def _mark_shared_destinations(items: Sequence[EpisodeMove]) -> None:

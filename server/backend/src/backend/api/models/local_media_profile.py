@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Union
+from typing import Optional, Union
 
 
 from pydantic import Field
@@ -152,3 +152,10 @@ class LocalMediaProfileTemplatePreviewResult(ResponseBase):
     replaced_typed_characters: list[str] = Field(default_factory=list)
     # File and folder names too long for the filesystem, as they were before VODLoft shortened them.
     shortened_names: list[str] = Field(default_factory=list)
+
+
+class LocalMediaProfileRenamePreviewAPIIn(RequestBase):
+    """What renaming a profile's files would do: under its saved rules, or the draft a form is about to save."""
+
+    output_template: Optional[str] = Field(default=None, min_length=1, max_length=4096)
+    filename_restriction_mode: Optional[LocalMediaProfileFilenameMode] = None

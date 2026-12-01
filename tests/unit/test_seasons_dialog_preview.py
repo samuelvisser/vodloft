@@ -281,12 +281,12 @@ def test_the_review_of_a_list_switched_on_plans_with_what_the_dialog_listed_and_
     reading = get_session()
     try:
         # Without the listing, VODLoft can't tell what the list moves; with it, the review says.
-        assert service.review_seasons(reading, "creator", body).moves.parts == []
+        assert service.review_seasons(reading, "creator", body).effects.moved == []
         review = service.review_seasons(reading, "creator", body, listed)
     finally:
         reading.close()
-    assert [(part.to_season, part.count, part.files_moved) for part in review.moves.parts] == [("Two", 1, 1)]
-    assert "Two" in review.new_seasons and review.deleted_seasons == ["Videos"]
+    assert [(part.to_season, part.count, part.files_moved) for part in review.effects.moved] == [("Two", 1, 1)]
+    assert "Two" in review.effects.new_seasons and review.effects.deleted_seasons == ["Videos"]
     assert _seasons(session) == [("Videos", 1, ["b"]), ("One", 2, ["a"])]
 
     run_write_transaction(lambda s: service.update_seasons(s, "creator", body, (), listed))
