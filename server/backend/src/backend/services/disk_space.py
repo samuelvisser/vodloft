@@ -10,18 +10,23 @@ from enum import Enum
 from pathlib import Path
 
 import psutil
-from sqlalchemy import and_, func, not_, select
+from sqlalchemy import and_, func, not_, or_, select
 from sqlalchemy.orm import Session
 
-from backend.db.models import LocalMediaProfileBase, MediaDownloadBase
+from backend.db.datetime_types import utc_datetime
+from backend.db.models import (
+    DownloadProfile, DownloadProfileFilter, Episode, EpisodeMediaDownload, LocalMediaProfileBase, MediaDownloadBase,
+)
+from backend.types.download_profile_types import DATE_FIELDS
 from backend.services.storage_used import is_physical_download, storage_size_bytes_sum
 from config import get_settings
 
 DOWNLOADS_FOLDER = "/downloads"
-# Below these shares of free space a disk counts as running low or almost full.
-_LOW_SHARE = 0.10
+# A disk runs low when less than this share of it is free and it will be full within this time at the rate its library
+# grows, and is almost full below the second share however slowly it fills. Without an estimate it never runs low.
+_LOW_SHARE, _LOW_WITHIN_DAYS = 0.10, 365
 _CRITICAL_SHARE = 0.05
-# How far back the download rate is measured, and how much history a disk needs before it gets an estimate.
+# How far back new episodes count toward the growth rate, and how much history a disk needs before it gets an estimate.
 _RATE_WINDOW = timedelta(days=30)
 _MINIMUM_HISTORY = timedelta(days=14)
 # Tags that only set a variable up or comment, which a template may start with before its path.
@@ -47,7 +52,6 @@ class DownloadDisk:
     free_bytes: int
     vodloft_bytes: int
     other_bytes: int
-    level: DiskSpaceLevel
     network: bool
     writable: bool
     profile_names: list[str]
@@ -135,11 +139,11 @@ def read_only_disks() -> list[str]:
     ]
 
 
-def _level(total: int, free: int) -> DiskSpaceLevel:
+def _level(total: int, free: int, days_until_full: int | None) -> DiskSpaceLevel:
     share = free / total if total else 1
     if share < _CRITICAL_SHARE:
         return DiskSpaceLevel.CRITICAL
-    if share < _LOW_SHARE:
+    if share < _LOW_SHARE and days_until_full is not None and days_until_full < _LOW_WITHIN_DAYS:
         return DiskSpaceLevel.LOW
     return DiskSpaceLevel.OK
 
@@ -174,7 +178,6 @@ def download_disks(s: Session) -> list[DownloadDisk]:
             free_bytes=usage.free,
             vodloft_bytes=vodloft,
             other_bytes=max(0, usage.total - usage.free - vodloft),
-            level=_level(usage.total, usage.free),
             network=bool(partition) and partition.fstype in _NETWORK_FILE_SYSTEMS,
             writable=_writable(mount, partition),
             profile_names=profiles_by_mount.get(mount, []),
@@ -184,43 +187,70 @@ def download_disks(s: Session) -> list[DownloadDisk]:
 
 @dataclass(frozen=True)
 class DiskForecast:
-    """When a disk under the download folder will be full at the rate VODLoft has been downloading to it."""
+    """When a disk under the download folder will be full at the rate VODLoft's library on it keeps growing, when that
+    can be told, and whether it runs low or is almost full."""
 
     path: str
-    days_until_full: int
+    days_until_full: int | None
+    level: DiskSpaceLevel
+
+
+def _keeps_growing():
+    """Episode downloads that stay and add up: those no Download Profile's retention deletes again.
+
+    A profile with a date line that deletes older episodes swaps an old episode out for each new one, so its downloads,
+    and the manual downloads its retention includes, stay about the same size.
+    """
+    replaced = select(DownloadProfile.id).where(
+        DownloadProfile.collection_id == Episode.collection_id,
+        DownloadProfile.local_media_profile_id == EpisodeMediaDownload.local_media_profile_id,
+        DownloadProfile.delete_older_episodes.is_(True),
+        or_(EpisodeMediaDownload.download_profile_id.is_not(None), DownloadProfile.retention_includes_manual.is_(True)),
+        select(DownloadProfileFilter.id).where(
+            DownloadProfileFilter.download_profile_id == DownloadProfile.id,
+            DownloadProfileFilter.field.in_([field.value for field in DATE_FIELDS]),
+        ).exists(),
+    ).exists()
+    return not_(replaced)
+
+
+def _days_until_full(s: Session, mount: Path, mounts: list[Path], free: int, now: datetime) -> int | None:
+    first_download = s.scalar(
+        select(func.min(MediaDownloadBase.first_downloaded_at)).where(_on_disk(mount, mounts), is_physical_download())
+    )
+    if first_download is None or now - utc_datetime(first_download, assume_naive_utc=True) < _MINIMUM_HISTORY:
+        return None
+    published = func.coalesce(Episode.published_date, Episode.went_live_date)
+    added = int(s.scalar(
+        select(storage_size_bytes_sum())
+        .select_from(EpisodeMediaDownload)
+        .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)
+        .where(_on_disk(mount, mounts), published >= now - _RATE_WINDOW, _keeps_growing())
+    ) or 0)
+    if added <= 0:
+        return None
+    return int(free / (added / (_RATE_WINDOW / timedelta(days=1))))
 
 
 def disk_forecasts(s: Session) -> list[DiskForecast]:
-    """An estimate for every disk VODLoft has downloaded to for long enough to tell its rate.
+    """Every disk under the download folder with its level and, when it can be told, when it will be full.
 
-    The rate is what VODLoft's new downloads added to the disk over the last 30 days, or since its first download when
-    that is more recent. A disk without 14 days of downloads, or without new downloads in that time, gets no estimate.
+    The rate is what the episodes published in the last 30 days take on the disk: the steady growth of the collections.
+    What a collection downloads of its back catalogue, files taken in by an import, media added by hand and downloads
+    a profile's retention deletes again are one-offs or replace themselves, so they do not count. A disk VODLoft has
+    not downloaded to for 14 days, or without such episodes, gets no estimate.
     """
     root = Path(get_settings().download_settings.download_root).resolve()
     mounts = _mount_points(root, _partitions())
     now = datetime.now(timezone.utc)
     forecasts: list[DiskForecast] = []
     for mount in mounts:
-        first_download = s.scalar(
-            select(func.min(MediaDownloadBase.first_downloaded_at)).where(_on_disk(mount, mounts), is_physical_download())
-        )
-        if first_download is None:
-            continue
-        if first_download.tzinfo is None:
-            first_download = first_download.replace(tzinfo=timezone.utc)
-        history = now - first_download
-        if history < _MINIMUM_HISTORY:
-            continue
-        window = min(history, _RATE_WINDOW)
-        added = int(s.scalar(
-            select(storage_size_bytes_sum()).where(_on_disk(mount, mounts), MediaDownloadBase.first_downloaded_at >= now - window)
-        ) or 0)
-        if added <= 0:
-            continue
         try:
-            free = shutil.disk_usage(mount).free
+            usage = shutil.disk_usage(mount)
         except OSError:
             continue
-        per_day = added / (window / timedelta(days=1))
-        forecasts.append(DiskForecast(path=_display_path(root, mount), days_until_full=int(free / per_day)))
+        days = _days_until_full(s, mount, mounts, usage.free, now)
+        forecasts.append(DiskForecast(
+            path=_display_path(root, mount), days_until_full=days, level=_level(usage.total, usage.free, days),
+        ))
     return forecasts

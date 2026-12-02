@@ -102,7 +102,7 @@ def local_media_profiles_storage():
 
 @router.get("/storage/forecasts", dependencies=[requires(Area.LOCAL_MEDIA_PROFILES, Level.VIEW)], response_model=list[DiskForecastAPIRead])
 def local_media_profiles_storage_forecasts():
-    """When each download disk will be full at VODLoft's recent download rate, for disks with enough history."""
+    """How full each download disk is, and when it will be full at the rate its library grows, if that can be told."""
     with db_session() as s:
         return [DiskForecastAPIRead.model_validate(forecast) for forecast in disk_forecasts(s)]
 

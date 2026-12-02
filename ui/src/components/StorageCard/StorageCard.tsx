@@ -5,7 +5,7 @@ import {Link} from 'react-router-dom'
 import './StorageCard.css'
 import {faIcon} from '../../icons/faIcon'
 import {useDiskForecasts} from '../../lib/queries'
-import type {DownloadDiskRead, LocalMediaProfilesStorageRead} from '../../types/schemas/local_media_profile'
+import type {DiskForecastRead, DownloadDiskRead, LocalMediaProfilesStorageRead} from '../../types/schemas/local_media_profile'
 import {formatBytes} from '../../utils/formatting'
 
 const POPOVER_GAP = 6
@@ -21,8 +21,8 @@ function fullestDisk(disks: DownloadDiskRead[]) {
     ), undefined)
 }
 
-function DiskBar({disk}: {disk: DownloadDiskRead}) {
-    return <span className={`storage-disk-bar level-${disk.level}`} aria-hidden="true">
+function DiskBar({disk, level}: {disk: DownloadDiskRead, level: DiskForecastRead['level']}) {
+    return <span className={`storage-disk-bar level-${level}`} aria-hidden="true">
         <i className="storage-vodloft" style={{width: share(disk.vodloftBytes, disk)}}/>
         <i className="storage-other" style={{width: share(disk.otherBytes, disk)}}/>
     </span>
@@ -37,23 +37,24 @@ function fullIn(days: number) {
     return 'more than 2 years'
 }
 
-function DiskDetails({disk, daysUntilFull}: {disk: DownloadDiskRead, daysUntilFull?: number}) {
+function DiskDetails({disk, forecast}: {disk: DownloadDiskRead, forecast?: DiskForecastRead}) {
+    const level = forecast?.level ?? 'ok'
     return <div className="storage-disk">
         <div className="storage-disk-head">
             <strong>{disk.path}</strong>
             <span>{formatBytes(disk.totalBytes)}{disk.network ? ' · Network share' : ''}</span>
         </div>
-        <DiskBar disk={disk}/>
+        <DiskBar disk={disk} level={level}/>
         <ul className="storage-legend">
             <li><i className="storage-vodloft"/>VODLoft <b>{formatBytes(disk.vodloftBytes) || '0 KiB'}</b></li>
             <li><i className="storage-other"/>Other files <b>{formatBytes(disk.otherBytes) || '0 KiB'}</b></li>
-            <li className={`level-${disk.level}`}><i className="storage-free"/>Free <b>{formatBytes(disk.freeBytes) || '0 KiB'}</b></li>
+            <li className={`level-${level}`}><i className="storage-free"/>Free <b>{formatBytes(disk.freeBytes) || '0 KiB'}</b></li>
         </ul>
         {!disk.writable && <p className="storage-disk-problem">
             <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')}/> Read-only: VODLoft can't save downloads here.
         </p>}
-        {daysUntilFull !== undefined && <p className="storage-disk-forecast">
-            Full in {fullIn(daysUntilFull)} at VODLoft's download rate of the last month
+        {forecast?.daysUntilFull != null && <p className="storage-disk-forecast">
+            Full in {fullIn(forecast.daysUntilFull)} at the rate new episodes added up here over the last month
         </p>}
         {disk.profileNames.length > 0 && <p className="storage-disk-profiles">Used by {disk.profileNames.join(', ')}</p>}
     </div>
@@ -72,6 +73,9 @@ export default function StorageCard({storage}: {storage?: LocalMediaProfilesStor
     const popoverRef = useRef<HTMLDivElement>(null)
     // Asked once the card shows, so the estimate never holds up Home.
     const forecasts = useDiskForecasts(disks.length > 0).data ?? []
+    // A disk only runs low when it is nearly full and will be full soon, which only its estimate tells.
+    const forecastOf = (disk: DownloadDiskRead) => forecasts.find(forecast => forecast.path === disk.path)
+    const fullestLevel = fullest ? forecastOf(fullest)?.level ?? 'ok' : undefined
 
     const close = useCallback(() => {
         setOpen(false)
@@ -139,14 +143,14 @@ export default function StorageCard({storage}: {storage?: LocalMediaProfilesStor
                 {disks.map(disk => <DiskDetails
                     key={disk.path}
                     disk={disk}
-                    daysUntilFull={forecasts.find(forecast => forecast.path === disk.path)?.daysUntilFull}
+                    forecast={forecastOf(disk)}
                 />)}
             </div>,
             document.body,
         )
         : null
 
-    return <div className={`storage-card${fullest ? ` level-${fullest.level}` : ''}`}>
+    return <div className={`storage-card${fullestLevel ? ` level-${fullestLevel}` : ''}`}>
         <div className="storage-card-head">
             <Link to="/local-media-profiles">Storage used</Link>
             {fullest && <em>{formatBytes(fullest.freeBytes) || '0 KiB'} free</em>}
@@ -170,10 +174,10 @@ export default function StorageCard({storage}: {storage?: LocalMediaProfilesStor
                     }
                 }}
             >
-                {disks.length === 1 ? '1 disk' : `${disks.length} disks`}
+                {disks.length === 1 ? 'Disk info' : `${disks.length} disks`}
             </button>}
         </div>
-        {fullest && <DiskBar disk={fullest}/>}
+        {fullest && fullestLevel && <DiskBar disk={fullest} level={fullestLevel}/>}
         {popover}
     </div>
 }
