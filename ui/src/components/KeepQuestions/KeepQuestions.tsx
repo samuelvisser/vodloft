@@ -69,8 +69,8 @@ export default function KeepQuestions({questions}: {questions: AttentionRead[]})
                     <p>
                         Removed from {one ? 'its Site' : 'their Site'}, or from the playlist {one ? 'it' : 'they'} came
                         from, after VODLoft downloaded {one ? 'it' : 'them'}, so your copy may be the last one. VODLoft
-                        won't delete {one ? 'it' : 'them'} until you answer. Don't keep lets the Download Profile handle
-                        {one ? ' it' : ' them'} as usual; a video that left its playlist leaves its collection instead.
+                        won't delete {one ? 'it' : 'them'} until you answer. As usual lets the Download Profile decide, as
+                        for any other download; a video that left its playlist leaves its collection instead.
                     </p>
                 </div>
             </div>
@@ -93,10 +93,10 @@ export default function KeepQuestions({questions}: {questions: AttentionRead[]})
                                 </button>
                                 <button
                                     type="button" className="btn btn-secondary" disabled={busy !== null}
-                                    aria-label={`Don't keep ${question.title}`}
+                                    aria-label={`${question.title} as usual`}
                                     onClick={() => void answer([episodeId], false)}
                                 >
-                                    Don't keep
+                                    As usual
                                 </button>
                             </span>
                         )}
@@ -109,7 +109,7 @@ export default function KeepQuestions({questions}: {questions: AttentionRead[]})
                         Keep all
                     </button>
                     <button type="button" className="btn btn-secondary" disabled={busy !== null} onClick={() => void answer(allIds, false)}>
-                        Don't keep any
+                        All as usual
                     </button>
                 </div>
             )}
@@ -134,8 +134,8 @@ export function KeepQuestionNotice({episodeId, words}: {episodeId: number, words
         ? `The creator took this ${episode} out of ${leftList} after VODLoft downloaded it.`
         : `${site} no longer has this ${episode}, so your download may be the last copy.`
     const otherwise = leftList
-        ? 'Don\'t keep lets it leave this collection.'
-        : 'Don\'t keep lets the Download Profile handle it as usual.'
+        ? 'As usual lets it leave this collection.'
+        : 'As usual lets the Download Profile decide, as for any other download.'
     return (
         <>
             <Notice
@@ -147,7 +147,7 @@ export function KeepQuestionNotice({episodeId, words}: {episodeId: number, words
                             {busy ? 'Saving…' : 'Keep'}
                         </button>
                         <button type="button" className="btn btn-secondary" disabled={busy !== null} onClick={() => void answer([episodeId], false)}>
-                            Don't keep
+                            As usual
                         </button>
                     </span>
                 )}
