@@ -13,9 +13,10 @@ const AnsweredSchema = z.object({answered: z.number()})
 const KeepQuestionData = z.object({episodeId: z.number(), profiles: z.array(z.string())})
 
 /**
- * Asks in Needs attention whether to keep downloads whose episode the Source no longer has: one question per episode.
+ * Asks in Needs attention whether to keep downloads whose episode its Site no longer has: one question per episode.
  *
- * The question stays until someone answers it, and retention leaves those downloads alone until then.
+ * The question stays until someone answers it, and retention leaves those downloads alone until then. Each episode's
+ * row opens its episode page, the whole card when it asks about one episode; only the buttons answer.
  */
 export default function KeepQuestions({questions}: {questions: AttentionRead[]}) {
     const queryClient = useQueryClient()
@@ -47,12 +48,12 @@ export default function KeepQuestions({questions}: {questions: AttentionRead[]})
     const one = episodes.length === 1
 
     return (
-        <section className="keep-questions" aria-labelledby="keep-questions-title">
+        <section className={`keep-questions${one ? ' is-single' : ''}`} aria-labelledby="keep-questions-title">
             <div className="keep-questions-header">
                 <FontAwesomeIcon icon={faIcon('fass', 'thumbtack')}/>
                 <div>
                     <h3 id="keep-questions-title">
-                        {one ? 'Keep a download the Source no longer has?' : `Keep ${episodes.length} downloads the Source no longer has?`}
+                        {one ? 'Keep a download its Site no longer has?' : `Keep ${episodes.length} downloads their Site no longer has?`}
                     </h3>
                     <p>
                         Removed from {one ? 'its Site' : 'their Site'}, or from the playlist {one ? 'it' : 'they'} came

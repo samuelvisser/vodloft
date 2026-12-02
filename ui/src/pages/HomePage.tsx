@@ -48,6 +48,17 @@ function mediaContext(download: MediaDownloadViewRead) {
     return download.movieTitle ? 'Movie' : download.collectionTitle || 'Episode'
 }
 
+/**
+ * The Home banner follows the most severe open item. Only a Problem warns: a choice VODLoft waits for still asks for
+ * attention, but in blue with a question, as nothing went wrong.
+ */
+const HEALTH = {
+    problem: {className: 'needs-attention', icon: faIcon('fass', 'triangle-exclamation'), title: 'VODLoft needs attention'},
+    needs_you: {className: 'waits-for-you', icon: faIcon('fass', 'circle-question'), title: 'VODLoft needs your attention'},
+    tip: {className: 'has-suggestions', icon: faIcon('fass', 'circle-info'), title: 'VODLoft is running normally, with tips for you'},
+    healthy: {className: 'is-healthy', icon: faIcon('fass', 'circle-check'), title: 'VODLoft is running normally'},
+}
+
 /** The banner's line under its title: what needs the user, in a few words. */
 function summarize(states: AttentionRead[]) {
     const count = (kind: string) => states.filter((state) => state.kind === kind).length
@@ -59,7 +70,7 @@ function summarize(states: AttentionRead[]) {
         ...states
             .filter((state) => state.severity !== 'tip' && state.kind !== 'download_failed' && state.kind !== 'keep_question')
             .map((state) => state.title),
-        keep ? `${keep} download${keep === 1 ? '' : 's'} removed from the Source` : null,
+        keep ? `${keep} download${keep === 1 ? '' : 's'} removed from ${keep === 1 ? 'its Site' : 'their Site'}` : null,
         tips ? `${tips} tip${tips === 1 ? '' : 's'}` : null,
     ].filter(Boolean).join(' • ')
 }
@@ -103,8 +114,11 @@ export default function HomePage() {
     const ofKind = (kind: string) => states.filter((state) => state.kind === kind)
     const keepQuestions = ofKind('keep_question')
     const failedDownloads = ofKind('download_failed')
-    const needsAnAnswer = states.some((state) => state.severity === 'problem' || state.severity === 'needs_you')
-    const tips = states.filter((state) => state.severity === 'tip').length
+    const health = HEALTH[
+        states.some((state) => state.severity === 'problem') ? 'problem'
+            : states.some((state) => state.severity === 'needs_you') ? 'needs_you'
+                : states.some((state) => state.severity === 'tip') ? 'tip' : 'healthy'
+    ]
     const hasAttention = states.length > 0
     const downloadError = (
         downloadsQuery.error
@@ -156,14 +170,14 @@ export default function HomePage() {
                 )}
             </div>
 
-            <div className={`system-health ${needsAnAnswer ? 'needs-attention' : tips ? 'has-suggestions' : 'is-healthy'}`}>
-                <FontAwesomeIcon icon={faIcon('fass', needsAnAnswer ? 'triangle-exclamation' : tips ? 'circle-info' : 'circle-check')}/>
+            <div className={`system-health ${health.className}`}>
+                <FontAwesomeIcon icon={health.icon}/>
                 <div>
-                    <strong>{needsAnAnswer ? 'VODLoft needs attention' : tips ? 'VODLoft is running normally, with tips for you' : 'VODLoft is running normally'}</strong>
+                    <strong>{health.title}</strong>
                     <small>
                         {hasAttention ? attentionSummary
                             : attentionQuery.isPending ? 'Checking what needs your attention…'
-                                : 'No download, metadata, profile or Source problems detected'}
+                                : 'No download, metadata, profile or Site problems detected'}
                     </small>
                 </div>
             </div>

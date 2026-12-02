@@ -10,14 +10,15 @@ import {groupCreatorSuggestion, putOffAttention, setHealthCheck} from '../../lib
 import {toast} from '../../lib/toast'
 import type {AttentionRead, Severity} from '../../types/schemas/attention'
 
-type AlertLevel = 'error' | 'warning' | 'info'
+type AlertLevel = 'error' | 'info'
 
-/** The class of a message on Home of the level: an error, a warning, or info. */
+/** The class of a message on Home of the level: an error, or info. */
 export function alertClass(level: AlertLevel) {
     return `operation-alert operation-alert--${level}`
 }
 
-const SEVERITY_LEVELS: Record<Severity, AlertLevel> = {problem: 'error', needs_you: 'warning', tip: 'info', news: 'info'}
+// Only a Problem looks like one: a choice VODLoft waits for is blue, as the keep question is, since nothing went wrong.
+const SEVERITY_LEVELS: Record<Severity, AlertLevel> = {problem: 'error', needs_you: 'info', tip: 'info', news: 'info'}
 
 /** What a state's card links to, by kind, where that says more than Fix or View. */
 function linkFor(state: AttentionRead) {
