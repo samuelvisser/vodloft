@@ -230,14 +230,46 @@ def _discard_staging(master_path: str | Path) -> None:
 
 
 @dataclass(frozen=True)
+class Bitrates:
+    """The bits per second a media playlist's parts take: in its busiest part, and on average."""
+
+    peak: int
+    average: int
+
+
+def playlist_bitrates(playlist: str | Path) -> Bitrates:
+    """Measure what the parts of a bundle's media playlist take, as HLS's ``BANDWIDTH`` (the busiest
+    part) and ``AVERAGE-BANDWIDTH`` ask. A part is a byte range of the bundle's file, or a file of its own."""
+    playlist = Path(playlist)
+    peak = 0.0
+    total_bits = 0
+    total_seconds = 0.0
+    seconds: float | None = None
+    size: int | None = None
+    for raw in playlist.read_text(encoding="utf-8").splitlines():
+        line = raw.strip()
+        if line.startswith("#EXTINF:"):
+            seconds = float(line.split(":", 1)[1].split(",", 1)[0])
+        elif line.startswith("#EXT-X-BYTERANGE:"):
+            size = int(line.split(":", 1)[1].split("@", 1)[0])
+        elif line and not line.startswith("#") and seconds is not None:
+            bits = 8 * (size if size is not None else (playlist.parent / line).stat().st_size)
+            if seconds > 0:
+                peak = max(peak, bits / seconds)
+            total_bits += bits
+            total_seconds += seconds
+            seconds = size = None
+    average = total_bits / total_seconds if total_seconds > 0 else 0.0
+    return Bitrates(peak=math.ceil(peak), average=math.ceil(average))
+
+
+@dataclass(frozen=True)
 class BundleTrack:
     """A downloaded file with one video or audio track, to be kept in an HLS bundle."""
 
     path: Path
     codecs: str | None = None
     """As HLS names them, such as ``avc1.640028`` or ``mp4a.40.2``."""
-    bitrate: int | None = None
-    """Bits per second, on average."""
     width: int | None = None
     height: int | None = None
 
@@ -265,6 +297,7 @@ def write_hls_bundle(
         directory = staging_asset_root / "audio-0"
         directory.mkdir()
         segment_as_hls(str(audio.path), directory, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
+        audio_bitrates = playlist_bitrates(directory / "playlist.m3u8")
         master = [
             "#EXTM3U", "#EXT-X-VERSION:7", "#EXT-X-INDEPENDENT-SEGMENTS",
             '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",DEFAULT=YES,AUTOSELECT=YES,'
@@ -275,7 +308,13 @@ def write_hls_bundle(
             directory = staging_asset_root / f"{video.height}p"
             directory.mkdir()
             segment_as_hls(str(video.path), directory, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
-            attributes = [f"BANDWIDTH={(video.bitrate or 0) + (audio.bitrate or 0) or 1}"]
+            video_bitrates = playlist_bitrates(directory / "playlist.m3u8")
+            # The busiest part, not the average: Apple's players give up on a video whose parts take far
+            # more than its playlist said they would.
+            attributes = [
+                f"BANDWIDTH={video_bitrates.peak + audio_bitrates.peak or 1}",
+                f"AVERAGE-BANDWIDTH={video_bitrates.average + audio_bitrates.average or 1}",
+            ]
             if video.codecs and audio.codecs:
                 attributes.append(f'CODECS="{video.codecs},{audio.codecs}"')
             if video.width and video.height:
