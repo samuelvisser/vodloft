@@ -2557,9 +2557,15 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .keep-question-copy small { margin-top: 3px; color: var(--muted); font-size: 12px; white-space: normal; }
 .keep-question-actions, .keep-questions-all { display: flex; gap: 8px; flex-shrink: 0; }
 .keep-questions-all { justify-content: flex-end; padding-top: 10px; border-top: 1px solid rgba(100,116,139,.22); }
+/* An episode's page asks the same question, in the blue of Needs you. */
+.notice.keep-notice { border-color: rgba(59,130,246,.4); background: rgba(59,130,246,.07); }
+.notice.keep-notice > .notice-message > svg { color: #3b82f6; }
+.keep-question-actions > .btn { white-space: nowrap; }
 @media (max-width: 600px) {
   .keep-questions-list li { flex-direction: column; align-items: stretch; gap: 8px; }
   .keep-question-actions > .btn, .keep-questions-all > .btn { flex: 1; }
+  .notice-stacked.keep-notice .notice-action { align-self: stretch; margin-left: 0; }
+  .notice-stacked.keep-notice .keep-question-actions { width: 100%; }
 }
 @media (max-width: 600px) {
   .keep-question-copy small { white-space: normal; }

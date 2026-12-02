@@ -34,6 +34,7 @@ import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
 import {addLocalMediaProfilePath} from '../../types/local_media_profile'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import LinkedText from '../../components/common/LinkedText'
+import {KeepQuestionNotice} from '../../components/KeepQuestions/KeepQuestions'
 import {nameInText} from '../../lib/nameInText'
 
 
@@ -348,6 +349,8 @@ export default function EpisodePage() {
                     what={episode.title}
                     onDismiss={() => setReconciling(false)}
                 />
+
+                {episode.removedFromSource && can('managed_downloads') && <KeepQuestionNotice episodeId={episode.id} words={words}/>}
 
                 {!!episode.description?.trim() && (
                     <section className="episode-description" aria-labelledby="episode-description-title">
