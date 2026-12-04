@@ -48,6 +48,7 @@ function CloseButton({onClose}: {onClose: () => void}) {
 export default function Toasts() {
   const navigate = useNavigate()
   const shown = useRef(new Set<number>())
+  const repeats = useRef(new Map<string, Repeat>())
   const {data} = useFrontendPuller()
   const toasts = data?.toasts
 
@@ -56,7 +57,7 @@ export default function Toasts() {
     if (fresh.length === 0) return
     for (const item of fresh) {
       shown.current.add(item.id)
-      show(item, navigate)
+      show(item, navigate, repeats.current)
     }
     void markSeen(fresh.map((item) => item.id)).catch(() => {
       // Another page may show them again; that is better than never showing them.
@@ -66,7 +67,27 @@ export default function Toasts() {
   return null
 }
 
-function show(item: ToastRead, navigate: (to: string) => void) {
+/** A toast that said the same as one shown a moment ago: how often it has, and when it last did. */
+type Repeat = {count: number, at: number}
+
+/** How long after a toast the same words count as said again, rather than as news of their own. */
+const REPEATS_WITHIN = 60_000
+
+/**
+ * The words of a plain toast, with how often they were said in a row: the same outcome told many times over, such as
+ * a page opened after a busy hour, is one toast that counts them, never a stack of copies. Also its id, which is the
+ * same for the same words, so a later one updates the toast that is up.
+ */
+function counted(text: string, kind: string, repeats: Map<string, Repeat>): {text: string, id: string} {
+  const key = `${kind}:${text}`
+  const now = Date.now()
+  const last = repeats.get(key)
+  const count = last && now - last.at < REPEATS_WITHIN ? last.count + 1 : 1
+  repeats.set(key, {count, at: now})
+  return {text: count > 1 ? `${text} (${count}×)` : text, id: `toast-said-${key}`}
+}
+
+function show(item: ToastRead, navigate: (to: string) => void, repeats: Map<string, Repeat>) {
   const quickId = dataString(item, 'quickDownloadId')
   if (item.kind === 'quick_download_finished' && quickId) {
     // Long enough to come back to the tab and press it; a Quick download saved elsewhere closes it.
@@ -97,14 +118,15 @@ function show(item: ToastRead, navigate: (to: string) => void) {
     ), {id: `toast-${item.id}`, duration: Infinity})
     return
   }
-  const text = item.body ? `${item.title}${/[.!?:]$/.test(item.title) ? '' : '.'} ${item.body}` : item.title
+  const said = item.body ? `${item.title}${/[.!?:]$/.test(item.title) ? '' : '.'} ${item.body}` : item.title
+  const {text, id} = counted(said, `${item.kind}:${item.severity}:${String(item.data.outcome ?? '')}`, repeats)
   if (item.severity === 'problem') {
-    toast.error(text, {id: `toast-${item.id}`})
+    toast.error(text, {id})
   } else if (item.data.outcome === 'partial' || item.data.outcome === 'canceled') {
-    toast(text, {id: `toast-${item.id}`})
+    toast(text, {id})
   } else if (item.kind === 'operation_finished') {
-    toast.success(text, {id: `toast-${item.id}`})
+    toast.success(text, {id})
   } else {
-    toast(text, {id: `toast-${item.id}`})
+    toast(text, {id})
   }
 }

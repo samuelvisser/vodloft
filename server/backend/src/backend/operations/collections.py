@@ -6,6 +6,7 @@ from backend.db.models import Episode, Collection
 from sources import Feature, get_source
 from task_manager.scheduler.operation_factory import OperationDefinition
 from task_manager.scheduler.operations import OperationTargetSpec
+from task_manager.scheduler.types import OperationSource
 
 
 _FETCH_EPISODES_TASK_KEY = "fetch_new_episodes"
@@ -113,8 +114,9 @@ class CollectionFileRenameOperation(_CollectionOperation):
         season_folders: bool = True,
         episode_ids: Sequence[int] | None = None,
         rewrite_metadata: bool = False,
+        source: str = OperationSource.UI.value,
     ) -> None:
-        super().__init__(collection)
+        super().__init__(collection, source=source)
         self.local_media_profile_ids = tuple(
             dict.fromkeys(int(profile_id) for profile_id in local_media_profile_ids)
         )

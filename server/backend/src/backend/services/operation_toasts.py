@@ -131,10 +131,18 @@ def _renamed(title: str, operation: Operation) -> str:
     renamed = _number(_result(operation, "files_renamed")) + _number(_result(operation, "files_recovered"))
     unchanged = _number(_result(operation, "files_unchanged"))
     considered = _number(_result(operation, "files_considered"), renamed + unchanged)
+    skipped = _number(_result(operation, "files_skipped_existing"))
     if considered == 0:
         return f"No existing files needed renaming for {name_in_text(title)}"
+    if renamed == 0 and skipped == 0:
+        return f"The files of {name_in_text(title)} already had the right names"
     already = f"; {unchanged:,} already matched" if unchanged else ""
-    return f"File Rename finished for {name_in_text(title)}: {_files(renamed)} renamed{already}"
+    # A file whose new name another file has already stays as it is: say so, rather than that nothing happened.
+    kept = (
+        f"; {_files(skipped)} kept {'its' if skipped == 1 else 'their'} old name, as another file has the new one"
+        if skipped else ""
+    )
+    return f"File Rename finished for {name_in_text(title)}: {_files(renamed)} renamed{already}{kept}"
 
 
 def _metadata_written(operation: Operation) -> str:
