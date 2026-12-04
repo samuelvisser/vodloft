@@ -194,14 +194,23 @@ def _list_new_episodes(
     membership = {"membership": collection.membership_level} if source.has(Feature.MEMBERSHIP_LEVELS) else {}
     # No transaction stays open while the Source looks videos up.
     s.rollback()
+    found: list[VideoDetails] = []
+    listing: dict = {}
     if plan is not None:
         plan.start("videos")
-        # A Source can't say how many videos there are, so the step counts the new ones it found.
-        found_so_far = _now_and_then(lambda done, _total: plan.progress("videos", None, done=done))
+        media = collection_contract(collection.type).media_names_on(collection_site(collection))
+        # A Source can't say how many videos there are, so the step counts the new ones it found, and before it
+        # found one, how many its listing has listed so far.
+        found_so_far = _now_and_then(
+            lambda done, _total: plan.progress("videos", None, done=done, unit=f"new {media.plural}"),
+        )
+        listed_so_far = _now_and_then(
+            lambda done, _total: plan.progress("videos", None, done=done, unit=f"{media.plural} listed"),
+        )
+        listing = {"listed": lambda done, total: None if found else listed_so_far(done, total)}
     else:
         update_progress(progress, _LISTING_PROGRESS, f"Listing the episodes of '{title}' at {source.name}")
-    found: list[VideoDetails] = []
-    for details in source.list_episodes(url, known=known, feeds=feeds, **membership):
+    for details in source.list_episodes(url, known=known, feeds=feeds, **membership, **listing):
         found.append(with_chapters(source, details) if split else details)
         if plan is not None:
             found_so_far(len(found), None)
@@ -213,7 +222,7 @@ def _list_new_episodes(
         else:
             update_progress(progress, _LISTING_PROGRESS, message)
     if plan is not None:
-        plan.progress("videos", None, done=len(found))
+        plan.progress("videos", None, done=len(found), unit=f"new {media.plural}")
         plan.complete("videos")
     return found
 

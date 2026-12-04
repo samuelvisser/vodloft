@@ -18,6 +18,7 @@ import tempfile
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from collections.abc import Callable
 
 import requests
 
@@ -97,6 +98,55 @@ def run_json(*args: str, cookies: Path | None = None) -> dict:
     if not isinstance(info, dict):
         raise YtDlpError("yt-dlp returned no information for this link")
     return info
+
+
+def run_listing(
+    *args: str, cookies: Path | None = None, listed: Callable[[int], None] | None = None,
+) -> list[dict]:
+    """The entries of the flat listing of the page that is the last argument, as ``run_json`` with
+    ``--flat-playlist`` gives them, read as yt-dlp lists them page by page. ``listed`` hears how many it listed so
+    far. The run may go on for as long as yt-dlp keeps listing: only a pause of ``LOOKUP_TIMEOUT_SECONDS`` without
+    a new entry ends it."""
+    process = subprocess.Popen(
+        [*command(cookies=cookies), "--no-progress", "--flat-playlist", "--lazy-playlist", "-j", *args],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    errors: list[str] = []
+    # stderr is read beside stdout, so a long list of warnings never fills its pipe and stops yt-dlp.
+    reader = threading.Thread(target=lambda: errors.extend(process.stderr), daemon=True)
+    reader.start()
+    heard = threading.Event()
+    stalled = threading.Event()
+
+    def watch() -> None:
+        while process.poll() is None:
+            if not heard.wait(LOOKUP_TIMEOUT_SECONDS) and process.poll() is None:
+                stalled.set()
+                process.kill()
+                return
+            heard.clear()
+
+    threading.Thread(target=watch, daemon=True).start()
+    entries = []
+    for line in process.stdout:
+        heard.set()
+        try:
+            entry = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        # A link to a single video lists that video, not a page of entries.
+        if isinstance(entry, dict) and "playlist_index" in entry:
+            entries.append(entry)
+            if listed is not None:
+                listed(len(entries))
+    process.wait()
+    heard.set()
+    reader.join()
+    if stalled.is_set():
+        raise YtDlpError("yt-dlp took too long to look up this link")
+    if process.returncode != 0:
+        raise YtDlpError(error_message("".join(errors)))
+    return entries
 
 
 def run_json_lines(

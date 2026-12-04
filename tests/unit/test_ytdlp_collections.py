@@ -50,8 +50,12 @@ class ListedSource(Source):
     def collection_details(self, url):
         return CollectionDetails(slug="PL1", url=url, title="A playlist", author_name="A Channel")
 
-    def list_episodes(self, url, *, known, feeds=None):
+    def list_episodes(self, url, *, known, feeds=None, listed=None):
         self.known_seen.append(known)
+        if listed is not None:
+            for count in range(1, len(self.videos) + 1):
+                listed(count, None)
+            listed(len(self.videos), len(self.videos))
         return iter([video for video in self.videos if video.slug not in known])
 
     def video_playback(self, *, slug, url):
@@ -240,6 +244,42 @@ def test_listing_reports_each_new_episode(listed, session):
         "Saving 2 new episodes of 'A playlist'",
     ]
     assert progress.found == [1, 2]
+
+
+def test_the_listing_step_counts_the_listed_videos_until_it_finds_a_new_one(listed, session):
+    from progress_plan import PlanTracker
+    from task_manager.tasks.helpers.listed_collections import index_listed_collection, listing_steps
+
+    collection = _collection(session)
+    listed.videos = [_video("a", 2024), _video("b", 2024, 2)]
+    counts = []
+    plan = PlanTracker(listing_steps(session, collection), sink=lambda snapshot: counts.extend(
+        (stage.done, stage.unit) for stage in snapshot.stages if stage.id == "videos" and stage.done is not None
+    ))
+    index_listed_collection(session, collection_id=collection.id, source=listed, plan=plan)
+
+    # Reports come at most once a second, except the whole count; the listing is over before the first new video.
+    assert counts[0] == (1, "videos listed")
+    assert (2, "videos listed") in counts
+    assert counts[-1] == (2, "new videos")
+    assert counts.index((2, "videos listed")) < counts.index((1, "new videos"))
+
+
+def test_ytdlp_counts_what_its_listing_lists(lookups):
+    answers, _calls = lookups
+    channel = "https://www.youtube.com/@channel"
+    source = YtDlpSource()
+    tabs = source._implementation(channel).listing_urls(channel, None)
+    for tab, slugs in zip(tabs, (("v1", "v2"), ("s1",))):
+        answers[("--flat-playlist", "--extractor-args", "youtubetab:approximate_date", tab)] = {"_type": "playlist", "entries": [
+            {"id": slug, "ie_key": "Youtube", "url": f"https://www.youtube.com/watch?v={slug}"} for slug in slugs
+        ]}
+    counts = []
+    unseen = source._unseen_entries(channel, frozenset({"v1"}), None, lambda done, total: counts.append((done, total)))
+
+    assert list(unseen) == ["v2", "s1"]
+    # Each tab counts on from the ones before it, and the last report says how many there were in all.
+    assert counts == [(1, None), (2, None), (3, None), (3, 3)]
 
 
 def test_a_canceled_scan_stops_between_lookups_and_saves_nothing(lookups, session):
