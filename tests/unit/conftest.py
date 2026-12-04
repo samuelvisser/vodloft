@@ -83,6 +83,16 @@ def no_real_ytdlp(monkeypatch):
 
     monkeypatch.setattr(runner, "run_json", refuse)
 
+    def listing(*args, cookies=None, listed=None):
+        # A test answers a streamed listing as it answers the whole one, with whatever stands in for run_json.
+        entries = runner.run_json("--flat-playlist", *args, cookies=cookies).get("entries") or []
+        for count in range(1, len(entries) + 1):
+            if listed is not None:
+                listed(count)
+        return list(entries)
+
+    monkeypatch.setattr(runner, "run_listing", listing)
+
 
 @pytest.fixture(autouse=True)
 def site_cookies_directory(tmp_path, monkeypatch):
