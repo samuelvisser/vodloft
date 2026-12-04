@@ -15,7 +15,7 @@ import {
   collectionsQueryOptions,
 } from './collectionQueryOptions'
 import {SeasonRead} from '../types/schemas/season'
-import {CollectionRead} from '../types/schemas/collection'
+import {CollectionRead, showsSeasons} from '../types/schemas/collection'
 
 const COLLECTION_DATA_MAX_AGE_MS = 24 * 60 * 60 * 1000
 const COLLECTION_WARM_CONCURRENCY = 2
@@ -40,7 +40,7 @@ function collectionSlugFromCurrentRoute(): string | undefined {
 }
 
 /**
- * Hydrate the small season list needed by a directly-opened seasonal collection before React mounts.
+ * Hydrate the small season list needed by a directly-opened collection that shows its seasons before React mounts.
  * Episode previews stay in browser storage and ShowPage reads only its own preview on demand.
  */
 export function hydrateCurrentCollectionRouteCache(queryClient: QueryClient): void {
@@ -58,10 +58,10 @@ export function hydrateCurrentCollectionRouteCache(queryClient: QueryClient): vo
   }
 }
 
-/** Season lists are small, and ShowPage needs them before it can render a seasonal episode grid. */
+/** Season lists are small, and ShowPage needs them before it can render the episodes of a collection that shows its seasons. */
 export function hydrateCachedSeasonQueries(queryClient: QueryClient, collections: CollectionRead[]): void {
   for (const collection of collections) {
-    if (collection.episodeIdentifier !== 'seasonal') continue
+    if (!showsSeasons(collection)) continue
     const seasons = loadSeasonsFromStorage(collection.slug)
     if (seasons === undefined) continue
     const cachedAt = getSeasonsCacheFetchedAt(collection.slug) ?? 0
@@ -83,7 +83,7 @@ async function warmEpisodes(queryClient: QueryClient, collection: CollectionRead
 }
 
 async function warmSeasons(queryClient: QueryClient, collection: CollectionRead) {
-  if (collection.episodeIdentifier !== 'seasonal') return
+  if (!showsSeasons(collection)) return
 
   const options = seasonsQueryOptions(collection.slug)
   const cachedAt = getSeasonsCacheFetchedAt(collection.slug)
@@ -145,7 +145,7 @@ async function warmCollectionDataCache(queryClient: QueryClient) {
   const backgroundCollections = currentCollectionSlug
     ? collections.filter((collection) => (
         collection.slug !== currentCollectionSlug
-        || collection.episodeIdentifier === 'seasonal'
+        || showsSeasons(collection)
       ))
     : collections
   const mostRecent = [...backgroundCollections]

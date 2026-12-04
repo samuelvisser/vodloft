@@ -54,3 +54,12 @@ class CheckFrequency(StrEnum):
     """At most every few hours, for a Collection that rarely posts."""
     OWN = "own"
     """On the Collection's own schedule, in ``check_cron``."""
+
+
+class SeasonsShownBy(StrEnum):
+    """Why a collection's page always shows its seasons, whatever its Show seasons setting says."""
+
+    SEASONAL = "seasonal"
+    """It identifies its episodes by season and episode, which only reads well season by season."""
+    OUTSIDE_VIDEOS = "outside_videos"
+    """It takes videos its own link doesn't have from its lists, or holds only those, so its lists are what it is."""

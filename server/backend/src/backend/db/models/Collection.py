@@ -10,7 +10,7 @@ from backend.db.mixins.HasMetadataMixin import HasMetadataMixin
 from backend.db.mixins.MediaContentMetadataMixin import PICTURE_PATH_COMMENT
 from backend.db.mixins.HasTaskResourcesMixin import HasTaskResourcesMixin
 from backend.db.mixins.CreatedByMixin import CreatedByMixin
-from backend.types.collection_types import EpisodeOrder
+from backend.types.collection_types import EpisodeOrder, SeasonsShownBy
 from backend.types.happenings import Happening
 from backend.types.collection_contracts import collection_contract
 from backend.types.link_season_types import CollectionKind, LooseVideos, LinkSeasons, OutsideVideos
@@ -77,9 +77,8 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
     )
     loose_videos: Mapped[str] = mapped_column(
         default=LooseVideos.ONE_SEASON.value, server_default=LooseVideos.ONE_SEASON.value,
-        comment="How the collection groups its own videos: everything, one channel season with every video of its "
-                "feeds; one_season, one season of those in none of its playlists that are seasons, or of the list it "
-                "is made from; or by_year",
+        comment="How the collection groups its own videos: one_season, one season of those in none of its playlists "
+                "that are seasons, or of the list it is made from; or by_year",
     )
     repeat_videos: Mapped[str] = mapped_column(
         default=_default_repeat_videos, server_default="one_season",
@@ -104,6 +103,10 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
         JSON, default=dict, server_default="{}",
         comment="The feeds of the channel that are a season of their own, by ref, with their season's id once it has "
                 "one, which lists or other feeds may share",
+    )
+    show_seasons: Mapped[bool] = mapped_column(
+        default=False, server_default="0",
+        comment="Its page shows one season at a time, rather than every episode together; some settings always show them",
     )
     custom_season_order: Mapped[bool] = mapped_column(
         default=False, server_default="0",
@@ -209,6 +212,19 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
     def moves_waiting(self) -> int:
         """How many of its downloads wait for its Move action."""
         return int((self.moves_state.data or {}).get("count", 0)) if self.moves_state is not None else 0
+
+    @property
+    def seasons_shown_by(self) -> Optional[SeasonsShownBy]:
+        """The setting that makes its page always show its seasons, whatever ``show_seasons`` says; None when it is up
+        to ``show_seasons``."""
+        from backend.services.link_seasons import seasons_shown_by
+
+        return seasons_shown_by(self)
+
+    @property
+    def shows_seasons(self) -> bool:
+        """Whether its page shows one season at a time."""
+        return self.show_seasons or self.seasons_shown_by is not None
 
     @property
     def ytdlp_option_texts(self) -> tuple[str, ...]:

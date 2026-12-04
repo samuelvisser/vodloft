@@ -145,9 +145,9 @@ def test_a_collection_of_a_channel_is_a_channel_with_the_channel_defaults(tube, 
 
     collection = _collection(session, "workshop")
     assert collection.kind == "channel"
-    # Its lists are on, each whole, and the channel season holds the whole channel, as a channel shows itself.
+    # Its lists are on, each whole, and the channel season holds what is in none of them.
     assert (collection.link_seasons, collection.outside_videos, collection.repeat_videos, collection.loose_videos) == (
-        "on", "add", "each_season", "everything",
+        "on", "add", "each_season", "one_season",
     )
 
 
@@ -320,7 +320,7 @@ def test_a_channel_collection_says_in_words_what_its_seasons_will_be(tube, sessi
 
     plan = seasons_plan(_collection(session, "workshop"))
     assert plan.startswith("Every creator playlist becomes a season in VODLoft.")
-    assert "also those in a playlist" in plan
+    assert plan.endswith("Episodes in none of them go in Videos.")
 
 
 def test_a_creators_own_ytdlp_options_reach_its_collections_before_their_own(client, session, monkeypatch):
