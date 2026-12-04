@@ -103,3 +103,28 @@ def test_a_person_sees_only_their_own_unseen_recent_toasts(task_database):
     session.expire_all()
     assert session.get(NotificationEvent, mine.id).toast_seen_at is not None
     assert unseen_toasts(session, everyone) == []
+
+
+def test_a_file_rename_says_which_files_kept_their_old_name(task_database):
+    from task_manager.scheduler.operations import complete_operation
+
+    session = task_database()
+    _operation(session, kind="collection.rename_files", context={"collection_title": "Cursed Controls"})
+    complete_operation(session, "op-UI-collection.rename_files", summary="Renamed 0 file(s)", data={
+        "files_considered": 2, "files_renamed": 0, "files_unchanged": 0, "files_skipped_existing": 2,
+    })
+    [event] = _events(session)
+    assert event.title == (
+        "File Rename finished for Cursed Controls: 0 files renamed; 2 files kept their old name, as another file has the "
+        "new one"
+    )
+
+
+def test_a_file_rename_that_found_every_name_right_says_so(task_database):
+    from backend.services.operation_toasts import outcome_words
+
+    session = task_database()
+    operation = _operation(session, kind="collection.rename_files", context={"collection_title": "Cursed Controls"})
+    operation.status = "SUCCEEDED"
+    operation.result = {"summary": "Files already have the expected names", "data": {"files_considered": 3, "files_unchanged": 3}}
+    assert outcome_words(operation) == "The files of Cursed Controls already had the right names"
