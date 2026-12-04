@@ -129,6 +129,9 @@ def resolve_media_download_file(
     updates = _reconcile(download, verify_file_size=verify_file_size)
     if updates and not _apply_reconciliation_with_transaction(s, download, updates):
         return None
+    if download.artifact_status == MediaDownloadArtifactStatus.MISSING.value:
+        # Whatever is at its path now is not this download's file.
+        return None
 
     path = Path(download.file_path)
     try:
@@ -233,6 +236,19 @@ def _reconcile(
             )
         values.update(_identity_values(identity))
 
+    if (
+        download.artifact_status == MediaDownloadArtifactStatus.MISSING.value
+        and not identity_was_missing
+        and not _is_recorded_file(download, path_stat=path_stat)
+    ):
+        # Another download that rendered the same name may have taken the path
+        # since this one's file went missing: that file is not this download's.
+        return _problem_updates(
+            download,
+            MediaDownloadArtifactStatus.MISSING,
+            f"Another file is now at '{path}'",
+        )
+
     problem = _size_problem(
         download,
         path=path,
@@ -318,6 +334,18 @@ def _has_complete_identity(download: MediaDownloadBase) -> bool:
     )
 
 
+def _is_recorded_file(download: MediaDownloadBase, *, path_stat: os.stat_result) -> bool:
+    """Whether the file at the download's path is the one it recorded: same inode, or same content."""
+    if path_stat.st_size != download.artifact_size_bytes:
+        return False
+    if str(path_stat.st_dev) == download.artifact_stat_dev and str(path_stat.st_ino) == download.artifact_stat_ino:
+        return True
+    try:
+        return inspect_artifact(download.file_path).fingerprint == download.artifact_fingerprint
+    except (OSError, ValueError):
+        return False
+
+
 def _refresh_filesystem_identity_if_content_matches(
     download: MediaDownloadBase,
     *,
@@ -357,7 +385,8 @@ def _find_same_directory_rename(
     try:
         with os.scandir(parent) as entries:
             for entry in entries:
-                if entry.name.endswith(_TEMPORARY_SUFFIXES):
+                # Skip unfinished files, and files a rename or move staged under a hidden name.
+                if entry.name.endswith(_TEMPORARY_SUFFIXES) or ".vodloft-rename-" in entry.name:
                     continue
                 try:
                     candidate_stat = entry.stat(follow_symlinks=False)

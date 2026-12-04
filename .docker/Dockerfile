@@ -3,7 +3,9 @@
 ########################################
 # 1) Build the React UI (Vite + TS)
 ########################################
-FROM node:26-alpine AS ui-build
+# The UI is plain files, the same on every platform: build it once, natively, on the
+# machine that runs the build, also when the image is built for other platforms.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui-build
 
 WORKDIR /ui
 
