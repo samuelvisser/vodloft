@@ -5,13 +5,13 @@ from typing import Optional
 
 from pydantic import Field
 
-from backend.api.models.auth import SourceLimitRead
+from backend.api.models.auth import SiteRulesRead
 from backend.api.models.base import RequestBase, ResponseBase
 
 
-class SourceLimitInput(RequestBase):
-    source_key: str
-    domains: Optional[list[str]] = Field(default=None, description="null: all of the Source's domains")
+class SiteRulesInput(RequestBase):
+    sites: dict[str, bool] = Field(default_factory=dict, description="Site key -> whether the user may use it")
+    other_sites: bool = Field(default=False, description="Whether the user may use a Site without a switch of its own")
 
 
 class UserAccessInput(RequestBase):
@@ -19,7 +19,7 @@ class UserAccessInput(RequestBase):
 
     template_key: Optional[str] = Field(default=None, description="The template it was filled in from, while it still matches")
     levels: dict[str, str] = Field(description="Level per area: none, view or manage. Missing areas are none")
-    sources: Optional[list[SourceLimitInput]] = Field(default=None, description="null: every Source")
+    sites: Optional[SiteRulesInput] = Field(default=None, description="null: every Site")
     members_only: bool = False
     delete_files: bool = False
 
@@ -48,7 +48,7 @@ class UserRead(ResponseBase):
     template_key: Optional[str]
     administrator: bool
     levels: dict[str, str]
-    sources: Optional[list[SourceLimitRead]]
+    sites: Optional[SiteRulesRead]
     members_only: bool
     delete_files: bool
     created_by: Optional[str] = Field(description="Username of the administrator who created this user")

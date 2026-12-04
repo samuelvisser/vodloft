@@ -43,33 +43,6 @@ def test_app_settings_exposes_default_metadata_refresh_intervals():
     )
 
 
-def test_new_episode_metadata_finality_uses_last_interval(monkeypatch):
-    from backend.types.episode_types import EpisodePublishStatus
-    from task_manager.tasks.helpers.episodes import metadata
-
-    offsets = (300, 900, 1800, 3600, 10800, 21600, 86400)
-    now = datetime(2026, 9, 2, 12, tzinfo=timezone.utc)
-
-    assert metadata.metadata_is_final_for_new_episode(
-        EpisodePublishStatus.LIVE,
-        now - timedelta(days=2),
-        offsets,
-        now=now,
-    ) is False
-    assert metadata.metadata_is_final_for_new_episode(
-        EpisodePublishStatus.PUBLISHED_FINAL,
-        now - timedelta(hours=23),
-        offsets,
-        now=now,
-    ) is False
-    assert metadata.metadata_is_final_for_new_episode(
-        EpisodePublishStatus.PUBLISHED_FINAL,
-        now - timedelta(hours=25),
-        offsets,
-        now=now,
-    ) is True
-
-
 @pytest.mark.parametrize("has_safe_final", [True, False])
 def test_the_refresh_schedule_counts_from_the_safe_final_publication(has_safe_final):
     from backend.types.episode_types import EpisodePublishStatus
@@ -81,14 +54,15 @@ def test_the_refresh_schedule_counts_from_the_safe_final_publication(has_safe_fi
         id=42, source_key="dailywire", source_slug="episode", video_slug="episode", sharing_url="https://example.test/episode",
         metadata_is_final=False, publish_status=EpisodePublishStatus.PUBLISHED_FINAL.value,
         safe_published_final=safe_final if has_safe_final else None, last_known_pending=None,
-        published_date=dailywire_published, metadata_refreshed_at=None, collection=SimpleNamespace(site=None, site_key=None, outside_videos=OutsideVideos.LEAVE_OUT),
+        published_date=dailywire_published, metadata_refreshed_at=None, collection=SimpleNamespace(site=None, site_key=None, outside_videos=OutsideVideos.LEAVE_OUT, membership_level="INSIDER"),
+        season=None, safe_live_ended=safe_final,
     )
 
     item = _watched_episode(episode)
 
     assert item.published == (safe_final if has_safe_final else dailywire_published)
-    # The Daily Wire's own refresh looks it up.
-    assert item.one_by_one
+    # The Daily Wire hears the membership level it is listed with, and when VODLoft saw its stream end.
+    assert (item.ref.membership, item.ref.live_ended_at) == ("INSIDER", safe_final)
 
 
 def test_the_refresh_schedule_ignores_the_ensure_safe_delay_setting(monkeypatch):
@@ -103,7 +77,8 @@ def test_the_refresh_schedule_ignores_the_ensure_safe_delay_setting(monkeypatch)
         metadata_is_final=False, publish_status=EpisodePublishStatus.PUBLISHED_FINAL.value,
         safe_published_final=None, last_known_pending=last_known_pending,
         published_date=datetime(2026, 10, 2, 8, tzinfo=timezone.utc), metadata_refreshed_at=None,
-        collection=SimpleNamespace(site=None, site_key=None, outside_videos=OutsideVideos.LEAVE_OUT),
+        collection=SimpleNamespace(site=None, site_key=None, outside_videos=OutsideVideos.LEAVE_OUT, membership_level="FREE"),
+        season=None, safe_live_ended=None,
     )
 
     assert _watched_episode(episode).published == last_known_pending
@@ -273,6 +248,6 @@ def test_refresh_now_leaves_an_episode_that_is_not_published_alone(monkeypatch):
 
     session = FakeSession()
     monkeypatch.setattr(service, "run_write_transaction", lambda work, **_kwargs: work(session))
-    monkeypatch.setattr(service, "refresh_dailywire_episode", lambda *_args, **_kwargs: pytest.fail("looked up"))
+    monkeypatch.setattr(service, "_look_up", lambda *_args, **_kwargs: pytest.fail("looked up"))
 
     assert service.refresh_episode_now(session, episode.id).summary() == "No metadata refresh is due"

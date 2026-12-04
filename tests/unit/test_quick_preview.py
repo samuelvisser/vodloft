@@ -6,7 +6,8 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from backend.security.access import TEMPLATES, Access, SourceLimit
+from backend.security.access import TEMPLATES, Access
+from backend.types.site_rules import SiteRules
 from sources import LinkKind
 
 
@@ -73,15 +74,15 @@ def test_a_link_already_looked_up_previews_from_that_lookup(monkeypatch):
     assert (preview.title, preview.kind, preview.slug) == ("Cached", LinkKind.VIDEO, "vimeo-1")
 
 
-def _limited(domains):
+def _limited(*sites):
     return Access.for_user(
         user_id=7, username="tim", levels=TEMPLATES["downloader"].levels,
-        source_limits={"ytdlp": SourceLimit("ytdlp", domains)}, members_only=False, delete_files=False,
+        site_rules=SiteRules.of(dict.fromkeys(sites, True), False), members_only=False, delete_files=False,
         must_change_password=False, template_key="downloader", session_version=1,
     )
 
 
-def test_the_preview_respects_domain_limits(monkeypatch):
+def test_the_preview_respects_site_limits(monkeypatch):
     from backend.api.endpoints.quick_downloads import service
     from backend.api.models.quick_download import QuickDownloadOptionsAPIRequest
     from sources.ytdlp import source as module
@@ -89,6 +90,6 @@ def test_the_preview_respects_domain_limits(monkeypatch):
     monkeypatch.setattr(service, "preferred_sources", lambda s: {})
     monkeypatch.setattr(module.requests, "get", lambda *a, **k: _Response({"title": "A video"}))
     body = QuickDownloadOptionsAPIRequest(url="https://youtu.be/dQw4w9WgXcQ")
-    assert service.quick_download_preview(None, _limited(("youtu.be",)), body).title == "A video"
-    assert service.quick_download_preview(None, _limited(("vimeo.com",)), body) is None
+    assert service.quick_download_preview(None, _limited("youtube"), body).title == "A video"
+    assert service.quick_download_preview(None, _limited("vimeo"), body) is None
     assert service.quick_download_preview(None, Access.full(), body).source_key == "ytdlp"

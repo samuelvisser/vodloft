@@ -23,7 +23,7 @@ from .site_contracts.other_sites import SITE_FIELDS
 from .site_contracts.soundcloud import ALBUM_LIST, PLAYLIST_LIST
 
 __all__ = [
-    "ALBUM_LIST", "MEMBERS_KEY", "PLAYLIST_LIST", "PREMIUM_KEY", "api_key_sites", "cookies_for", "download_options", "no_page_of_its_site", "search_sites", "site_for", "site_of",
+    "ALBUM_LIST", "MEMBERS_KEY", "PLAYLIST_LIST", "PREMIUM_KEY", "api_key_sites", "cookies_for", "download_options", "extractor_for", "no_page_of_its_site", "search_sites", "site_for", "site_of",
 ]
 
 _PREFIX = "yt_dlp.extractor."
@@ -50,14 +50,20 @@ def _family(extractor) -> str:
     return str(extractor.IE_NAME).split(":")[0].lower()
 
 
+def extractor_for(url: str):
+    """The yt-dlp extractor of the link's page, or None for a page only the generic extractor would read."""
+    extractor = next((candidate for candidate in _extractor_classes() if candidate.suitable(url)), None)
+    return None if extractor is None or extractor.ie_key() == "Generic" else extractor
+
+
 def site_for(url: str) -> Site:
     host = link_host(url)
     if shared := next((key for key, contract in CONTRACTS.items() if host in getattr(contract, "share_hosts", ())), None):
         # yt-dlp has no extractor of an app's share links; they are their Site's all the same.
         return site_of(shared, domain_site(url).name)
-    extractor = next((candidate for candidate in _extractor_classes() if candidate.suitable(url)), None)
+    extractor = extractor_for(url)
     domain = domain_site(url)
-    if extractor is None or extractor.ie_key() == "Generic":
+    if extractor is None:
         # A page only the generic extractor handles, such as a site's home page, is on the site whose domain it is,
         # or else a Site of its own per domain, with what OtherSites offers.
         contract = next((
@@ -76,8 +82,7 @@ def no_page_of_its_site(url: str) -> bool:
         return False
     if any(host in getattr(contract, "share_hosts", ()) for contract in CONTRACTS.values()):
         return False
-    extractor = next((candidate for candidate in _extractor_classes() if candidate.suitable(url)), None)
-    return extractor is None or extractor.ie_key() == "Generic"
+    return extractor_for(url) is None
 
 
 def cookies_for(url: str, use: bool = True) -> Path | None:

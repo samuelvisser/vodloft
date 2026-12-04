@@ -5,7 +5,7 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 
 import {faIcon} from '../../icons/faIcon'
 import {useLocalMediaProfileSites} from '../../lib/queries'
-import {profileSitesOffering, profileSitesWithSetting, siteNames, type LocalMediaProfileType} from '../../types/local_media_profile'
+import {appliesToSites, namesProfileSites, profileSitesOffering, profileSitesWithSetting, siteNames, type LocalMediaProfileType} from '../../types/local_media_profile'
 import {AutoSubtitlesReg, LANGUAGES, SubtitleLanguageModeReg, languageName} from '../../types/quality'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import ReadMore from '../../utils/ReadMore'
@@ -63,6 +63,7 @@ export default function SubtitleFields({form, mode: profileType, onSubtitleModeC
     const subtitleSites = profileSitesOffering(sites, profileType, siteKeys, includeUpcomingSites, (options) => options.subtitles)
     const autoSubtitleSites = profileSitesWithSetting(sites, profileType, siteKeys, includeUpcomingSites, 'autoSubtitles')
     const offersAutoSubtitles = autoSubtitleSites.sites.length > 0 || autoSubtitleSites.upcoming
+    const autoSubtitlesAppliesTo = appliesToSites(sites, profileType, autoSubtitleSites)
     const list = languages ?? []
     const [dragging, setDragging] = useState<number | null>(null)
     const stores = subtitleMode && subtitleMode !== 'no_subtitles'
@@ -194,7 +195,7 @@ export default function SubtitleFields({form, mode: profileType, onSubtitleModeC
             )}
 
             <div className="help">
-                <ReadMore summary={`Subtitles from ${siteNames(subtitleSites)}. Subtitles saved beside the media are always SRT.`}>
+                <ReadMore summary={`${namesProfileSites(sites, profileType) ? `Subtitles from ${siteNames(subtitleSites)}. ` : ''}Subtitles saved beside the media are always SRT.`}>
                     <p>Embedding needs an MP4, MKV or HLS video, not audio. An HLS bundle keeps embedded subtitles inside it as WebVTT, so players that stream it can show them; subtitles beside it stay separate SRT files the bundle does not need.</p>
                 </ReadMore>
             </div>
@@ -210,7 +211,7 @@ export default function SubtitleFields({form, mode: profileType, onSubtitleModeC
                         aria-describedby="subtitle-auto-help"
                     />
                     <div className="help" id="subtitle-auto-help">
-                        <ReadMore summary={`Subtitles the site makes itself, in the languages above. Applies to ${siteNames(autoSubtitleSites)}.`}>
+                        <ReadMore summary={`Subtitles the site makes itself, in the languages above.${autoSubtitlesAppliesTo ? ` ${autoSubtitlesAppliesTo}` : ''}`}>
                             <p><strong>Only when there are no real ones</strong> uses an auto-generated subtitle for a language that has no subtitle a person made.</p>
                             <p><strong>Always</strong> also adds it next to a real one, as its own track marked auto-generated.</p>
                         </ReadMore>

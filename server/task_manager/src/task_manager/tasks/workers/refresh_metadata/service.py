@@ -12,10 +12,10 @@ tried again a couple of times within the sweep, and otherwise waits for the item
 next interval; after a restart it is tried once more.
 
 Items of a Source with ``Feature.METADATA_REFRESH`` are looked up per Source in
-one go, so the yt-dlp Source can ask the YouTube API for 50 videos at a time. The
-Daily Wire's episodes are looked up one by one by its own refresh, which also
-hands an episode over to the pending checks when The Daily Wire says it is live
-again.
+one go, so the yt-dlp Source can ask the YouTube API for 50 videos at a time. An
+episode its Source says is upcoming or live again goes back to the pending checks,
+and on a Site with episode numbers of its own an episode takes the number the Site
+gives it now.
 
 An episode the Source no longer has is marked removed from it when it has files,
 and deleted when it has none.
@@ -44,18 +44,17 @@ from backend.services.removed_downloads import back_at_source, left_source
 from backend.services.sites import episode_site_key
 from backend.services.metadata_refresh import (
     refresh_watch_expired,
-    refreshes_one_by_one,
     site_refresh_offsets,
     sweeps_metadata,
 )
-from backend.types.episode_types import EpisodePublishStatus
+from backend.types.episode_types import PENDING_EPISODE_PUBLISH_STATUSES, EpisodePublishStatus
 from backend.utils.episode_publication_timing import best_effort_published_date
 from backend.services.source_options import ytdlp_call_options
-from sources import ItemRef, VideoDetails, all_sources, get_source
+from sources import Feature, ItemRef, VideoDetails, all_sources, get_source
 from task_manager.tasks.media_download_operations import dispatch_queued_media_download_operations
 from ...helpers.locked_media import open_up
-from ...helpers.refreshed_metadata import apply_refreshed_details, check_upgrades_after_refresh
-from ..refresh_episode_metadata.service import refresh_dailywire_episode
+from ...helpers.episodes.events import queue_episode_status_events
+from ...helpers.refreshed_metadata import apply_refreshed_details, check_upgrades_after_refresh, take_site_number
 
 logger = logging.getLogger(__name__)
 
@@ -119,7 +118,6 @@ class _Watched:
     ref: ItemRef
     published: Optional[datetime]
     offsets: tuple[int, ...]
-    one_by_one: bool
     looked_up: Optional[datetime]
 
     @property
@@ -147,10 +145,16 @@ def _watched_episode(episode: Episode) -> _Watched:
     site = episode.collection.site
     if site_key != episode.collection.site_key:
         site = object_session(episode).get(Site, site_key) if site_key else None
+    collection = episode.collection
+    live = get_source(episode.source_key).has(Feature.LIVE_EPISODES)
+    ref = ItemRef(
+        episode.video_slug, episode.sharing_url, membership=collection.membership_level,
+        live_ended_at=episode.safe_live_ended if live else None,
+        season_name=episode.season.name if episode.season is not None else None,
+    )
     return _Watched(
-        Episode, episode.id, episode.source_key, _site_name(site), ItemRef(episode.video_slug, episode.sharing_url),
-        best_effort_published_date(episode), site_refresh_offsets(site_key), refreshes_one_by_one(episode.source_key),
-        episode.metadata_refreshed_at,
+        Episode, episode.id, episode.source_key, _site_name(site), ref, best_effort_published_date(episode),
+        site_refresh_offsets(site_key), episode.metadata_refreshed_at,
     )
 
 
@@ -170,7 +174,7 @@ def _watched(s: Session, source_keys: list[str]) -> Iterator[_Watched]:
     for video in videos:
         yield _Watched(
             Video, video.id, video.source_key, _site_name(video.site), ItemRef(video.slug, video.sharing_url),
-            video.published_at, site_refresh_offsets(video.site_key), False, video.metadata_refreshed_at,
+            video.published_at, site_refresh_offsets(video.site_key), video.metadata_refreshed_at,
         )
 
 
@@ -212,41 +216,17 @@ def _ask(source, refs: list[ItemRef]) -> _Answers:
     return answers
 
 
-def _refresh_one_by_one(s: Session, item: _Watched, counts: SiteCounts, now: datetime) -> bool:
-    """Whether the episode is still published, after its Source's own refresh looked it up."""
-    for attempt in range(_ATTEMPTS):
-        try:
-            refreshed = refresh_dailywire_episode(s, item.id, now=now)
-        except Exception:
-            s.rollback()
-            logger.warning("Could not refresh episode %s (attempt %d)", item.id, attempt + 1, exc_info=True)
-            continue
-        if refreshed is None:
-            return False
-        if refreshed:
-            counts.updated += 1
-            return True
-        # It is live again, and the pending checks follow it, or The Daily Wire no longer has it.
-        row = s.get(Episode, item.id)
-        if row is None or row.removed_from_source:
-            counts.removed += 1
-        return False
-    counts.failed += 1
-    return True
-
-
 def _refresh(s: Session, due: list[_Watched], now: datetime) -> dict[str, SiteCounts]:
     # No transaction stays open while the Sources look items up.
     s.rollback()
-    batched = [item for item in due if not item.one_by_one]
     answers: dict[str, _Answers] = {}
-    for source_key in dict.fromkeys(item.source_key for item in batched):
-        answers[source_key] = _look_up(source_key, [item.ref for item in batched if item.source_key == source_key])
+    for source_key in dict.fromkeys(item.source_key for item in due):
+        answers[source_key] = _look_up(source_key, [item.ref for item in due if item.source_key == source_key])
     # What the creators call the tiers the items need, for tiers VODLoft does not know the names of yet.
     tiers = [
         learned for source_key, answer in answers.items()
         for learned in unknown_tiers(s, get_source(source_key), [
-            (item.ref.url, _told_access(answer, item.ref.slug)) for item in batched if item.source_key == source_key
+            (item.ref.url, _told_access(answer, item.ref.slug)) for item in due if item.source_key == source_key
         ])
     ]
     if tiers:
@@ -257,9 +237,7 @@ def _refresh(s: Session, due: list[_Watched], now: datetime) -> dict[str, SiteCo
         counts = sites.setdefault(item.site_name, SiteCounts())
         counts.checked += 1
         failed = counts.failed
-        if item.one_by_one and not _refresh_one_by_one(s, item, counts, now):
-            continue
-        stored = run_write_transaction(lambda w, item=item: _store(w, item, answers.get(item.source_key), now))
+        stored = run_write_transaction(lambda w, item=item: _store(w, item, answers[item.source_key], now))
         for name in ("updated", "removed", "failed", "finished"):
             setattr(counts, name, getattr(counts, name) + getattr(stored, name))
         if counts.failed > failed:
@@ -275,43 +253,57 @@ def _told_access(answer: _Answers, slug: str) -> str | None:
     return details.access if details is not None else answer.refused.get(slug)
 
 
-def _store(w: Session, item: _Watched, answer: _Answers | None, now: datetime) -> SiteCounts:
+def _store(w: Session, item: _Watched, answer: _Answers, now: datetime) -> SiteCounts:
     """Store what the Source said about one item. Returns what changed, to add to its Site's counts."""
     counts = SiteCounts()
     row = w.get(item.model, item.id)
     if row is None or row.metadata_is_final:
         return counts
-    if not item.one_by_one:
-        if item.ref.slug in answer.removed:
-            row.metadata_refreshed_at = now
-            if not row.removed_from_source:
-                counts.removed += 1
-            if isinstance(row, Episode):
-                if left_source(w, row, now=now):
-                    return counts
-            else:
-                row.removed_from_source = True
-        elif (details := answer.details.get(item.ref.slug)) is not None or item.ref.slug in answer.refused:
-            if isinstance(row, Episode):
-                back_at_source(row)
-            else:
-                row.removed_from_source = False
-            row.metadata_refreshed_at = now
-            # A part of a split video keeps its chapter's title and length.
-            if details is not None and not (isinstance(row, Episode) and row.part_of is not None):
-                counts.updated += apply_refreshed_details(row, details, now=now)
-                if isinstance(row, Episode):
-                    check_upgrades_after_refresh(w, row)
-            if (access := answer.refused.get(item.ref.slug)) is not None and row.access_refused_at is None:
-                lock_refused(row, access, now=now)
-            if item.ref.slug in answer.open and open_up(w, row):
-                dispatch_queued_media_download_operations(w)
+    if item.ref.slug in answer.removed:
+        row.metadata_refreshed_at = now
+        if not row.removed_from_source:
+            counts.removed += 1
+        if isinstance(row, Episode):
+            if left_source(w, row, now=now):
+                return counts
         else:
-            counts.failed += 1
+            row.removed_from_source = True
+    elif (details := answer.details.get(item.ref.slug)) is not None or item.ref.slug in answer.refused:
+        if isinstance(row, Episode):
+            back_at_source(row)
+        else:
+            row.removed_from_source = False
+        row.metadata_refreshed_at = now
+        # A part of a split video keeps its chapter's title and length.
+        if details is not None and not (isinstance(row, Episode) and row.part_of is not None):
+            counts.updated += apply_refreshed_details(row, details, now=now)
+            if isinstance(row, Episode):
+                if details.publish_status in PENDING_EPISODE_PUBLISH_STATUSES:
+                    _pending_again(w, row, details)
+                    return counts
+                take_site_number(w, row, details)
+                check_upgrades_after_refresh(w, row)
+        if (access := answer.refused.get(item.ref.slug)) is not None and row.access_refused_at is None:
+            lock_refused(row, access, now=now)
+        if item.ref.slug in answer.open and open_up(w, row):
+            dispatch_queued_media_download_operations(w)
+    else:
+        counts.failed += 1
     if refresh_watch_expired(item.published, item.offsets, now=now):
         row.metadata_is_final = True
         counts.finished += 1
     return counts
+
+
+def _pending_again(w: Session, episode: Episode, details: VideoDetails) -> None:
+    """The Source says the published episode is upcoming or live again: the pending checks follow it from here."""
+    old_status = episode.publish_status
+    episode.publish_status = details.publish_status.value
+    episode.metadata_is_final = False
+    queue_episode_status_events(
+        w, episode=episode, collection=episode.collection, old_status=old_status, new_status=details.publish_status,
+        was_created=False,
+    )
 
 
 def run_metadata_refresh(s: Session, *, now: Optional[datetime] = None) -> SweepResult:
@@ -325,7 +317,7 @@ def run_metadata_refresh(s: Session, *, now: Optional[datetime] = None) -> Sweep
 
 def _sweep(s: Session, now: Optional[datetime]) -> SweepResult:
     now = utc_datetime(now or datetime.now(timezone.utc))
-    source_keys = [source.id for source in all_sources() if sweeps_metadata(source.id) or refreshes_one_by_one(source.id)]
+    source_keys = [source.id for source in all_sources() if sweeps_metadata(source.id)]
     due: list[_Watched] = []
     finished: list[_Watched] = []
     for item in _watched(s, source_keys):

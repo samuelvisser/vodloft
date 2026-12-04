@@ -102,7 +102,7 @@ def local_media_profiles_storage():
 
 @router.get("/storage/forecasts", dependencies=[requires(Area.LOCAL_MEDIA_PROFILES, Level.VIEW)], response_model=list[DiskForecastAPIRead])
 def local_media_profiles_storage_forecasts():
-    """When each download disk will be full at VODLoft's recent download rate, for disks with enough history."""
+    """How full each download disk is, and when it will be full at the rate its library grows, if that can be told."""
     with db_session() as s:
         return [DiskForecastAPIRead.model_validate(forecast) for forecast in disk_forecasts(s)]
 
@@ -226,8 +226,8 @@ def local_media_profile_random_collection_template_source(
 )
 def local_media_profile_example_template_sources(body: ExampleCollectionAPIIn, request: Request):
     """The newest episodes of a collection that is being added, as examples. They are never saved."""
-    if not deps.request_access(request).allows_source(body.source_key):
-        raise HTTPException(status_code=404, detail="Source not found")
+    if not deps.request_access(request).allows_link(body.source_key, body.sharing_url):
+        raise HTTPException(status_code=404, detail="Site not found")
     try:
         return get_example_template_sources(body.example())
     except Exception as exc:

@@ -3,8 +3,8 @@ import {faIcon} from '../icons/faIcon'
 import {formatDateTimeForDeadline} from '../utils/formatting'
 
 const WAITS: Record<string, [string, string]> = {
-    daily_wire_request_cooldown: ['Cooldown', 'Waiting for the source\'s request cooldown. The operation will resume automatically.'],
-    daily_wire_request_queue: ['API queue', 'Waiting for a turn to make a request to the source.'],
+    request_cooldown: ['Cooldown', 'Waiting for the source\'s request cooldown. The operation will resume automatically.'],
+    request_queue: ['API queue', 'Waiting for a turn to make a request to the source.'],
     request_spacing: ['Waiting', 'Waiting for the next permitted API request.'],
     lookup_spacing: ['Pausing', 'Pausing between lookups, so the site isn\'t asked too much at once.'],
     upstream_retry: ['Retry wait', 'The server requested a delay before retrying.'],

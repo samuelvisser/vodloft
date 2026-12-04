@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import pytest
 from conftest import use_database
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
@@ -35,7 +34,7 @@ def _monitor_fixture():
     collection = Collection(
         source_key="dailywire",
         uuid="collection-uuid", slug="test-collection", title="Test Show", description=None,
-        sharing_url="https://example.test/collection", membership_level="FREE",
+        sharing_url="https://www.dailywire.com/show/test-collection", membership_level="FREE",
         type=CollectionType.PODCAST.value, episode_identifier=EpisodeIdentifier.NUMBERED.value,
         author_name="Test Host", author_slug="test-host",
     )
@@ -55,19 +54,30 @@ def _monitor_fixture():
 
 
 
-def test_pending_monitor_marks_unreconciled_404_as_removed_from_its_source(monkeypatch):
-    from sources.dailywire.api.dw_api.client import MiddlewareAPIError
-    from task_manager.tasks.workers.monitor_pending_episode import service
-    engine, session, collection, episode = _monitor_fixture()
+def _sweep(monkeypatch, error):
+    from sources.dailywire import source
+    from task_manager.tasks.workers.monitor_pending_episode import pending_checks
 
     class FakeClient:
         def get_episode_details(self, slug, *, require_member_exclusive):
-            raise MiddlewareAPIError("not found", status_code=404)
+            raise error
 
-    monkeypatch.setattr(service, "MiddlewareClient", FakeClient)
-    monkeypatch.setattr(service, "_try_reconcile_slug_after_404", lambda *args, **kwargs: False)
-    result = service.run_monitor_pending_episode(session, episode_id=episode.id)
-    assert result is None
+    listed: list[int] = []
+    monkeypatch.setattr(source, "MiddlewareClient", FakeClient)
+    monkeypatch.setattr(pending_checks, "_last_checked", {})
+    monkeypatch.setattr(pending_checks, "index_listed_collection", lambda s, *, collection_id, source: listed.append(collection_id))
+    return pending_checks, listed
+
+
+def test_a_live_episode_the_daily_wire_no_longer_has_is_removed_from_its_source(monkeypatch):
+    from sources.dailywire.api.dw_api.client import MiddlewareAPIError
+    engine, session, collection, episode = _monitor_fixture()
+    pending_checks, listed = _sweep(monkeypatch, MiddlewareAPIError("not found", status_code=404))
+
+    result = pending_checks.run_pending_checks(session)
+
+    # The show was listed first, in case the episode is out under another slug.
+    assert listed == [collection.id] and result.gone == 1
     session.expire_all()
     stored = session.get(type(episode), episode.id)
     # It was live, so it waits a few hours before it goes, with its status and identifier as they were.
@@ -78,17 +88,16 @@ def test_pending_monitor_marks_unreconciled_404_as_removed_from_its_source(monke
     engine.dispose()
 
 
-def test_pending_monitor_still_raises_non_404_dailywire_errors(monkeypatch):
+def test_a_failed_daily_wire_lookup_leaves_a_live_episode_as_it_is(monkeypatch):
     from sources.dailywire.api.dw_api.client import MiddlewareAPIError
-    from task_manager.tasks.workers.monitor_pending_episode import service
     engine, session, collection, episode = _monitor_fixture()
+    pending_checks, listed = _sweep(monkeypatch, MiddlewareAPIError("HTTP error 503", status_code=503))
 
-    class FakeClient:
-        def get_episode_details(self, slug, *, require_member_exclusive):
-            raise MiddlewareAPIError("HTTP error 503", status_code=503)
+    result = pending_checks.run_pending_checks(session)
 
-    monkeypatch.setattr(service, "MiddlewareClient", FakeClient)
-    with pytest.raises(MiddlewareAPIError, match="503"):
-        service.run_monitor_pending_episode(session, episode_id=episode.id)
+    assert (result.failed, result.gone, listed) == (1, 0, [])
+    session.expire_all()
+    stored = session.get(type(episode), episode.id)
+    assert (stored.publish_status, stored.removed_from_source) == ("live", False)
     session.close()
     engine.dispose()

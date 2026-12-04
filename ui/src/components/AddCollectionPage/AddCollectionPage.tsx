@@ -144,8 +144,8 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
     const [showRestored, setShowRestored] = useState(() => hasWizardProgress(persisted, initialUrl))
     const [globalMessage, setGlobalMessage] = useState<WizardMessage | null>(() => persisted?.globalMessage ?? null)
     const [isFinishing, setIsFinishing] = useState(false)
+    const finishingRef = useRef(false)
     const setWizardMessage = (message: string, type: WizardType) => setGlobalMessage({text: message, type})
-    const clearWizardMessage = () => setGlobalMessage(null)
     const qc = useQueryClient()
 
     const [step, setStep] = useState<WizardStep>(() => persisted?.step ?? 1)
@@ -286,7 +286,15 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             }
         }
 
+        // The buttons stay disabled from here until the collection's page opens: saving, joining the creator and
+        // refreshing what the Library shows all belong to adding it. Only a failure lets the user try again.
+        if (finishingRef.current) return
+        finishingRef.current = true
         setIsFinishing(true)
+        const stopFinishing = () => {
+            finishingRef.current = false
+            setIsFinishing(false)
+        }
         setWizardMessage('Saving collection...', 'INFO')
 
         const submitData = {
@@ -316,35 +324,32 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
                 let {error} = await getErrorMessageFromResponse(response)
                 if (response.status === 409) error = 'This collection already exists'
                 setWizardMessage(error ?? `HTTP ${response.status}`, 'ERROR')
+                stopFinishing()
                 return
             }
             created = await response.json() as CollectionRead
-            clearWizardMessage()
         } catch {
             setWizardMessage('Network error, please try again.', 'ERROR')
+            stopFinishing()
             return
-        } finally {
-            setIsFinishing(false)
         }
 
-        await Promise.all([
-            qc.invalidateQueries({queryKey: ['localMediaProfiles']}),
-            qc.invalidateQueries({queryKey: ['downloadProfiles']}),
-            qc.invalidateQueries({queryKey: ['streamProfilesView']}),
-            qc.invalidateQueries({queryKey: ['collections']}),
-            qc.invalidateQueries({queryKey: ['seasons']}),
-        ])
         if (creator.on) {
             // The collection is in the Library already; the creator only groups it, so a failure leaves it as it is.
             setWizardMessage('Adding the collection to its creator...', 'INFO')
             try {
                 if (creator.target === BEHIND_LINK) await setCollectionCreator(created.slug, true)
                 else await addCollectionToCreator(created.slug, creator.target)
-                await Promise.all([qc.invalidateQueries({queryKey: ['creators']}), qc.invalidateQueries({queryKey: ['creator']})])
             } catch (exc) {
                 toast.error(`The collection was added, but not to the creator: ${exc instanceof Error ? exc.message : String(exc)}`)
             }
-            clearWizardMessage()
+        }
+        // Refreshed only now that the collection has its creator: the collection's page starts from the cached
+        // Library list, so a list fetched before the creator joined would show the collection without it. The
+        // page opens straight away; what is not on screen refreshes behind it.
+        for (const queryKey of [['localMediaProfiles'], ['downloadProfiles'], ['streamProfilesView'], ['collections'],
+            ['collectionsView'], ['collection', created.slug], ['seasons'], ['creators'], ['creator']]) {
+            void qc.invalidateQueries({queryKey})
         }
         clearWizardState()
         const path = `/collection/${encodeURIComponent(created.slug)}`
@@ -448,6 +453,7 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
                     onBack={() => setStep(2)}
                     onFinish={() => handleFinish('stream')}
                     onCancel={handleCancel}
+                    finishing={isFinishing}
                     collectionSlug={collectionSubmit?.slug}
                     collection={collectionSubmit}
                     collectionTitle={collectionSubmit?.title}
@@ -506,6 +512,7 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
                     collection={collectionSubmit}
                     seasons={seasonsSubmit ?? []}
                     continueLabel={collectionAction === 'download' ? 'Save collection' : 'Continue'}
+                    finishing={isFinishing}
                 />
             )}
 
@@ -520,6 +527,7 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
                     onBack={() => setStep(4)}
                     onFinish={() => handleFinish('download-stream')}
                     onCancel={handleCancel}
+                    finishing={isFinishing}
                     collectionSlug={collectionSubmit?.slug}
                     collection={collectionSubmit}
                     collectionTitle={collectionSubmit?.title}

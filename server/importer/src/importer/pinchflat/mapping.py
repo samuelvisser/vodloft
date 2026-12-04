@@ -658,6 +658,7 @@ class PinchflatImporter:
     upload_files = UPLOAD_FILES
     database = "db/pinchflat.db"
     extras = "extras"
+    site_key = None
 
     def read(self, location: ImportLocation) -> ImportPlan:
         data = read_pinchflat(location.database)

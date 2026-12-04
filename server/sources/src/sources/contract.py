@@ -29,7 +29,6 @@ class Feature(StrEnum):
     MOVIES = "movies"
     MOVIE_EXTRAS = "movie_extras"
     BROWSE = "browse"
-    LOGIN = "login"
     LIVE_EPISODES = "live_episodes"
     MEMBERSHIP_LEVELS = "membership_levels"
     VIDEOS = "videos"
@@ -73,9 +72,8 @@ class Feature(StrEnum):
     """Refreshing the titles, descriptions and thumbnails of a listed collection's
     episodes, and telling which ones the Source no longer has, with ``refresh_items``."""
     EPISODE_LOOKUPS = "episode_lookups"
-    """VODLoft looks each of the Source's episodes up on its own: to follow an upcoming or live episode until it is
-    out, and to refresh its details after publication, and it adds the Source's shows from its own pages of them.
-    Its shows always have seasons of their own. Other Sources check their episodes in batches instead."""
+    """VODLoft adds the Source's shows from its own pages of them, and its shows always have seasons of their own, so
+    VODLoft never groups their videos in seasons it makes itself."""
     PAGE_STREAMS = "page_streams"
     """A feed streams an episode from the streams of its video page (``media_stream``,
     ``media_tracks``, ``live_stream``), which VODLoft can pass on, and MP4 video comes straight from
@@ -759,10 +757,17 @@ class VideoDetails:
 
 @dataclass(frozen=True)
 class ItemRef:
-    """One of a collection's items, as a quick check finds it: its slug and its link."""
+    """One of a collection's items, as a quick check finds it: its slug and its link. When VODLoft asks about an item
+    it has, it also says what it knows of the item that a Source may need to answer."""
 
     slug: str
     url: str
+    membership: str | None = None
+    """The membership level of the item's collection, for a Source with ``Feature.MEMBERSHIP_LEVELS``."""
+    live_ended_at: datetime | None = None
+    """When VODLoft saw the item's live stream end, which tells how long the Site has been processing it since."""
+    season_name: str | None = None
+    """The name of the item's season."""
 
 
 @dataclass(frozen=True)
@@ -1099,7 +1104,7 @@ class SignInKind(StrEnum):
 @dataclass(frozen=True)
 class AccountSignIn:
     """Signing in on a Site with the user's own account there, which a Source with ``Feature.ACCOUNT_SIGN_IN`` does
-    itself, such as Twitch's sign-in with a code. It stands in for a cookies file on the Site, and works beside one."""
+    itself, such as The Daily Wire's or Twitch's sign-in with a code. It stands in for a cookies file on the Site, and works beside one."""
 
     kind: SignInKind
     benefits: str
@@ -1119,6 +1124,8 @@ class AccountStatus:
     signed_in: bool
     account: str | None = None
     """The name or email address of the account, when the Site tells it."""
+    plan: str | None = None
+    """The account's membership on a Site that has them, such as Insider Plus, when VODLoft knows it."""
     problem: str | None = None
 
 
@@ -1539,6 +1546,11 @@ class Source(ABC):
         defaults it offers any site."""
         return self.site_of(site_key) is not None
 
+    def site_contracts(self) -> tuple[Site, ...]:
+        """Every Site this Source has a contract of its own for: its ``sites``, unless it tells more Sites apart,
+        as yt-dlp does."""
+        return self.sites
+
     def collection_ref(self, url: str) -> str | None:
         """The id one of this Source's ``sites`` gives the collection at the link, told from the
         link alone, or None when it is not a collection's link. A Source that names Sites implements it."""
@@ -1810,7 +1822,7 @@ class Source(ABC):
 
     def import_sign_in(self, records: Mapping[str, str]) -> None:
         """Take over the sign-in another program kept, such as WireLoft's, for a Source with
-        ``Feature.LOGIN``: each record in this Source's own stored form, by its store key."""
+        ``Feature.ACCOUNT_SIGN_IN``: each record in this Source's own stored form, by its store key."""
         raise NotImplementedError(f"{self.name} has no sign-in to take over")
 
     def needs_cookies(self, error: str) -> bool:

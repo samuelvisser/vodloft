@@ -5,7 +5,7 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 
 import {faIcon} from '../../icons/faIcon'
 import {useLocalMediaProfileSites} from '../../lib/queries'
-import {profileSitesWithSetting, siteNames, type LocalMediaProfileType} from '../../types/local_media_profile'
+import {appliesToSites, profileSitesWithSetting, type LocalMediaProfileType} from '../../types/local_media_profile'
 import type {SponsorBlockSegments} from '../../types/schemas/local_media_profile_base'
 import {SPONSORBLOCK_GROUPS, SponsorBlockCategoryReg} from '../../types/sponsorblock'
 import ReadMore from '../../utils/ReadMore'
@@ -52,7 +52,7 @@ export default function SponsorBlockSection({form, mode}: {form: UseFormReturn<a
         control, name: ['siteKeys', 'includeUpcomingSites', 'sponsorblockEnabled', 'sponsorblockSegments'],
     }) as [string[] | null, boolean, boolean | undefined, SponsorBlockSegments | undefined]
     const {data: sites} = useLocalMediaProfileSites()
-    const withSponsorBlock = profileSitesWithSetting(sites, mode, siteKeys, includeUpcomingSites, 'sponsorblock')
+    const appliesTo = appliesToSites(sites, mode, profileSitesWithSetting(sites, mode, siteKeys, includeUpcomingSites, 'sponsorblock'))
     // The dialog works on a copy, so Cancel leaves the profile as it was.
     const [draft, setDraft] = useState<Record<string, string> | null>(null)
     const draftChanged = draft !== null && CATEGORIES.some((category) => (draft[category] ?? 'keep') !== (segments?.[category] ?? 'keep'))
@@ -81,7 +81,7 @@ export default function SponsorBlockSection({form, mode}: {form: UseFormReturn<a
                     </div>
                 )}
                 <div className="help" id="mp-sponsorblock-help">
-                    <ReadMore summary={`Mark or cut out sponsor reads and other parts of a video. Applies to ${siteNames(withSponsorBlock)}.`}>
+                    <ReadMore summary={`Mark or cut out sponsor reads and other parts of a video.${appliesTo ? ` ${appliesTo}` : ''}`}>
                         <p>SponsorBlock is a community database of parts of YouTube videos, such as sponsor reads and “like and subscribe” reminders.
                             A part becomes a chapter your player can skip, or is cut out of the file. Most parts are submitted in the days after a video comes out,
                             so a download right after upload may have few of them. The episode page shows what was found.</p>
@@ -113,7 +113,7 @@ export default function SponsorBlockSection({form, mode}: {form: UseFormReturn<a
                         onChoose={(category, action) => setDraft((current) => ({...(current ?? {}), [category]: action}))}
                     />
                 </section>
-                <p className="help">Applies to {siteNames(withSponsorBlock)}. The Highlight and viewer chapters mark a moment or name a part, so they can only be kept or made a chapter.</p>
+                <p className="help">{appliesTo && `${appliesTo} `}The Highlight and viewer chapters mark a moment or name a part, so they can only be kept or made a chapter.</p>
             </ConfirmDialog>
         </>
     )

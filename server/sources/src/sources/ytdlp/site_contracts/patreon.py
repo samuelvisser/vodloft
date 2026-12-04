@@ -8,6 +8,7 @@ class Patreon(OtherSites):
     name = "Patreon"
     initials = "PA"
     domains = ("patreon.com",)
+    pitch = "Creators' posts and playlists, for their patrons"
     icon = "fab:patreon"
     creators = True
     # A creator's posts, and their collections. Patreon calls its playlists collections, which is VODLoft's word for

@@ -475,45 +475,6 @@ a.btn,
   border-color: #cbd5e1;
 }
 
-/* DailyWire auth card spacing to prevent overlap and improve readability */
-.dailywire-auth-card { position: relative; padding: 18px; gap: 10px; }
-.dailywire-auth-card .card-header { margin-bottom: 6px; }
-.dailywire-auth-card .card-body { padding-top: 2px; display: grid; gap: 12px; }
-.dailywire-auth-card .device-flow { display: grid; gap: 12px; }
-.dailywire-auth-card .device-flow ol { padding-left: 22px; }
-.dailywire-auth-card .device-flow li { margin-bottom: 8px; }
-.dailywire-auth-card .device-flow code {
-  background: #f1f5f9;
-  padding: 6px 10px;
-  border-radius: 8px;
-  display: inline-block;
-  letter-spacing: 0.5px;
-}
-@media (prefers-color-scheme: dark) {
-  .dailywire-auth-card .device-flow code { background: rgba(255, 255, 255, 0.08); }
-}
-
-/* DailyWire auth card: status badge should only appear inside the card on hover */
-.dailywire-auth-card .dw-status-badge {
-  display: none; /* hidden by default */
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  z-index: 1;
-  background: rgba(15, 23, 42, 0.9);
-  color: #fff;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 12px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-.dailywire-auth-card:hover .dw-status-badge {
-  display: inline-flex; /* collection only when hovering the card */
-}
-@media (prefers-color-scheme: dark) {
-  .dailywire-auth-card .dw-status-badge { background: rgba(255, 255, 255, 0.92); color: #0f172a; }
-}
-
 /* Form styles */
 .form {
   max-width: 720px;
@@ -2326,7 +2287,7 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .health-suggestion-actions .btn { padding: 5px 11px; font-size: 12px; }
 .health-suggestion-never { border: 0; background: none; padding: 5px 4px; color: var(--muted); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
 .health-suggestion-never:disabled, .health-suggestion-actions .btn:disabled { opacity: .6; cursor: default; }
-.system-health.has-suggestions { background: rgba(59,130,246,.07); border-color: rgba(59,130,246,.35); color: #2563eb; }
+.system-health.has-suggestions, .system-health.waits-for-you { background: rgba(59,130,246,.07); border-color: rgba(59,130,246,.35); color: #2563eb; }
 .operation-empty { min-height: 64px; display: flex; align-items: center; justify-content: center; gap: 8px; color: var(--muted); border: 1px dashed rgba(100,116,139,.3); border-radius: 11px; }
 .recent-activity { margin-top: 28px; }
 .recent-download > svg { color: #22a95e; }
@@ -2336,7 +2297,7 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 @media (prefers-color-scheme: dark) {
   .system-health.is-healthy { color: #75d99e; }
   .system-health.needs-attention { color: #efb968; }
-  .system-health.has-suggestions { color: #93b9f8; }
+  .system-health.has-suggestions, .system-health.waits-for-you { color: #93b9f8; }
 }
 
 @media (max-width: 900px) {
@@ -2493,6 +2454,8 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .youtube-api-quota__line > span:first-child { color: var(--muted); }
 .youtube-api-meter { height: 8px; border-radius: 4px; background: rgba(100, 116, 139, 0.25); overflow: hidden; }
 .youtube-api-meter > span { display: block; height: 100%; background: var(--accent, #3b82f6); }
+.youtube-api-guide { font-size: 14px; }
+.source-setting-copy > p + .youtube-api-guide { margin-top: 8px; }
 .youtube-api-guide summary { cursor: pointer; font-weight: 600; }
 .youtube-api-guide ol { display: grid; gap: 10px; margin: 10px 0; padding-left: 1.4em; }
 .youtube-api-guide li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
@@ -2552,7 +2515,8 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .filter-bar-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 22px; }
 .filter-bar-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .filter-bar-label { margin-right: 2px; color: var(--muted); font-size: 12px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; }
-.filter-bar-count { display: flex; align-items: center; gap: 10px; min-height: 22px; color: var(--muted); font-size: 13px; }
+/* As tall as bulk edit's Select all chip, so turning bulk edit on moves nothing under it. */
+.filter-bar-count { display: flex; align-items: center; gap: 10px; min-height: 26px; color: var(--muted); font-size: 13px; }
 .filter-bar-count strong { color: var(--text); font-weight: 600; }
 .filter-bar-toggle { display: none; }
 .filter-bar-badge { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: #0d6efd; color: #fff; font-size: 11px; font-weight: 700; }
@@ -2569,7 +2533,7 @@ a.icon-btn { display: inline-block; text-decoration: none; }
   .filter-bar-label { flex-basis: 100%; }
 }
 
-/* Home: whether to keep downloads whose episode the Source no longer has */
+/* Home: whether to keep downloads whose episode its Site no longer has */
 .keep-questions { padding: 14px 15px; margin-bottom: 9px; border: 1px solid rgba(59,130,246,.4); border-radius: 12px; background: rgba(59,130,246,.07); }
 .keep-questions-header { display: flex; gap: 11px; align-items: flex-start; }
 .keep-questions-header > svg { margin-top: 3px; color: #3b82f6; font-size: 18px; }
@@ -2580,13 +2544,28 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .keep-question-copy { min-width: 0; flex: 1; }
 .keep-question-copy a { color: inherit; text-decoration: none; }
 .keep-question-copy a:hover strong { text-decoration: underline; }
+/* The episode's link covers its whole row, or the whole card when it asks about one episode; the buttons stay above it. */
+.keep-questions-list li { position: relative; }
+.keep-questions.is-single { position: relative; }
+.keep-questions.is-single .keep-questions-list li { position: static; }
+.keep-question-copy a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; cursor: pointer; }
+.keep-question-copy a:focus-visible { outline: none; }
+.keep-question-copy a:focus-visible::after { outline: 2px solid #3b82f6; outline-offset: 2px; }
+.keep-questions.is-single:has(.keep-question-copy a:hover), .keep-questions:not(.is-single) .keep-questions-list li:has(a:hover) { background: rgba(59,130,246,.12); }
+.keep-question-actions, .keep-questions-all, .keep-questions .form-error-card { position: relative; z-index: 1; }
 .keep-question-copy strong, .keep-question-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keep-question-copy small { margin-top: 3px; color: var(--muted); font-size: 12px; white-space: normal; }
 .keep-question-actions, .keep-questions-all { display: flex; gap: 8px; flex-shrink: 0; }
 .keep-questions-all { justify-content: flex-end; padding-top: 10px; border-top: 1px solid rgba(100,116,139,.22); }
+/* An episode's page asks the same question, in the blue of Needs you. */
+.notice.keep-notice { border-color: rgba(59,130,246,.4); background: rgba(59,130,246,.07); }
+.notice.keep-notice > .notice-message > svg { color: #3b82f6; }
+.keep-question-actions > .btn { white-space: nowrap; }
 @media (max-width: 600px) {
   .keep-questions-list li { flex-direction: column; align-items: stretch; gap: 8px; }
   .keep-question-actions > .btn, .keep-questions-all > .btn { flex: 1; }
+  .notice-stacked.keep-notice .notice-action { align-self: stretch; margin-left: 0; }
+  .notice-stacked.keep-notice .keep-question-actions { width: 100%; }
 }
 @media (max-width: 600px) {
   .keep-question-copy small { white-space: normal; }

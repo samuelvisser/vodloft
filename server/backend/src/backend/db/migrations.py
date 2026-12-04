@@ -62,8 +62,8 @@ class WireLoftDatabaseError(DatabaseMigrationError):
     def __init__(self, database: Path | str) -> None:
         super().__init__(
             f"Database '{database}' belongs to WireLoft. VODLoft no longer upgrades a WireLoft "
-            "database in place. Start VODLoft with an empty config folder, then import the "
-            "WireLoft config folder from Settings > Import > WireLoft. The WireLoft folder is "
+            "database in place. Start VODLoft with an empty config folder, add The Daily Wire as a "
+            "site, then import the WireLoft config folder from Settings > Import > WireLoft. The WireLoft folder is "
             "only read, never changed."
         )
 

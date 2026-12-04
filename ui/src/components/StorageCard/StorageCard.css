@@ -11,6 +11,11 @@
 .storage-disks-chip { flex: none; position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 5px; padding: 2px 8px; border: 1px solid rgba(100,116,139,.35); border-radius: 99px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; font-weight: 600; white-space: nowrap; cursor: pointer; }
 .storage-disks-chip:hover, .storage-disks-chip[aria-expanded="true"] { background: rgba(148,163,184,.14); color: var(--text); }
 .storage-disks-chip.has-problem { border-color: rgba(194,65,12,.5); color: var(--storage-critical); }
+/* On a touch screen the chip takes the whole right side of the card, from the chip to the card's edges, so a tap meant
+   for it does not open the profiles. The card's overflow clips the area to the card. */
+@media (pointer: coarse) {
+  .storage-disks-chip::before { content: ""; position: absolute; left: 0; right: -14px; top: -100px; bottom: -100px; }
+}
 .storage-card > .storage-disk-bar { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; border-radius: 0; margin: 0; }
 
 :root { --storage-vodloft: #3b82f6; --storage-other: rgba(100,116,139,.42); --storage-track: rgba(100,116,139,.16); --storage-low: #c07a12; --storage-critical: #c2410c; }

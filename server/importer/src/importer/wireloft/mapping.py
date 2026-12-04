@@ -537,6 +537,7 @@ class WireLoftImporter:
     upload_files = UPLOAD_FILES
     database = "wireloft.db"
     extras = "."
+    site_key = "dailywire"
 
     def read(self, location: ImportLocation) -> ImportPlan:
         extras = location.extras
