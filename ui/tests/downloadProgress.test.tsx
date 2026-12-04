@@ -62,7 +62,7 @@ test('transfer without a known total shows the received size',()=>{
 })
 test('unknown transfer size is indeterminate',()=>assert.equal(presentDownloadProgress(undefined,active('transferring','media',null)).mode,'indeterminate'))
 test('global cooldown is not flattened into 0%',()=>{
-    const view=presentDownloadProgress(undefined,operation({status:'WAITING',progressMeta:{wait_state:{reason:'daily_wire_request_cooldown'}}}))
+    const view=presentDownloadProgress(undefined,operation({status:'WAITING',progressMeta:{wait_state:{reason:'request_cooldown'}}}))
     assert.equal(view.mode,'waiting');assert.equal(view.label,'Cooldown...');assert.equal(view.percent,null)
 })
 test('frontend wait messages take precedence over backend operation messages',()=>{
@@ -70,7 +70,7 @@ test('frontend wait messages take precedence over backend operation messages',()
         kind:'example.operation',
         status:'WAITING',
         message:'Backend operation message',
-        progressMeta:{wait_state:{reason:'daily_wire_request_cooldown',message:'Backend wait message'}},
+        progressMeta:{wait_state:{reason:'request_cooldown',message:'Backend wait message'}},
     }))!
     assert.equal(view.detail,"Waiting for the source's request cooldown. The operation will resume automatically.")
 })
@@ -140,7 +140,7 @@ test('only a publication-delay wait is eligible for the manual override action',
         true,
     )
     assert.equal(
-        isPublicationDelayWait(operation({status:'WAITING',progressMeta:{wait_state:{reason:'daily_wire_request_cooldown'}}})),
+        isPublicationDelayWait(operation({status:'WAITING',progressMeta:{wait_state:{reason:'request_cooldown'}}})),
         false,
     )
     assert.equal(

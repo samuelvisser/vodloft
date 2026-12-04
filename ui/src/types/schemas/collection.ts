@@ -1,10 +1,9 @@
 import {z} from "zod";
-import {HealthIssueKindSchema} from './collection_health'
 import {EpisodeIdentifierReg, EpisodeOrderReg, CollectionTypeReg} from "../collection";
-import {DwMembershipLevelReg} from "../dailywire_user_info";
 import {ApiDateTimeSchema} from "./datetime";
 import {NamesSchema, SiteReadSchema, SourcedFields} from "./source";
 import {OutsideVideosValues} from "./collection_seasons";
+import {ChangePreviewSchema} from "./change_preview";
 
 
 /** Ensure https:// if a scheme is missing */
@@ -34,7 +33,8 @@ const collectionUrl = z
 /* ------------------------------------------------------------------ */
 const CollectionBaseFormSchema = z.object({
     url: collectionUrl,
-    membershipLevel: z.enum(DwMembershipLevelReg.Enum).default(DwMembershipLevelReg.Enum.HIGHEST_ALLOWED),
+    /** The membership level the collection lists with, of those its Source offers; FREE at a Source without them. */
+    membershipLevel: z.string().min(1, 'Pick a membership level').default('FREE'),
     type: z.union([z.enum(CollectionTypeReg.values), z.literal('')]).default('').pipe(z.enum(CollectionTypeReg.values)),
     episodeIdentifier: z.union([z.enum(EpisodeIdentifierReg.values), z.literal('')]).default('').pipe(z.enum(EpisodeIdentifierReg.values)),
 });
@@ -54,7 +54,6 @@ export type CollectionUpdateFormOut = z.output<typeof CollectionUpdateFormSchema
 /* ------------------------------------------------------------------ */
 const CollectionBasePayloadSchema = CollectionBaseFormSchema.extend({
     sourceKey: z.string().min(1, "sourceKey missing"),
-    dwId: z.string().min(1, "dwId missing").default(''),
     slug: z.string().min(1, "slug missing").default(''),
     title: z.string().min(1, "title missing").default(''),
     description: z.string().nullable(),
@@ -93,7 +92,7 @@ export const CollectionReadSchema = z.looseObject({
     uuid: z.string(),
     slug: z.string(),
     ...SourcedFields,
-    membershipLevel: z.union([z.enum(DwMembershipLevelReg.values), z.string()]).nullable(),
+    membershipLevel: z.string().nullable(),
     type: z.union([z.enum(CollectionTypeReg.values), z.string()]),
     episodeIdentifier: z.union([z.enum(EpisodeIdentifierReg.values), z.string()]),
     episodeOrder: z.enum(EpisodeOrderReg.values),
@@ -152,10 +151,8 @@ export const CollectionReadSchema = z.looseObject({
     updatedAt: ApiDateTimeSchema,
     /** Who added it, with user accounts on. */
     addedBy: z.string().nullable().optional(),
-    /** Whether it needs nothing from the user, as it stored its health. */
-    healthy: z.boolean().default(true),
-    /** What it needs the user for, by kind of issue, with how many things each concerns. */
-    healthIssues: z.partialRecord(HealthIssueKindSchema, z.int()).default({}),
+    /** How many of its downloads wait for its Move action. */
+    movesWaiting: z.int().default(0),
 })
 export type CollectionRead = z.infer<typeof CollectionReadSchema>;
 
@@ -171,3 +168,13 @@ export const CollectionReadViewSchema = CollectionReadSchema.extend({
     lastOpenedAt: ApiDateTimeSchema.nullable().optional(),
 });
 export type CollectionReadView = z.infer<typeof CollectionReadViewSchema>;
+
+/** What changing a collection's episode identification would do. */
+/** What numbering a collection's episodes another way does: its effects are the episodes that get a new number, what
+ * that does to each Local Media Profile's files and to what each Download Profile downloads. */
+export const CollectionIdentificationPreviewSchema = ChangePreviewSchema.extend({
+    episodeIdentifier: z.enum(EpisodeIdentifierReg.values),
+    episodes: z.number(),
+    becomeAuxiliary: z.number(),
+})
+export type CollectionIdentificationPreview = z.infer<typeof CollectionIdentificationPreviewSchema>

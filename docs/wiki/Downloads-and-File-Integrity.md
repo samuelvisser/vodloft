@@ -65,7 +65,7 @@ These are configured under **Settings → Downloads**.
 
 The concurrency limit applies to primary-media transfers. A completed transfer releases its slot while local processing continues; auxiliary downloads and expensive local work have separate bounded capacity.
 
-Higher concurrency is not always faster. Your internet connection, Daily Wire, CPU, FFmpeg work, and storage can all become bottlenecks.
+Higher concurrency is not always faster. Your internet connection, the site, CPU, FFmpeg work, and storage can all become bottlenecks.
 
 ### When YouTube only offers 360p
 
@@ -77,6 +77,24 @@ they would get the same 360p. A download you start yourself from the Download bu
 After three tries VODLoft keeps the best file it got. When the upgrade check is on for the Download Profile, it
 downloads the better version later (see [[Download-Profiles#upgrade-check]]). A video that really only exists in
 360p is downloaded at once: VODLoft only waits when YouTube says it held better versions back.
+
+### When the disk is almost full
+
+VODLoft keeps some space free on the disk it downloads to: 1 GB unless `minFreeDiskMb` under `health` in `config.yml` says
+otherwise. When the disk has less free than that, downloads do not start, because a download that runs out of room
+fails halfway. They stay in the download queue as **Disk full…**, and the Home page says how much is free and that the
+disk is almost full. Once there is room again, VODLoft starts them by itself within a minute.
+
+A download also waits before it starts when its file would not fit, or when another disk it writes to (such as the
+temporary folder, or a disk mounted inside the download folder) is the one that is full.
+
+You don't have to tell VODLoft when you made room: it looks again every minute. **Retry** on a waiting download makes it
+look right away.
+
+While the disk is almost full, the Stream Video Cache prepares no new videos either; apps can still play what it
+already has. Moving downloads to another disk, from the Move dialog, the Seasons dialog or a Local Media Profile, is
+refused when the files and the space VODLoft keeps free would not fit there. A move on the same disk only renames the
+files, so it needs no room.
 
 ## Direct and temporary download modes
 
@@ -151,7 +169,7 @@ An RSS Stream Profile with **Use Downloads** can serve suitable completed files 
 
 If no acceptable local file is available:
 
-- a hybrid feed can fall back to Daily Wire when **Use DailyWire stream** is also enabled;
+- a feed for a site that can stream, such as YouTube, streams the episode from the site when its stream, such as **Use YouTube stream**, is also enabled;
 - a downloads-only feed cannot serve that episode until a suitable local file exists.
 
 See [[Podcast-RSS-Feeds]].

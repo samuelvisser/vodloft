@@ -20,6 +20,7 @@ from backend.services.media_access import link_access
 from backend.utils.filenames import clean_value
 from backend.utils.output_template import sanitize_path_component
 from backend.services.source_options import ytdlp_call_options
+from backend.types.site_rules import SiteRules
 from config import get_settings
 from config.settings.submodels import FilenameRestrictionMode
 from downloader import (
@@ -42,7 +43,7 @@ from downloader.storage.quick import (
     write_manifest,
 )
 from downloader.ytdlp import resolve_ytdlp_quick_source, resolve_ytdlp_source
-from sources import Feature, LinkKind, Playback, PlaybackKind, Source, VideoFormat, VideoFormats, get_source
+from sources import Feature, LinkKind, Playback, PlaybackKind, Source, VideoFormat, VideoFormats, get_source, site_for
 from sources.ytdlp_options import keep_call_options
 
 logger = logging.getLogger(__name__)
@@ -178,7 +179,7 @@ class QuickRules:
     max_bytes: int | None = None
     max_duration: float | None = None
     """In seconds."""
-    allowed_sources: frozenset[str] | None = None
+    sites: SiteRules = SiteRules()
     lock_to_defaults: bool = False
 
     @classmethod
@@ -187,14 +188,15 @@ class QuickRules:
         formats = {name for name, allowed in (
             ("mp4", quick.allow_mp4), ("mkv", quick.allow_mkv), ("m4a", quick.allow_m4a), ("mp3", quick.allow_mp3),
         ) if allowed}
-        sources = frozenset(key.strip() for key in quick.allowed_sources.split(",") if key.strip())
+        sites = {key.strip(): allowed for keys, allowed in ((quick.allowed_sites, True), (quick.blocked_sites, False))
+                 for key in keys.split(",") if key.strip()}
         return cls(
             max_quality=None if quick.max_quality == "best" else int(str(quick.max_quality).removesuffix("p")),
             allowed_formats=frozenset(formats),
             fixed_codec=None if quick.fixed_codec == "auto" else str(quick.fixed_codec),
             max_bytes=int(quick.max_file_gigabytes * _GIGABYTE) or None,
             max_duration=quick.max_duration_minutes * 60 or None,
-            allowed_sources=sources or None,
+            sites=SiteRules.of(sites, quick.other_sites),
             lock_to_defaults=quick.lock_to_defaults,
         )
 
@@ -226,12 +228,13 @@ def apply_quick_rules(source: Source, choice: QuickChoice, rules: QuickRules) ->
 
 
 def check_quick_rules(
-    source: Source, choice: QuickChoice, rules: QuickRules, *,
+    source: Source, url: str, choice: QuickChoice, rules: QuickRules, *,
     size_bytes: int | None = None, duration: float | None = None, codecs: Iterable[str] | None = None,
 ) -> None:
     """Refuse what the rules do not allow. Sizes, durations and codecs are checked when they are known."""
-    if rules.allowed_sources is not None and source.id not in rules.allowed_sources:
-        raise QuickDownloadRefused(f"Quick download from {source.name} is turned off in Settings")
+    site = site_for(url, source.id)
+    if not rules.sites.allows(site.key):
+        raise QuickDownloadRefused(f"Quick download from {site.name} is turned off in Settings")
     picked = choice.audio_format if choice.kind == "audio" else choice.container
     if picked not in rules.allowed_formats:
         raise QuickDownloadRefused(f"{picked.upper()} is not allowed by the rules in Settings")
@@ -270,7 +273,7 @@ def quick_file_name(title: str, extension: str) -> str:
 
 def _video_details(source: Source, request: QuickDownloadRequest):
     """A listed video's date, duration and channel, for its tags; the preview has the rest."""
-    if not (source.has(Feature.VIDEOS) or source.has(Feature.EPISODE_LISTS)):
+    if not (source.has(Feature.VIDEOS) or source.has(Feature.PAGE_STREAMS)):
         return None
     try:
         with ytdlp_call_options(source):
@@ -330,7 +333,7 @@ def _streams(source: Source, request: QuickDownloadRequest, tracker) -> _Streams
         playback = source.movie_playback(movie_slug=request.slug, title=request.title, duration=None)
         tracker.ensure_active()
         return _Streams(video_url=playback.url)
-    if request.kind is LinkKind.VIDEO or source.has(Feature.EPISODE_LISTS):
+    if request.kind is LinkKind.VIDEO or source.has(Feature.PAGE_STREAMS):
         playback = resolve_playback(source, slug=request.slug, url=request.url, title=request.title, tracker=tracker)
         if playback.kind is PlaybackKind.YTDLP:
             return _Streams(ytdlp=playback)
@@ -358,7 +361,7 @@ def _resolve_source(
     settings = get_settings().download_settings
     choice = request.choice
     check_quick_choice(source, choice)
-    check_quick_rules(source, choice, rules)
+    check_quick_rules(source, request.url, choice, rules)
     best = _best_format(rules)
     audio_only = choice.kind == "audio"
     streams = _streams(source, request, tracker)
@@ -397,14 +400,14 @@ def prepare_quick_download_plan(request: QuickDownloadRequest, folder: Path, tra
     rules = QuickRules.from_settings()
     resolved = _resolve_source(source, request, tracker, rules)
     tracker.ensure_active()
-    check_quick_rules(source, request.choice, rules, size_bytes=resolved.expected_bytes)
+    check_quick_rules(source, request.url, request.choice, rules, size_bytes=resolved.expected_bytes)
     ensure_free_space(
         download_settings.quick_download_root, expected_bytes=resolved.expected_bytes,
         keep_free_bytes=int(quick_settings.keep_free_gigabytes * _GIGABYTE),
     )
     tracker.preparing("plan_outputs")
     details = _video_details(source, request) if request.choice.embed_metadata or rules.max_duration else None
-    check_quick_rules(source, request.choice, rules, duration=details.duration if details is not None else None)
+    check_quick_rules(source, request.url, request.choice, rules, duration=details.duration if details is not None else None)
     assets: tuple[SidecarSpec, ...] = ()
     artwork_id = None
     if request.choice.embed_artwork and request.image_url:

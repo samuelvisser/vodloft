@@ -4,12 +4,15 @@ from typing import Literal
 
 from backend.api.models.base import ResponseBase
 from backend.api.models.operations import TaskOperationRead
+from backend.api.models.toasts import ToastRead
 
 
 class FrontendPullData(ResponseBase):
     """Live execution state delivered through the single frontend polling pipeline."""
 
     operations: list[TaskOperationRead]
+    toasts: list[ToastRead]
+    """How things the viewer started ended, that no page of theirs has shown yet."""
 
 
 class FrontendPullAPIRead(ResponseBase):

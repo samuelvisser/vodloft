@@ -15,7 +15,6 @@ from task_manager.tasks.media_download_operations import (
 from task_manager.scheduler.operations import (
     get_operation as get_task_operation,
     list_operations as list_task_operations,
-    mark_operations_seen as mark_task_operations_seen,
 )
 
 
@@ -58,14 +57,6 @@ def get_operation(access: Access, operation_id: str) -> TaskOperationRead | None
     if snapshot is None or not _visible_to(access, snapshot):
         return None
     return _read(snapshot)
-
-
-def mark_operations_seen(access: Access, operation_ids: list[str]) -> None:
-    """Acknowledge the operations this user may see; the ids of others are left alone."""
-    mark_task_operations_seen(
-        operation_ids,
-        requested_by_user_id=None if access.allows(Area.TASKS) else access.user_id or -1,
-    )
 
 
 def cancel_operation(operation_id: str) -> TaskOperationRead | None:

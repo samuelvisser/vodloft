@@ -28,6 +28,7 @@ from ..contract import (
 )
 from .. import pacing, site_accounts, site_api_keys, ytdlp_runner as runner
 from . import sites, thumbnails, youtube_rss
+from .embedded import embedded_link
 from .site_contracts import CONTRACTS
 from .site_implementations import IMPLEMENTATIONS, OtherSitesImplementation
 from .site_implementations.youtube import collection_url, picture, pictures
@@ -527,7 +528,7 @@ class YtDlpSource(Source):
     name = "yt-dlp"
     domains = (ANY_DOMAIN,)
     features = frozenset({
-        Feature.COLLECTIONS, Feature.EPISODE_LISTS, Feature.PAGE_STREAMS, Feature.VIDEOS, Feature.PROGRAM_UPDATES, Feature.COOKIES, Feature.OPTIONAL_COOKIES, Feature.API_KEY, Feature.SITE_API, Feature.ACCOUNT_SIGN_IN,
+        Feature.COLLECTIONS, Feature.EPISODE_LISTS, Feature.COLLECTION_DETAILS, Feature.PAGE_STREAMS, Feature.VIDEOS, Feature.PROGRAM_UPDATES, Feature.COOKIES, Feature.OPTIONAL_COOKIES, Feature.API_KEY, Feature.SITE_API, Feature.ACCOUNT_SIGN_IN,
         Feature.QUICK_CHECK, Feature.CATALOGUE_REFRESH, Feature.SEARCH,
         Feature.FORMAT_CHOICES, Feature.YTDLP_OPTIONS, Feature.METADATA_REFRESH,
         Feature.PENDING_CHECKS, Feature.CREATORS, Feature.CHAPTERS, Feature.LINK_COLLECTIONS,
@@ -559,6 +560,9 @@ class YtDlpSource(Source):
 
     def has_site_contract(self, site_key: str) -> bool:
         return site_key in CONTRACTS
+
+    def site_contracts(self) -> tuple[Site, ...]:
+        return tuple(sites.site_of(key) for key in CONTRACTS)
 
     def episode_tags_for(self, url: str | None) -> tuple[EpisodeTag, ...]:
         """The tags of the link's Site, or without a link, of every site with a contract of its own, such as
@@ -701,7 +705,15 @@ class YtDlpSource(Source):
                     raise
                 info = None
         if info is None:
-            return None
+            # A page with a player yt-dlp does not see, such as a film's page that opens Vimeo's player when clicked,
+            # is the page of the video it plays.
+            with plan.step("ytdlp_embedded", "Looking for the video the page plays"):
+                embedded = embedded_link(url)
+            if embedded is None:
+                return None
+            url, implementation = embedded, self._implementation(embedded)
+            with plan.step("ytdlp_embedded_info", f"Reading the video at {implementation.site.name} with yt-dlp"):
+                info = self._info(url)
         site = _site(info, implementation.site)
         if info.get("_type") == "playlist":
             # Named and pictured as Add collection will name and picture it, such as by a SoundCloud artist's own.

@@ -82,12 +82,16 @@ def disk_space() -> DiskSpace | None:
     return DiskSpace(free_bytes=usage.free, total_bytes=usage.total)
 
 
+def disk_almost_full(disk: DiskSpace | None) -> bool:
+    """Whether the download folder has less free than VODLoft keeps free there. Downloads wait meanwhile."""
+    return disk is not None and disk.free_bytes < get_settings().health.min_free_disk_mb * _MB
+
+
 def _disk(disk: DiskSpace | None) -> HealthCheck:
     if disk is None:
         return HealthCheck("disk", HealthStatus.ERROR, "The download folder cannot be read")
-    minimum = get_settings().health.min_free_disk_mb * _MB
     free = f"{disk.free_bytes / (1024 * _MB):.1f} GB free in the download folder"
-    if disk.free_bytes < minimum:
+    if disk_almost_full(disk):
         return HealthCheck("disk", HealthStatus.WARNING, f"Only {free}")
     return HealthCheck("disk", HealthStatus.OK, free[0].upper() + free[1:])
 

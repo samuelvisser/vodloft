@@ -228,7 +228,7 @@ class RequestPacer:
                     if self.slow_cooldown_until is not None:
                         eligible = self.slow_cooldown_until
                         until_wall = self.slow_cooldown_until_wall
-                        reason = "daily_wire_request_cooldown"
+                        reason = "request_cooldown"
                     else:
                         _, next_count = self._request_state(now, slow_gap)
                         if self.last_request is None:
@@ -246,7 +246,7 @@ class RequestPacer:
                             )
 
                         reason = (
-                            "daily_wire_request_cooldown"
+                            "request_cooldown"
                             if slow
                             else "request_spacing"
                         )
@@ -277,7 +277,7 @@ class RequestPacer:
                         event = (
                             RequestWait(reason, until_wall)
                             if eligible > now
-                            else RequestWait("daily_wire_request_queue")
+                            else RequestWait("request_queue")
                         )
                     delay = (
                         min(0.1, max(0.001, eligible - now))

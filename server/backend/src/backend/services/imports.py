@@ -30,6 +30,7 @@ from typing import Any, Literal
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
+from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.site_settings import download_profile_defaults, local_media_profile_defaults
 from backend.services.sites import CollectionAlreadyAddedError, collection_site, site_record
 from backend.services.seasons import collection_indexed
@@ -42,13 +43,13 @@ from config.settings.submodels import FilenameRestrictionMode
 from importer.contract import CollectionPlan, FilePlan, Importer, ImportPlan, ImportWarning, ProfilePlan, SettingPlan
 from importer.profile_merge import merge_profiles
 from importer.paths import DEFAULT_PATH_MAP, PathMap, detect_path_map, map_path, path_map_candidates
-from importer.registry import get_importer as _registered_importer
+from importer.registry import all_importers as _all_importers, get_importer as _registered_importer
 from sources.ytdlp_options import check_ytdlp_options
 
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models import (
     Collection, CollectionLocalMediaProfile, Creator, DownloadProfile, Episode, ExistingFileScan, ImportLink, ImportRun,
-    ImportStep, LocalMediaProfileBase, MediaDownloadBase, VideoLocalMediaProfile,
+    ImportStep, LocalMediaProfileBase, MediaDownloadBase, NotificationEvent, VideoLocalMediaProfile,
 )
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.services.adoption import AdoptionError, FoundFile, adopt, download_root, find_file, real_path
@@ -73,6 +74,7 @@ from backend.utils.output_template import (
     _sanitize_rendered_path, prepare_output_template, rendering_with_filename_mode, replace_output_extension,
 )
 from task_manager.events.transactional import queue_event
+from task_manager.scheduler.requester import current_requester
 
 from .import_uploads import remove_secrets, uploaded_at, work_location
 
@@ -112,6 +114,25 @@ def get_importer(key: str) -> Importer:
         return _registered_importer(key)
     except KeyError as exc:
         raise ImportServiceError(f"VODLoft has no importer called {key}") from exc
+
+
+def _offered(s: Session, candidate: Importer) -> bool:
+    """An importer for a program made for one Site, such as WireLoft for The Daily Wire, is offered only while that
+    Site is added to VODLoft."""
+    return candidate.site_key is None or candidate.site_key in known_site_keys(s)
+
+
+def offered_importers(s: Session) -> tuple[Importer, ...]:
+    """The importers a person can start an import from."""
+    return tuple(candidate for candidate in _all_importers() if _offered(s, candidate))
+
+
+def get_offered_importer(s: Session, key: str) -> Importer:
+    """An importer a person can start an import from; one that is not offered is as unknown as a missing one."""
+    candidate = get_importer(key)
+    if not _offered(s, candidate):
+        raise ImportServiceError(f"VODLoft has no importer called {key}")
+    return candidate
 
 
 @dataclass(frozen=True)
@@ -758,7 +779,7 @@ def start_run(session: Session, importer: Importer, options: ImportOptions) -> I
         raise ImportServiceError(f"Upload {importer.name}'s config folder first")
     options = with_merge_default(session, importer, options)
     run = ImportRun(importer=importer.key, status=RUNNING, options=options.to_dict(), uploaded_at=stamp,
-                    report=[], counts={})
+                    report=[], counts={}, started_by_id=current_requester.get())
     session.add(run)
     session.flush()
     _start_operation(session, ImportRunOperation(run, importer_name=importer.name))
@@ -1989,6 +2010,59 @@ def _finish_run_if_done(session: Session, run_id: int) -> None:
     run.counts = dict(counts)
     run.status = FINISHED
     run.finished_at = datetime.now(timezone.utc)
+    _tell_if_scans_done(session, run)
+
+
+def scan_settled(session: Session, scan: ExistingFileScan) -> None:
+    """A Match existing files scan is ready or failed: the imports that started it may now be done scanning."""
+    run_ids = {
+        step.run_id
+        for step in session.scalars(select(ImportStep).where(
+            ImportStep.collection_id == scan.collection_id,
+            ImportStep.local_media_profile_id == scan.local_media_profile_id,
+        ))
+        if (step.result or {}).get("matching")
+    }
+    for run_id in sorted(run_ids):
+        run = session.get(ImportRun, run_id)
+        if run is not None:
+            _tell_if_scans_done(session, run)
+
+
+def _tell_if_scans_done(session: Session, run: ImportRun) -> None:
+    """Tell whoever started a finished import once all its Match existing files scans are done, with what they found.
+
+    It tells them once: a scan the user runs again later from Existing files is not the import's any more.
+    """
+    from backend.services.notifications import emit
+    from backend.types.happenings import Happening
+
+    if run.status != FINISHED:
+        return
+    steps = list(session.scalars(select(ImportStep).where(ImportStep.run_id == run.id).order_by(ImportStep.id)))
+    views = [view for view in (_matching_view(session, step) for step in steps) if view is not None]
+    if not views or any(view.status in ("waiting", "scanning") for view in views):
+        return
+    key = f"import-scans-done:{run.id}"
+    if session.scalar(select(NotificationEvent.id).where(NotificationEvent.dedupe_key == key).limit(1)) is not None:
+        return
+    found = sum(view.found for view in views)
+    collections = sum(1 for view in views if view.found > 0)
+    failed = sum(1 for view in views if view.status == "failed")
+    parts = [
+        f"Match existing files found {found} file{'' if found == 1 else 's'} "
+        f"in {collections} collection{'' if collections == 1 else 's'}."
+        if found else "Match existing files found no other files."
+    ]
+    if failed:
+        parts.append(f"{failed} scan{'' if failed == 1 else 's'} failed.")
+    if any(view.status == "ready" for view in views):
+        parts.append("Review them to adopt the files and start the downloads.")
+    emit(
+        session, Happening.IMPORT_SCANS_DONE, title="Your import's file scans are done", body=" ".join(parts),
+        user_id=run.started_by_id, url="/existing-files", data={"runId": run.id, "importer": run.importer},
+        dedupe_key=key,
+    )
 
 
 @dataclass(frozen=True)

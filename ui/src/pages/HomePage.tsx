@@ -7,16 +7,14 @@ import {faIcon} from '../icons/faIcon'
 import DownloadProgressStatus from '../components/DownloadProgress/DownloadProgressStatus'
 import KeepQuestions from '../components/KeepQuestions/KeepQuestions'
 import ApiKeyNote from '../components/ApiKeyNote/ApiKeyNote'
+import StorageCard from '../components/StorageCard/StorageCard'
 import {
-    useLocalMediaProfiles,
     useLocalMediaProfilesStorage,
     useMediaDownloadsCollection,
     useMovies,
     useRecentlyIndexedEpisodes,
     useCollections,
-    useKeepQuestions,
-    useSourceProblems,
-    useCollectionHealth,
+    useAttention,
 } from '../lib/queries'
 import {
     DEFAULT_DOWNLOAD_STATUS_FILTER,
@@ -25,8 +23,8 @@ import {
 import {EpisodeIndexedActivityRead} from '../types/schemas/episode'
 import {MediaDownloadViewRead} from '../types/schemas/media_download'
 import {movieExtraTypeLabel} from '../utils/movieExtras'
-import {formatBytes} from '../utils/formatting'
-import {CreatorSuggestionCard, HealthIssueAlert, alertClass} from '../components/HealthMessages/HealthMessages'
+import {AttentionAlert, CreatorSuggestionCard, alertClass} from '../components/HealthMessages/HealthMessages'
+import type {AttentionRead} from '../types/schemas/attention'
 
 const IN_PROGRESS = ['preparing', 'waiting', 'canceling', 'downloading', 'local_processing'] as const
 const QUEUED = ['pending'] as const
@@ -50,10 +48,36 @@ function mediaContext(download: MediaDownloadViewRead) {
     return download.movieTitle ? 'Movie' : download.collectionTitle || 'Episode'
 }
 
+/**
+ * The Home banner follows the most severe open item. Only a Problem warns: a choice VODLoft waits for still asks for
+ * attention, but in blue with a question, as nothing went wrong.
+ */
+const HEALTH = {
+    problem: {className: 'needs-attention', icon: faIcon('fass', 'triangle-exclamation'), title: 'VODLoft needs attention'},
+    needs_you: {className: 'waits-for-you', icon: faIcon('fass', 'circle-question'), title: 'VODLoft needs your attention'},
+    tip: {className: 'has-suggestions', icon: faIcon('fass', 'circle-info'), title: 'VODLoft is running normally, with tips for you'},
+    healthy: {className: 'is-healthy', icon: faIcon('fass', 'circle-check'), title: 'VODLoft is running normally'},
+}
+
+/** The banner's line under its title: what needs the user, in a few words. */
+function summarize(states: AttentionRead[]) {
+    const count = (kind: string) => states.filter((state) => state.kind === kind).length
+    const failed = count('download_failed')
+    const keep = count('keep_question')
+    const tips = states.filter((state) => state.severity === 'tip').length
+    return [
+        failed ? `${failed} download problem${failed === 1 ? '' : 's'}` : null,
+        ...states
+            .filter((state) => state.severity !== 'tip' && state.kind !== 'download_failed' && state.kind !== 'keep_question')
+            .map((state) => state.title),
+        keep ? `${keep} download${keep === 1 ? '' : 's'} removed from ${keep === 1 ? 'its Site' : 'their Site'}` : null,
+        tips ? `${tips} tip${tips === 1 ? '' : 's'}` : null,
+    ].filter(Boolean).join(' • ')
+}
+
 export default function HomePage() {
     const {data: collections} = useCollections()
     const {data: movies} = useMovies()
-    const {data: profiles} = useLocalMediaProfiles()
     const {data: storage} = useLocalMediaProfilesStorage()
     const defaultDownloadStatuses = useMemo(
         () => [...DEFAULT_DOWNLOAD_STATUS_FILTER].sort(),
@@ -65,9 +89,6 @@ export default function HomePage() {
         initialCount: HOME_SECTION_LIMIT,
         batchSize: 50,
     })
-    const sourceProblemsQuery = useSourceProblems()
-    const keepQuestions = useKeepQuestions().data ?? []
-    const keepQuestionEpisodes = new Set(keepQuestions.map((question) => question.episodeId)).size
     const problemsQuery = useMediaDownloadsCollection({
         statuses: PROBLEMS,
         order: 'workflow',
@@ -87,48 +108,26 @@ export default function HomePage() {
             || QUEUED.includes(download.downloadStatus as typeof QUEUED[number])
         ))
         .slice(0, HOME_SECTION_LIMIT)
-    const problems = problemsQuery.data
-    const metadataProblems = movies?.filter((movie) => movie.releaseDateLookupStatus === 'error') || []
-    const sourceProblems = sourceProblemsQuery.data ?? []
-    // What collections need the user for, such as downloads that wait for their Move action, as each stored its health.
-    const mayViewLibrary = can('library', 'view')
-    const healthQuery = useCollectionHealth(mayViewLibrary)
-    const healthIssues = (healthQuery.data?.collections ?? [])
-        .flatMap((collection) => collection.issues.map((issue) => ({collection, issue})))
-    const healthWarnings = healthIssues.filter(({issue}) => issue.level !== 'info')
-    const healthInfo = healthIssues.filter(({issue}) => issue.level === 'info')
-    const creatorSuggestions = healthQuery.data?.creatorSuggestions ?? []
-    // Pending, not loading: a fetch a remount cancelled leaves it pending and idle until the next one answers.
-    const checkingHealth = mayViewLibrary && healthQuery.isPending
-    const episodesWaiting = healthIssues.reduce((sum, {issue}) => sum + (issue.kind === 'moves' ? issue.count : 0), 0)
-    // Errors and warnings need the user; info, such as a suggestion, only tells them something.
-    const hasProblems = problemsQuery.total > 0 || metadataProblems.length > 0 || profiles?.length === 0
-        || sourceProblems.length > 0 || healthWarnings.length > 0 || healthQuery.isError
-    const infoCount = healthInfo.length + creatorSuggestions.length
-    const hasAttention = hasProblems || infoCount > 0
-    // The keep question has its own card above, so it does not fill Needs attention.
-    const needsAnAnswer = hasProblems || keepQuestionEpisodes > 0
+    // Everything that needs the user: what VODLoft keeps open until it is fixed or answered, problems first.
+    const attentionQuery = useAttention()
+    const states = attentionQuery.data ?? []
+    const ofKind = (kind: string) => states.filter((state) => state.kind === kind)
+    const keepQuestions = ofKind('keep_question')
+    const failedDownloads = ofKind('download_failed')
+    const health = HEALTH[
+        states.some((state) => state.severity === 'problem') ? 'problem'
+            : states.some((state) => state.severity === 'needs_you') ? 'needs_you'
+                : states.some((state) => state.severity === 'tip') ? 'tip' : 'healthy'
+    ]
+    const hasAttention = states.length > 0
     const downloadError = (
         downloadsQuery.error
         ?? problemsQuery.error
         ?? recentDownloadsQuery.error
     )
     const activeSectionIsEmpty = active.length === 0
-    const attentionSectionIsEmpty = !problemsQuery.isPending
-        && !checkingHealth
-        && movies !== undefined
-        && profiles !== undefined
-        && !hasAttention
-    const attentionSummary = [
-        problemsQuery.total ? `${problemsQuery.total} download problem${problemsQuery.total === 1 ? '' : 's'}` : null,
-        metadataProblems.length ? `${metadataProblems.length} movie metadata problem${metadataProblems.length === 1 ? '' : 's'}` : null,
-        profiles?.length === 0 ? 'No Local Media Profiles' : null,
-        ...sourceProblems.map((problem) => problem.title),
-        episodesWaiting ? `${episodesWaiting} download${episodesWaiting === 1 ? '' : 's'} to move` : null,
-        keepQuestionEpisodes ? `${keepQuestionEpisodes} download${keepQuestionEpisodes === 1 ? '' : 's'} removed from the Source` : null,
-        healthInfo.length ? `${healthInfo.length} collection${healthInfo.length === 1 ? '' : 's'} with news` : null,
-        creatorSuggestions.length ? `${creatorSuggestions.length} suggestion${creatorSuggestions.length === 1 ? '' : 's'}` : null,
-    ].filter(Boolean).join(' • ')
+    const attentionSectionIsEmpty = attentionQuery.isSuccess && !hasAttention
+    const attentionSummary = summarize(states)
     const recentActivity = useMemo(() => {
         const activity: RecentActivityItem[] = []
 
@@ -171,19 +170,17 @@ export default function HomePage() {
                 )}
             </div>
 
-            <div className={`system-health ${needsAnAnswer ? 'needs-attention' : infoCount ? 'has-suggestions' : 'is-healthy'}`}>
-                <FontAwesomeIcon icon={faIcon('fass', needsAnAnswer ? 'triangle-exclamation' : infoCount ? 'circle-info' : 'circle-check')}/>
+            <div className={`system-health ${health.className}`}>
+                <FontAwesomeIcon icon={health.icon}/>
                 <div>
-                    <strong>{needsAnAnswer ? 'VODLoft needs attention' : infoCount ? 'VODLoft is running normally, with news for you' : 'VODLoft is running normally'}</strong>
+                    <strong>{health.title}</strong>
                     <small>
-                        {needsAnAnswer || infoCount ? attentionSummary
-                            : checkingHealth ? 'Checking the health of your collections…'
-                                : 'No download, metadata, profile or Source problems detected'}
+                        {hasAttention ? attentionSummary
+                            : attentionQuery.isPending ? 'Checking what needs your attention…'
+                                : 'No download, metadata, profile or Site problems detected'}
                     </small>
                 </div>
             </div>
-
-            <KeepQuestions questions={keepQuestions}/>
 
             <ApiKeyNote/>
 
@@ -193,7 +190,7 @@ export default function HomePage() {
                 <Link to={downloadsUrlForStatusFilters('error', 'missing', 'corrupted')}><span>Failed</span><strong>{problemsQuery.total}</strong></Link>
                 <Link to="/library"><span>Library</span><strong>{(collections?.length || 0) + (movies?.length || 0)}</strong></Link>
                 {can('local_media_profiles') && (
-                    <Link to="/local-media-profiles"><span>Storage used</span><strong>{storage ? formatBytes(storage.storageSizeBytes) || '0 KiB' : '–'}</strong></Link>
+                    <StorageCard storage={storage}/>
                 )}
             </div>
 
@@ -218,42 +215,35 @@ export default function HomePage() {
                     aria-labelledby="attention-title"
                 >
                     <div className="operation-section-header"><h2 id="attention-title">Needs attention</h2></div>
-                    {sourceProblems.map((problem) => (
-                        <Link className={alertClass('error')} key={`source-${problem.sourceKey}-${problem.title}`} to="/settings?tab=sources">
-                            <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')}/><span><strong>{problem.title}</strong><small>{problem.detail}</small></span><span>Fix</span>
-                        </Link>
-                    ))}
-                    {problems.slice(0, HOME_SECTION_LIMIT).map((download) => (
-                        <Link className={alertClass('error')} key={download.id} to={downloadHref(download)}>
-                            <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')}/><span><strong>{mediaTitle(download)}</strong><small>{download.errorMessage || `Download is ${download.downloadStatus}`}</small></span><span>View</span>
-                        </Link>
-                    ))}
-                    {healthQuery.isError && (
+                    {attentionQuery.isError && (
                         <div className={alertClass('error')} role="alert">
                             <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')}/>
-                            <span><strong>Collection health</strong><small>VODLoft could not read what your collections need: {healthQuery.error.message}</small></span>
+                            <span><strong>Needs attention</strong><small>VODLoft could not read what needs you: {attentionQuery.error.message}</small></span>
                         </div>
                     )}
-                    {profiles?.length === 0 && (
-                        <Link className={alertClass('warning')} to="/add-local-media-profile">
-                            <FontAwesomeIcon icon={faIcon('fass', 'folder-plus')}/><span><strong>No Local Media Profile</strong><small>Create one before downloading episodes or movies.</small></span><span>Fix</span>
-                        </Link>
-                    )}
-                    {healthWarnings.slice(0, HOME_SECTION_LIMIT).map(({collection, issue}) => (
-                        <HealthIssueAlert key={`health-${collection.slug}-${issue.kind}`} collection={collection} issue={issue}/>
-                    ))}
-                    {metadataProblems.slice(0, HOME_SECTION_LIMIT).map((movie) => (
-                        <Link className={alertClass('warning')} key={`movie-metadata-${movie.id}`} to={`/movie/${movie.slug}`}>
-                            <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')}/><span><strong>{movie.title} metadata</strong><small>{movie.releaseDateLookupError || 'TMDB release-date lookup failed. Open the movie to retry.'}</small></span><span>View</span>
-                        </Link>
-                    ))}
-                    {healthInfo.slice(0, HOME_SECTION_LIMIT).map(({collection, issue}) => (
-                        <HealthIssueAlert key={`health-${collection.slug}-${issue.kind}`} collection={collection} issue={issue}/>
-                    ))}
-                    {creatorSuggestions.slice(0, HOME_SECTION_LIMIT).map((suggestion) => (
-                        <CreatorSuggestionCard key={`creator-${suggestion.siteKey}-${suggestion.ref}`} suggestion={suggestion}/>
-                    ))}
-                    {!hasAttention && !checkingHealth && !healthQuery.isError && <div className="operation-empty"><FontAwesomeIcon icon={faIcon('fass', 'circle-check')}/><span>Nothing needs attention</span></div>}
+                    {states.map((state) => {
+                        switch (state.kind) {
+                            case 'keep_question':
+                                // One card asks about every download that left its Source, where the first one is.
+                                return state === keepQuestions[0]
+                                    ? <KeepQuestions key="keep-questions" questions={keepQuestions}/> : null
+                            case 'download_failed': {
+                                const index = failedDownloads.indexOf(state)
+                                if (index < HOME_SECTION_LIMIT) return <AttentionAlert key={state.id} state={state}/>
+                                if (index > HOME_SECTION_LIMIT) return null
+                                return (
+                                    <Link className="operation-alert-more" key="failed-more" to={downloadsUrlForStatusFilters(...PROBLEMS)}>
+                                        {`${failedDownloads.length - HOME_SECTION_LIMIT} more failed downloads`}
+                                    </Link>
+                                )
+                            }
+                            case 'creators_to_group':
+                                return <CreatorSuggestionCard key={state.id} state={state}/>
+                            default:
+                                return <AttentionAlert key={state.id} state={state}/>
+                        }
+                    })}
+                    {attentionQuery.isSuccess && !hasAttention && <div className="operation-empty"><FontAwesomeIcon icon={faIcon('fass', 'circle-check')}/><span>Nothing needs attention</span></div>}
                 </section>
             </div>
 

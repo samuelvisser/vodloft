@@ -29,13 +29,15 @@ class Feature(StrEnum):
     MOVIES = "movies"
     MOVIE_EXTRAS = "movie_extras"
     BROWSE = "browse"
-    LOGIN = "login"
     LIVE_EPISODES = "live_episodes"
     MEMBERSHIP_LEVELS = "membership_levels"
     VIDEOS = "videos"
     EPISODE_LISTS = "episode_lists"
-    """Collections whose episodes the Source lists with ``list_episodes``. VODLoft
+    """Collections whose episodes the Source lists with ``list_episodes``, which is how VODLoft indexes them. VODLoft
     keeps the Source's own seasons, or makes one season per upload year."""
+    COLLECTION_DETAILS = "collection_details"
+    """Looking a collection up before it is added, with ``collection_details``: its title, picture and seasons, and
+    the link a user adds to a collection's seasons."""
     SEARCH = "search"
     """Finding collections and videos by name on each of the Source's ``search_sites``, with ``search``."""
     PROGRAM_UPDATES = "program_updates"
@@ -70,9 +72,8 @@ class Feature(StrEnum):
     """Refreshing the titles, descriptions and thumbnails of a listed collection's
     episodes, and telling which ones the Source no longer has, with ``refresh_items``."""
     EPISODE_LOOKUPS = "episode_lookups"
-    """VODLoft walks the Source's shows itself and looks each episode up on its own: to index a show,
-    to follow an upcoming or live episode until it is out, and to refresh its details after
-    publication. Sources with ``EPISODE_LISTS`` list and check their episodes in batches instead."""
+    """VODLoft adds the Source's shows from its own pages of them, and its shows always have seasons of their own, so
+    VODLoft never groups their videos in seasons it makes itself."""
     PAGE_STREAMS = "page_streams"
     """A feed streams an episode from the streams of its video page (``media_stream``,
     ``media_tracks``, ``live_stream``), which VODLoft can pass on, and MP4 video comes straight from
@@ -706,6 +707,10 @@ class VideoDetails:
     description: str | None = None
     duration: float | None = None
     image_url: str | None = None
+    portrait_image_url: str | None = None
+    square_image_url: str | None = None
+    background_url: str | None = None
+    """Pictures besides ``image_url``, the landscape one, for a Source that has them."""
     author_name: str | None = None
     author_url: str | None = None
     published_at: datetime | None = None
@@ -722,7 +727,11 @@ class VideoDetails:
     """The collection season a listed episode belongs to, for a Source with real seasons.
     Without one, VODLoft puts the episode in a season per upload year."""
     episode_number: int | None = None
-    """The episode's number in its season, when the Source has one."""
+    """The episode's number in its season, when the Source has one, or across the show on a Site with
+    ``show_numbers``."""
+    extra_number: int | None = None
+    """For an extra that belongs to episode ``episode_number``, its own number there, such as the 10 of The Daily
+    Wire's 2460.10. A trailer of the episode has the tag ``trailer``."""
     tag: str = MAIN_TAG
     """The key of one of the Source's episode tags."""
     number_text: str | None = None
@@ -737,13 +746,28 @@ class VideoDetails:
     """The video's chapters, for a Source with ``Feature.CHAPTERS``: empty when it has none, and None when the
     listing did not say, so ``video_details`` has to be asked."""
 
+    @property
+    def site_number(self) -> str | None:
+        """The episode's number as its Site writes it, on every Site that numbers its episodes: ``number_text`` where
+        the Source has one, such as 2460.10 at The Daily Wire, and otherwise ``episode_number``."""
+        if self.number_text:
+            return self.number_text
+        return str(self.episode_number) if self.episode_number is not None else None
+
 
 @dataclass(frozen=True)
 class ItemRef:
-    """One of a collection's items, as a quick check finds it: its slug and its link."""
+    """One of a collection's items, as a quick check finds it: its slug and its link. When VODLoft asks about an item
+    it has, it also says what it knows of the item that a Source may need to answer."""
 
     slug: str
     url: str
+    membership: str | None = None
+    """The membership level of the item's collection, for a Source with ``Feature.MEMBERSHIP_LEVELS``."""
+    live_ended_at: datetime | None = None
+    """When VODLoft saw the item's live stream end, which tells how long the Site has been processing it since."""
+    season_name: str | None = None
+    """The name of the item's season."""
 
 
 @dataclass(frozen=True)
@@ -768,7 +792,7 @@ class ItemRefresh:
 
 @dataclass(frozen=True)
 class CollectionDetails:
-    """What VODLoft stores about a collection from a Source with ``Feature.EPISODE_LISTS``."""
+    """What VODLoft stores about a collection from a Source with ``Feature.COLLECTION_DETAILS``."""
 
     slug: str
     url: str
@@ -783,6 +807,43 @@ class CollectionDetails:
     list_type: str | None = None
     """The key of the Site's type of list the link is, such as an album or a playlist on SoundCloud, for a Site whose
     lists come in several types that their links don't tell apart."""
+    author_image_url: str | None = None
+    """A picture of who makes the collection, such as a Daily Wire host's headshot."""
+    membership_level: str | None = None
+    """The membership level to list the collection with unless the user picks another, such as the signed-in
+    account's own, for a Source with ``Feature.MEMBERSHIP_LEVELS``."""
+    probable_type: str | None = None
+    """The kind of collection the Source takes it for, ``podcast`` or ``series``, when it can tell better than its
+    name does, such as from its seasons."""
+
+
+@dataclass(frozen=True)
+class CollectionArtwork:
+    """The pictures of a collection at its Source, for a Source that has them besides ``CollectionDetails.image_url``.
+    A picture it leaves out keeps the one VODLoft has."""
+
+    portrait: str | None = None
+    landscape: str | None = None
+    square: str | None = None
+    background: str | None = None
+    logo: str | None = None
+
+
+FREE_LEVEL = "FREE"
+"""The membership level of what anyone may watch. A collection from a Source without ``Feature.MEMBERSHIP_LEVELS``
+lists with it."""
+HIGHEST_LEVEL = "HIGHEST_ALLOWED"
+"""Whatever the membership of the signed-in account allows: a membership level a collection can list with on every
+Source with ``Feature.MEMBERSHIP_LEVELS``."""
+
+
+@dataclass(frozen=True)
+class MembershipLevel:
+    """One of the membership levels a collection can list with, for a Source with ``Feature.MEMBERSHIP_LEVELS``."""
+
+    key: str
+    name: str
+    help: str
 
 
 MIN_NEWEST_EPISODES = 5
@@ -1043,7 +1104,7 @@ class SignInKind(StrEnum):
 @dataclass(frozen=True)
 class AccountSignIn:
     """Signing in on a Site with the user's own account there, which a Source with ``Feature.ACCOUNT_SIGN_IN`` does
-    itself, such as Twitch's sign-in with a code. It stands in for a cookies file on the Site, and works beside one."""
+    itself, such as The Daily Wire's or Twitch's sign-in with a code. It stands in for a cookies file on the Site, and works beside one."""
 
     kind: SignInKind
     benefits: str
@@ -1063,6 +1124,8 @@ class AccountStatus:
     signed_in: bool
     account: str | None = None
     """The name or email address of the account, when the Site tells it."""
+    plan: str | None = None
+    """The account's membership on a Site that has them, such as Insider Plus, when VODLoft knows it."""
     problem: str | None = None
 
 
@@ -1260,6 +1323,12 @@ class Site:
     pictures_expire: bool = False
     """The Site's links to its videos' pictures stop working after a while, such as Patreon's signed ones, so VODLoft
     keeps a copy of each picture itself."""
+    show_numbers: bool = False
+    """The Site numbers a show's episodes across all its seasons, such as The Daily Wire's 2460, so a Numbered
+    collection takes the Site's number as its own rather than counting its episodes."""
+    renames_pending: bool = False
+    """The Site gives an upcoming or live episode another slug once it is out, as The Daily Wire does. When a collection
+    follows one such episode, a new episode that has its number, or comes out when it was due, is that one."""
     list_order: ListOrder = ListOrder.NONE
     """In what order the Site lists what a collection made from one of its lists holds, such as a playlist, an album
     or, on a Site without creators, any link. A collection made from one list numbers and shows its videos in that
@@ -1477,6 +1546,11 @@ class Source(ABC):
         defaults it offers any site."""
         return self.site_of(site_key) is not None
 
+    def site_contracts(self) -> tuple[Site, ...]:
+        """Every Site this Source has a contract of its own for: its ``sites``, unless it tells more Sites apart,
+        as yt-dlp does."""
+        return self.sites
+
     def collection_ref(self, url: str) -> str | None:
         """The id one of this Source's ``sites`` gives the collection at the link, told from the
         link alone, or None when it is not a collection's link. A Source that names Sites implements it."""
@@ -1582,6 +1656,12 @@ class Source(ABC):
         one creator's. Slow: it may ask the Site. Only Sources with ``Feature.CREATORS`` implement it."""
         raise NotImplementedError(f"{self.name} has no creators")
 
+    @property
+    def membership_levels(self) -> tuple[MembershipLevel, ...]:
+        """The membership levels a collection can list with besides ``HIGHEST_LEVEL``, lowest first, for a Source with
+        ``Feature.MEMBERSHIP_LEVELS``."""
+        return ()
+
     def music_reason(self, url: str, details: CollectionDetails) -> str | None:
         """Why the collection behind a link, looked up as ``details``, is probably music, such as an album or a
         channel of a music artist, or None when nothing says so. A guess the user can change; it may ask the Site.
@@ -1610,16 +1690,30 @@ class Source(ABC):
 
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
+        membership: str | None = None,
     ) -> Iterator[VideoDetails]:
         """The collection's episodes whose slugs are not in ``known``.
 
         ``feeds`` are the refs of the creator's feeds, as ``creator_details`` names them, that a creator's own
         collection takes, such as only a YouTube channel's Videos; None lists all that the link lists.
+        ``membership`` is the membership level the collection lists with, for a Source with
+        ``Feature.MEMBERSHIP_LEVELS``; it is only given to such a Source.
 
         An episode that cannot be looked up right now is left out, so a later
         scan tries it again.
         """
         raise NotImplementedError(f"{self.name} does not list episodes")
+
+    def numbers_of(self, number_text: str) -> tuple[int | None, int | None]:
+        """The episode number and extra number (``VideoDetails.episode_number`` and ``extra_number``) of a number as
+        the Source writes it (``VideoDetails.number_text``)."""
+        text = number_text.strip()
+        return (int(text) if text.isdigit() else None), None
+
+    def collection_artwork(self, url: str, *, first: bool = False) -> CollectionArtwork | None:
+        """The collection's pictures, looked up each time it is indexed, for a Source that has more than one; None
+        for the others. ``first`` is its first index, which may look further for a picture."""
+        return None
 
     def newest_episodes(self, url: str) -> list[VideoDetails]:
         """The newest episodes of the collection at this link, from whatever lookup costs the Source least,
@@ -1728,7 +1822,7 @@ class Source(ABC):
 
     def import_sign_in(self, records: Mapping[str, str]) -> None:
         """Take over the sign-in another program kept, such as WireLoft's, for a Source with
-        ``Feature.LOGIN``: each record in this Source's own stored form, by its store key."""
+        ``Feature.ACCOUNT_SIGN_IN``: each record in this Source's own stored form, by its store key."""
         raise NotImplementedError(f"{self.name} has no sign-in to take over")
 
     def needs_cookies(self, error: str) -> bool:

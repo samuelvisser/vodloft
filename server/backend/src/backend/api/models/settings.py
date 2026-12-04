@@ -147,7 +147,9 @@ SettingFieldPath = Literal[
     "quickDownload.fixedCodec",
     "quickDownload.maxFileGigabytes",
     "quickDownload.maxDurationMinutes",
-    "quickDownload.allowedSources",
+    "quickDownload.allowedSites",
+    "quickDownload.blockedSites",
+    "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
 ]
 
@@ -258,7 +260,9 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "quickDownload.fixedCodec",
     "quickDownload.maxFileGigabytes",
     "quickDownload.maxDurationMinutes",
-    "quickDownload.allowedSources",
+    "quickDownload.allowedSites",
+    "quickDownload.blockedSites",
+    "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
 )
 
@@ -501,7 +505,9 @@ class QuickDownloadSettingsValue(QuickDownloadPreferencesValue):
     fixed_codec: QuickDownloadCodec
     max_file_gigabytes: float = Field(ge=0)
     max_duration_minutes: int = Field(ge=0)
-    allowed_sources: str
+    allowed_sites: str
+    blocked_sites: str
+    other_sites: bool
     lock_to_defaults: bool
 
 
@@ -613,7 +619,6 @@ class SettingsAPIUpdate(RequestBase):
     @model_validator(mode="after")
     def _validate_worker_crons(self):
         changed = set(self.changed_fields)
-        validate_all_intervals = "dwTimeout.minSlowRequestMs" in changed
         specs = worker_cron_specs(self.values)
         specs_by_path = {spec.field_path: spec for spec in specs}
 
@@ -658,7 +663,7 @@ class SettingsAPIUpdate(RequestBase):
                     {"message": str(error)},
                 )
             else:
-                if not validate_all_intervals and not directly_affected:
+                if not directly_affected:
                     continue
                 error_type = PydanticCustomError(
                     "worker_cron_interval_too_short",

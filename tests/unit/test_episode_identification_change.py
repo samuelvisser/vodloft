@@ -36,12 +36,15 @@ def session(tmp_path, monkeypatch):
     engine.dispose()
 
 
+_LINKS = {"dailywire": "https://www.dailywire.com/show/show"}
+
+
 def _collection(s, *, source_key, identification, season_number=1):
     from backend.db.models import Collection, Season
 
     collection = Collection(
         source_key=source_key, uuid=f"{source_key}-show", slug="show", title="Show", description="",
-        sharing_url="https://example.test/show", membership_level="FREE", type="series",
+        sharing_url=_LINKS.get(source_key, "https://example.test/show"), membership_level="FREE", type="series",
         episode_identifier=identification, author_name="Host", author_slug="host",
     )
     s.add(collection)
@@ -125,11 +128,9 @@ def test_a_daily_wire_episode_without_a_number_is_auxiliary_when_numbered(sessio
     _episode(session, collection, 1, _date(1), number="7")
     _episode(session, collection, 2, _date(2), number=None)
 
-    plan = _change(session, collection, "numbered")
+    _change(session, collection, "numbered")
 
     assert _identifiers(session, collection) == {"ep-1": "ep.7", "ep-2": "aux.1"}
-    assert plan.counters["ep_id.latest_aux_num"] == 1
-    assert collection.get_meta("ep_id.latest_aux_num") == "1"
 
 
 def test_a_counted_collection_counts_its_videos_again_and_leaves_shorts_alone(session):
@@ -217,13 +218,12 @@ def test_the_preview_counts_files_to_rename_and_downloads_the_filters_would_leav
     preview = preview_identification(session, collection, EpisodeIdentifier.NUMBERED)
 
     assert preview.episodes == 4
-    assert preview.episodes_renumbered == 3
-    assert len(preview.changes) == 3
-    assert [(example.before, example.after) for example in preview.changes][0] == (
+    assert len(preview.effects.renumbered) == 3
+    assert [(example.before, example.after) for example in preview.effects.renumbered][0] == (
         (START + timedelta(days=3)).strftime("%Y-%m-%d %H:%M"), "101",
     )
-    assert [(item.name, item.files_renamed, item.metadata_rewritten) for item in preview.profiles] == [("Plex", 2, 2)]
-    assert [(item.name, item.removed, item.no_longer_wanted) for item in preview.download_profiles] == [("Plex", 0, 1)]
+    assert [(item.name, item.files_renamed, item.metadata_rewritten) for item in preview.effects.profile_files] == [("Plex", 2, 2)]
+    assert [(item.name, item.removed, item.no_longer_wanted) for item in preview.effects.downloads] == [("Plex", 0, 1)]
     assert preview.busy is None
     # Nothing changed: the preview only tried the new numbers.
     assert collection.episode_identifier == "date_based"
@@ -233,8 +233,17 @@ def test_the_preview_counts_files_to_rename_and_downloads_the_filters_would_leav
     # A profile that keeps no metadata only has its files renamed.
     profile.local_media_profile.metadata_mode = "no_metadata"
     session.commit()
-    preview = preview_identification(session, collection, EpisodeIdentifier.NUMBERED)
-    assert [(item.files_renamed, item.metadata_rewritten) for item in preview.profiles] == [(2, 0)]
+    shown = preview_identification(session, collection, EpisodeIdentifier.NUMBERED)
+    assert [(item.files_renamed, item.metadata_rewritten) for item in shown.effects.profile_files] == [(2, 0)]
+
+    # The change the user agreed to goes ahead, also with one more file to rename; another one is refused.
+    from backend.services.change_preview import PreviewChanged, check_unchanged
+
+    _download(session, profile, session.query(Episode).filter(Episode.slug == "ep-3").one())
+    session.commit()
+    check_unchanged(shown.fingerprint, preview_identification(session, collection, EpisodeIdentifier.NUMBERED))
+    with pytest.raises(PreviewChanged):
+        check_unchanged(preview_identification(session, collection, EpisodeIdentifier.DATE_BASED).fingerprint, shown)
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="needs ffmpeg")

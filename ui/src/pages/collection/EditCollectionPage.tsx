@@ -13,6 +13,7 @@ import {hasSourceFeature, SourceFeature} from '../../types/schemas/source'
 import CronEditor from '../../components/Settings/CronEditor'
 import {useQuery} from '@tanstack/react-query'
 import {toast} from '../../lib/toast'
+import EffectsPreview from '../../components/common/ChangePreview/EffectsPreview'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
 import {removeEpisodePreviewFromStorage} from '../../lib/cache'
 import {forgetDeletedCollection} from '../../lib/deletedCollection'
@@ -640,6 +641,12 @@ export default function EditCollectionPage() {
               : 'Off, the downloaded files stay on disk.'}
           />
         )}
+        <EffectsPreview
+          path={`/collections/${encodeURIComponent(id)}/delete-downloads/preview`}
+          draft={deleteConfirm && mayDeleteFiles && deleteFiles ? JSON.stringify({localMediaProfileId: null}) : null}
+          nothing="It has no downloaded files."
+          failure="VODLoft could not look up its downloaded files."
+        />
       </ConfirmDialog>
     </section>
   )

@@ -9,19 +9,21 @@ Administrators set this up in **Settings › Messages and actions**. Everyone ca
 
 ## Out of the box
 
-A new VODLoft only tells administrators about problems, as a push message to the devices where they turned push on:
+A new VODLoft only tells administrators about what needs them, as a push message to the devices where they turned
+push on:
 
-- a download failed after its retries;
-- a sign-in expired, or a site wants cookies;
-- the disk is almost full;
-- a task keeps failing;
-- a new VODLoft version is out (once per version).
-- a channel collection finds a new playlist or album, when it is set to ask you.
+- **when any problem happens**, such as a download that failed after its retries, a sign-in that expired, the disk
+  almost full, or a task or media server that keeps failing;
+- **when VODLoft needs a choice**, such as a new playlist a channel collection is set to ask about, or downloads that
+  wait to be moved to another season;
+- **when a VODLoft update is out** (once per version).
 
 A daily summary at 08:00 is already there but switched off, so it is one switch away. New downloads are not a shared
 default, because they are the noisy ones: each person chooses them on their own page.
 
-The same problem (the same Collection, the same reason) is sent again only after a day.
+Downloads that fail for the same reason in one Collection are sent together, and again only after a day.
+
+What counts as a problem, a choice, a tip or news, and where each shows, is explained in [[What-VODLoft-Tells-You]].
 
 ## Destinations and services
 
@@ -45,7 +47,7 @@ Passwords, API keys and tokens are stored encrypted and never shown again; the l
 destination does not change any rule: you add it to the rules you want.
 
 When a destination fails, its row says so with the error. A media server, webhook or script that keeps failing
-counts as a problem, so the default "a task keeps failing" rule tells administrators.
+is a problem: Home shows it under Needs attention, and the default "any problem" rule tells administrators.
 
 ## Connecting a media server
 
@@ -98,14 +100,17 @@ library instead of only the changed folder, which needs no path mapping but make
 
 Each rule is a sentence: *When an episode is downloaded in any Collection, refresh Jellyfin and send it to Discord.*
 
-- **When**: an episode is downloaded, replaced by a better version, or deleted; a download fails; new episodes are found
-  but not downloaded (for Collections that download nothing by themselves); a sign-in expires; a task keeps failing;
-  the disk is almost full; an update is out; a channel collection finds a new playlist; or, for a daily summary,
-  anything happens.
+- **When**: a whole level, such as *any problem happens*, *VODLoft needs a choice* or *VODLoft has a tip*, or one
+  kind of thing under it: an episode is downloaded, replaced by a better version, or deleted; a download fails; new
+  episodes are found but not downloaded (for Collections that download nothing by themselves); a sign-in expires; a
+  task or destination keeps failing; the disk is almost full; a download disk is read-only; an update is out; a channel collection finds a new
+  playlist; or, for a daily summary, anything happens.
 - **In**: any Collection, or only the ones you choose.
 - **Then**: push it to administrators, and/or send it to destinations. Media servers, webhooks and scripts only run for
   downloads, replacements and deletions.
 - **Send it**: right away, grouped per Collection once an hour, or in a daily summary at a time you choose.
+- **Again every day while it stays open**: for problems, choices and tips, which stay on Home until they are dealt
+  with, the rule can send them again once a day for as long as they do.
 
 New downloads of one Collection that arrive close together always go out as one message, so a backlog of 40 episodes
 is one message, not 40.
@@ -122,7 +127,9 @@ The **History** section shows what was sent lately, and why something failed.
 - **This device**: turn push on for the browser or phone you are using. Push needs VODLoft over HTTPS. On an iPhone or
   iPad, first add VODLoft to the home screen from the share menu, then turn it on from the installed app.
 - **What to push me about**: your own rules. A new account starts with "my Quick download finishes" on and "an episode
-  is downloaded in Collections I added" off. You only ever hear about Collections you can see.
+  is downloaded in Collections I added" off. You can choose anything you are allowed to see, such as any problem, or
+  the choices VODLoft waits for in Collections you added. You only ever hear about Collections you can see, and how an
+  action ended only ever reaches whoever started it.
 - **Sent to you in the last 30 days**.
 
 ## Installing VODLoft as an app

@@ -16,14 +16,16 @@ from sqlalchemy.orm import Session
 
 from backend.db.models import Collection, Episode, EpisodeMediaDownload
 from backend.services.episode_identification import (
-    IdentificationChange, ProfileFilesChange, collection_busy, collection_work, profile_file_changes, queue_renumber, renumber_changes,
+    collection_busy, collection_work, profile_file_changes, queue_renumber, renumber_changes,
     renumbers,
 )
+from backend.services.change_preview import Busy, ChangePreview, Effects, MovedFile, MovedPart
 from backend.services.errors import ServiceError
 from backend.services.link_seasons import (
     belonging, holder_titles, moved, moved_episodes, place, seasons_plan,
 )
 from backend.services.collection_health import note_collection_health
+from backend.services.download_relocation import move_room_problem
 from backend.services.file_moves import FileMove, FileMoves
 from backend.services.season_state import SeasonsState, apply_state, load_state
 from backend.services.move_causes import clear_move_causes, move_causes
@@ -31,7 +33,6 @@ from backend.services.season_order import match_downloaded
 from backend.services.sites import collection_words
 from backend.types.collection_contracts import CollectionWords
 from backend.types.collection_types import EpisodeIdentifier
-from backend.types.move_cause_types import MoveCause
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from sources import Names
 
@@ -160,58 +161,22 @@ def moves_made(
     return done
 
 
-@dataclass(frozen=True)
-class MovedPart:
-    """The videos of one list that move to another season of their collection."""
-
-    label: str
-    """What they are of, such as the list that holds them in their new season."""
-    names: Names
-    count: int
-    to_season: str
-    examples: list[str]
-    """The titles of the videos, newest first, up to a few dozen."""
-    files_moved: int = 0
-    """Downloaded files that get another path in their new season."""
-    files: list[MovedFile] = field(default_factory=list)
-    """Those files, with the path each has now and gets, newest first, up to a few hundred."""
-
-
-@dataclass(frozen=True)
-class MovedFile:
-    """A downloaded file that gets another path."""
-
-    title: str
-    """The episode's title."""
-    from_path: str
-    to_path: str | None
-    """None when only moving it tells, such as with a custom index."""
-
-
-@dataclass(frozen=True)
-class MovePreview:
-    """What the Move action does to the collection."""
+@dataclass(frozen=True, kw_only=True)
+class MovePreview(ChangePreview):
+    """What the Move action does to the collection. Its effects are the videos that move to another season, the
+    episodes that get a new number when it numbers them again, and what that does to the files of each Local Media
+    Profile; its causes the setting changes that made them wait, none when VODLoft recorded none."""
 
     slug: str
     title: str
     type: str
     episode_identifier: EpisodeIdentifier
-    parts: list[MovedPart]
-    causes: list[MoveCause]
-    """The setting changes that made them wait, each as it was and is now; none when VODLoft recorded none."""
     seasons_plan: str
     """What the collection's settings make its seasons now, in words: why they move when no change was recorded."""
     renumber_offered: bool
     """Whether it can number its episodes again: not when it numbers them by date."""
-    changes: list[IdentificationChange]
-    """The episodes that get a new number when it numbers them again, newest first."""
-    profiles: list[ProfileFilesChange]
-    """What numbering again does to each Local Media Profile's files; the metadata is rewritten either way."""
     files_follow: bool
     """Files moved, so its files are renamed and their metadata rewritten also when it keeps its numbers."""
-    busy: str | None = None
-    """What the move waits for, such as the listing a saved change started: what moves shows once it is done, as
-    it may change what moves. Nothing else is planned meanwhile."""
 
 
 def _newest_first(episodes: list[tuple[str, datetime | None]]) -> list[str]:
@@ -226,16 +191,16 @@ def preview_reconcile(s: Session, scope: ReconcileScope) -> MovePreview:
     collection = scope.collection
     identification = EpisodeIdentifier(collection.episode_identifier)
 
-    def nothing(busy: str | None = None) -> MovePreview:
+    def nothing(busy: Busy | None = None) -> MovePreview:
         return MovePreview(
             slug=collection.slug, title=collection.title, type=collection.type, episode_identifier=identification,
-            parts=[], causes=move_causes(collection), seasons_plan=seasons_plan(collection), renumber_offered=False,
-            changes=[], profiles=[], files_follow=False, busy=busy,
+            causes=move_causes(collection), seasons_plan=seasons_plan(collection), renumber_offered=False,
+            files_follow=False, busy=busy,
         )
 
     work = collection_work(s, collection)
     if work is not None:
-        return nothing(work.waiting())
+        return nothing(Busy(work.waiting(), work.operation_id))
     state = load_state(s, collection)
     if not _waiting(state, scope):
         # Such as when listing the collection again after a change put everything where it belongs.
@@ -277,9 +242,20 @@ def move_preview(s: Session, collection: Collection, state: SeasonsState, done: 
     follow = bool(done.renamed)
     return MovePreview(
         slug=collection.slug, title=collection.title, type=collection.type, episode_identifier=identification,
-        parts=parts, causes=move_causes(collection), seasons_plan=seasons_plan(collection),
-        renumber_offered=offered and bool(changes), changes=changes,
-        profiles=profile_file_changes(s, collection, changed_ids) if follow or changes else [], files_follow=follow,
+        causes=move_causes(collection), seasons_plan=seasons_plan(collection),
+        renumber_offered=offered and bool(changes), files_follow=follow,
+        effects=Effects(
+            moved=parts, renumbered=changes,
+            profile_files=profile_file_changes(s, collection, changed_ids) if follow or changes else [],
+        ),
+        no_room=no_room_for(done),
+    )
+
+
+def no_room_for(done: MovesMade) -> str | None:
+    """Why the files ``done`` moves to another disk do not fit there, or None when they do."""
+    return move_room_problem(
+        (move.from_path, move.to_path) for group in done.groups for move in group.files if move.to_path is not None
     )
 
 
@@ -291,6 +267,8 @@ def reconcile(s: Session, scope: ReconcileScope, *, renumber: Mapping[str, bool]
     ``s`` is a write transaction's session."""
     state = load_state(s, scope.collection)
     done = _plan(s, state, scope)
+    if (problem := no_room_for(done)) is not None:
+        raise ServiceError(problem)
     apply_state(s, state)
     collection = s.get(Collection, scope.collection.id)
     note_collection_health(s, collection)
@@ -304,6 +282,7 @@ def reconcile(s: Session, scope: ReconcileScope, *, renumber: Mapping[str, bool]
 
 
 __all__ = [
-    "MovePreview", "MovesMade", "ReconcileScope", "list_labels", "move_preview", "moves_made", "preview_reconcile", "reconcile",
+    "MovePreview", "MovesMade", "ReconcileScope", "list_labels", "move_preview", "moves_made", "no_room_for",
+    "preview_reconcile", "reconcile",
     "seasons_of", "waiting",
 ]

@@ -21,20 +21,28 @@ def _detail(available_for):
     )
 
 
-def test_a_metadata_refresh_gives_an_episode_the_level_it_is_for():
-    from backend.db.models import Episode
-    from task_manager.tasks.helpers.episodes.metadata import update_episode_from_dailywire
+def test_a_metadata_refresh_tells_the_level_an_episode_is_for(monkeypatch):
+    from sources import ItemRef
+    from sources.dailywire import source, status
 
-    episode = Episode(access=None, access_checks=0)
-    update_episode_from_dailywire(episode, _detail(["INSIDER", "ALL_ACCESS"]))
-    assert episode.access == "INSIDER"
+    records = {}
 
-    # A record without levels says nothing about them.
-    update_episode_from_dailywire(episode, _detail([]))
-    assert episode.access == "INSIDER"
+    class FakeClient:
+        def get_episode_details(self, slug, *, require_member_exclusive):
+            return records[slug]
 
-    update_episode_from_dailywire(episode, _detail(["FREE", "INSIDER"]))
-    assert episode.access is None
+    monkeypatch.setattr(source, "MiddlewareClient", FakeClient)
+    monkeypatch.setattr(status, "stream_length", lambda _url: 3600.0)
+    records["members"] = _detail(["INSIDER", "ALL_ACCESS"])
+    records["unsaid"] = _detail([])
+    records["free"] = _detail(["FREE", "INSIDER"])
+
+    refresh = source.DailyWireSource().refresh_metadata([ItemRef(slug, "") for slug in records])
+
+    assert refresh.details["members"].access == "INSIDER"
+    # A record without levels says nothing about them, and one anyone may watch is open.
+    assert refresh.details["unsaid"].access is None and "unsaid" not in refresh.open
+    assert refresh.open == {"free"}
 
 
 class _Context:

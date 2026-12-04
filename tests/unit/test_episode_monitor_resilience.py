@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-import pytest
 from conftest import use_database
 from sqlalchemy import create_engine
 from sqlalchemy.pool import StaticPool
@@ -26,7 +25,8 @@ def _monitor_fixture():
     from backend.db.models import Season, Collection
     from backend.types.episode_types import EpisodePublishStatus
     from backend.types.collection_types import EpisodeIdentifier, CollectionType
-    from task_manager.tasks.helpers.episodes.save import upsert_episode
+    from backend.db.models import Episode
+    from backend.utils.helpers import generate_uuid
     engine = create_engine("sqlite+pysqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
     use_database(engine)
@@ -34,62 +34,50 @@ def _monitor_fixture():
     collection = Collection(
         source_key="dailywire",
         uuid="collection-uuid", slug="test-collection", title="Test Show", description=None,
-        sharing_url="https://example.test/collection", membership_level="FREE",
+        sharing_url="https://www.dailywire.com/show/test-collection", membership_level="FREE",
         type=CollectionType.PODCAST.value, episode_identifier=EpisodeIdentifier.NUMBERED.value,
         author_name="Test Host", author_slug="test-host",
     )
     season = Season(collection=collection, index=1, slug="season-1", name="One")
     session.add_all([collection, season])
     session.flush()
-    episode = upsert_episode(
-        session, collection=collection, season=season,
-        ep=_episode_record("live-episode").model_copy(update={"publish_status": EpisodePublishStatus.LIVE.value}, deep=True),
-        index_value=2, ep_id="ep.101",
+    record = _episode_record("live-episode")
+    episode = Episode(
+        source_key="dailywire", uuid=generate_uuid(), type="episode", collection=collection, season=season, index=2,
+        episode_identifier="ep.101", source_number="101.00", slug=record.slug, source_slug=record.slug,
+        title=record.title, duration=record.duration, publish_status=EpisodePublishStatus.LIVE.value,
+        sharing_url=record.sharing_url, published_date=record.published_date,
     )
+    session.add(episode)
     session.commit()
     return engine, session, collection, episode
 
 
 
-def test_upsert_existing_episode_stores_raw_source_number_separately():
-    from task_manager.tasks.helpers.episodes.save import upsert_episode
-
-    engine, session, collection, episode = _monitor_fixture()
-    record = _episode_record(episode.slug).model_copy(
-        update={"episode_number": "101.10", "title": "Updated episode"},
-        deep=True,
-    )
-
-    updated = upsert_episode(
-        session,
-        collection=collection,
-        season=episode.season,
-        ep=record,
-        index_value=episode.index,
-        ep_id="ep-extra.other.101.10",
-    )
-
-    assert updated.id == episode.id
-    assert updated.source_number == "101.10"
-    assert updated.episode_number == "101"
-    assert updated.episode_sub_number == "10"
-    assert updated.title == "Updated episode"
-    session.close()
-    engine.dispose()
-
-def test_pending_monitor_marks_unreconciled_404_as_removed_from_its_source(monkeypatch):
-    from sources.dailywire.api.dw_api.client import MiddlewareAPIError
-    from task_manager.tasks.workers.monitor_pending_episode import service
-    engine, session, collection, episode = _monitor_fixture()
+def _sweep(monkeypatch, error):
+    from sources.dailywire import source
+    from task_manager.tasks.workers.monitor_pending_episode import pending_checks
 
     class FakeClient:
         def get_episode_details(self, slug, *, require_member_exclusive):
-            raise MiddlewareAPIError("not found", status_code=404)
+            raise error
 
-    monkeypatch.setattr(service, "MiddlewareClient", FakeClient)
-    monkeypatch.setattr(service, "_try_reconcile_slug_after_404", lambda *args, **kwargs: False)
-    result = service.run_monitor_pending_episode(session, episode_id=episode.id)
-    assert result is None
+    listed: list[int] = []
+    monkeypatch.setattr(source, "MiddlewareClient", FakeClient)
+    monkeypatch.setattr(pending_checks, "_last_checked", {})
+    monkeypatch.setattr(pending_checks, "index_listed_collection", lambda s, *, collection_id, source: listed.append(collection_id))
+    return pending_checks, listed
+
+
+def test_a_live_episode_the_daily_wire_no_longer_has_is_removed_from_its_source(monkeypatch):
+    from sources.dailywire.api.dw_api.client import MiddlewareAPIError
+    engine, session, collection, episode = _monitor_fixture()
+    pending_checks, listed = _sweep(monkeypatch, MiddlewareAPIError("not found", status_code=404))
+
+    result = pending_checks.run_pending_checks(session)
+
+    # The show was listed first, in case the episode is out under another slug.
+    assert listed == [collection.id] and result.gone == 1
     session.expire_all()
     stored = session.get(type(episode), episode.id)
     # It was live, so it waits a few hours before it goes, with its status and identifier as they were.
@@ -100,17 +88,16 @@ def test_pending_monitor_marks_unreconciled_404_as_removed_from_its_source(monke
     engine.dispose()
 
 
-def test_pending_monitor_still_raises_non_404_dailywire_errors(monkeypatch):
+def test_a_failed_daily_wire_lookup_leaves_a_live_episode_as_it_is(monkeypatch):
     from sources.dailywire.api.dw_api.client import MiddlewareAPIError
-    from task_manager.tasks.workers.monitor_pending_episode import service
     engine, session, collection, episode = _monitor_fixture()
+    pending_checks, listed = _sweep(monkeypatch, MiddlewareAPIError("HTTP error 503", status_code=503))
 
-    class FakeClient:
-        def get_episode_details(self, slug, *, require_member_exclusive):
-            raise MiddlewareAPIError("HTTP error 503", status_code=503)
+    result = pending_checks.run_pending_checks(session)
 
-    monkeypatch.setattr(service, "MiddlewareClient", FakeClient)
-    with pytest.raises(MiddlewareAPIError, match="503"):
-        service.run_monitor_pending_episode(session, episode_id=episode.id)
+    assert (result.failed, result.gone, listed) == (1, 0, [])
+    session.expire_all()
+    stored = session.get(type(episode), episode.id)
+    assert (stored.publish_status, stored.removed_from_source) == ("live", False)
     session.close()
     engine.dispose()

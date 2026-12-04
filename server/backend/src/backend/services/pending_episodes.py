@@ -33,13 +33,8 @@ def site_follows_pending(site_key: Optional[str]) -> bool:
 
 
 def checks_pending(source: Source) -> bool:
-    """The Source looks a batch of upcoming and live episodes up at once, through ``Source.check_pending``."""
+    """The Source looks upcoming and live episodes up, through ``Source.check_pending``."""
     return source.has(Feature.PENDING_CHECKS)
-
-
-def monitors_pending(source: Source) -> bool:
-    """VODLoft looks the Source's upcoming and live episodes up one by one, as for The Daily Wire."""
-    return source.has(Feature.LIVE_EPISODES) and source.has(Feature.EPISODE_LOOKUPS)
 
 
 def follows_pending(source_key: str) -> bool:
@@ -47,4 +42,4 @@ def follows_pending(source_key: str) -> bool:
         source = get_source(source_key)
     except UnknownSourceError:
         return False
-    return checks_pending(source) or monitors_pending(source)
+    return checks_pending(source)

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from typing import Optional, Dict, Any
+from typing import Any, Callable, Dict, Optional
 import requests
 
 from .config import DeviceAuthConfig, OAuthTokens, get_default_config, DeviceAuthStatus
@@ -57,10 +57,14 @@ class DeviceAuthClient:
     def start_device_flow(self) -> Dict[str, Any]:
         return self._start_device_flow()
 
-    def poll_until_authorized(self, device_code: str, interval: int, expires_in: int, stop_event: Optional[Any] = None) -> OAuthTokens:
+    def poll_until_authorized(
+        self, device_code: str, interval: int, expires_in: int, stop: Optional[Callable[[float], bool]] = None,
+    ) -> OAuthTokens:
+        """Ask until the user entered the code. ``stop`` waits the seconds it is given and tells whether to give up;
+        giving up or a code the user turned down raises PermissionError, a code that ran out RuntimeError."""
         from ..membership import look_up_level
 
-        rec = self._poll_for_token(device_code, interval, expires_in, stop_event=stop_event)
+        rec = self._poll_for_token(device_code, interval, expires_in, stop=stop)
         self.store.save(self._store_key, rec)
         # Once per sign-in: the badges show an open lock on what the account's level gives.
         look_up_level()
@@ -100,23 +104,23 @@ class DeviceAuthClient:
             "interval": int(j.get("interval", 5)),
         }
 
-    def _poll_for_token(self, device_code: str, interval: int, expires_in: int, stop_event: Optional[Any] = None) -> OAuthTokens | None:
+    def _poll_for_token(
+        self, device_code: str, interval: int, expires_in: int, stop: Optional[Callable[[float], bool]] = None,
+    ) -> OAuthTokens | None:
         import time as _t
         start = _t.time()
         current_interval = max(1, interval)
 
         def _wait(seconds: float):
-            if stop_event is not None:
-                # Event.wait returns True if set during the wait; treat as cancellation
-                if getattr(stop_event, "wait", lambda t: False)(seconds):
-                    raise PermissionError("Authorization canceled by logout.")
+            if stop is not None:
+                if stop(seconds):
+                    raise PermissionError("Signing in was cancelled.")
             else:
                 _t.sleep(seconds)
 
         while True:
-            # Cancellation check at loop start
-            if stop_event is not None and getattr(stop_event, "is_set", lambda: False)():
-                raise PermissionError("Authorization canceled by logout.")
+            if stop is not None and stop(0):
+                raise PermissionError("Signing in was cancelled.")
 
             if _t.time() - start > expires_in:
                 raise RuntimeError("Device code expired before authorization.")

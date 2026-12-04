@@ -13,6 +13,7 @@ import {createSelectRegistry} from '../../utils/selectRegistry'
 import {getZodDefaults} from '../../utils/defaultZod'
 import NumberInput from '../common/NumberInput'
 import {apiUrl} from '../../lib/api'
+import EffectsPreview from '../common/ChangePreview/EffectsPreview'
 
 const DeleteOlderThanReg = createSelectRegistry('BulkDeleteOlderThan', {
     all: {label: 'Delete all'},
@@ -68,6 +69,9 @@ type ActionConfirmDialogueProps = {
     initialLocalMediaProfileId?: number
     /** More of the request's body, such as a choice the dialogue's content offers. */
     extraBody?: Record<string, unknown>
+    /** Where the action says what it would do with the dialogue's choices, before it starts, such as which files it
+     * deletes: the dialogue shows it below its choices. */
+    previewPath?: string
 }
 
 export default function ActionConfirmDialogue({
@@ -90,6 +94,7 @@ export default function ActionConfirmDialogue({
     localMediaProfiles = [],
     initialLocalMediaProfileId,
     extraBody,
+    previewPath,
 }: ActionConfirmDialogueProps) {
     const startOperation = useStartOperation()
     const selectorId = `action-confirm-dialogue-local-media-profile-${useId()}`
@@ -142,6 +147,32 @@ export default function ActionConfirmDialogue({
         if (!starting) onDismiss()
     }
 
+    /** The request's body for the choices made. */
+    const bodyOf = (ageFilter?: DeleteOlderThanForm) => ({
+        ...extraBody,
+        ...(scope_by_local_media_profile ? {
+            localMediaProfileId: localMediaProfileId === 'all' ? null : Number(localMediaProfileId),
+        } : {}),
+        ...(showDeleteOlderThan && ageFilter ? (
+            ageFilter.deleteOlderThan === 'days'
+                ? {
+                    deleteOlderThan: 'days',
+                    deleteOlderThanDays: ageFilter.deleteOlderThanDays,
+                }
+                : ageFilter.deleteOlderThan === 'latest_downloads'
+                    ? {
+                        deleteOlderThan: 'latest_downloads',
+                        deleteOlderThanLatestDownloads: ageFilter.deleteOlderThanLatestDownloads,
+                    }
+                    : {deleteOlderThan: 'all'}
+        ) : {}),
+    })
+    // What the action would do with the choices as they are now, once they are complete.
+    const ageNow = DeleteOlderThanSchema.safeParse(watch())
+    const previewDraft = !open || !previewPath || (scope_by_local_media_profile && !localMediaProfileId)
+        || (showDeleteOlderThan && !ageNow.success)
+        ? null : JSON.stringify(bodyOf(ageNow.success ? ageNow.data : undefined))
+
     const submit = async (ageFilter?: DeleteOlderThanForm) => {
         if (
             starting
@@ -159,25 +190,7 @@ export default function ActionConfirmDialogue({
             const request: RequestInit = {method}
             if (scope_by_local_media_profile || extraBody) {
                 request.headers = {'Content-Type': 'application/json'}
-                request.body = JSON.stringify({
-                    ...extraBody,
-                    ...(scope_by_local_media_profile ? {
-                        localMediaProfileId: localMediaProfileId === 'all' ? null : Number(localMediaProfileId),
-                    } : {}),
-                    ...(showDeleteOlderThan && ageFilter ? (
-                        ageFilter.deleteOlderThan === 'days'
-                            ? {
-                                deleteOlderThan: 'days',
-                                deleteOlderThanDays: ageFilter.deleteOlderThanDays,
-                            }
-                            : ageFilter.deleteOlderThan === 'latest_downloads'
-                                ? {
-                                    deleteOlderThan: 'latest_downloads',
-                                    deleteOlderThanLatestDownloads: ageFilter.deleteOlderThanLatestDownloads,
-                                }
-                                : {deleteOlderThan: 'all'}
-                    ) : {}),
-                })
+                request.body = JSON.stringify(bodyOf(ageFilter))
             }
 
             await startOperation(`${base}${requestPath}`, request)
@@ -309,6 +322,13 @@ export default function ActionConfirmDialogue({
                     />
                 </div>
             )}
+            {previewPath && (
+                <EffectsPreview
+                    path={previewPath} draft={previewDraft} nothing="There is nothing to delete with these choices."
+                    failure="VODLoft could not work out what this does."
+                />
+            )}
         </ConfirmDialog>
     )
 }
+

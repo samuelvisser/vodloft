@@ -9,6 +9,7 @@ the scan is finished, so they only see the episodes that still have no file.
 from __future__ import annotations
 
 import os
+import posixpath
 from collections.abc import Iterable, Sequence
 from dataclasses import asdict
 from pathlib import Path, PurePosixPath
@@ -74,8 +75,9 @@ def default_folder(output_template: str) -> str:
                 break
             text += part
         starts.append(text)
-    fixed = os.path.commonprefix(starts) if starts else ""
-    folder = fixed[: fixed.rfind("/")] if "/" in fixed else ""
+    # The folder each variant's fixed start ends in, then the folder they all share.
+    folders = [posixpath.dirname(start) for start in starts]
+    folder = posixpath.commonpath(folders) if folders and all(f.startswith("/") for f in folders) else ""
     return folder if folder.startswith("/downloads") else "/downloads"
 
 
@@ -253,6 +255,8 @@ def _read_sidecar(virtual: str) -> bytes | None:
 
 def run_scan(*, collection_id: int, local_media_profile_id: int) -> dict[str, int]:
     """Scan the folder of a waiting scan and store its matches. The folder is read outside any write transaction."""
+    from backend.services.imports import scan_settled
+
     def start(session: Session) -> int | None:
         scan = session.scalar(select(ExistingFileScan).where(
             ExistingFileScan.collection_id == collection_id,
@@ -295,6 +299,7 @@ def run_scan(*, collection_id: int, local_media_profile_id: int) -> dict[str, in
         def fail(session: Session) -> None:
             scan = session.get(ExistingFileScan, scan_id)
             scan.status, scan.error = FAILED, error
+            scan_settled(session, scan)
 
         run_write_transaction(fail)
         raise
@@ -303,6 +308,7 @@ def run_scan(*, collection_id: int, local_media_profile_id: int) -> dict[str, in
         scan = session.get(ExistingFileScan, scan_id)
         scan.results = [{**asdict(item), "candidates": list(item.candidates), "adopted": False} for item in result.files]
         scan.status = READY
+        scan_settled(session, scan)
 
     run_write_transaction(finish)
     return {

@@ -11,6 +11,7 @@ config/*
 !config/config.yaml.default
 data/
 tests/rest/http-client.private.env.json
+*.local.*
 
 # Byte-compiled / optimized / DLL files
 *.zip
@@ -136,3 +137,6 @@ cython_debug/
 #  option (not recommended) you can uncomment the following to ignore the entire idea folder.
 .idea/
 /build-id
+
+# The apt signing key .debian/new-signing-key.sh makes
+vodloft-apt-signing-key.*.asc

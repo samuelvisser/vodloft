@@ -183,12 +183,12 @@ def test_a_video_with_files_stays_until_it_is_moved_to_where_it_belongs(source, 
     assert [moved.source_slug for moved in moved_episodes(session, collection)] == ["b"]
     # Home's Needs attention says why: what the collection's settings make its seasons now.
     from backend.services.link_seasons import seasons_plan
-    from backend.services.collection_health import MovesIssue, unhealthy_collections
-    # The collection stored it in its health when the check placed its videos; Home reads it from there.
-    assert (collection.healthy, collection.health_issues) == (False, {"moves": 1})
-    [unhealthy] = unhealthy_collections(session)
-    assert unhealthy.issues == [MovesIssue(1, seasons_plan(collection))]
-    assert "playlist" in unhealthy.issues[0].seasons_plan
+    # The check opened it on Needs attention when it placed its videos.
+    session.expire_all()
+    [moves] = _moves_states(session)
+    assert (moves.data, moves.body) == ({"count": 1}, seasons_plan(collection))
+    assert "playlist" in moves.body
+    assert session.get(type(collection), collection.id).moves_waiting == 1
     episode_id = episode.id
     session.commit()
     run_write_transaction(lambda w: reconcile(w, ReconcileScope.of_episode(w.get(Episode, episode_id)), renumber={}))
@@ -200,13 +200,23 @@ def test_a_video_with_files_stays_until_it_is_moved_to_where_it_belongs(source, 
     assert belongs_elsewhere(session, session.scalar(select(Episode).where(Episode.source_slug == "b"))) is None
     assert moved_episodes(session, session.get(type(collection), collection.id)) == []
     # Moving it counted again: nothing waits any more.
-    found = session.get(type(collection), collection.id)
-    assert (found.healthy, found.health_issues) == (True, {})
-    assert unhealthy_collections(session) == []
+    assert session.get(type(collection), collection.id).moves_waiting == 0
+    assert _moves_states(session) == []
+
+
+def _moves_states(session):
+    from backend.db.models import AttentionState
+
+    return list(session.scalars(select(AttentionState).where(
+        AttentionState.kind == "moves_waiting", AttentionState.resolved_at.is_(None),
+    )))
 
 
 def test_the_collection_health_check_sets_right_health_that_drifted(source, session):
-    from backend.services.collection_health import check_collection_health, unhealthy_collections
+    from backend.db.core import run_write_transaction
+    from backend.services.attention import resolve_state
+    from backend.services.collection_health import check_collection_health
+    from backend.types.happenings import Happening
 
     source.videos = [_video("a", 2024), _video("b", 2025)]
     source.lists = [_list("PLone", "One")]
@@ -217,23 +227,22 @@ def test_the_collection_health_check_sets_right_health_that_drifted(source, sess
     source.items = {"PLone": ("a", "b")}
     _index(session, collection, source)
     session.expire_all()
-    assert session.get(type(collection), collection.id).health_issues == {"moves": 1}
+    assert session.get(type(collection), collection.id).moves_waiting == 1
     updated_at = session.get(type(collection), collection.id).updated_at
+    session.rollback()
 
     # Something VODLoft missed left its health off.
-    drifted = session.get(type(collection), collection.id)
-    drifted.healthy, drifted.health_issues = True, {}
-    session.commit()
-    assert unhealthy_collections(session) == []
+    run_write_transaction(lambda w: resolve_state(w, Happening.MOVES_WAITING, f"collection:{collection.id}"))
+    assert _moves_states(session) == []
 
     health = check_collection_health(collection.id)
     assert (health.corrected, health.needs_attention, health.healthy) == (["moves"], ["moves"], False)
     session.expire_all()
     found = session.get(type(collection), collection.id)
-    assert (found.healthy, found.health_issues) == (False, {"moves": 1})
+    assert found.moves_waiting == 1
     # Checking is no change to the collection itself.
     assert found.updated_at == updated_at
-    assert [[issue.count for issue in item.issues] for item in unhealthy_collections(session)] == [[1]]
+    assert len(_moves_states(session)) == 1
     # A count that is right is left alone.
     assert check_collection_health(collection.id).corrected == []
     session.rollback()
@@ -973,10 +982,13 @@ def test_ytdlp_lists_a_playlist_in_its_order_and_a_single_video_as_itself(monkey
 
 
 def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_user_lets_it_go(source, session, monkeypatch):
-    from backend.api.endpoints.media_downloads.service import get_keep_questions
+    from datetime import datetime, timezone
+
+    from backend.api.endpoints.media_downloads.service import answer_keep_questions
+    from backend.api.models.media_download import KeepQuestionAnswerAPIRequest
     from backend.db.core import run_write_transaction
-    from backend.db.models import Episode
-    from backend.services.removed_downloads import answer_keep_question
+    from backend.db.models import AttentionState, Episode
+    from backend.services.attention_checks import keep_questions
     from task_manager.tasks.workers.remove_left_episodes import service as worker
 
     queued = []
@@ -1008,14 +1020,19 @@ def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_
     guest = session.scalar(select(Episode).where(Episode.source_slug == "guest"))
     assert guest.removed_from_source
     assert queued == [] and _removing(session) == []
-    (question,) = get_keep_questions(session)
-    assert (question.episode_title, question.left_link) == ("Video guest", "Collabs")
+    session.rollback()
+    run_write_transaction(lambda s: keep_questions(s, datetime.now(timezone.utc)))
+    asked = select(AttentionState).where(AttentionState.kind == "keep_question", AttentionState.resolved_at.is_(None))
+    (question,) = session.scalars(asked).all()
+    assert (question.kind, question.title, question.data["leftList"]) == ("keep_question", "Video guest", "Collabs")
     assert worker.run_remove_left_episodes(session, collection_id=collection.id) == 0
     assert deleted == []
     session.rollback()
 
-    # Don't keep lets it go, files and all.
-    run_write_transaction(lambda s: answer_keep_question(s, [guest.id], keep=False))
+    # Don't keep lets it go, files and all, and the question leaves Home with the answer.
+    body = KeepQuestionAnswerAPIRequest(episode_ids=[guest.id], keep=False)
+    assert run_write_transaction(lambda s: answer_keep_questions(s, body)).answered == 1
+    assert session.scalars(asked).all() == []
     assert _removing(session) == [collection.id]
     assert worker.run_remove_left_episodes(session, collection_id=collection.id) == 1
     assert deleted == ["/downloads/guest.mp4"]

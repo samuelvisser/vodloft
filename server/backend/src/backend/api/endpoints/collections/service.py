@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from backend.db.models import Episode, Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.types.episode_types import EpisodePublishStatus
+from backend.services.change_preview import ChangePreview, Effects, FilesDeleted, check_unchanged
 from backend.services.errors import ServiceError
 from backend.services.unplayable_formats import collection_allows_unplayable_formats
 from backend.services.access_checks import ask_for_check, refused_media
@@ -651,6 +652,46 @@ def _select_collection_downloads_older_than(
     raise HTTPException(status_code=422, detail="Invalid Delete older than option")
 
 
+# Titles a preview names of the files it deletes, newest first.
+_DELETED_EXAMPLES = 30
+
+
+def preview_collection_download_delete(
+        s: Session,
+        collection_slug: str,
+        local_media_profile_id: int | None,
+        *,
+        delete_older_than: str = "all",
+        delete_older_than_days: int | None = None,
+        delete_older_than_latest_downloads: int | None = None,
+) -> ChangePreview:
+    """Which downloaded files deleting the collection's downloads would delete, as ``request_collection_download_delete``
+    picks them: how many, the newest of them, and the Local Media Profiles they are in. Reading only."""
+    _collection, scope = _resolve_collection_download_maintenance_scope(s, collection_slug, local_media_profile_id)
+    scope = _select_collection_downloads_older_than(
+        s,
+        scope,
+        delete_older_than=delete_older_than,
+        delete_older_than_days=delete_older_than_days,
+        delete_older_than_latest_downloads=delete_older_than_latest_downloads,
+    )
+    files = [download for download in scope.downloads if download.artifact_status in _PHYSICAL_ARTIFACT_STATUSES]
+    earliest = datetime.min.replace(tzinfo=timezone.utc)
+
+    def published(download: EpisodeMediaDownload) -> datetime:
+        when = download.media.published_date or download.media.went_live_date
+        if when is None:
+            return earliest
+        return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+    newest = sorted(files, key=published, reverse=True)
+    return ChangePreview(effects=Effects(deleted_files=FilesDeleted(
+        len(files),
+        list(dict.fromkeys(download.media.title for download in newest))[:_DELETED_EXAMPLES],
+        sorted({download.local_media_profile.name for download in files}, key=str.casefold),
+    )))
+
+
 def request_collection_download_delete(
         s: Session,
         collection_slug: str,
@@ -827,6 +868,13 @@ def preview_collection_identification(
 ) -> CollectionIdentificationPreviewAPIRead:
     preview = preview_identification(s, _collection_or_404(s, collection_slug), identification)
     return CollectionIdentificationPreviewAPIRead.model_validate(preview)
+
+
+def check_identification(s: Session, collection_slug: str, body: CollectionIdentificationChangeAPIRequest) -> None:
+    """Refuse the change when it would now do something else than the preview the user agreed to showed. Reading
+    only."""
+    preview = preview_identification(s, _collection_or_404(s, collection_slug), EpisodeIdentifier(body.episode_identifier))
+    check_unchanged(body.fingerprint, preview)
 
 
 def change_collection_identification(

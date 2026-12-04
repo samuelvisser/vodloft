@@ -16,7 +16,7 @@ from backend.services.source_requests import SourceRequestError
 from downloader.errors import DownloadError, EncryptedMediaError, FileTooLargeError, MediaUnavailableError
 from sources import Feature, LinkKind, PlaybackKind, ProgramStatus, Source, registry
 from sources import ytdlp_runner as runner
-from sources.ytdlp import GENERIC_SITE, YtDlpSource
+from sources.ytdlp import GENERIC_SITE, YtDlpSource, embedded
 
 
 YOUTUBE_VIDEO = {
@@ -34,7 +34,15 @@ def ytdlp_dir(tmp_path, monkeypatch):
 
 
 @pytest.fixture
-def lookups(monkeypatch):
+def pages(monkeypatch):
+    """Answer reading a page for the player on it from a dict of link → HTML, and no page for any other link."""
+    html: dict[str, str] = {}
+    monkeypatch.setattr(embedded, "_page", html.get)
+    return html
+
+
+@pytest.fixture
+def lookups(monkeypatch, pages):
     """Answer yt-dlp lookups from a dict of link → info."""
     answers: dict[str, dict] = {}
     calls: list[tuple[str, ...]] = []
@@ -165,6 +173,41 @@ def test_other_sites_are_prefixed_and_unknown_pages_are_best_effort(lookups):
     assert (generic.slug, generic.site) == ("generic-clip", GENERIC_SITE)
     # A page yt-dlp cannot use is not recognised, so the link gets the usual message.
     assert source.resolve("https://example.com/about") is None
+
+
+VIMEO_LIGHTBOX = """<html><head>
+<link rel="alternate" href="https://www.youtube.com/@a-film-festival">
+<script type="application/ld+json">{"sameAs":["https:\\/\\/www.instagram.com\\/a-film-festival\\/"]}</script>
+<script src="https://films.example/wp-content/player.js"></script>
+</head><body>
+<a href="https://www.youtube.com/watch?v=dQw4w9WgXcQ">Our trailer</a>
+<div data-lightbox='{"type":"video","url":"https://player.vimeo.com/video/76979871?autoplay=1&#038;loop=1#t="}'></div>
+<div data-settings="{&quot;url&quot;:&quot;https:\\/\\/player.vimeo.com\\/video\\/76979871?color&amp;title=1#t=&quot;}"></div>
+<img src="https://i.vimeocdn.com/video/1.jpg">
+</body></html>"""
+
+
+def test_a_page_that_plays_one_video_from_another_site_is_that_video(lookups, pages):
+    answers, _ = lookups
+    pages["https://films.example/film/a-film/"] = VIMEO_LIGHTBOX
+    answers["https://player.vimeo.com/video/76979871"] = {
+        "id": "76979871", "extractor_key": "Vimeo", "webpage_url": "https://player.vimeo.com/video/76979871", "title": "A film",
+    }
+    source = YtDlpSource()
+
+    link = source.resolve("https://films.example/film/a-film/")
+    # Its player's link, without the player's options; the page's links and profiles elsewhere are not its player.
+    assert (link.kind, link.slug, link.site, link.url) == (
+        LinkKind.VIDEO, "vimeo-76979871", "Vimeo", "https://player.vimeo.com/video/76979871",
+    )
+
+
+def test_a_page_that_plays_several_videos_is_none_of_them(lookups, pages):
+    pages["https://films.example/films/"] = (
+        '<div data-video="https://player.vimeo.com/video/1"></div><div data-video="https://player.vimeo.com/video/2"></div>'
+    )
+
+    assert YtDlpSource().resolve("https://films.example/films/") is None
 
 
 def test_playlists_resolve_to_collections_but_are_not_videos(lookups):
@@ -499,7 +542,7 @@ def client(tool_sources, monkeypatch):
 
     monkeypatch.setattr(source_router_module, "db_session", db_session)
     app = FastAPI()
-    app.include_router(source_router_module.router, prefix="/api")
+    app.include_router(source_router_module.router, prefix="/api/v1")
     app.add_exception_handler(SourceRequestError, source_request_error_handler)
     with TestClient(app) as test_client:
         yield test_client
@@ -507,15 +550,15 @@ def client(tool_sources, monkeypatch):
 
 def test_the_program_endpoints(client, tool_sources):
     tool, _ = tool_sources
-    assert client.get("/api/sources/tool/program").json()["version"] == "v0"
-    assert client.post("/api/sources/tool/program/update").json()["version"] == "v1"
+    assert client.get("/api/v1/sources/tool/program").json()["version"] == "v0"
+    assert client.post("/api/v1/sources/tool/program/update").json()["version"] == "v1"
     tool.fails = True
-    failed = client.post("/api/sources/tool/program/update")
+    failed = client.post("/api/v1/sources/tool/program/update")
     assert failed.status_code == 502
     assert "release server said no" in failed.json()["detail"]
 
-    assert client.get("/api/sources/plain/program").status_code == 404
-    assert client.get("/api/sources/nope/program").status_code == 404
+    assert client.get("/api/v1/sources/plain/program").status_code == 404
+    assert client.get("/api/v1/sources/nope/program").status_code == 404
 
 
 def test_the_weekly_update_only_updates_sources_that_are_due(tool_sources):

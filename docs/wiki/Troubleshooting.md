@@ -1,6 +1,6 @@
 # Troubleshooting
 
-Start with the symptom you can see in the VODLoft interface. The **Home** page highlights downloads and movie metadata that need attention, while individual downloads have their own logs.
+Start with the symptom you can see in the VODLoft interface. The **Home** page lists under **Needs attention** everything that is broken or waits for you, such as a download that keeps failing, a sign-in that stopped working or a disk that is almost full, while individual downloads have their own logs. See [[What-VODLoft-Tells-You]].
 
 For exact setting names and defaults, see [[Settings]].
 
@@ -8,22 +8,22 @@ For exact setting names and defaults, see [[Settings]].
 
 1. Open the collection and check its recent sync history.
 2. Use **Sync now** if you do not want to wait for the next automatic check.
-3. If a sync completed but found nothing, Daily Wire may not be exposing the episode to VODLoft yet.
-4. If the episode is already listed but is live or still publishing, VODLoft will continue monitoring it automatically.
+3. If a sync completed but found nothing, the site may not show the episode to everyone yet, or only to members: see [Members-only media is not found or fails](#members-only-media-is-not-found-or-fails).
+4. If the episode is already listed but is upcoming, live or still processing, VODLoft will continue following it automatically.
 
-New-episode discovery runs every **30 minutes** by default. Known episodes that are still publishing are checked every **2 minutes**.
+YouTube and most other sites get a quick check for new videos about every 10 minutes, and other collections are checked every **30 minutes** by default. See [[Automation-and-Background-Tasks]].
 
 ## An episode has an old title, image, or number
 
-Sites such as The Daily Wire and YouTube can change an item's information after publication. VODLoft looks recent episodes and videos up again for a while, on the schedule of their Site under **Settings → Automation**. See [[Automation-and-Background-Tasks]].
+Sites such as YouTube can change an item's information after publication. VODLoft looks recent episodes and videos up again for a while, on the schedule of their Site under **Settings → Automation**. See [[Automation-and-Background-Tasks]].
 
-Use **Sync now** when you want to check the collection immediately. If the problem persists much longer, check the Daily Wire version itself to confirm whether the upstream metadata has actually changed.
+Use **Sync now** when you want to check the collection immediately. If the problem persists much longer, check the item on the site itself to confirm whether its information has actually changed. **Refresh info from** the site in the collection's **Actions** menu looks up every episode again.
 
 ## A live episode has no download yet
 
-Seeing an episode in the Library does not necessarily mean final downloadable media is ready.
+Seeing an episode in the Library does not necessarily mean it can be downloaded yet. VODLoft never records a stream while it is live: an upcoming or live episode downloads once its site publishes the recording.
 
-For Podcast Download Profiles, check:
+On The Daily Wire, also check the Download Profile's:
 
 - **Download with countdown** — whether VODLoft may download the early countdown version;
 - **Download again as the final version** (in the Upgrade check card) — whether an early copy should later be replaced;
@@ -39,15 +39,22 @@ Check:
 - the **Find new episodes** schedule is valid;
 - `TZ` is correct;
 - Home/download logs for recent errors;
-- the Daily Wire connection when the collection requires member access.
+- the site's sign-in, when the collection needs one.
 
-Try **Sync now** on one collection. If manual sync works, the problem is more likely related to scheduling than Daily Wire access.
+Try **Sync now** on one collection. If manual sync works, the problem is more likely related to scheduling than to the site.
 
 ## Downloads stay queued
 
 VODLoft allows **5 simultaneous downloads** by default. When all slots are occupied, additional items wait as Queued.
 
 You can use **Prioritize** on a queued item when you want it selected before ordinary queued work as soon as a slot becomes available.
+
+A queued download can also wait on purpose, and then says why:
+
+- **Waiting for disk space**: the download disk is almost full. Downloads start again by themselves once there is room. See [[Downloads-and-File-Integrity#when-the-disk-is-almost-full]].
+- **Paused**: **Pause downloads at night** is on. See [[Settings#speed]].
+- The site reached its **Automatic downloads per day**. See [[Download-Profiles#global-download-controls]].
+- The episode download delay after publication has not passed yet.
 
 If nothing is actually downloading, check Home and the Downloads page for failed or stalled work.
 
@@ -59,7 +66,7 @@ Check:
 - internet bandwidth;
 - disk or NAS performance;
 - whether several downloads are also being processed by FFmpeg;
-- Daily Wire connectivity.
+- the site itself, which may limit how fast it serves downloads.
 
 Increasing concurrency can make performance worse when the real bottleneck is storage, CPU, or bandwidth.
 
@@ -68,7 +75,7 @@ Increasing concurrency can make performance worse when the real bottleneck is st
 Open its **Download log** first. Common causes include:
 
 - a temporary internet problem;
-- Daily Wire media not being available yet;
+- the media not being available on the site yet;
 - expired or unavailable upstream media;
 - authentication/membership problems;
 - storage permission or capacity problems;
@@ -76,7 +83,7 @@ Open its **Download log** first. Common causes include:
 
 Use **Retry** once the underlying problem is resolved.
 
-## A YouTube or other yt-dlp download or lookup stopped working
+## A YouTube or other site's download or lookup stopped working
 
 Sites change often, and an outdated yt-dlp is the most common cause. Open **Settings → Sites** and use **Update now** on the yt-dlp card, then retry. The card also shows when yt-dlp was last updated and whether the last update failed.
 
@@ -84,7 +91,7 @@ If the video needs a signed-in viewer, such as an age-restricted or members-only
 
 ## An item shows a DRM badge
 
-The Source reported the media as protected by DRM, or a download failed because of it. VODLoft cannot download such media and will not retry it. On NPO Start this often applies to whole seasons. See [[Sources#media-protected-by-drm]].
+The site reported the media as protected by DRM, or a download failed because of it. VODLoft cannot download such media and will not retry it. On some sites, such as NPO Start, this often applies to whole seasons. See [[Sites#media-protected-by-drm]].
 
 ## Video was not produced as MP4
 
@@ -179,7 +186,7 @@ Check:
 
 Check:
 
-- at least one of **Use Downloads** or **Use The Daily Wire stream** is enabled;
+- at least one of **Use Downloads** or the site's stream, such as **Use YouTube stream**, is enabled;
 - selected episode types;
 - preferred format;
 - **Prefer exact match**;
@@ -204,9 +211,9 @@ The Stream Profile URL can be edited to use the correct reachable hostname while
 
 ## RSS video plays as audio
 
-When using **Podcasting 2.0 direct stream with audio fallback**, the podcast app may not support the video stream method correctly and may choose the audio fallback.
+When using **HLS video stream with audio fallback**, the podcast app may not support HLS video correctly and may choose the audio fallback.
 
-Try **Serve as locally cached MP4** for broader video compatibility or **Direct stream with cached MP4 fallback**.
+Try **HLS video stream with mp4 fallback**, or **Serve as mp4 with audio fallback** for broader video compatibility.
 
 ## RSS MP4 takes a long time to start
 
@@ -214,11 +221,11 @@ If the episode is not already downloaded or cached, VODLoft must prepare the com
 
 For faster access to recent episodes, keep a small recent video window downloaded locally and enable **Use Downloads** on the RSS profile.
 
-## Premium Daily Wire media fails
+## Members-only media is not found or fails
 
-Open **Settings → Sites** and confirm VODLoft is still signed in to The Daily Wire. Also confirm that the same account still has access to the content on Daily Wire itself.
+Members-only, subscriber-only and age-restricted media needs a sign-in on its site. Open **Settings → Sites → Authentication** and check the site's row: it should say **Signed in**, or have a cookies file, and not **Sign-in not working**. Also confirm that the same account can watch the video on the site itself. A cookies file stops working when you sign out in the browser it came from; export a new one.
 
-If you changed advanced endpoints, OAuth settings, or request pacing, restore their defaults before continuing diagnosis.
+A download the site refuses for this reason shows as **Locked**, not as an error. See [[Collections-and-Library#locked-media-members-and-subscribers-only]]. For The Daily Wire, see [[The-Daily-Wire#when-members-only-content-stops-working]].
 
 ## An episode disappeared or shows Removed
 
@@ -236,6 +243,6 @@ See [[Backups-and-Upgrades]].
 
 ## Problems after restoring a backup
 
-Make sure you restored the **entire `/config` directory**, not only `vodloft.db`. The application key and Daily Wire authentication state live alongside the database/configuration.
+Make sure you restored the **entire `/config` directory**, not only `vodloft.db`. The application key, site sign-ins and cookies files live alongside the database/configuration.
 
 If the hostname changed, update RSS Stream Profile URLs as well.

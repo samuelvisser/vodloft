@@ -7,6 +7,7 @@ import {Link, useNavigate, useParams} from 'react-router-dom'
 import toast from '../../lib/toast'
 import {faIcon} from '../../icons/faIcon'
 
+import FileRenamePreview from '../../components/common/ChangePreview/FileRenamePreview'
 import ActionConfirmDialogue from '../../components/ActionConfirmDialogue/ActionConfirmDialogue'
 import RedownloadSwitch from '../../components/ActionConfirmDialogue/RedownloadSwitch'
 import ActionMenu, {type ActionMenuItem} from '../../components/ActionMenu/ActionMenu'
@@ -446,6 +447,7 @@ export default function LocalMediaProfilePage() {
                     Rename all existing files managed by "{profile.name}" so their paths match
                     the profile's current output template and metadata.
                 </p>
+                <FileRenamePreview profileSlug={profile.slug} draft={renameConfirm ? {} : null}/>
             </ActionConfirmDialogue>
 
             <ActionConfirmDialogue

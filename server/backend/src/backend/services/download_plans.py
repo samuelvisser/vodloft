@@ -10,6 +10,7 @@ from pathlib import Path
 
 from sqlalchemy.orm import Session
 
+from sources import FREE_LEVEL
 from backend.services.collection_cookies import uses_cookies
 from backend.services.playback import resolve_playback
 from backend.services.local_media_profile_sites import format_for_site
@@ -30,7 +31,6 @@ from backend.services.source_options import ytdlp_source_options
 from backend.services.throttle_guard import refuses_throttled
 from backend.services.unplayable_formats import downloads_unplayable_formats
 from backend.services.movies import update_movie_extra_source_metadata
-from backend.types.dailywire_user_info import DwMembershipLevel
 from backend.types.local_media_profile_types import LocalMediaProfileSubtitleMode, LocalMediaProfileType, PreferredFormat, keeps_tracks
 from backend.utils.output_template import resolve_episode_output_path, resolve_movie_output_path, resolve_video_output_path
 from config import get_settings
@@ -115,7 +115,7 @@ def prepare_download_plan(session: Session, media_download_id: int, tracker: Dow
     thumbnail = select_thumbnail(media)
     media_source = get_source(media.source_key)
     throttle_guard = refuses_throttled(session, media_download_id)
-    if (episode is not None and media_source.has(Feature.EPISODE_LISTS)) or video is not None:
+    if (episode is not None and media_source.has(Feature.PAGE_STREAMS)) or video is not None:
         # A listed episode is a video on a page, just like a single video.
         page_url = media.sharing_url
         use_cookies = None
@@ -143,7 +143,7 @@ def prepare_download_plan(session: Session, media_download_id: int, tracker: Dow
             source = resolve_download_source(playback.url, preferred_format=preferred, audio_only=audio_only, remux_video_to_mp4=remux, cancellation=tracker.is_canceled)
     elif episode is not None:
         video_url, audio_url = episode.video_url, episode.audio_url
-        member_only = episode.collection.membership_level != DwMembershipLevel.FREE.value
+        member_only = episode.collection.membership_level != FREE_LEVEL
         page_url = episode.sharing_url
         session.rollback()
         refreshed = False
@@ -315,6 +315,8 @@ def prepare_download_plan(session: Session, media_download_id: int, tracker: Dow
         default_subtitle_languages=default_languages,
         attempt_id=tracker.attempt_id,
         file_date=file_date, square_artwork=music,
+        # The space the "disk almost full" alert asks for: below it, a download waits instead of failing halfway.
+        keep_free_bytes=get_settings().health.min_free_disk_mb * 1024 * 1024,
         media_lane=(f"source:{media_source.id}", streams) if (streams := media_source.download_streams) else None,
     )
 

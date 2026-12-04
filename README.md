@@ -108,14 +108,15 @@ sites, and can import an existing Pinchflat installation for you.
 On top of yt-dlp, VODLoft has its own built-in support for [The Daily Wire](https://www.dailywire.com) and
 [NPO Start](https://npo.nl/start), for extra stability on those sites. For The Daily Wire this includes member content
 through your own subscription, movies with their extras, smart handling of live episodes, and RSS feeds that stream
-episodes without downloading them first. See [Sources](https://github.com/samuelvisser/vodloft/wiki/Sources) for what
-each one can do.
+episodes without downloading them first. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+each site can do.
 
 ### Good to know
 
 - VODLoft never bypasses DRM. Media protected by DRM is still listed, with a **DRM** badge, so you can see what a
   collection contains, but it is never downloaded.
-- RSS feeds for YouTube and other yt-dlp sites serve downloaded files, because their stream links expire after a while.
+- RSS feeds can stream episodes from YouTube and The Daily Wire without downloading them first. Feeds for other sites
+  serve downloaded files, because their stream links expire after a while.
 
 
 ## Running with Docker
@@ -168,7 +169,7 @@ services:
 * `TZ` -- Container timezone. Defaults to `UTC`.
 * `VL_ADMIN_AUTH__PASSWORD` -- Set this to require a password to access the Web UI. Leave it unset for open access on your local network. Always set this when exposing VODLoft through a reverse proxy.
 * `VL_DATABASE_URL` -- Keep the database in PostgreSQL instead of SQLite, for example `postgresql+psycopg://vodloft:password@postgres/vodloft`. [`.docker/docker-compose.postgresql.yml`](.docker/docker-compose.postgresql.yml) sets this up with a PostgreSQL container. An empty PostgreSQL database is filled from the existing SQLite database on its first start. See [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#choose-a-database).
-* `API_URL` -- Override the API base URL given to the Web UI. This defaults to the relative `/api`, which works out of the box regardless of which host port you map.
+* `API_URL` -- Override the API base URL given to the Web UI. This defaults to the relative `/api`, which works out of the box regardless of which host port you map. The Web UI adds the API version itself (`/api/v1/...`), so leave it out here.
 
 Literally every setting VODLoft provides can be managed by environment variables, too. However, I generally do not advise
 using environment variables for anything but the above examples. Any setting configured by environment variable cannot be changed in the VODLoft UI.

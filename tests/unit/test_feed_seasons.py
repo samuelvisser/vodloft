@@ -151,8 +151,8 @@ def test_the_library_bulk_edit_makes_a_feed_a_season_after_its_review(feeds_sour
     review = review_collections(session, _bulk([collection.id], feeds={shorts.key: "season"}))
     session.rollback()
     [item] = review.collections
-    assert item.skipped is None and item.review.new_seasons == ["Shorts"]
-    assert item.review.moves.parts[0].count == 1  # the downloaded short moves to the new season
+    assert item.skipped is None and item.review.effects.new_seasons == ["Shorts"]
+    assert item.review.effects.moved[0].count == 1  # the downloaded short moves to the new season
 
     # A change that leaves the collection as it is has nothing to review.
     assert review_collections(session, _bulk([collection.id], feeds={shorts.key: "part"})).collections == []

@@ -1086,6 +1086,7 @@ export default function CollectionPage() {
         scope_by_local_media_profile
         showDeleteOlderThan
         localMediaProfiles={actionLocalMediaProfiles}
+        previewPath={`/collections/${encodeURIComponent(id)}/delete-downloads/preview`}
       >
         <p>
           Delete downloaded {fileWords.episode.singular} files in "{collection.title}".

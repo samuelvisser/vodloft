@@ -11,26 +11,31 @@ export const SourceFeature = {
     MOVIES: 'movies',
     MOVIE_EXTRAS: 'movie_extras',
     BROWSE: 'browse',
-    LOGIN: 'login',
     LIVE_EPISODES: 'live_episodes',
     MEMBERSHIP_LEVELS: 'membership_levels',
     VIDEOS: 'videos',
     EPISODE_LISTS: 'episode_lists',
+    COLLECTION_DETAILS: 'collection_details',
     SEARCH: 'search',
     PROGRAM_UPDATES: 'program_updates',
     COOKIES: 'cookies',
     OPTIONAL_COOKIES: 'optional_cookies',
     API_KEY: 'api_key',
+    SITE_API: 'site_api',
+    OWN_SEASONS: 'own_seasons',
     QUICK_CHECK: 'quick_check',
     CATALOGUE_REFRESH: 'catalogue_refresh',
+    FORMAT_CHOICES: 'format_choices',
     YTDLP_OPTIONS: 'ytdlp_options',
     METADATA_REFRESH: 'metadata_refresh',
     EPISODE_LOOKUPS: 'episode_lookups',
     PAGE_STREAMS: 'page_streams',
     OWN_STUDIO: 'own_studio',
     CREATORS: 'creators',
-    CHAPTERS: 'chapters',
+    PENDING_CHECKS: 'pending_checks',
     LINK_COLLECTIONS: 'link_collections',
+    ACCOUNT_SIGN_IN: 'account_sign_in',
+    CHAPTERS: 'chapters',
 } as const
 export type SourceFeatureValue = typeof SourceFeature[keyof typeof SourceFeature]
 
@@ -168,6 +173,9 @@ export const ResolvedLinkReadSchema = z.object({
     collectionSlug: z.string().nullable(),
     collectionUrl: z.string().nullable(),
     site: z.string().nullable(),
+    /** The Site the link is on, which access to it follows, whichever Source fetches it. */
+    siteKey: z.string(),
+    siteName: z.string(),
     drmProtected: z.boolean(),
     access: z.string().nullable().optional().default(null),
     accessLabel: z.string().nullable().optional().default(null),
@@ -384,8 +392,10 @@ export const SiteAuthenticationReadSchema = z.object({
     key: z.string(),
     name: z.string(),
     domains: z.array(z.string()),
-    /** The Source made for the Site with a sign-in of its own, such as The Daily Wire's. */
-    signInSourceKey: z.string().nullable(),
+    /** The Site's Font Awesome icon as prefix:name, such as fab:twitch. */
+    icon: z.string().nullable(),
+    /** The Site's name in at most two letters, shown beside a globe where it has no icon. */
+    initials: z.string(),
     /** The Sources that sign in on the Site with its cookies file. */
     cookieSourceNames: z.array(z.string()),
     /** How to export a cookies file for the Site, when it needs more than the usual. */
@@ -406,10 +416,12 @@ export const SiteAuthenticationReadSchema = z.object({
     }).nullable().default(null),
     /** How the user signs in with their account on the Site, on a Site that offers it. */
     accountSignIn: AccountSignInReadSchema.nullable().default(null),
-    /** Whether the user signed in with their account, as who, and the last problem with the sign-in. */
+    /** Whether the user signed in with their account, as who, with which membership, and the last problem with the
+     *  sign-in. */
     accountStatus: z.object({
         signedIn: z.boolean(),
         account: z.string().nullable(),
+        plan: z.string().nullable(),
         problem: z.string().nullable(),
     }).nullable().default(null),
     /** The user can remove the Site: VODLoft has nothing from it and no Source is made for it. */
@@ -421,7 +433,8 @@ export type SiteAuthenticationRead = z.infer<typeof SiteAuthenticationReadSchema
 export const SiteAddedReadSchema = z.object({key: z.string(), name: z.string()})
 export type SiteAddedRead = z.infer<typeof SiteAddedReadSchema>
 
-/** A Site the user can pick as one they use: a popular one VODLoft suggests, or one already added. */
+/** A Site the user can pick as one they use: a popular one VODLoft suggests, one it has a contract for, or one
+ *  already added. */
 export const SiteChoiceReadSchema = z.object({
     key: z.string(),
     name: z.string(),
@@ -431,6 +444,8 @@ export const SiteChoiceReadSchema = z.object({
     added: z.boolean(),
     /** One of the popular Sites VODLoft suggests, rather than one only added before. */
     suggested: z.boolean(),
+    /** VODLoft has a contract of its own for the Site, so it is in the list of every Site the user can pick. */
+    listed: z.boolean(),
     /** The Site starts picked, such as YouTube in onboarding. */
     picked: z.boolean(),
     icon: z.string().nullable(),
@@ -449,6 +464,7 @@ export const CollectionDetailsReadSchema = z.object({
     authorName: z.string(),
     authorSlug: z.string(),
     thumbnailLandscapePath: z.string().nullable(),
+    authorHeadshotPath: z.string().nullable().default(null),
     /** The type VODLoft suggests from the collection's name. */
     probableCollectionType: z.string(),
     /** Why the collection was taken for music, when it was, such as an album on YouTube Music. */
@@ -461,6 +477,12 @@ export const CollectionDetailsReadSchema = z.object({
     kind: z.enum(['channel', 'list']),
     /** Which of its Site's types of list the link is, such as an album or a playlist on SoundCloud, where its link doesn't tell. */
     listType: z.string().nullable().default(null),
+    /** The collection's Site numbers its episodes itself, such as The Daily Wire, so it is best numbered by them. */
+    showNumbers: z.boolean().default(false),
+    /** The membership level to list the collection with unless the user picks another. */
+    membershipLevel: z.string(),
+    /** The levels the user can pick from, at a Source with membership levels; empty at the others. */
+    membershipLevels: z.array(z.object({key: z.string(), name: z.string(), help: z.string()})).default([]),
     /** What the collection's seasons will be once added, by collection type, as its Site's defaults make them. */
     seasonsPlans: z.record(z.string(), z.string()).default({}),
 })

@@ -5,6 +5,7 @@ class Dailymotion(OtherSites):
     key, name = "dailymotion", "Dailymotion"
     initials = "DM"
     domains = ("dailymotion.com", "dai.ly")
+    pitch = "Channels, playlists and videos"
     icon = "fab:dailymotion"
     # Dailymotion's public API finds channels and videos by name, for free and without a key. It only searches
     # playlists for a signed-in user.

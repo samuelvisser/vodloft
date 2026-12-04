@@ -2,7 +2,7 @@ from datetime import datetime
 from collections.abc import Iterable
 from typing import Optional, TYPE_CHECKING, TypeAlias
 
-from sqlalchemy import JSON, ForeignKey, Text, UniqueConstraint, func, true
+from sqlalchemy import JSON, ForeignKey, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 from backend.db.datetime_types import UTCDateTime
@@ -11,7 +11,7 @@ from backend.db.mixins.MediaContentMetadataMixin import PICTURE_PATH_COMMENT
 from backend.db.mixins.HasTaskResourcesMixin import HasTaskResourcesMixin
 from backend.db.mixins.CreatedByMixin import CreatedByMixin
 from backend.types.collection_types import EpisodeOrder
-from backend.types.collection_health_types import HealthIssueKind
+from backend.types.happenings import Happening
 from backend.types.collection_contracts import collection_contract
 from backend.types.link_season_types import CollectionKind, LooseVideos, LinkSeasons, OutsideVideos
 
@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from backend.db.models.media_item import Episode
     from backend.db.models.stream_profile import StreamProfileBase
     from backend.db.models import Season, DownloadProfile, Site
-    from backend.db.models import Creator, CustomIndexState, CollectionList
+    from backend.db.models import AttentionState, Creator, CustomIndexState, CollectionList
 
 
 def _default_episode_order(context) -> str:
@@ -109,16 +109,6 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
         default=False, server_default="0",
         comment="The user put the seasons in their own order, so a new season goes last instead of where its date puts it",
     )
-    healthy: Mapped[bool] = mapped_column(
-        default=True, server_default=true(), index=True,
-        comment="Whether nothing in it needs the user, as its health_issues say",
-    )
-    health_issues: Mapped[dict[str, int]] = mapped_column(
-        JSON, default=dict, server_default="{}",
-        comment="What it needs the user for, by the kind of issue, with how many things each concerns, such as moves: 3 "
-                "downloads that wait for its Move action. Kept up to date as VODLoft works on it, and set right by the "
-                "nightly collection health check",
-    )
     move_causes: Mapped[list[dict]] = mapped_column(
         JSON, default=list, server_default="[]",
         comment="The setting changes that put its downloads in another season, which wait for its Move action: each "
@@ -206,18 +196,19 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
     lists: Mapped[list["CollectionList"]] = relationship(
         back_populates="collection", cascade="all, delete-orphan", order_by="CollectionList.site_position",
     )
+    moves_state: Mapped[Optional["AttentionState"]] = relationship(
+        primaryjoin=(
+            f"and_(AttentionState.collection_id == Collection.id, AttentionState.kind == '{Happening.MOVES_WAITING.value}', "
+            "AttentionState.resolved_at.is_(None))"
+        ),
+        viewonly=True, uselist=False, lazy="selectin",
+    )
+    """Its downloads that wait for its Move action, while there are any."""
 
-    def note_health(self, kind: "HealthIssueKind", count: int) -> bool:
-        """Store how many things of one kind of issue need the user, none when it is healthy in that way. Returns
-        whether that changed what it stored."""
-        issues = {key: value for key, value in (self.health_issues or {}).items() if key != kind.value}
-        if count:
-            issues[kind.value] = count
-        if issues == (self.health_issues or {}):
-            return False
-        self.health_issues = issues
-        self.healthy = not issues
-        return True
+    @property
+    def moves_waiting(self) -> int:
+        """How many of its downloads wait for its Move action."""
+        return int((self.moves_state.data or {}).get("count", 0)) if self.moves_state is not None else 0
 
     @property
     def ytdlp_option_texts(self) -> tuple[str, ...]:

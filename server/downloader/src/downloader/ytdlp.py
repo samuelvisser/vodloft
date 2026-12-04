@@ -740,7 +740,7 @@ def download_ytdlp_hls_bundle(
         "--no-playlist", "--newline", "--progress", "--no-mtime",
         "--progress-template",
         f"download:{_PROGRESS} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s",
-        "--print", f"after_move:{_TRACK} %(format_id)s %(width)s %(height)s %(vcodec)s %(acodec)s %(tbr)s %(abr)s %(filepath)s",
+        "--print", f"after_move:{_TRACK} %(format_id)s %(width)s %(height)s %(vcodec)s %(acodec)s %(filepath)s",
         *(("--print", f"after_move:{_SPONSORBLOCK} %(sponsorblock_chapters)j") if sponsorblock.enabled else ()),
         "-P", str(work), "-o", "track-%(format_id)s.%(ext)s", "-o", "subtitle:media.%(ext)s",
         *(ytdlp_subtitle_options(subtitles, webvtt=True) if subtitles_dir is not None else ()),
@@ -756,14 +756,12 @@ def download_ytdlp_hls_bundle(
                 segments = _sponsor_segments(line.removeprefix(_SPONSORBLOCK).strip(), sponsorblock)
             if not line.startswith(_TRACK):
                 continue
-            format_id, width, height, vcodec, acodec, tbr, abr, path = (line.removeprefix(_TRACK).strip().split(" ", 7) + ["NA"] * 8)[:8]
-            bitrate = _number(tbr) or _number(abr)
+            format_id, width, height, vcodec, acodec, path = (line.removeprefix(_TRACK).strip().split(" ", 5) + ["NA"] * 6)[:6]
             if vcodec in ("NA", "none"):
-                audio = BundleTrack(Path(path), codecs=None if acodec == "NA" else acodec, bitrate=bitrate * 1000 if bitrate else None)
+                audio = BundleTrack(Path(path), codecs=None if acodec == "NA" else acodec)
             else:
                 tracks[format_id] = BundleTrack(
-                    Path(path), codecs=vcodec, bitrate=bitrate * 1000 if bitrate else None,
-                    width=_number(width), height=_number(height),
+                    Path(path), codecs=vcodec, width=_number(width), height=_number(height),
                 )
         # A video below 1080p gets the same file for more than one of the resolutions; keep it once.
         videos = list({track.height: track for track in tracks.values()}.values())

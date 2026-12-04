@@ -603,7 +603,6 @@ def test_operation_restart_bypasses_publication_wait(monkeypatch):
             context=operation.context,
             progress_meta=None,
             error=None,
-            notification_seen_at=None,
             started_at=None,
             finished_at=None,
             created_at=None,
@@ -779,9 +778,6 @@ def test_system_download_operation_uses_durable_completion_acknowledgement():
 
         assert operation.status == "QUEUED"
         assert operation.prioritized_at is None
-        # System/API work does not need a toast, but its terminal state must stay
-        # discoverable until a frontend invalidates the ordinary domain queries.
-        assert operation.notification_seen_at is None
     finally:
         session.close()
         engine.dispose()
@@ -1723,4 +1719,64 @@ def test_attach_redownload_batches_stop_once_the_parent_is_canceled(tmp_path, mo
         assert handled == 2
         assert len(attached) == 2
     finally:
+        engine.dispose()
+
+
+def test_queued_downloads_wait_while_the_disk_is_almost_full_and_start_once_there_is_room(monkeypatch):
+    from backend.db.models import AttentionState
+    from backend.services.health import DiskSpace
+    from task_manager.scheduler.db import TaskOperation
+    from task_manager.scheduler.operations import operation_admission_wait_state
+    from task_manager.scheduler.types import OperationStatus
+    from task_manager.tasks import media_download_operations
+
+    session, engine = _session()
+    try:
+        operations = [
+            media_download_operations.create_media_download_operation(session, _make_download(session, slug=slug)).id
+            for slug in ("disk-first", "disk-second")
+        ]
+        session.commit()
+
+        # VODLoft keeps 1 GB free by default.
+        disk = [DiskSpace(free_bytes=200 * 1024 ** 2, total_bytes=100 * 1024 ** 3)]
+        monkeypatch.setattr(media_download_operations, "disk_space", lambda: disk[0])
+        checks = []
+        monkeypatch.setattr(media_download_operations, "_schedule_disk_space_check", lambda: checks.append(True))
+        dispatched = []
+        monkeypatch.setattr(
+            media_download_operations, "_reserve_target_dispatch",
+            lambda _session, operation: dispatched.append(operation.id) or True,
+        )
+
+        def alert_open() -> bool:
+            return session.scalar(select(AttentionState).where(
+                AttentionState.kind == "disk_almost_full", AttentionState.resolved_at.is_(None),
+            )) is not None
+
+        assert media_download_operations.dispatch_queued_media_download_operations(session) == 0
+        session.commit()
+        assert alert_open()
+        for operation_id in operations:
+            operation = session.get(TaskOperation, operation_id)
+            assert operation.status == OperationStatus.WAITING.value
+            wait = operation_admission_wait_state(operation)
+            assert wait["reason"] == "disk_space"
+            assert "once 1.0 GB is free" in wait["message"]
+        assert dispatched == []
+        assert checks
+
+        # Still full: they keep waiting and nothing starts.
+        assert media_download_operations.dispatch_queued_media_download_operations(session) == 0
+        assert dispatched == []
+
+        disk[0] = DiskSpace(free_bytes=20 * 1024 ** 3, total_bytes=100 * 1024 ** 3)
+        assert media_download_operations.dispatch_queued_media_download_operations(session, budget=2) == 2
+        session.commit()
+        assert not alert_open()
+        assert sorted(dispatched) == sorted(operations)
+        for operation_id in operations:
+            assert operation_admission_wait_state(session.get(TaskOperation, operation_id)) is None
+    finally:
+        session.close()
         engine.dispose()

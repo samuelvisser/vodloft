@@ -12,10 +12,13 @@ from backend.api.models.collection import (
     CollectionAPIUpdate, CollectionBulkChangeIn, CollectionBulkChangesIn, CollectionBulkFeedRead,
     CollectionBulkSummaryRead,
 )
-from backend.api.models.collection_seasons import CollectionBulkReviewItemRead, CollectionBulkReviewRead, CollectionSeasonsAPIUpdate
+from backend.api.models.collection_seasons import (
+    CollectionBulkReviewItemRead, CollectionBulkReviewRead, CollectionSeasonsAPIUpdate, SeasonsReviewAPIRead,
+)
 from backend.api.models.profile_bulk import BulkFieldSummaryRead, BulkResultRead, BulkSelectionIn, BulkValueCountRead
 from backend.api.profile_bulk import in_order, offered_changes, reason_of, skipped, summarize
 from backend.db.models import Collection
+from backend.services.change_preview import check_unchanged
 from backend.services.errors import ServiceError
 from backend.services.link_seasons import section_list_names
 from backend.services.list_previews import saving_plan
@@ -63,8 +66,10 @@ def _seasons_changes(changes: CollectionBulkChangesIn, collection: Collection, r
 
 def _groups_videos(collection: Collection) -> bool:
     """The collection groups what is part of it in one season or a season per year: a collection whose Source lists
-    its videos, rather than one whose Source has seasons of its own."""
-    return get_source(collection.source_key).has(Feature.EPISODE_LISTS)
+    its videos, rather than one whose Source always has seasons of its own, as one whose episodes VODLoft looks up
+    one by one does."""
+    source = get_source(collection.source_key)
+    return source.has(Feature.EPISODE_LISTS) and not source.has(Feature.EPISODE_LOOKUPS)
 
 
 def _site_name(collection: Collection) -> str:
@@ -189,7 +194,7 @@ def review_collections(s: Session, body: CollectionBulkChangeIn) -> CollectionBu
             seasons = _seasons_changes(body.changes, collection)
             if seasons is None:
                 continue
-            review = review_seasons(s, collection.slug, seasons)
+            review = SeasonsReviewAPIRead.model_validate(review_seasons(s, collection.slug, seasons))
         except (HTTPException, ServiceError, ValidationError) as error:
             reviews.append(CollectionBulkReviewItemRead(id=collection.id, slug=collection.slug, title=collection.title, skipped=reason_of(error)))
             continue
@@ -197,6 +202,15 @@ def review_collections(s: Session, body: CollectionBulkChangeIn) -> CollectionBu
             id=collection.id, slug=collection.slug, title=collection.title, view=seasons_view(s, collection.slug), review=review,
         ))
     return CollectionBulkReviewRead(collections=reviews)
+
+
+def check_reviews(s: Session, body: CollectionBulkChangeIn) -> None:
+    """Refuse saving the changes when they would now do something else to a collection than its review the user agreed
+    to showed. Reading only."""
+    for collection in _collections(s, [id_ for id_ in body.ids if id_ in body.fingerprints]):
+        seasons = _seasons_changes(body.changes, collection)
+        if seasons is not None:
+            check_unchanged(body.fingerprints[collection.id], review_seasons(s, collection.slug, seasons))
 
 
 def sync_collections(s: Session, body: BulkSelectionIn) -> BulkResultRead:

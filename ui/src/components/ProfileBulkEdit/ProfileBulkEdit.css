@@ -1,6 +1,7 @@
 .bulk-check { width: 18px; height: 18px; margin: 0; accent-color: #3b82f6; cursor: pointer; }
 .bulk-select-all {
-  display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 8px; border-radius: 8px;
+  /* The height .filter-bar-count keeps for it whether bulk edit is on or not */
+  display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; height: 26px; padding: 0 10px 0 8px; border-radius: 8px;
   background: rgba(59, 130, 246, .12); color: var(--text); font-weight: 600; cursor: pointer;
 }
 

@@ -32,7 +32,7 @@ date the episode came out instead of the date it was downloaded.
 
 **Save the site's info file** keeps everything yt-dlp knows about a video as an `.info.json` file beside the media,
 for other programs that read it. The form only offers it when the profile is for a site VODLoft downloads with yt-dlp,
-such as YouTube or NPO Start.
+such as YouTube or Vimeo.
 
 A Collection profile that writes NFO files also chooses what **each episode is**: an **episode of a show**, or a
 **music video**. A music video gets a `musicvideo` NFO with its artist and title instead of a show, season and episode
@@ -95,11 +95,11 @@ FLAC keeps exactly what the site sends. Sites such as YouTube send compressed au
 
 Video profiles store what you add on its own, outside any collection: single videos, and movies with their extras such as trailers. Their **Available for** is **Videos and movies**, **Videos** or **Movies**. They can use any video quality from 360p to 8K, or audio only. When a site does not offer the chosen quality, VODLoft downloads the best quality below it.
 
-One profile can hold both videos and movies, but movies usually belong in a folder layout of their own. New installations start with two: **VODLoft Videos** for every site, and **VODLoft Movies**, which is only offered for The Daily Wire's movies. A movie and its extras always use the same profile, so its output template must keep them apart (see [Movies and extras](#movies-and-extras)).
+One profile can hold both videos and movies, but movies usually belong in a folder layout of their own. New installations start with two: **VODLoft Videos** for every site, and **VODLoft Movies**, which only shows once a site with movies, such as The Daily Wire, is added. A movie and its extras always use the same profile, so its output template must keep them apart (see [Movies and extras](#movies-and-extras)).
 
 ### Sites
 
-Every profile has a **Sites** setting: the sites, such as YouTube or The Daily Wire, whose media it is offered for. Remove a site to stop offering the profile for media from it; media the profile already downloaded stays where it is.
+Every profile has a **Sites** setting: the sites, such as YouTube or Twitch, whose media it is offered for. Remove a site to stop offering the profile for media from it; media the profile already downloaded stays where it is.
 
 New profiles start with every site VODLoft knows, plus **Include upcoming sites**. With that option, a site VODLoft sees for the first time, for example when you add a link from a new site, is added to the profile's sites automatically. You can still remove it later. A profile meant only for movies leaves it off, so new sites never join it.
 
@@ -119,7 +119,7 @@ The temporary folder may be on different storage from the final library. Configu
 
 ## Subtitles
 
-Local Media Profiles can save the subtitles a video has, from The Daily Wire and from every site yt-dlp downloads from, such as YouTube.
+Local Media Profiles can save the subtitles a video has, on YouTube and most other sites.
 
 **Save subtitles** has two boxes, **Inside the media** and **Beside the media**. Tick one, both, or neither to save no subtitles.
 
@@ -143,7 +143,7 @@ With **Every language the site offers**, the list is called **Default track lang
 
 **Series** and Collection profiles available for **Podcasts and Series** start with subtitles beside the media, and so does the **VODLoft Movies** profile. **Podcast-only** profiles and new **Video** profiles start without subtitles.
 
-Forced subtitles use names such as `Movie Name.en.forced.srt`, and auto-generated ones `Episode.nl.auto.srt`. The default track beside the media is named like `Episode.en.default.srt`: Jellyfin and Emby pick it by default, while Plex and Kodi go by the subtitle language set in the player. Plex and similar media servers find these files automatically. NPO Start has no subtitles yet, so a profile only for NPO Start has no subtitle settings. A video without subtitles downloads as before, and a subtitle that fails never stops the download. Audio-only downloads never embed subtitles. An HLS bundle keeps embedded subtitles inside it as WebVTT, the format HLS players read, so a podcast app or player streaming the bundle can offer them. Subtitles beside an HLS bundle are ordinary SRT files: the bundle does not refer to them, so deleting one never breaks it.
+Forced subtitles use names such as `Movie Name.en.forced.srt`, and auto-generated ones `Episode.nl.auto.srt`. The default track beside the media is named like `Episode.en.default.srt`: Jellyfin and Emby pick it by default, while Plex and Kodi go by the subtitle language set in the player. Plex and similar media servers find these files automatically. A profile only for sites that have no subtitles, such as NPO Start, has no subtitle settings. A video without subtitles downloads as before, and a subtitle that fails never stops the download. Audio-only downloads never embed subtitles. An HLS bundle keeps embedded subtitles inside it as WebVTT, the format HLS players read, so a podcast app or player streaming the bundle can offer them. Subtitles beside an HLS bundle are ordinary SRT files: the bundle does not refer to them, so deleting one never breaks it.
 
 ## Settings only some sites have
 
@@ -189,9 +189,9 @@ bundle keeps every chapter as it is.
 
 ## Quality
 
-Each site offers its own choices, and a profile shows what its sites offer together. The Daily Wire has fixed versions: 480p, 720p and 1080p video, its HLS bundle and audio, with nothing else to choose. Sites downloaded with yt-dlp, such as YouTube, and NPO Start offer every resolution and every choice below. Of those, only YouTube also has an HLS bundle. The choices after **Download** only show when one of the profile's sites has them, and their help names the sites they apply to.
+Each site offers its own choices, and a profile shows what its sites offer together. YouTube and most other sites offer every resolution and every choice below, and YouTube also has an HLS bundle. A few sites have fixed versions instead, such as The Daily Wire: 480p, 720p and 1080p video, its HLS bundle and audio, with nothing else to choose. The choices after **Download** only show when one of the profile's sites has them, and their help names the sites they apply to.
 
-**Download** chooses video up to a ceiling: 360p, 480p, 720p, 1080p, 1440p, 4K or 8K. VODLoft downloads the highest resolution the site has up to that, and otherwise the lower ones. **Audio only** downloads no video. Collection profiles for The Daily Wire and YouTube also have **HLS bundle**: several resolutions kept together, so a podcast app can pick the one that suits its connection. The Daily Wire's bundle has 480p, 720p and 1080p, and YouTube's has 360p, 720p and 1080p in H.264 with its M4A audio, as far as the video has them. Codec and container choices don't apply to it, and SponsorBlock segments are only marked as chapters, never cut out. A profile for several sites can choose what only one of them has: the others then get the nearest they have, such as 1080p video for an HLS bundle.
+**Download** chooses video up to a ceiling: 360p, 480p, 720p, 1080p, 1440p, 4K or 8K. VODLoft downloads the highest resolution the site has up to that, and otherwise the lower ones. **Audio only** downloads no video. Collection profiles for YouTube and The Daily Wire also have **HLS bundle**: several resolutions kept together, so a podcast app can pick the one that suits its connection. YouTube's bundle has 360p, 720p and 1080p in H.264 with its M4A audio, as far as the video has them, and The Daily Wire's has 480p, 720p and 1080p. Codec and container choices don't apply to it, and SponsorBlock segments are only marked as chapters, never cut out. A profile for several sites can choose what only one of them has: the others then get the nearest they have, such as 1080p video for an HLS bundle.
 
 **Optimise for** chooses which codecs and container are used:
 
@@ -320,8 +320,8 @@ For example, to keep only the part of a title before ` | `, and leave the title 
 | `episode_site_id` | The id the site gives the episode, such as a YouTube video id |
 | `episode_uploader` | Who uploaded the episode, when the site says; empty otherwise |
 | `duration_seconds` | Episode duration in whole seconds |
-| `source_number` | The episode number as its site writes it, such as `2460.10` on The Daily Wire; empty on most sites |
-| `episode_type` | `ep` for a normal episode on every site; other types depend on the site: `ep-extra`, `aux` and `trailer` on The Daily Wire, `short` and `livestream` on YouTube |
+| `site_number` | The episode's number as its site writes it, such as `12` for a series' twelfth episode; empty on sites that do not number their episodes, such as YouTube |
+| `episode_type` | `ep` for a normal episode on every site; other types depend on the site: `short` and `livestream` on YouTube, `ep-extra`, `aux` and `trailer` on The Daily Wire |
 | `episode_extra_type` | `other` or `trailer` for attached episode extras; empty otherwise |
 | `episode_number` | The episode's number; an episode extra has its episode's number, and other types count on their own |
 | `extra_index` | VODLoft's number for an extra, counted across the whole collection; empty for normal episodes (see below) |
@@ -341,9 +341,9 @@ For example, to keep only the part of a title before ` | `, and leave the title 
 | `minute` | Minute value |
 | `second` | Second value |
 
-`season_number` is the value intended for media-library season numbering. It ignores Daily Wire Extras collections and remains stable if another Extras season appears later. `season_index` is used by VODLoft to order the seasons themselves and is unique for a season within a collection.
+`season_number` is the value intended for media-library season numbering. It ignores Extras seasons, which only The Daily Wire has, and remains stable if another Extras season appears later. `season_index` is used by VODLoft to order the seasons themselves and is unique for a season within a collection.
 
-VODLoft preserves The Daily Wire's episode number for full episodes and attached episode extras. It only invents collection-wide numbers for auxiliary content and standalone collection trailers. Extras seasons use `season_type == 'extra'` and `season_number == 0`, which is handy if you want specials to end up in a different 'Specials' directory, for example.
+On The Daily Wire, VODLoft preserves the site's episode number for full episodes and attached episode extras, and only invents collection-wide numbers for auxiliary content and standalone collection trailers. Extras seasons use `season_type == 'extra'` and `season_number == 0`, which is handy if you want specials to end up in a different 'Specials' directory, for example.
 
 Two more date variables number days within the year: `day_of_year` is `001` on 1 January, and
 `day_of_year_reversed` counts down to `001` on the last day, so the newest episode sorts first.
@@ -454,7 +454,7 @@ These describe the main movie or the specific extra currently being downloaded:
 | `date`, `time`, `datetime` | Item date/time values |
 | `year`, `month`, `day`, `hour`, `minute`, `second` | Item date/time components |
 
-The Daily Wire does not always provide every field for movie extras. Use conditionals around values that may be empty.
+A site does not always provide every field for movie extras. Use conditionals around values that may be empty.
 
 ## Videos
 
@@ -517,7 +517,7 @@ A common arrangement is:
 - one Collection video profile for Plex/Jellyfin;
 - one Collection audio profile for podcast-style storage or Audiobookshelf;
 - one Video profile for single videos;
-- one Video profile for The Daily Wire's movies, with a conventional movie folder and item-specific extra names.
+- on a site with movies, one Video profile for movies, with a conventional movie folder and item-specific extra names.
 
 Local Media Profiles only control files VODLoft creates. Your media server can independently scan whichever subfolders you want.
 
@@ -528,3 +528,22 @@ profile type, **Available for** and Site it needs, as broad as fits: for every S
 Podcasts and Series. Change any of them and a note under the field says when the new profile would no longer be
 offered where you came from. A Download Profile that a Stream Profile asks for works the same way: when no profile
 downloads the format it asks for, a button adds one for that format.
+
+## Storage and free space
+
+The **Storage used** card on Home adds up what every profile's downloads take. Its top right shows how much room is
+left, and the thin line along its bottom shows how full the disk is: blue for VODLoft's downloads, grey for other files
+on the same disk, and the empty part is free. The line turns amber when less than 10% is free and the disk will be
+full within a year, and red whenever less than 5% is free.
+
+When part of the download folder is another disk, such as a NAS share mounted in a subfolder, VODLoft tells the disks
+apart. The card then shows the disk that will fill up first. Tap or hover over the **disks** button (**Disk info** with one disk) to see
+every disk: its size, what VODLoft and other files take, whether it is a network share, which profiles save there and,
+once VODLoft has been downloading to it for two weeks, about when it will be full.
+
+That estimate follows how fast your collections grow: it counts the episodes published in the last month that stay on
+the disk. A collection's back catalogue, files you imported, and episodes a Download Profile deletes again once they
+are older than its date limit don't count, because they happen once or replace an older episode. Without such
+episodes there is no estimate.
+
+A disk VODLoft cannot write to, for example a share mounted read-only, shows up under **Needs attention** on Home.

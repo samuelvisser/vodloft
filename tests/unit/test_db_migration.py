@@ -35,7 +35,7 @@ VODLOFT_0_8_0_REVISION = "bb0e7c5e17cc"
 VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
-HEAD_REVISION = "c41e7d09b2a8"
+HEAD_REVISION = "5b8e2f0c7a91"
 
 
 @pytest.fixture
@@ -424,9 +424,10 @@ def test_0_7_0_migration_keeps_what_existing_profiles_and_episodes_did(migration
         assert [key for (key,) in connection.execute(text(
             "SELECT default_key FROM notification_rules ORDER BY position"
         ))] == [
-            "download_failed", "sign_in_needed", "disk_almost_full", "task_failing", "update_available", "daily_summary",
-            # Added for creators in 0.10.0.
-            "new_lists_found",
+            # The problems each had a default rule, until one rule heard about every problem.
+            "problems", "update_available", "daily_summary",
+            # The new playlist question of 0.10.0, now every choice VODLoft waits for.
+            "choices",
         ]
 
 
@@ -1270,7 +1271,7 @@ def test_0_10_0_episodes_without_usable_media_leave_or_stay_removed_from_their_s
                 "VALUES (:id, 'episode', :media, 1, '/downloads/' || :id, 'missing')"
             ), {"id": download_id, "media": episode_id})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
 
     with engine.connect() as connection:
         episodes = connection.execute(text(
@@ -1515,7 +1516,7 @@ def test_0_10_0_installations_with_notification_rules_get_the_new_lists_rule(mig
     with engine.connect() as connection:
         before = connection.execute(text("SELECT default_key FROM notification_rules ORDER BY position")).scalars().all()
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, "4c7e19a2b6d0")
 
     with engine.connect() as connection:
         rules = connection.execute(text(
@@ -1585,7 +1586,7 @@ def test_dw_episode_number_becomes_source_number_in_episodes_and_saved_templates
             "VALUES (5, 'p', 'P', :template, 'format_1080p', '[]', 'collection')"
         ), {"template": template})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == (
@@ -1847,3 +1848,283 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
             "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' ORDER BY name"
         ).all() == indexes_before
         assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
+
+
+def test_source_number_is_called_site_number_in_saved_templates(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "927c19d4a79c")
+    template = "/downloads/{{ source_number }} {{ title | default('source_number') }} source_number.ext"
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO local_media_profiles (id, slug, name, output_template, preferred_format, video_codecs, type) "
+            "VALUES (5, 'p', 'P', :template, 'format_1080p', '[]', 'collection')"
+        ), {"template": template})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == (
+            "/downloads/{{ site_number }} {{ title | default('source_number') }} source_number.ext"
+        )
+
+    command.downgrade(config, "927c19d4a79c")
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == template
+
+
+def test_collections_no_longer_keep_episode_number_counters(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "c41e7d09b2a8")
+    with engine.begin() as connection:
+        for parent_table, key in (
+            ("collections", "ep_id.latest_aux_num"), ("collections", "ep_id.latest_trailer_num"),
+            ("collections", "ep_id.latest_ep_date"), ("collections", "other.setting"),
+            ("media_items_episode", "ep_id.latest_aux_num"),
+        ):
+            connection.execute(text(
+                "INSERT INTO metadata (parent_table, parent_id, key, value, created_at, updated_at) "
+                "VALUES (:parent_table, 1, :key, '2', '2026-11-27', '2026-11-27')"
+            ), {"parent_table": parent_table, "key": key})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT parent_table, key FROM metadata ORDER BY parent_table")).all() == [
+            ("collections", "other.setting"), ("media_items_episode", "ep_id.latest_aux_num"),
+        ]
+
+
+def test_events_get_their_severity_and_failing_destinations_their_default_rule(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "069fcefa4bc4")
+    with engine.begin() as connection:
+        for event in ("disk_almost_full", "new_lists_found", "episode_downloaded"):
+            connection.execute(text(
+                "INSERT INTO notification_events (event, occurred_at, title, body, data) "
+                "VALUES (:event, '2026-11-27 10:00:00', 'x', '', '{}')"
+            ), {"event": event})
+        connection.execute(text(
+            "INSERT INTO notification_rules (position, personal, default_key, enabled, event, collection_scope, "
+            "collection_ids, push, destination_ids, delivery, summary_time) "
+            "VALUES (4, 0, 'task_failing', 1, 'task_failing', 'any', '[]', 1, '[]', 'now', '08:00')"
+        ))
+
+    command.upgrade(config, "bcec37451c0d")
+
+    with engine.connect() as connection:
+        assert dict(connection.execute(text("SELECT event, severity FROM notification_events")).all()) == {
+            "disk_almost_full": "problem", "new_lists_found": "needs_you", "episode_downloaded": "news",
+        }
+        assert connection.execute(text(
+            "SELECT event, push, position = (SELECT max(position) FROM notification_rules) FROM notification_rules "
+            "WHERE default_key = 'destination_failing'"
+        )).one() == ("destination_failing", 1, 1)
+
+
+def test_stored_collection_health_and_put_off_suggestions_become_attention_states(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "bcec37451c0d")
+    with engine.begin() as connection:
+        for collection_id, issues in ((1, '{"moves": 3}'), (2, '{"new_lists": 1}'), (3, '{}')):
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+                "author_name, author_slug, source_key, episode_order, healthy, health_issues) VALUES (:id, 'uuid-' || :id, "
+                "'c' || :id, 'C' || :id, 'https://example.test/' || :id, 'free', 'series', 'seasonal', 'Host', 'host', "
+                "'ytdlp', 'oldest_first', :healthy, :issues)"
+            ), {"id": collection_id, "healthy": issues == "{}", "issues": issues})
+        connection.execute(text(
+            "INSERT INTO collection_lists (collection_id, ref, source_key, url, title, as_season, enabled, status) "
+            "VALUES (2, 'PLnew', 'ytdlp', 'https://example.test/PLnew', 'Fresh', 1, 0, 'new')"
+        ))
+        connection.execute(text(
+            "INSERT INTO health_dismissals (kind, subject, until) VALUES ('creators', 'youtube:UCann', NULL), "
+            "('creators', 'youtube:UCbob', '2026-12-05 10:00:00')"
+        ))
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT kind, subject_key, collection_id, title, url, data, put_off_until FROM attention_states "
+            "WHERE resolved_at IS NULL ORDER BY kind, subject_key"
+        )).all()
+        assert [row[:5] for row in rows] == [
+            ("creators_to_group", "youtube:UCann", None, "Group a creator's collections", None),
+            ("creators_to_group", "youtube:UCbob", None, "Group a creator's collections", None),
+            ("moves_waiting", "collection:1", 1, "3 to move in C1", "/collection/c1?move=1"),
+            ("new_lists_found", "collection:2", 2, "New lists for C2", "/edit-collection/2?seasons=1"),
+        ]
+        assert [json.loads(row[5]) for row in rows[2:]] == [{"count": 3}, {"count": 1, "lists": ["Fresh"]}]
+        assert [str(row[6])[:4] for row in rows[:2]] == ["9999", "2026"]
+        assert "health_dismissals" not in inspect(connection).get_table_names()
+        assert "health_issues" not in {column["name"] for column in inspect(connection).get_columns("collections")}
+
+
+def _shared_rule(connection, key: str, *, enabled: int = 1, position: int = 1, destinations: str = "[]") -> None:
+    connection.execute(text(
+        "INSERT INTO notification_rules (position, personal, default_key, enabled, event, collection_scope, "
+        "collection_ids, push, destination_ids, delivery, summary_time) "
+        "VALUES (:position, 0, :key, :enabled, :key, 'any', '[]', 1, :destinations, 'now', '08:00')"
+    ), {"key": key, "enabled": enabled, "position": position, "destinations": destinations})
+
+
+_OLD_PROBLEM_DEFAULTS = ("download_failed", "sign_in_needed", "disk_almost_full", "task_failing", "destination_failing")
+
+
+def test_untouched_default_rules_become_one_rule_per_severity(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "58a70dd25daf")
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM notification_rules"))
+        for position, key in enumerate((*_OLD_PROBLEM_DEFAULTS, "update_available", "new_lists_found"), start=1):
+            _shared_rule(connection, key, position=position)
+
+    command.upgrade(config, "7d2b9e41c6a3")
+
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT default_key, event, enabled, push, remind_daily FROM notification_rules ORDER BY position"
+        )).all() == [
+            ("problems", "any_problem", 1, 1, 0), ("update_available", "update_available", 1, 1, 0),
+            ("choices", "any_needs_you", 1, 1, 0),
+        ]
+
+
+def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "58a70dd25daf")
+    with engine.begin() as connection:
+        connection.execute(text("DELETE FROM notification_rules"))
+        for position, key in enumerate(_OLD_PROBLEM_DEFAULTS, start=1):
+            _shared_rule(connection, key, position=position, enabled=0 if key == "disk_almost_full" else 1)
+        _shared_rule(connection, "new_lists_found", position=9, destinations="[3]")
+
+    command.upgrade(config, "7d2b9e41c6a3")
+
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT default_key, event, enabled FROM notification_rules ORDER BY position, id"
+        )).all()
+        assert ("problems", "any_problem", 0) in rows and ("choices", "any_needs_you", 0) in rows
+        assert (None, "disk_almost_full", 0) in rows and (None, "new_lists_found", 1) in rows
+        assert len(rows) == len(_OLD_PROBLEM_DEFAULTS) + 3
+
+    command.downgrade(config, "58a70dd25daf")
+    command.upgrade(config, "7d2b9e41c6a3")
+
+
+def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "7d2b9e41c6a3")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO sites (key, name, domains, position) VALUES "
+            "('vimeo', 'Vimeo', '[\"vimeo.com\"]', 6)"
+        ))
+        for user_id, all_sources in ((1, 1), (2, 0), (3, 0), (4, 0)):
+            connection.execute(text(
+                "INSERT INTO users (id, username, password_hash, stream_token, all_sources) "
+                "VALUES (:id, :name, 'x', :name, :all_sources)"
+            ), {"id": user_id, "name": f"user-{user_id}", "all_sources": all_sources})
+        for user_id, source_key, domains in (
+            (2, "ytdlp", '["www.youtube.com", "rumble.com"]'),
+            (2, "npo", None),
+            (3, "ytdlp", None),
+            (3, "dailywire", None),
+            (4, "dailywire", None),
+        ):
+            connection.execute(text(
+                "INSERT INTO user_source_access (user_id, source_key, domains) VALUES (:user_id, :source_key, :domains)"
+            ), {"user_id": user_id, "source_key": source_key, "domains": domains})
+
+    command.upgrade(config, "c1e6f150006e")
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT id, all_sites, other_sites FROM users ORDER BY id")).all() == [
+            (1, 1, 0), (2, 0, 0), (3, 0, 1), (4, 0, 0),
+        ]
+        assert connection.execute(text(
+            "SELECT user_id, site_key, allowed FROM user_site_access ORDER BY user_id, site_key"
+        )).all() == [
+            # rumble.com is on no Site VODLoft knows, so it is left out.
+            (2, "npo", 1), (2, "youtube", 1),
+            (3, "dailywire", 1), (3, "npo", 0),
+            (4, "dailywire", 1),
+        ]
+
+    command.downgrade(config, "7d2b9e41c6a3")
+    with engine.connect() as connection:
+        assert connection.execute(text(
+            "SELECT user_id, source_key, domains FROM user_source_access ORDER BY user_id, source_key"
+        )).all() == [
+            (2, "npo", None), (2, "ytdlp", '["youtube.com"]'),
+            (3, "dailywire", None), (3, "ytdlp", None),
+            (4, "dailywire", None),
+        ]
+    command.upgrade(config, "c1e6f150006e")
+
+
+def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "c1e6f150006e")
+    old_meta = {
+        "_operation_wait_state": {
+            "reason": "daily_wire_request_queue", "message": "Waiting for a turn to request The Daily Wire",
+        },
+        "_progress_meta": {"stages": [
+            {"id": "prepare", "wait": {"reason": "daily_wire_request_cooldown"}},
+            {"id": "media", "wait": {"reason": "upstream_retry", "message": "Waiting for The Daily Wire retry interval"}},
+        ]},
+        "title": "daily_wire_request_queue explained",
+    }
+    with engine.begin() as connection:
+        connection.execute(text("PRAGMA foreign_keys = OFF"))
+        connection.execute(text(
+            "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
+            "VALUES (9, 'download_media', 'Download', '[]', 0)"
+        ))
+        connection.execute(text(
+            "INSERT INTO task_runs (id, definition_id, resource_type, resource_id, status, attempt_count, "
+            "max_retries, meta) VALUES (1, 9, 'SYSTEM', NULL, 'RUNNING', 0, 0, :meta)"
+        ), {"meta": json.dumps(old_meta)})
+
+    command.upgrade(config, "5b8e2f0c7a91")
+
+    with engine.connect() as connection:
+        meta = json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one())
+    assert meta == {
+        "_operation_wait_state": {"reason": "request_queue", "message": "Waiting for a turn to make a request"},
+        "_progress_meta": {"stages": [
+            {"id": "prepare", "wait": {"reason": "request_cooldown"}},
+            {"id": "media", "wait": {"reason": "upstream_retry", "message": "Waiting for the server's retry interval"}},
+        ]},
+        "title": "daily_wire_request_queue explained",
+    }
+
+    command.downgrade(config, "c1e6f150006e")
+    with engine.connect() as connection:
+        assert json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one()) == old_meta

@@ -242,7 +242,9 @@ def test_cached_mp4_is_prepared_once_and_reused(monkeypatch, tmp_path):
             download_settings=SimpleNamespace(
                 ffmpeg_path="ffmpeg",
                 stream_cache_retention_seconds=7 * 24 * 60 * 60,
-            )
+                stream_cache_root=tmp_path,
+            ),
+            health=SimpleNamespace(min_free_disk_mb=0),
         ),
     )
     monkeypatch.setattr(cached_video.subprocess, "run", fake_run)
@@ -261,6 +263,31 @@ def test_cached_mp4_is_prepared_once_and_reused(monkeypatch, tmp_path):
     assert target.read_bytes() == b"prepared-video"
     assert len(calls) == 1
     assert "+faststart" in calls[0]
+
+
+def test_no_new_video_is_prepared_while_the_disk_is_almost_full(monkeypatch, tmp_path):
+    import shutil
+    from collections import namedtuple
+
+    import backend.services.video_cache as cached_video
+
+    monkeypatch.setattr(cached_video, "_cache_path", lambda _uuid: tmp_path / "video" / "episode.mp4")
+    monkeypatch.setattr(cached_video, "get_settings", lambda: SimpleNamespace(
+        download_settings=SimpleNamespace(
+            ffmpeg_path="ffmpeg", stream_cache_retention_seconds=60, stream_cache_root=tmp_path,
+        ),
+        health=SimpleNamespace(min_free_disk_mb=1024),
+    ))
+    usage = namedtuple("usage", "total used free")
+    monkeypatch.setattr(shutil, "disk_usage", lambda _path: usage(100 * 1024 ** 3, 100 * 1024 ** 3, 200 * 1024 ** 2))
+    calls = []
+    monkeypatch.setattr(cached_video.subprocess, "run", lambda command, **_kwargs: calls.append(command))
+
+    with pytest.raises(cached_video.VideoCacheError) as refused:
+        cached_video.prepare_cached_mp4("https://stream.dailywire.test/master.m3u8", episode_uuid="episode-uuid")
+    assert refused.value.status_code == 503
+    assert "almost full" in refused.value.detail
+    assert calls == []
 
 
 def test_rss_head_response_has_matching_length_and_no_body():

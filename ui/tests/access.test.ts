@@ -1,13 +1,13 @@
 import {strict as assert} from 'node:assert'
 import {test} from 'node:test'
 
-import {allows, homePath, setAccess, canUseSource, type AuthMe} from '../src/lib/access'
+import {allows, homePath, setAccess, canUseSite, type AuthMe} from '../src/lib/access'
 
-function me(levels: AuthMe['levels'], sources: AuthMe['sources'] = null): AuthMe {
+function me(levels: AuthMe['levels'], sites: AuthMe['sites'] = null): AuthMe {
     return {
         accountsEnabled: true, recovery: false,
         user: {id: 2, username: 'tim', templateKey: null, mustChangePassword: false},
-        levels, administrator: false, sources, membersOnly: false, deleteFiles: false,
+        levels, administrator: false, sites, membersOnly: false, deleteFiles: false,
     }
 }
 
@@ -25,12 +25,16 @@ test('a downloader starts on Quick download', () => {
     assert.equal(homePath(me({})), '/account')
 })
 
-test('source limits decide which Sources show', () => {
-    setAccess(me({add_media: 'view'}, [{sourceKey: 'ytdlp', domains: ['youtube.com']}]))
-    assert.equal(canUseSource('ytdlp'), true)
-    assert.equal(canUseSource('dailywire'), false)
+test('site limits decide which Sites show', () => {
+    setAccess(me({add_media: 'view'}, {sites: {youtube: true, vimeo: false}, otherSites: false}))
+    assert.equal(canUseSite('youtube'), true)
+    assert.equal(canUseSite('vimeo'), false)
+    assert.equal(canUseSite('dailywire'), false)
+    setAccess(me({add_media: 'view'}, {sites: {vimeo: false}, otherSites: true}))
+    assert.equal(canUseSite('dailywire'), true)
+    assert.equal(canUseSite('vimeo'), false)
     setAccess(me({add_media: 'view'}))
-    assert.equal(canUseSource('dailywire'), true)
+    assert.equal(canUseSite('vimeo'), true)
     setAccess(null)
 })
 

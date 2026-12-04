@@ -4,13 +4,13 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {useQueryClient} from '@tanstack/react-query'
 import {Controller, useForm} from 'react-hook-form'
 import toast from '../../lib/toast'
+import {usePreview} from '../../lib/usePreview'
 
 import {faIcon} from '../../icons/faIcon'
 import {
     destinationPayload,
     notificationKeys,
     notificationsRequest,
-    previewDestination,
     testDestination,
     testUnsavedDestination,
     useAppriseServices,
@@ -19,6 +19,7 @@ import {
 } from '../../lib/notifications'
 import {
     DestinationFormSchema,
+    DestinationPreviewReadSchema,
     MEDIA_SERVER_EXAMPLES,
     type AppriseServiceRead,
     type DestinationFormValues,
@@ -140,9 +141,6 @@ export default function DestinationDialog({destination, onDismiss}: Props) {
     const service = services.find(({key}) => key === serviceKey)
 
     const [search, setSearch] = useState('')
-    const [preview, setPreview] = useState<{masked: string | null; hint: string | null; pathExample: PathExampleRead | null}>(
-        {masked: null, hint: null, pathExample: null},
-    )
     const [testing, setTesting] = useState(false)
     const [testResult, setTestResult] = useState<TestRead | null>(null)
 
@@ -160,28 +158,21 @@ export default function DestinationDialog({destination, onDismiss}: Props) {
     const watched = watch()
     const previewKey = JSON.stringify([watched.kind, watched.mode, watched.service, watched.values, watched.url,
         watched.address, watched.apiKey, watched.scope, watched.pathFrom, watched.pathTo, watched.webhookUrl, watched.method, watched.script, changeSettings])
-    useEffect(() => {
-        setTestResult(null)
-        if (!changeSettings || !readyToCheck(apiForm())) {
-            setPreview({masked: null, hint: null, pathExample: null})
-            return
-        }
-        const controller = new AbortController()
-        const timer = window.setTimeout(async () => {
-            try {
-                const result = await previewDestination(apiForm(), controller.signal)
-                setPreview({masked: result.masked, hint: null, pathExample: result.pathExample})
-            } catch (cause) {
-                if (controller.signal.aborted) return
-                setPreview({masked: null, hint: cause instanceof Error ? cause.message : null, pathExample: null})
-            }
-        }, 400)
-        return () => {
-            window.clearTimeout(timer)
-            controller.abort()
-        }
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [previewKey, service])
+    useEffect(() => setTestResult(null), [previewKey, service])
+    const draft = changeSettings && readyToCheck(apiForm()) ? JSON.stringify(destinationPayload(apiForm())) : null
+    const checked = usePreview({
+        key: ['notificationDestinationPreview'],
+        draft,
+        settleMs: 400,
+        request: (body, signal) => notificationsRequest('/notifications/destinations/preview', 'POST', JSON.parse(body), signal),
+        schema: DestinationPreviewReadSchema,
+        failure: 'VODLoft could not check these details.',
+        keepPrevious: true,
+    })
+    const preview: {masked: string | null, hint: string | null, pathExample: PathExampleRead | null} = draft === null
+        ? {masked: null, hint: null, pathExample: null}
+        : checked.error ? {masked: null, hint: checked.error.message, pathExample: null}
+            : {masked: checked.data?.masked ?? null, hint: null, pathExample: checked.data?.pathExample ?? null}
 
     const chooseService = (next: AppriseServiceRead) => {
         const schema = next.fields.find(({key}) => key === 'schema')

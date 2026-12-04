@@ -32,11 +32,13 @@ from backend.services.check_frequency import joins_regular_checks, quick_check_p
 from backend.utils.helpers import slugify
 from backend.services.source_options import ytdlp_call_options
 from sources import (
-    Feature, LinkKind, QuickCheckCollection, ResolvedLink, Site, Source, UnknownSourceError, all_sources, get_source, named_sites, names_a_podcast, source_site, sources_for,
+    FREE_LEVEL, HIGHEST_LEVEL, MembershipLevel, Feature, LinkKind, QuickCheckCollection, ResolvedLink, Site, Source, UnknownSourceError, all_sources, get_source, named_sites, names_a_podcast, site_for, source_site, sources_for,
 )
 
 
 logger = logging.getLogger(__name__)
+
+_HIGHEST = MembershipLevel(HIGHEST_LEVEL, "Highest allowed", "Whatever the membership you are signed in with allows")
 
 
 class LinkNotRecognisedError(LookupError):
@@ -90,6 +92,11 @@ def lookup_show_details(access: Access, source: Source, url: str) -> CollectionD
         logger.info("Could not tell whether %s is music: %s", url, exc)
         music = None
     author = details.author_name or details.title
+    site = source_site(details.url, source.id)
+    levels = (_HIGHEST, *source.membership_levels) if source.has(Feature.MEMBERSHIP_LEVELS) else ()
+    probable = CollectionType(details.probable_type) if details.probable_type else (
+        CollectionType.PODCAST if names_a_podcast(details.title) else CollectionType.SERIES
+    )
     return CollectionDetailsAPIRead(
         source_key=source.id,
         slug=details.slug,
@@ -99,12 +106,14 @@ def lookup_show_details(access: Access, source: Source, url: str) -> CollectionD
         author_name=author,
         author_slug=slugify(author) or details.slug,
         thumbnail_landscape_path=details.image_url,
-        probable_collection_type=(
-            CollectionType.MUSIC if music else CollectionType.PODCAST if names_a_podcast(details.title) else CollectionType.SERIES
-        ),
+        author_headshot_path=details.author_image_url,
+        probable_collection_type=CollectionType.MUSIC if music else probable,
         music_reason=music,
         seasons=details.seasons,
-        audio_only=source_site(details.url, source.id).audio_only,
+        audio_only=site.audio_only,
+        show_numbers=site.show_numbers,
+        membership_level=(details.membership_level or FREE_LEVEL) if levels else FREE_LEVEL,
+        membership_levels=levels,
         kind=collection_kind(details.url, source.id),
         list_type=details.list_type,
         seasons_plans={type_.value: _seasons_plan(source, details.url, type_) for type_ in CollectionType},
@@ -119,11 +128,11 @@ def _seasons_plan(source: Source, url: str, type_: CollectionType) -> str:
 
 
 def search_source(access: Access, source: Source, site_key: str, query: str) -> SearchResultsAPIRead:
-    """Search one of a Source's search Sites, leaving out results on domains the user may not use."""
-    access.check_source(source)
+    """Search one of a Source's search Sites, leaving out results on Sites the user may not use."""
     site = next((site for site in source.search_sites if site.key == site_key), None)
     if site is None:
         raise SourceFeatureMissingError(f"{source.name} cannot search {site_key}")
+    access.check_site(site.key)
     with asking_source(f"{site.name} could not be searched"):
         answer = source.search(site, query)
     results = SearchResultsAPIRead.model_validate(answer)
@@ -234,6 +243,7 @@ def _to_read(s: Session, source: Source, link: ResolvedLink, candidates: list[So
     found = link_access(source.id, link.url, link.access)
     kind = collection_kind(link.url, source.id) if link.kind is LinkKind.COLLECTION else None
     site = source_site(link.url, source.id) if kind is not None else None
+    on_site = site_for(link.url, source.id)
     return ResolvedLinkAPIRead(
         source=SourceAPIRead.model_validate(source),
         kind=link.kind,
@@ -242,6 +252,8 @@ def _to_read(s: Session, source: Source, link: ResolvedLink, candidates: list[So
         collection_slug=collection_slug,
         collection_url=collection_url,
         site=link.site,
+        site_key=on_site.key,
+        site_name=on_site.name,
         drm_protected=link.drm_protected,
         access=link.access,
         access_label=found.label if found is not None else None,
@@ -268,7 +280,7 @@ class LinkQuestion:
 def link_question(s: Session, access: Access, url: str, source_key: str | None = None) -> LinkQuestion:
     """Which Sources to ask about a link: each that claims it, preferred first, or only ``source_key``.
 
-    Only Sources and domains the user may use are asked; the link the Source resolves to is checked too, by
+    Only Sources of Sites the user may use are asked; the link the Source resolves to is checked too, by
     ``resolve_link``, so a link cannot redirect them somewhere else.
     """
     url = url.strip()
@@ -283,9 +295,8 @@ def link_question(s: Session, access: Access, url: str, source_key: str | None =
         access.check_link(asked[0], url)
     else:
         if candidates and not allowed:
-            # Name the domain when the user may use one of the Sources, otherwise the Source.
-            usable = [source for source in candidates if access.allows_source(source.id)]
-            access.check_link((usable or candidates)[0], url)
+            # Say which Site the user may not use.
+            access.check_link(candidates[0], url)
         if not allowed:
             raise LinkNotRecognisedError("No Source recognises this link")
         asked = allowed

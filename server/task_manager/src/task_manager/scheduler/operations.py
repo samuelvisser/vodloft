@@ -21,6 +21,7 @@ from task_manager.scheduler.db import (
 )
 from task_manager.scheduler.operation_control import (
     OPERATION_CANCEL_REQUESTED_CONTEXT_KEY,
+    OPERATION_OUTCOME_KNOWN_CONTEXT_KEY,
     RUN_CANCEL_REQUESTED_META_KEY,
     operation_cancel_requested,
     run_cancel_requested,
@@ -193,7 +194,6 @@ class OperationSnapshot:
     context: dict[str, Any] | None
     progress_meta: dict[str, Any] | None
     error: str | None
-    notification_seen_at: datetime | None
     started_at: datetime | None
     finished_at: datetime | None
     created_at: datetime | None
@@ -409,6 +409,7 @@ def complete_operation(
     operation = session.get(TaskOperation, operation_id)
     if operation is None:
         return None
+    previous_status = operation.status
     now = datetime.now(timezone.utc)
     operation.status = OperationStatus.SUCCEEDED.value
     operation.progress = 100
@@ -420,7 +421,22 @@ def complete_operation(
     operation.finished_at = now
     session.flush()
     _refresh_operation_tree(session, (operation.id,))
+    tell_finished(session, operation, previous_status)
     return operation
+
+
+def tell_finished(session: Session, operation: TaskOperation, previous_status: str) -> None:
+    """Tell whoever started an action from VODLoft how it ended, when it just did: an event of theirs, which shows
+    as a toast. Nothing when they canceled it themselves, or when VODLoft or the API started it."""
+    if (
+        previous_status not in _ACTIVE_OPERATION_STATUSES or operation.status in _ACTIVE_OPERATION_STATUSES
+        or operation.source != OperationSource.UI.value
+        or (operation.context or {}).get(OPERATION_OUTCOME_KNOWN_CONTEXT_KEY)
+    ):
+        return
+    from backend.services.operation_toasts import tell_operation_finished
+
+    tell_operation_finished(session, _operation_snapshot(operation))
 
 
 def link_run_to_operations(
@@ -539,6 +555,7 @@ def _refresh_operation_tree(
         previous_status = operation.status
         refreshed[operation_id] = _refresh_loaded_operation(operation)
         session.flush()
+        tell_finished(session, operation, previous_status)
         if progress_only and operation.status == previous_status and operation.status in _ACTIVE_OPERATION_STATUSES:
             continue
 
@@ -1061,21 +1078,14 @@ def list_operations(
             statement = statement.where(TaskOperation.kind == kind)
         order_by = [TaskOperation.created_at.desc()]
         if relevant:
-            # What a person started stays until a browser has shown its
-            # notification. Work nobody started from the UI only needs to be
-            # seen by the browsers open while it finishes, to refresh what it
-            # changed; one opened later loads everything fresh anyway.
+            # Finished work only needs to be seen by the browsers open while it
+            # finishes, to refresh what it changed; one opened later loads
+            # everything fresh anyway. How it ended reaches the person who
+            # started it as a toast of their own (``tell_finished``).
             finished_after = datetime.now(timezone.utc) - FINISHED_WORK_RELEVANT_FOR
             statement = statement.where(
                 (TaskOperation.status.in_(_ACTIVE_OPERATION_STATUSES))
-                | (
-                    (TaskOperation.source == OperationSource.UI.value)
-                    & TaskOperation.notification_seen_at.is_(None)
-                )
-                | (
-                    (TaskOperation.source != OperationSource.UI.value)
-                    & (func.coalesce(TaskOperation.finished_at, TaskOperation.updated_at) >= finished_after)
-                )
+                | (func.coalesce(TaskOperation.finished_at, TaskOperation.updated_at) >= finished_after)
             )
             # One bulk action can create thousands of child operations, more
             # than the limit. The operations a person started and the work
@@ -1119,40 +1129,6 @@ def _read_snapshot(operation: TaskOperation) -> OperationSnapshot:
     on every read would take the database's write lock on every poll.
     """
     return _operation_snapshot(_refresh_loaded_operation(operation))
-
-
-def mark_operations_seen(
-        operation_ids: Sequence[str],
-        *,
-        requested_by_user_id: int | None = None,
-) -> None:
-    """Acknowledge the given operations in one write transaction.
-
-    A browser that comes back after a quiet night finds every operation the
-    scheduled work finished meanwhile, and acknowledges all of them at once:
-    one transaction for the lot keeps the writer's turn free for everything
-    else the page loads. With ``requested_by_user_id``, only operations that
-    user asked for are acknowledged; the others are left as they are.
-    """
-    ids = sorted(set(operation_ids))
-    if not ids:
-        return
-
-    def work(session):
-        statement = (
-            select(TaskOperation)
-            .where(TaskOperation.id.in_(ids), TaskOperation.notification_seen_at.is_(None))
-            .options(*_operation_run_graph())
-            .execution_options(populate_existing=True)
-        )
-        if requested_by_user_id is not None:
-            statement = statement.where(TaskOperation.requested_by_user_id == requested_by_user_id)
-        seen_at = datetime.now(timezone.utc)
-        for operation in session.scalars(statement):
-            _refresh_loaded_operation(operation)
-            operation.notification_seen_at = seen_at
-
-    run_write_transaction(work)
 
 
 def _operation_progress_meta(
@@ -1267,7 +1243,6 @@ def _operation_snapshot(operation: TaskOperation) -> OperationSnapshot:
         context=operation.context,
         progress_meta=_operation_progress_meta(operation, effective_runs),
         error=operation.error,
-        notification_seen_at=operation.notification_seen_at,
         started_at=operation.started_at,
         finished_at=operation.finished_at,
         created_at=operation.created_at,

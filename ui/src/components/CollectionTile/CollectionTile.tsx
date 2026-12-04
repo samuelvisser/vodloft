@@ -37,7 +37,7 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
     )
     const indexing = !!useActiveOperation('collection.index', 'collection', collection.id ?? null)
     const words = wordsFor(collection)
-    const moves = collection.healthIssues?.moves ?? 0
+    const moves = collection.movesWaiting
     const content = (
         <>
             <span className="library-tile-art">

@@ -13,14 +13,15 @@ from backend.utils.helpers import generate_stream_profile_token
 
 if TYPE_CHECKING:
     from .UserAccess import UserAccess
-    from .UserSourceAccess import UserSourceAccess
+    from .UserSiteAccess import UserSiteAccess
 
 
 class User(Base):
     """A person who signs in to VODLoft once user accounts are on.
 
-    Its access is one row per area in ``user_access``. With ``all_sources``
-    off, it may only use the Sources listed in ``user_source_access``.
+    Its access is one row per area in ``user_access``. With ``all_sites``
+    off, it may use the Sites ``user_site_access`` allows, and any other Site
+    only with ``other_sites`` on.
     """
 
     __tablename__ = "users"
@@ -45,9 +46,13 @@ class User(Base):
     template_key: Mapped[Optional[str]] = mapped_column(
         comment="The template the access list was filled in from, as long as it still matches",
     )
-    all_sources: Mapped[bool] = mapped_column(
+    all_sites: Mapped[bool] = mapped_column(
         default=True, server_default=true(),
-        comment="Off: only the Sources in user_source_access",
+        comment="Off: only the Sites user_site_access allows, and other Sites by other_sites",
+    )
+    other_sites: Mapped[bool] = mapped_column(
+        default=False, server_default=false(),
+        comment="With all_sites off: may use the Sites without a row in user_site_access",
     )
     members_only: Mapped[bool] = mapped_column(
         default=False, server_default=false(),
@@ -87,7 +92,7 @@ class User(Base):
     access: Mapped[list["UserAccess"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True, lazy="selectin",
     )
-    source_access: Mapped[list["UserSourceAccess"]] = relationship(
+    site_access: Mapped[list["UserSiteAccess"]] = relationship(
         back_populates="user", cascade="all, delete-orphan", passive_deletes=True, lazy="selectin",
     )
     created_by: Mapped[Optional["User"]] = relationship(remote_side=[id])

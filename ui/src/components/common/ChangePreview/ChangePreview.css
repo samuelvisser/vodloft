@@ -1,0 +1,313 @@
+/* What a save does, shown before it is made: the from -> to chips, one framed row per thing it does, and the lists of
+ * what it touches. Every review uses these, in a dialog of its own or inside another, such as the Seasons dialog's. */
+
+/* Its colours. */
+.change-preview {
+    --change-preview-line: var(--select-menu-border);
+    --change-preview-soft: rgba(100, 116, 139, 0.08);
+    --change-preview-danger: #dc2626;
+    --change-preview-danger-soft: rgba(220, 38, 38, 0.06);
+    --change-preview-danger-line: rgba(220, 38, 38, 0.35);
+}
+
+/* Wide enough for an old and a new number next to an episode's title. */
+.modal.change-preview {
+    max-width: 560px;
+}
+
+@media (prefers-color-scheme: dark) {
+    .change-preview {
+        --change-preview-line: rgba(148, 163, 184, 0.22);
+        --change-preview-soft: rgba(148, 163, 184, 0.1);
+        --change-preview-danger: #f87171;
+        --change-preview-danger-soft: rgba(248, 113, 113, 0.08);
+        --change-preview-danger-line: rgba(248, 113, 113, 0.35);
+    }
+}
+
+/* From -> to */
+.change-preview .change-preview-change {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin: 4px 0 0;
+}
+
+.change-preview .change-preview-chip {
+    display: inline-flex;
+    padding: 3px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--change-preview-line);
+    background: var(--change-preview-soft);
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    /* A name too long for the dialog wraps inside its chip, instead of pushing the dialog sideways. */
+    overflow-wrap: anywhere;
+}
+
+.change-preview .change-preview-chip.is-target {
+    border-color: rgba(59, 130, 246, 0.4);
+    background: rgba(59, 130, 246, 0.12);
+}
+
+.change-preview .change-preview-arrow {
+    color: var(--muted);
+    opacity: 0.75;
+}
+
+/* The setting changes that made the Move dialog's downloads wait: what each setting is, above its from -> to. */
+.change-preview .move-causes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 10px;
+}
+
+.change-preview .move-causes li {
+    display: grid;
+    gap: 2px;
+}
+
+.change-preview .move-cause-setting {
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.change-preview .move-causes + .move-reason {
+    margin-top: 8px;
+}
+
+/* What the change does, one framed row each */
+.change-preview .change-preview-steps {
+    list-style: none;
+    margin: 16px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 8px;
+    container-type: inline-size;
+}
+
+.change-preview .change-preview-step {
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: start;
+    padding: 10px 12px;
+    border: 1px solid var(--change-preview-line);
+    border-radius: 10px;
+}
+
+.change-preview .change-preview-step.is-danger {
+    border-color: var(--change-preview-danger-line);
+    background: var(--change-preview-danger-soft);
+}
+
+.change-preview .change-preview-step-icon {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: grid;
+    place-items: center;
+    background: var(--change-preview-soft);
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.change-preview .is-danger .change-preview-step-icon {
+    background: var(--change-preview-danger-soft);
+    color: var(--change-preview-danger);
+}
+
+.change-preview .change-preview-step-text {
+    display: grid;
+    gap: 1px;
+    min-width: 0;
+}
+
+.change-preview .change-preview-step-text > span {
+    color: var(--muted);
+    font-size: 13.5px;
+}
+
+.change-preview .change-preview-step-count {
+    align-self: center;
+    font-size: 20px;
+    font-weight: 700;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+}
+
+.change-preview .is-danger b,
+.change-preview .is-danger .change-preview-step-count {
+    color: var(--change-preview-danger);
+}
+
+.change-preview .change-preview-step-more {
+    grid-column: 2 / -1;
+    min-width: 0;
+}
+
+/* The renumbered episodes: old number, new number, title */
+.change-preview .change-preview-examples {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 13.5px;
+    display: grid;
+    grid-template-columns: max-content 22px max-content minmax(0, 1fr);
+}
+
+/* Each row lines its numbers up with the other rows. */
+.change-preview .change-preview-examples li {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: baseline;
+    padding: 6px 0;
+    font-variant-numeric: tabular-nums;
+}
+
+.change-preview .change-preview-examples li + li {
+    border-top: 1px solid var(--change-preview-line);
+}
+
+.change-preview .change-preview-before {
+    color: var(--muted);
+}
+
+.change-preview .change-preview-examples .change-preview-arrow {
+    text-align: center;
+}
+
+.change-preview .change-preview-title {
+    padding-left: 14px;
+    color: var(--muted);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Too narrow for the title beside the numbers: it goes below them. */
+@container (max-width: 446px) {
+    .change-preview .change-preview-examples {
+        /* The old number wraps before the row runs out of the dialog. */
+        grid-template-columns: auto 22px max-content minmax(0, 1fr);
+    }
+
+    .change-preview .change-preview-title {
+        grid-column: 1 / -1;
+        padding-left: 0;
+        font-size: 12.5px;
+    }
+}
+
+/* On the smallest screens, the episodes take the row's full width. */
+@container (max-width: 300px) {
+    .change-preview .change-preview-step-more {
+        grid-column: 1 / -1;
+    }
+}
+
+/* Opened up, the list holds every renumbered episode and scrolls on its own. */
+.change-preview .change-preview-examples.is-all {
+    max-height: 240px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 6px;
+    border-top: 1px solid var(--change-preview-line);
+    border-bottom: 1px solid var(--change-preview-line);
+}
+
+.change-preview .change-preview-examples li.change-preview-end {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--muted);
+    font-size: 12.5px;
+}
+
+.change-preview .change-preview-show-all {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+    font-size: 13px;
+}
+
+.change-preview .change-preview-show-fewer {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* The order to list the episodes in */
+.change-preview .change-preview-order {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    margin-top: 16px;
+    padding-top: 14px;
+    border-top: 1px solid var(--change-preview-line);
+}
+
+.change-preview .change-preview-order > span {
+    display: grid;
+    gap: 2px;
+}
+
+.change-preview .change-preview-order + .help,
+.change-preview .change-preview-steps + .help {
+    margin-top: 10px;
+}
+
+/* A word in place of a count, such as Then */
+.change-preview .change-preview-step-count.is-text {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+}
+
+/* Episodes named by their titles alone */
+.change-preview .change-preview-examples li.is-title-only .change-preview-title {
+    grid-column: 1 / -1;
+    padding-left: 0;
+}
+
+/* A step that folds to one line, on a phone: the whole line opens it. */
+.change-preview .change-preview-step.is-foldable {
+    padding: 0;
+}
+
+.change-preview .change-preview-step-fold {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+    gap: 12px;
+    align-items: start;
+    padding: 10px 12px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+.change-preview .change-preview-step.is-foldable .change-preview-step-more {
+    padding: 0 12px 10px 52px;
+    grid-column: 1 / -1;
+}

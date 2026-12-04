@@ -29,7 +29,7 @@ const DATE_OUTPUT_TEMPLATE_FIELDS = [
 
 export const COLLECTION_OUTPUT_TEMPLATE_FIELDS = [
     'collection', 'collection_title', 'season', 'season_name', 'season_index', 'season_type', 'season_number',
-    'episode', 'episode_title', 'title', 'source_number', 'episode_type', 'episode_extra_type',
+    'episode', 'episode_title', 'title', 'site_number', 'episode_type', 'episode_extra_type',
     'episode_number', 'episode_sub_number', 'episode_label', 'episode_identifier', 'episode_published_date',
     'episode_published_time', 'episode_published_datetime', 'episode_index',
     'collection_author', 'collection_site_id', 'episode_site_id', 'episode_uploader', 'duration_seconds',
@@ -82,8 +82,28 @@ export const LocalMediaProfileStatisticsReadSchema = z.object({
 })
 export type LocalMediaProfileStatisticsRead = z.infer<typeof LocalMediaProfileStatisticsReadSchema>
 
+export const DownloadDiskReadSchema = z.object({
+    path: z.string(),
+    totalBytes: z.number().int().nonnegative(),
+    freeBytes: z.number().int().nonnegative(),
+    vodloftBytes: z.number().int().nonnegative(),
+    otherBytes: z.number().int().nonnegative(),
+    network: z.boolean(),
+    writable: z.boolean(),
+    profileNames: z.array(z.string()),
+})
+export type DownloadDiskRead = z.infer<typeof DownloadDiskReadSchema>
+
+export const DiskForecastReadSchema = z.object({
+    path: z.string(),
+    daysUntilFull: z.int().nonnegative().nullable(),
+    level: z.enum(['ok', 'low', 'critical']),
+})
+export type DiskForecastRead = z.infer<typeof DiskForecastReadSchema>
+
 export const LocalMediaProfilesStorageReadSchema = z.object({
     storageSizeBytes: z.number().int().nonnegative(),
+    disks: z.array(DownloadDiskReadSchema),
 })
 export type LocalMediaProfilesStorageRead = z.infer<typeof LocalMediaProfilesStorageReadSchema>
 

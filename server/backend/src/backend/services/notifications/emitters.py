@@ -10,10 +10,10 @@ from pathlib import Path
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.types.collection_contracts import collection_contract
-from backend.db.models import Collection, CollectionList, DownloadProfile, Episode, User
+from backend.db.models import Collection, DownloadProfile, Episode, User
+from backend.types.happenings import Happening
 
-from .events import Event, emit
+from .events import emit
 
 
 def _episode_url(episode: Episode) -> str:
@@ -31,7 +31,7 @@ def episode_downloaded(session: Session, episode: Episode, *, path: str, replace
     """A download finished: a new one, or a better version that replaced the old file."""
     collection = episode.collection
     emit(
-        session, Event.EPISODE_REPLACED if replaced else Event.EPISODE_DOWNLOADED,
+        session, Happening.EPISODE_REPLACED if replaced else Happening.EPISODE_DOWNLOADED,
         title=f"{'Replaced' if replaced else 'Downloaded'}: {episode.title}", body=collection.title,
         collection_id=collection.id, url=_episode_url(episode), data=_file_data(episode, path),
     )
@@ -41,7 +41,7 @@ def episode_deleted(session: Session, episode: Episode, *, path: str | None, rea
     """A download's file was removed, by hand or because it fell outside its profile's limit."""
     collection = episode.collection
     emit(
-        session, Event.EPISODE_DELETED, title=f"Deleted: {episode.title}", body=f"{collection.title}. {reason}",
+        session, Happening.EPISODE_DELETED, title=f"Deleted: {episode.title}", body=f"{collection.title}. {reason}",
         collection_id=collection.id, url=_episode_url(episode), data=_file_data(episode, path),
     )
 
@@ -62,37 +62,20 @@ def new_episodes_found(session: Session, collection: Collection, count: int) -> 
     if episodes <= count:
         return
     emit(
-        session, Event.NEW_EPISODES,
+        session, Happening.NEW_EPISODES,
         title=f"{count} new episode{'s' if count != 1 else ''} in {name_in_text(collection.title)}",
         body="Nothing downloads them automatically.", collection_id=collection.id,
         url=f"/collection/{collection.slug}", data={"collection": collection.title},
     )
 
 
-def quick_download_finished(session: Session, *, owner: str | None, title: str) -> None:
-    """A Quick download is ready to save. It belongs to whoever asked for it."""
+def quick_download_finished(
+    session: Session, *, owner: str | None, title: str, quick_download_id: str, file_name: str,
+) -> None:
+    """A Quick download is ready to save. It belongs to whoever asked for it; its toast saves the file."""
     user_id = session.scalar(select(User.id).where(User.username == owner)) if owner else None
     emit(
-        session, Event.QUICK_DOWNLOAD_FINISHED, title=f"Ready to save: {title}",
+        session, Happening.QUICK_DOWNLOAD_FINISHED, title=f"Ready to save: {title}",
         body="Your Quick download finished.", user_id=user_id, url="/quick-download",
-    )
-
-
-def link_seasons_found(session: Session, collection: Collection, playlists: list[CollectionList]) -> None:
-    """A collection whose selected playlists are seasons found playlists that wait for the user's choice."""
-    if not playlists:
-        return
-    names = ", ".join(playlist.title for playlist in playlists[:3]) + (f" and {len(playlists) - 3} more" if len(playlists) > 3 else "")
-    one = len(playlists) == 1
-    season = collection_contract(collection.type).words.season
-    # The Site's own word for what it found, such as playlist on YouTube or album on Bandcamp.
-    from backend.services.link_seasons import section_list_names
-    lists = section_list_names(collection)
-    emit(
-        session, Event.NEW_LISTS_FOUND,
-        title=f"New {lists.singular} for {name_in_text(collection.title)}" if one else f"{len(playlists)} new {lists.plural} for {name_in_text(collection.title)}",
-        body=f"{names}. Choose in the collection's {season.plural} whether {f'it becomes {season.a}' if one else f'they become {season.plural}'}.",
-        url=f"/edit-collection/{collection.id}?seasons=1",
-        data={"collection": collection.title, "playlists": [playlist.title for playlist in playlists]},
-        dedupe_key=f"collection-playlists:{collection.id}:{','.join(sorted(playlist.ref for playlist in playlists))}",
+        data={"quickDownloadId": quick_download_id, "fileName": file_name},
     )

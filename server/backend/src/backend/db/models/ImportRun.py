@@ -28,6 +28,9 @@ class ImportRun(Base):
         comment="The Download Profiles that were on in the other program, by id",
     )
     error: Mapped[str | None] = mapped_column(Text)
+    started_by_id: Mapped[int | None] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"), comment="Who started it, to tell them when its file scans are done",
+    )
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now())
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), server_default=func.now(), onupdate=func.now())
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime())

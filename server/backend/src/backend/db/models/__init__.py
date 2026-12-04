@@ -11,11 +11,10 @@ from .local_media_profile import (
 LocalMediaProfile = CollectionLocalMediaProfile
 from .Season import Season
 from .Settings import Settings
-from .HealthDismissal import HealthDismissal
 from .Site import Site
 from .CreatorTier import CreatorTier
 from .QuickDownloadHistory import QuickDownloadHistory
-from .user import User, UserAccess, UserSourceAccess
+from .user import User, UserAccess, UserSiteAccess
 from .Collection import Collection
 from .CollectionLocalAsset import CollectionLocalAsset
 from .Creator import Creator, CreatorAccount
@@ -24,6 +23,7 @@ from .Metadata import Metadata
 from .CustomIndexState import CustomIndexState
 from .ExistingFileScan import ExistingFileScan
 from .ImportRun import ImportLink, ImportRun, ImportStep
+from .AttentionState import AttentionState
 from .Notification import (
     NotificationDelivery, NotificationDestination, NotificationEvent, NotificationRule, PushSubscription, PushVapidKey,
 )

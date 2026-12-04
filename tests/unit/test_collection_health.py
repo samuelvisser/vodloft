@@ -64,58 +64,78 @@ def _check(ids):
     return [find_site_creator(collection_id) for collection_id in ids]
 
 
-def test_three_collections_of_one_creator_are_suggested_once_their_creator_is_found(source, session):
-    from backend.services.collection_health import creator_suggestions
+def _suggestions(session, now=None):
+    """The creator suggestions on Home, after the check ran."""
+    from backend.db.core import run_write_transaction
+    from backend.security.access import Access
+    from backend.services.attention import open_states
+    from backend.services.collection_health import sync_creator_suggestions
 
-    ids = _collections(session, "ann/a", "ann/b", "bob/c", "ann/d")
-    assert creator_suggestions(session) == []
     session.rollback()
+    run_write_transaction(sync_creator_suggestions)
+    try:
+        return [state for state in open_states(session, Access.full(), now=now) if state.kind == "creators_to_group"]
+    finally:
+        session.rollback()
+
+
+def test_three_collections_of_one_creator_are_suggested_once_their_creator_is_found(source, session):
+    ids = _collections(session, "ann/a", "ann/b", "bob/c", "ann/d")
+    assert _suggestions(session) == []
 
     assert _check(ids) == [True] * 4
     # A collection is looked up once for its link.
     assert _check(ids) == [False] * 4
     assert len(source.asked) == 4
 
-    [suggestion] = creator_suggestions(session)
-    assert (suggestion.ref, suggestion.title, [c.slug for c in suggestion.collections]) == ("ann", "Ann", ["c1", "c2", "c4"])
-    assert suggestion.creator_slug is None
+    [suggestion] = _suggestions(session)
+    assert (suggestion.subject_key, suggestion.title) == ("creators:ann", "Group Ann's collections")
+    assert [c["slug"] for c in suggestion.data["collections"]] == ["c1", "c2", "c4"]
+    assert suggestion.severity == "tip"
 
 
 def test_later_hides_a_suggestion_for_a_week_and_dismiss_for_good_until_reset(source, session):
     from backend.db.core import run_write_transaction
-    from backend.services.collection_health import (
-        creator_subject, creator_suggestions, dismissed_count, put_off_suggestion, reset_dismissals,
-    )
-    from backend.types.collection_health_types import HealthIssueKind
+    from backend.services.attention import FOREVER, LATER, bring_back_put_off, put_off, put_off_states
 
     _check(_collections(session, "ann/a", "ann/b", "ann/c"))
     now = datetime.now(timezone.utc)
-    subject = creator_subject("creators", "ann")
+    [suggestion] = _suggestions(session)
 
-    run_write_transaction(lambda s: put_off_suggestion(s, HealthIssueKind.CREATORS, subject, for_good=False, now=now))
-    assert creator_suggestions(session, now + timedelta(days=6)) == []
-    assert len(creator_suggestions(session, now + timedelta(days=8))) == 1
+    run_write_transaction(lambda s: put_off(s, suggestion.id, now + LATER))
+    assert _suggestions(session, now + timedelta(days=6)) == []
+    assert len(_suggestions(session, now + timedelta(days=8))) == 1
 
-    run_write_transaction(lambda s: put_off_suggestion(s, HealthIssueKind.CREATORS, subject, for_good=True))
-    assert creator_suggestions(session, now + timedelta(days=30)) == []
-    assert dismissed_count(session) == 1
+    run_write_transaction(lambda s: put_off(s, suggestion.id, FOREVER))
+    assert _suggestions(session, now + timedelta(days=30)) == []
+    assert len(put_off_states(session)) == 1
     session.rollback()
 
-    run_write_transaction(reset_dismissals)
-    assert len(creator_suggestions(session)) == 1
+    run_write_transaction(bring_back_put_off)
+    assert len(_suggestions(session)) == 1
+
+
+def test_only_tips_may_be_put_off(source, session):
+    from backend.db.core import run_write_transaction
+    from backend.services.attention import FOREVER, open_state, put_off
+    from backend.types.happenings import Happening
+
+    state_id = run_write_transaction(
+        lambda s: open_state(s, Happening.DISK_ALMOST_FULL, "disk", title="The disk is almost full").id,
+    )
+    assert run_write_transaction(lambda s: put_off(s, state_id, FOREVER)) is None
 
 
 def test_turning_the_creators_check_off_hides_its_suggestions(source, session):
     from backend.db.core import run_write_transaction
-    from backend.services.collection_health import creator_suggestions, set_check
+    from backend.services.collection_health import set_check
     from backend.types.collection_health_types import HealthIssueKind
 
     _check(_collections(session, "ann/a", "ann/b", "ann/c"))
     run_write_transaction(lambda s: set_check(s, HealthIssueKind.CREATORS, False))
-    assert creator_suggestions(session) == []
-    session.rollback()
+    assert _suggestions(session) == []
     run_write_transaction(lambda s: set_check(s, HealthIssueKind.CREATORS, True))
-    assert len(creator_suggestions(session)) == 1
+    assert len(_suggestions(session)) == 1
 
 
 def test_grouping_a_suggestion_puts_its_collections_in_one_new_creator(source, session):
@@ -126,17 +146,17 @@ def test_grouping_a_suggestion_puts_its_collections_in_one_new_creator(source, s
     from backend.db.models import Collection
 
     app = FastAPI()
-    app.include_router(router.router, prefix="/api")
+    app.include_router(router.router, prefix="/api/v1")
 
     _check(_collections(session, "ann/a", "ann/b", "ann/c"))
-    session.rollback()
+    assert len(_suggestions(session)) == 1
 
     with TestClient(app) as client:
-        response = client.post("/api/collections/health/creators/creators/ann/group")
+        response = client.post("/api/v1/collections/health/creators/creators/ann/group")
         assert response.status_code == 200, response.text
         assert response.json() == {"creatorSlug": "ann"}
-        assert client.get("/api/collections/health").json()["creatorSuggestions"] == []
 
     session.expire_all()
     creator_ids = {collection.creator_id for collection in session.scalars(select(Collection))}
     assert len(creator_ids) == 1 and None not in creator_ids
+    assert _suggestions(session) == []

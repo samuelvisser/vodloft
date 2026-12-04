@@ -22,6 +22,7 @@ from typing import Literal
 
 from ..errors import DownloadError
 from .helpers import _path_is_within, _write_all
+from .space import InsufficientSpaceError, space_shortage
 
 logger = logging.getLogger(__name__)
 
@@ -32,10 +33,6 @@ _MAX_MANIFEST_BYTES = 64 * 1024
 _ID = re.compile(r"^[0-9a-f]{32}$")
 
 QuickState = Literal["ready", "delivered"]
-
-
-class InsufficientSpaceError(DownloadError):
-    """The temporary folder does not have room for this file and the space to keep free."""
 
 
 @dataclass(frozen=True)
@@ -295,18 +292,11 @@ def sweep_quick_folders(
 
 def ensure_free_space(temporary_root: str | Path, *, expected_bytes: int | None, keep_free_bytes: int) -> None:
     """Refuse to start when the file would leave less than ``keep_free_bytes`` free."""
-    path = Path(temporary_root)
-    while not path.exists() and path != path.parent:
-        path = path.parent
-    try:
-        free = shutil.disk_usage(path).free
-    except OSError:
-        logger.warning("Could not check free space in '%s'", temporary_root, exc_info=True)
-        return
     needed = keep_free_bytes + (expected_bytes or 0)
-    if free < needed:
+    shortage = space_shortage((temporary_root,), needed_bytes=needed)
+    if shortage is not None:
         raise InsufficientSpaceError(
-            f"The temporary folder has {_size(free)} free, and this download needs {_size(needed)} "
+            f"The temporary folder has {_size(shortage.free_bytes)} free, and this download needs {_size(needed)} "
             f"({_size(expected_bytes or 0)} for the file and {_size(keep_free_bytes)} to keep free)"
         )
 
