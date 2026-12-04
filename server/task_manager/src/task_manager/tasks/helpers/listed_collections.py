@@ -20,8 +20,7 @@ out. The collection lists only the feeds of its channel it takes, and a video of
 a feed it no longer takes leaves, unless a link season keeps it. A video in a link
 season goes to that season, and a video in several of them to the one that comes
 first. A video in none goes to the channel season, or to its season per year, as the
-collection is set; a channel season that holds the whole channel has every video
-of its feeds, also those of a link season. Once a video has a file it stays where it is,
+collection is set. Once a video has a file it stays where it is,
 until the user moves it.
 
 A collection of one list, such as a playlist or an album, has that list as its

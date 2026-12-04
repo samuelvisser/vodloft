@@ -75,7 +75,7 @@ function SeasonsCauses({collectionSlug, causes}: OriginProps) {
 export function seasonsRows(view: CollectionSeasonsRead, causes: MoveCause[]): CauseRow[] {
     const words = dialogWords(wordsOf(view.words), view)
     const lists = namesOf(view, view.looseSeason)
-    const regs = registries(lists, words, view)
+    const regs = registries(lists, words)
     const text = (value: MoveCause['before']) => Array.isArray(value) ? value.join(', ') : value ?? ''
     const feeds = (value: MoveCause['before']) => {
         const on = view.feeds.filter((feed) => value === null || (Array.isArray(value) && value.includes(feed.ref)))
