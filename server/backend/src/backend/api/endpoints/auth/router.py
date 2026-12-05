@@ -61,7 +61,7 @@ def _sign_in(data: LoginInput, response: Response, address: str | None) -> None:
 
     if user is not None:
         run_write_transaction(lambda s: users.record_sign_in(s.get(User, user_id)), concurrent=True)
-        login_throttle.record_success(username)
+        login_throttle.record_success(username, address)
         set_session_cookie(response, user_id=user_id, session_version=session_version)
         return
 
@@ -70,7 +70,7 @@ def _sign_in(data: LoginInput, response: Response, address: str | None) -> None:
     if not verify_admin_password_hash(data.passwordHash):
         login_throttle.record_failure(username, address)
         raise _login_error("password", "Incorrect password")
-    login_throttle.record_success(username)
+    login_throttle.record_success(username, address)
     set_session_cookie(response, recovery=accounts)
 
 

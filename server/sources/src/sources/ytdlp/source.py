@@ -56,8 +56,10 @@ _PUBLISH_STATUSES = {
 }
 # What yt-dlp says about a video the site no longer has, such as a cancelled stream. A video
 # blocked in this country, or one that needs signing in, is still there, unless it went private.
+# So is one the site only would not show for now: YouTube puts its rate limit and captcha under
+# "Video unavailable" too.
 _GONE_ERRORS = ("video unavailable", "has been removed", "no longer available", "does not exist")
-_STILL_THERE_ERRORS = ("country", "sign in", "--cookies", "members")
+_STILL_THERE_ERRORS = ("country", "sign in", "--cookies", "members", "try again later", "rate-limited", "captcha")
 _PRIVATE_ERRORS = ("private video", "this video is private")
 # The same search within an hour is answered from memory, so going back to the results costs nothing.
 _SEARCH_CACHE_SECONDS = 3600

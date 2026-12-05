@@ -34,12 +34,6 @@ class MediaDownloadAPICreate(RequestBase):
     local_media_profile_id: int
 
 
-class MediaDownloadAPIUpdate(RequestBase):
-    """Update persistent artifact metadata only."""
-
-    file_path: str
-
-
 class MediaDownloadKeptAPIRequest(RequestBase):
     """Keep an episode's download from retention, or let retention delete it again."""
 
