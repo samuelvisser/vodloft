@@ -269,6 +269,8 @@ def test_a_download_that_finishes_under_its_old_name_is_renamed_into_its_new_pla
     operation = session.query(TaskOperation).filter(TaskOperation.kind == "collection.rename_files").one()
     assert [(target.task_kwargs["episode_ids"], target.task_kwargs["rewrite_metadata"]) for target in operation.targets] == [
         ([download.media_item_id], True)]
+    # VODLoft does it by itself, one for every such download, so nobody gets a toast for each of them.
+    assert operation.source == "SYSTEM"
 
     # Under the name it has now, nothing follows.
     def renamed(w):
