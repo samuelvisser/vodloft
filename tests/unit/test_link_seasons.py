@@ -1782,3 +1782,26 @@ def test_a_collection_shows_its_seasons_as_it_is_set_unless_a_setting_always_sho
 
     collection.episode_identifier = "seasonal"
     assert (seasons_shown_by(collection), collection.shows_seasons) == (SeasonsShownBy.SEASONAL, True)
+
+
+def test_a_channel_season_still_named_after_the_whole_channel_is_called_videos_again(source, session):
+    from importlib import import_module
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Season
+
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    source.lists = [_list("PLone", "One")]
+    source.items = {"PLone": ("a",)}
+    collection = _collection(session, mode="on")
+    _index(session, collection, source)
+    view = service.seasons_view(session, "creator")
+    loose = next(season for season in view.seasons if season.loose)
+    session.rollback()
+    run_write_transaction(lambda s: setattr(s.get(Season, loose.id), "name", view.channel_season_names.whole_channel))
+
+    migration = import_module("backend.db.background_migrations.versions.798617328b4b_channel_season_named_videos")
+    run_write_transaction(migration._rename)
+
+    session.expire_all()
+    assert session.get(Season, loose.id).name == view.channel_season_names.rest
