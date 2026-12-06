@@ -197,7 +197,7 @@ export default function CollectionPage() {
     return [[ALL_SEASONS], ...(loose.length && others.length ? [loose, others] : [[...loose, ...others]])]
   }, [seasons])
   const seasonReg = useMemo(() => {
-    const spec: Record<string, {label: string}> = {[ALL_SEASONS]: {label: `All ${words.season.plural}`}}
+    const spec: Record<string, {label: string}> = {[ALL_SEASONS]: {label: `All ${words.episode.plural}`}}
     const values: string[] = [ALL_SEASONS]
     for (const season of seasons) {
       const value = String(season.id)
