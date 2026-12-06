@@ -4,11 +4,15 @@ import {Link, useLocation, useParams} from 'react-router-dom'
 import toast from '../../lib/toast'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import type {IconProp} from '@fortawesome/fontawesome-svg-core'
-import {useCollection, useEpisode, useEpisodeDownloads, useLocalMediaProfiles, usePublishStatusLabels, useSkippedByFilter, useSourceLookup, useWaitingForCountdown} from '../../lib/queries'
+import {useCollection, useEpisode, useEpisodeDownloads, useLocalMediaProfiles, usePublishStatusLabels, useSameVideo, useSkippedByFilter, useSourceLookup, useWaitingForCountdown} from '../../lib/queries'
 import {OperationStartError, useStartOperation} from '../../lib/operations'
 import {isCollectionLocalMediaProfileAvailableFor, isLocalMediaProfileAvailableForSite} from '../../types/local_media_profile'
 import {EpisodePublishStatus, PUBLISH_STATUS_LABELS} from '../../types/episode'
 import {MediaDownloadViewRead} from '../../types/schemas/media_download'
+import type {EpisodeRead} from '../../types/schemas/episode'
+import type {LocalMediaProfileRead} from '../../types/schemas/local_media_profile'
+import type {SkippedByFilter, WaitingForCountdown} from '../../types/schemas/download_profile'
+import type {CollectionWords} from '../../lib/collectionWords'
 import ActionMenu from '../../components/ActionMenu/ActionMenu'
 import DisabledReason from '../../components/common/DisabledReason'
 import {siteName} from '../../lib/siteName'
@@ -64,6 +68,63 @@ function SummaryDate({label, icon, value, placement}: {
             )}
         </DisabledReason>
     )
+}
+
+type DownloadRowsContext = {
+    profiles: LocalMediaProfileRead[]
+    skipped?: SkippedByFilter[]
+    waitingForCountdown?: WaitingForCountdown[]
+    words: CollectionWords
+}
+
+/** An episode's download for each Local Media Profile of its collection. */
+function ProfileDownloadRows({episode, downloads, downloadStateKnown, profiles, skipped, waitingForCountdown, words}: DownloadRowsContext & {
+    episode: EpisodeRead
+    downloads?: MediaDownloadViewRead[]
+    downloadStateKnown: boolean
+}) {
+    const publishStatus = String(episode.publishStatus)
+    const containsCountdown = publishStatus === 'published_preliminary' || publishStatus === EpisodePublishStatus.publishedPreliminary
+    const downloadByProfileId = new Map((downloads ?? []).map((download) => [download.localMediaProfileId, download]))
+    return (
+        <div role="list" aria-label="Available downloads per Local Media Profile">
+            {profiles.map((profile) => {
+                const download = downloadByProfileId.get(profile.id)
+                const skippedBy = skipped?.find((item) => (
+                    item.episodeId === episode.id && item.localMediaProfileId === profile.id
+                ))?.filter
+                const waitsForCountdown = !!waitingForCountdown?.some((item) => (
+                    item.episodeId === episode.id && item.localMediaProfileId === profile.id
+                ))
+                return (
+                    <EpisodeDownloadRow
+                        key={profile.id}
+                        profile={profile}
+                        download={download}
+                        downloadStateKnown={downloadStateKnown || download !== undefined}
+                        episodeSlug={episode.slug}
+                        confirmCountdownDownload={containsCountdown}
+                        confirmSafeDelayDownload={!containsCountdown && !episode.downloadDelayPassed}
+                        safeDelayReadyAt={episode.downloadDelayReadyAt}
+                        skippedBy={skippedBy}
+                        season={words.season}
+                        waitsForCountdown={containsCountdown && waitsForCountdown}
+                        goneReason={episode.removedBy
+                            ? `This ${words.episode.singular} expired on ${episode.removedBy.siteName}, so it can't be downloaded again`
+                            : undefined}
+                    />
+                )
+            })}
+        </div>
+    )
+}
+
+/** The downloads of the video's episode in another season, which has files of its own. */
+function SameVideoDownloadRows({slug, ...context}: DownloadRowsContext & {slug: string}) {
+    const {data: episode} = useEpisode(slug)
+    const {data: downloads, hasDomainData} = useEpisodeDownloads(slug)
+    if (!episode) return <div role="status" aria-busy="true" className="episode-downloads-loading">Loading downloads…</div>
+    return <ProfileDownloadRows episode={episode} downloads={downloads} downloadStateKnown={hasDomainData} {...context}/>
 }
 
 function EpisodePageSkeleton() {
@@ -129,6 +190,7 @@ export default function EpisodePage() {
     const location = useLocation()
     // Its collection's playlists put it in another season, where it waits for the user to move it.
     const {data: seasonPlace} = useSeasonPlace(episodeId)
+    const {data: sameVideo = []} = useSameVideo(episodeId)
     const moved = !!seasonPlace?.belongsElsewhere
     const [reconciling, setReconciling] = useState(false)
     const collectionProfiles = profiles?.filter((profile) => (
@@ -212,9 +274,6 @@ export default function EpisodePage() {
         || episode.thumbnailPortraitPath
         || `https://placehold.co/960x540/png?text=${encodeURIComponent(words.episode.Singular)}+%23${episode.index}`
 
-    const downloadByProfileId = new Map<number, MediaDownloadViewRead>(
-        (downloads ?? []).map((d) => [d.localMediaProfileId, d]),
-    )
     // When the episode was first downloaded, by any profile that still has its file.
     const firstDownloadedAt = (downloads ?? []).reduce<Date | null>((first, download) => {
         if (download.artifactStatus !== 'available' || !download.firstDownloadedAt) return first
@@ -398,37 +457,33 @@ export default function EpisodePage() {
                                 {' '}to download this {words.episode.singular}.
                             </p>
                         )}
-                        {!locked && !downloadStateError && !!collectionProfiles?.length && (
-                            <div role="list" aria-label="Available downloads per Local Media Profile">
-                                {collectionProfiles.map((profile) => {
-                                    const download = downloadByProfileId.get(profile.id)
-                                    const skippedBy = skipped?.find((item) => (
-                                        item.episodeId === episode.id && item.localMediaProfileId === profile.id
-                                    ))?.filter
-                                    const waitsForCountdown = !!waitingForCountdown?.some((item) => (
-                                        item.episodeId === episode.id && item.localMediaProfileId === profile.id
-                                    ))
-                                    return (
-                                        <EpisodeDownloadRow
-                                            key={profile.id}
-                                            profile={profile}
-                                            download={download}
-                                            downloadStateKnown={hasDownloadState || download !== undefined}
-                                            episodeSlug={episode.slug}
-                                            confirmCountdownDownload={containsCountdown}
-                                            confirmSafeDelayDownload={!containsCountdown && !episode.downloadDelayPassed}
-                                            safeDelayReadyAt={episode.downloadDelayReadyAt}
-                                            skippedBy={skippedBy}
-                                            season={words.season}
-                                            waitsForCountdown={containsCountdown && waitsForCountdown}
-                                            goneReason={episode.removedBy
-                                                ? `This ${words.episode.singular} expired on ${episode.removedBy.siteName}, so it can't be downloaded again`
-                                                : undefined}
-                                        />
-                                    )
-                                })}
-                            </div>
+                        {!locked && !downloadStateError && !!collectionProfiles?.length && sameVideo.length <= 1 && (
+                            <ProfileDownloadRows
+                                episode={episode} downloads={downloads} downloadStateKnown={hasDownloadState}
+                                profiles={collectionProfiles} skipped={skipped} waitingForCountdown={waitingForCountdown}
+                                words={words}
+                            />
                         )}
+                        {/* A video in several seasons has an episode in each, with downloads of its own: each is listed
+                            the same way, under its season, whichever of them the page was opened on. */}
+                        {!locked && !downloadStateError && !!collectionProfiles?.length && sameVideo.length > 1
+                            && sameVideo.map((other) => (
+                                <section key={other.id} className="episode-downloads-season" aria-label={other.seasonName}>
+                                    <h3>{other.seasonName}</h3>
+                                    {other.slug === episode.slug ? (
+                                        <ProfileDownloadRows
+                                            episode={episode} downloads={downloads} downloadStateKnown={hasDownloadState}
+                                            profiles={collectionProfiles} skipped={skipped} waitingForCountdown={waitingForCountdown}
+                                            words={words}
+                                        />
+                                    ) : (
+                                        <SameVideoDownloadRows
+                                            slug={other.slug} profiles={collectionProfiles} skipped={skipped}
+                                            waitingForCountdown={waitingForCountdown} words={words}
+                                        />
+                                    )}
+                                </section>
+                            ))}
                         {(downloads ?? [])
                             .filter((download) => download.artifactStatus === 'available' && download.sponsorblockSegments?.length)
                             .map((download, _index, shown) => (

@@ -206,8 +206,8 @@ def _give_files_to(session, episode_id):
     session.commit()
 
 
-def test_every_season_together_shows_a_video_once_the_downloaded_episode_first(source, session):
-    from backend.api.endpoints.episodes.service import get_episode_views_by_collection_page
+def test_every_season_together_shows_a_video_once_with_its_other_episodes(source, session):
+    from backend.api.endpoints.episodes.service import get_episode_views_by_collection_page, same_video_episodes
 
     _albums(source)
     collection = _collection(session, music=True)
@@ -217,12 +217,17 @@ def test_every_season_together_shows_a_video_once_the_downloaded_episode_first(s
     def every_season():
         page = get_episode_views_by_collection_page(session, "creator", cursor=None, limit=50)
         session.rollback()
-        return page.total, sorted(episode.id for episode in page.items if episode.slug in (first.slug, best.slug))
+        shown = [episode for episode in page.items if episode.slug in (first.slug, best.slug)]
+        return page.total, [(episode.id, [other.id for other in episode.same_video]) for episode in shown]
 
-    assert every_season() == (4, [first.id])
+    # The video shows once, with its episode in the other season beside it.
+    assert every_season() == (4, [(first.id, [best.id])])
     _give_files_to(session, best.id)
     session.commit()
-    assert every_season() == (4, [best.id])
+    # A download changes nothing: each episode can have downloads of its own.
+    assert every_season() == (4, [(first.id, [best.id])])
+    assert [episode.season_name for episode in same_video_episodes(session, best.slug)] == ["First Album", "Best Of"]
+    session.rollback()
     # A season still has its own episode of the video.
     page = get_episode_views_by_collection_page(session, "creator", cursor=None, limit=50, season_id=best.season_id)
     assert best.id in [episode.id for episode in page.items]

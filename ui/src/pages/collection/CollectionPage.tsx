@@ -1,6 +1,7 @@
 import {sourceControls} from '../../lib/sourceControls'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {showsSeasons} from '../../types/schemas/collection'
+import type {SameVideoEpisode} from '../../types/schemas/episode'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import SiteLink from '../../components/common/SiteLink'
 import CreatorLink from '../../components/Creator/CreatorLink'
@@ -329,7 +330,10 @@ export default function CollectionPage() {
   )
 
   const episodeIdPages = useMemo(
-    () => episodePagesData?.pages.map((page) => page.items.map((episode) => episode.id)) ?? [],
+    // A video shown once also has the downloads of its episodes in other seasons.
+    () => episodePagesData?.pages.map((page) => page.items.flatMap((episode) => [
+      episode.id, ...(episode.sameVideo ?? []).map((other) => other.id),
+    ])) ?? [],
     [episodePagesData],
   )
   const {data: downloads} = useCollectionEpisodeDownloads(id, episodeIdPages)
@@ -468,6 +472,17 @@ export default function CollectionPage() {
     )
   }
 
+  // A video shown once, in a list of every season, has the downloads of each of its episodes, and names each season
+  // it is in.
+  const videoDownloads = (ep: {slug: string, sameVideo?: SameVideoEpisode[]}) => {
+    const all = [ep.slug, ...(ep.sameVideo ?? []).map((other) => other.slug)].flatMap((slug) => downloadsBySlug.get(slug) ?? [])
+    return all.length ? all : undefined
+  }
+  const videoSeasons = (ep: {seasonId: number, sameVideo?: SameVideoEpisode[]}) => {
+    const own = seasonNames?.get(ep.seasonId)
+    if (!own || !ep.sameVideo?.length) return own
+    return [own, ...ep.sameVideo.map((other) => other.seasonName)].join(' & ')
+  }
   const visibleItems = displayedEpisodes
   const episodesViewLoading = episodesInitialLoading || seasonViewLoading
 
@@ -892,9 +907,9 @@ export default function CollectionPage() {
           <div className="episodes-grid" role="list" aria-label={`${nameInText(collection.title)} ${words.episode.plural}`}>
             {visibleItems.map((ep: any) => (
               <EpisodeCard
-                key={ep.id} ep={ep} collectionSlug={id} downloads={downloadsBySlug.get(ep.slug)}
+                key={ep.id} ep={ep} collectionSlug={id} downloads={videoDownloads(ep)}
                 moved={movedEpisodes?.has(ep.slug)}
-                seasonName={seasonNames?.get(ep.seasonId)}
+                seasonName={videoSeasons(ep)}
                 words={words}
                 unplayableAllowed={collection.allowsUnplayableFormats}
               />

@@ -62,6 +62,16 @@ export const EpisodeReadSchema = z.looseObject({
 })
 export type EpisodeRead = z.infer<typeof EpisodeReadSchema>
 
+/** Another episode of the same video in the collection: its place in another season, with files of its own. */
+export const SameVideoEpisodeSchema = z.object({
+    id: z.int(),
+    slug: z.string(),
+    seasonId: z.int(),
+    seasonName: z.string(),
+    episodeIdentifier: z.string(),
+})
+export type SameVideoEpisode = z.infer<typeof SameVideoEpisodeSchema>
+
 export const EpisodeReadViewSchema = z.object({
     id: z.int(),
     ...SourcedFields,
@@ -86,6 +96,8 @@ export const EpisodeReadViewSchema = z.object({
     thumbnailLandscapePath: z.string().nullable().optional(),
     thumbnailPortraitPath: z.string().nullable().optional(),
     thumbnailSquarePath: z.string().nullable().optional(),
+    /** In a list of every season's episodes, which shows each video once: the video's episodes in other seasons. */
+    sameVideo: z.array(SameVideoEpisodeSchema).default([]),
 })
 export type EpisodeReadView = z.infer<typeof EpisodeReadViewSchema>
 

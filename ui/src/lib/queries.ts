@@ -64,6 +64,7 @@ import {
     EpisodeIndexedActivityReadSchema,
     EpisodeRead,
     EpisodeReadSchema,
+    SameVideoEpisodeSchema,
     EpisodeReadView,
     EpisodeReadViewPage,
 } from "../types/schemas/episode";
@@ -1320,6 +1321,20 @@ export function useEpisode(episodeId?: string) {
         queryFn: ({signal}) => fetchParsed(
             `${apiUrl()}/episodes/${episodeId}`,
             EpisodeReadSchema,
+            signal,
+        ),
+    })
+}
+
+/** Every episode of the episode's video in its collection, itself too, in season order: a video in several seasons,
+ *  such as one in two playlists, has an episode in each, with downloads of its own. */
+export function useSameVideo(episodeSlug?: string) {
+    return useQuery({
+        queryKey: ['episode', episodeSlug, 'sameVideo'] as const,
+        enabled: !!episodeSlug,
+        queryFn: ({signal}) => fetchParsed(
+            `${apiUrl()}/episodes/${encodeURIComponent(episodeSlug!)}/same-video`,
+            SameVideoEpisodeSchema.array(),
             signal,
         ),
     })
