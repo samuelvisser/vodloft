@@ -29,11 +29,9 @@ from backend.api.models.media_download import (
     MediaDownloadKeptAPIRequest,
     KeepQuestionAnswerAPIRead,
     KeepQuestionAnswerAPIRequest,
-    MediaDownloadAPIUpdate,
     MediaDownloadPageRead,
     MediaDownloadAPICreate,
 )
-from backend.db.model_mapping import update_database_fields
 from backend.db.models import (
     CreatorTier,
     Episode,
@@ -62,7 +60,6 @@ from backend.services.removed_downloads import answer_keep_question
 from backend.services.sites import collection_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
-from downloader.storage.artifacts import remove_download_artifacts
 from backend.services.episode_download_delay import episode_download_delay_passed
 from backend.services.media_download_collection import (
     latest_download_runs,
@@ -82,6 +79,7 @@ from task_manager.scheduler.db import TaskRun
 from task_manager.tasks.media_download_operations import (
     get_active_media_download_operation,
     prepare_media_download_artifact,
+    remove_attempt_leftovers,
 )
 from task_manager.tasks.workers.file_watcher.service import resolve_media_download_file
 
@@ -876,18 +874,11 @@ def suppress_media_download_automatic_retry(s: Session, media_download_id: int) 
         raise HTTPException(status_code=404, detail="Media download not found")
     download.automatic_retry_suppressed = True
     if download.artifact_status == MediaDownloadArtifactStatus.ABSENT.value:
-        remove_download_artifacts(download.file_path, sidecar_paths=tuple(asset.path for asset in download.assets))
+        remove_attempt_leftovers(s, download)
     s.flush()
     return download
 
 
-def update_media_download(s: Session, media_download_id: int, body: MediaDownloadAPIUpdate) -> MediaDownloadAPIRead:
-    item: Optional[MediaDownloadBase] = s.query(MediaDownloadBase).filter_by(id=media_download_id).one_or_none()
-    if item is None:
-        raise HTTPException(status_code=404, detail="Media download not found")
-    update_database_fields(item, body)
-    s.flush()
-    return MediaDownloadAPIRead.model_validate(item)
 
 
 def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownloadKeptAPIRequest) -> MediaDownloadAPIRead:

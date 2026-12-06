@@ -144,7 +144,10 @@ def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, t
     episodes = select(Episode.id).where(Episode.collection_id == collection.id).scalar_subquery()
     downloads = s.scalars(select(MediaDownloadBase).where(
         MediaDownloadBase.media_item_id.in_(episodes),
-        MediaDownloadBase.artifact_status != MediaDownloadArtifactStatus.ABSENT.value,
+        # An absent or missing download has no file of its own: another download may have its path now.
+        MediaDownloadBase.artifact_status.not_in((
+            MediaDownloadArtifactStatus.ABSENT.value, MediaDownloadArtifactStatus.MISSING.value,
+        )),
     )).all()
     own = s.scalars(select(CollectionLocalAsset.file_path).where(CollectionLocalAsset.collection_id == collection.id))
     return [

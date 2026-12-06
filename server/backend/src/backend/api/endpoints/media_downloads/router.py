@@ -279,16 +279,6 @@ def media_downloads_delete_with_files(media_download_id: int):
     delete_media_download_action(media_download_id)
 
 
-@router.patch("/{media_download_id}", dependencies=[requires(Area.MANAGED_DOWNLOADS, Level.MANAGE)], response_model=MediaDownloadAPIRead)
-def media_downloads_update(media_download_id: int, body: MediaDownloadAPIUpdate):
-    def work(s):
-        return update_media_download(s, media_download_id, body)
-
-    return run_write_transaction(work)
-
-
-
-
 @router.put("/{media_download_id}/kept", dependencies=[requires(Area.MANAGED_DOWNLOADS, Level.MANAGE)], response_model=MediaDownloadAPIRead)
 def media_downloads_set_kept(media_download_id: int, body: MediaDownloadKeptAPIRequest):
     """Keep an episode's download from retention, or let retention delete it again."""

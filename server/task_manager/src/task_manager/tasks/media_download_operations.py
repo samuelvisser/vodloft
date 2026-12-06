@@ -157,12 +157,15 @@ def prepare_media_download_artifact(
         if download.artifact_status != MediaDownloadArtifactStatus.ABSENT.value:
             resolved_path = resolve_media_download_file(session, download)
         artifact_status_before_removal = download.artifact_status
-        removed_path = str(resolved_path) if resolved_path is not None else download.file_path
-        remove_download_artifacts(
-            removed_path,
-            sidecar_paths=tuple(asset.path for asset in download.assets),
-            raise_on_error=strict_cleanup,
-        )
+        if resolved_path is not None:
+            removed_path = str(resolved_path)
+            remove_download_artifacts(
+                removed_path,
+                sidecar_paths=tuple(asset.path for asset in download.assets),
+                raise_on_error=strict_cleanup,
+            )
+        else:
+            remove_attempt_leftovers(session, download, strict_cleanup=strict_cleanup)
         if resolved_path is not None:
             record_media_download_history(
                 session,
@@ -187,6 +190,33 @@ def prepare_media_download_artifact(
     download.assets.clear()
     if isinstance(download, EpisodeMediaDownload):
         download.downloaded_publish_status = None
+
+
+def remove_attempt_leftovers(session: Session, download: MediaDownloadBase, *, strict_cleanup: bool = False) -> None:
+    """Remove what an earlier attempt of a download without a file of its own left behind.
+
+    Such a download (absent, or missing its file) still records the path it last had, but no longer owns
+    what is there: another download that rendered the same name may have taken it since. So its media file
+    is never deleted, only the temporary files of an attempt, and nothing at all while another download
+    records the same path.
+    """
+    if not download.file_path or _path_recorded_by_another_download(session, download):
+        return
+    remove_download_artifacts(
+        download.file_path,
+        sidecar_paths=tuple(asset.path for asset in download.assets),
+        keep_media_file=True,
+        raise_on_error=strict_cleanup,
+    )
+
+
+def _path_recorded_by_another_download(session: Session, download: MediaDownloadBase) -> bool:
+    return session.scalar(
+        select(exists().where(
+            MediaDownloadBase.file_path == download.file_path,
+            MediaDownloadBase.id != download.id,
+        ))
+    )
 
 
 def _task_key(download: MediaDownloadBase) -> str:

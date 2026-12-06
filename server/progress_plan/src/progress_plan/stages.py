@@ -188,10 +188,16 @@ class PlanTracker:
             self._main = step
         self._emit()
 
-    def progress(self, step: str, fraction: float | None, *, done: int | None = None, total: int | None = None) -> None:
+    def progress(
+        self, step: str, fraction: float | None, *, done: int | None = None, total: int | None = None,
+        unit: str | None = None,
+    ) -> None:
         """How far the running step is, from 0 to 1, or None when it cannot tell, and for a step that counts, how many
-        of how many it did, or only how many when it cannot know how many there are."""
+        of how many it did, or only how many when it cannot know how many there are. ``unit`` is what it counts now,
+        for a step that counts one thing first and another after."""
         counted = {"done": done, "total": total} if done is not None or total is not None else {}
+        if unit is not None:
+            counted["unit"] = unit
         with self._lock:
             self._stages[step] = measured(
                 self._stages[step], None if fraction is None else max(0.0, min(1.0, fraction)), time(), **counted,

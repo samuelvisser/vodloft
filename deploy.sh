@@ -212,20 +212,36 @@ fi
 ensure_docker_running
 resolve_token
 
-echo "Building $FULL_IMAGE with Font Awesome Pro icons for tags: ${TAGS[*]} ..."
-docker build \
+# Self-hosters run VODLoft on x86 servers and on ARM boards and NAS boxes alike, so the
+# image is built for both. A multi-platform build needs a buildx builder of its own;
+# VODLOFT_PLATFORMS narrows the list, for example for a quick single-platform test.
+PLATFORMS="${VODLOFT_PLATFORMS:-linux/amd64,linux/arm64}"
+BUILDER="vodloft-multiplatform"
+if ! docker buildx inspect "$BUILDER" >/dev/null 2>&1; then
+    docker buildx create --name "$BUILDER" --driver docker-container >/dev/null
+fi
+
+printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRY" -u "$GHCR_USER" --password-stdin
+
+TAG_ARGS=()
+for push_tag in "${TAGS[@]}"; do
+    TAG_ARGS+=(-t "$FULL_IMAGE:$push_tag")
+done
+
+echo "Building $FULL_IMAGE for $PLATFORMS with Font Awesome Pro icons for tags: ${TAGS[*]} ..."
+# Built and pushed in one step: a multi-platform image cannot be loaded into the local image store.
+docker buildx build \
+    --builder "$BUILDER" \
+    --platform "$PLATFORMS" \
     -f .docker/Dockerfile \
     --build-arg VODLOFT_PRO_ICONS=true \
     --build-arg VODLOFT_VERSION="$IMAGE_VERSION" \
     --build-arg VODLOFT_REVISION="$GIT_REVISION" \
     --secret id=npmrc,src="$NPMRC" \
-    -t "$IMAGE_NAME" \
+    "${TAG_ARGS[@]}" \
+    --push \
     .
 
-printf '%s' "$GHCR_TOKEN" | docker login "$REGISTRY" -u "$GHCR_USER" --password-stdin
-
 for push_tag in "${TAGS[@]}"; do
-    docker tag "$IMAGE_NAME" "$FULL_IMAGE:$push_tag"
-    docker push "$FULL_IMAGE:$push_tag"
     echo "Pushed $FULL_IMAGE:$push_tag"
 done

@@ -92,13 +92,24 @@ def test_only_a_video_the_site_no_longer_has_is_gone(lookups):
         "Video unavailable. The uploader has not made this video available in your country"
     )
     answers[("--no-playlist", _url("flaky"))] = "Unable to download webpage: timed out"
+    # yt-dlp's own words when YouTube rate-limits the session or asks for a captcha.
+    answers[("--no-playlist", _url("limited"))] = (
+        "Video unavailable. This content isn't available, try again later. The current session has been "
+        "rate-limited by YouTube for up to an hour."
+    )
+    answers[("--no-playlist", _url("captcha"))] = (
+        "Video unavailable. YouTube is requiring a captcha challenge before playback"
+    )
 
-    refresh = YtDlpSource().check_pending([ref(slug) for slug in ("cancelled", "private", "blocked", "flaky")])
+    slugs = ("cancelled", "private", "blocked", "flaky", "limited", "captcha")
+    refresh = YtDlpSource().check_pending([ref(slug) for slug in slugs])
 
     assert refresh.removed == {"cancelled", "private"}
     assert refresh.details == {}
     # Only the error that may be an upcoming video is looked up again without formats.
-    assert [args[-1] for args in calls if "--ignore-no-formats-error" in args] == [_url("blocked"), _url("flaky")]
+    assert [args[-1] for args in calls if "--ignore-no-formats-error" in args] == [
+        _url("blocked"), _url("flaky"), _url("limited"), _url("captcha"),
+    ]
 
 
 def test_a_video_that_is_not_upcoming_still_fails_without_formats(lookups):
