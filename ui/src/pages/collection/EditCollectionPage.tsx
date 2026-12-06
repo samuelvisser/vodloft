@@ -441,7 +441,8 @@ export default function EditCollectionPage() {
           )}
         </div>
 
-        <div className="form-row">
+        {/* With one season there is nothing to choose between, so the page always shows its episodes together. */}
+        {(seasons?.length ?? 0) > 1 && <div className="form-row">
           <label htmlFor="collection-show-seasons">Show {words.season.plural}</label>
           <DisabledReason reason={seasonsShownReason} placement="below-start">
             {({describedBy, explain}) => (
@@ -462,7 +463,7 @@ export default function EditCollectionPage() {
               ? `The Collection page shows one ${words.season.singular} at a time, with a choice of ${words.season.singular} above the ${words.episode.plural}, or all of them together.`
               : `The Collection page shows every ${words.episode.singular} together, each with the name of its ${words.season.singular}.`}
           </div>
-        </div>
+        </div>}
 
         <div className="form-row">
           <label htmlFor="collection-episode-order">{words.episode.Singular} order</label>
