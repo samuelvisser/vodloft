@@ -1690,14 +1690,16 @@ class Source(ABC):
 
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
-        membership: str | None = None,
+        membership: str | None = None, listed: Callable[[int, int | None], None] | None = None,
     ) -> Iterator[VideoDetails]:
         """The collection's episodes whose slugs are not in ``known``.
 
         ``feeds`` are the refs of the creator's feeds, as ``creator_details`` names them, that a creator's own
         collection takes, such as only a YouTube channel's Videos; None lists all that the link lists.
         ``membership`` is the membership level the collection lists with, for a Source with
-        ``Feature.MEMBERSHIP_LEVELS``; it is only given to such a Source.
+        ``Feature.MEMBERSHIP_LEVELS``; it is only given to such a Source. ``listed`` hears how many videos the
+        Source's listing found so far, known ones too, while it lists them before looking the new ones up, and of how
+        many once they are all listed; a Source that finds its episodes as it looks them up never calls it.
 
         An episode that cannot be looked up right now is left out, so a later
         scan tries it again.

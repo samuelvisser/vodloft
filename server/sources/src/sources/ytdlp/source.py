@@ -492,8 +492,13 @@ def _locked(info: dict, error: str) -> dict | None:
 def _entries(listing: dict) -> list[dict]:
     """The entries of a flat listing. Some extractors list each video by its link alone; such an entry gets the id the
     video's own extractor takes from that link, so it has the slug a lookup gives it."""
+    return _identified(listing.get("entries") or [])
+
+
+def _identified(listed: Sequence) -> list[dict]:
+    """The listed entries, each with the id its video's slug is made of."""
     entries = []
-    for entry in listing.get("entries") or []:
+    for entry in listed:
         if not isinstance(entry, dict):
             continue
         entry_url = entry.get("url") or entry.get("webpage_url")
@@ -752,6 +757,13 @@ class YtDlpSource(Source):
         items = ("--playlist-items", f"1:{limit}") if limit else ()
         return runner.run_json("--flat-playlist", *options, *items, url, cookies=sites.cookies_for(url))
 
+    def _listed_entries(self, url: str, *options: str, listed: Callable[[int], None] | None = None) -> list[dict]:
+        """The entries of the page's whole flat listing, as ``_flat`` gives them, with ``listed`` hearing how many
+        yt-dlp listed so far while it lists them."""
+        if (listing := self._implementation(url).listing(url, None)) is not None:
+            return _entries(listing)
+        return _identified(runner.run_listing(*options, url, cookies=sites.cookies_for(url), listed=listed))
+
     def creator_of(self, url: str) -> str | None:
         """A channel's tab is the channel; an album belongs to its artist, and a playlist to the channel that made
         it."""
@@ -893,6 +905,7 @@ class YtDlpSource(Source):
 
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
+        listed: Callable[[int, int | None], None] | None = None,
     ) -> Iterator[VideoDetails]:
         """A YouTube collection's videos come through the API when a key is set, and through yt-dlp otherwise.
 
@@ -917,14 +930,17 @@ class YtDlpSource(Source):
                 ids = None
             if ids is not None:
                 logger.info("Listing %s through the YouTube API", url)
-                listed = set(known)
+                if listed is not None:
+                    listed(len(ids), len(ids))
+                seen = set(known)
                 for details in self._details_from_api(catalogue, [video_id for video_id in ids if video_id not in known]):
-                    listed.add(details.slug)
+                    seen.add(details.slug)
                     yield details
                 if ref.kind != "playlist":
                     try:
-                        # Also what the API listed but would not give details of, which yt-dlp may still see.
-                        entries = self._unseen_entries(url, frozenset(listed), feeds)
+                        # Also what the API listed but would not give details of, which yt-dlp may still see. The
+                        # API's count already says how many videos were listed.
+                        entries = self._unseen_entries(url, frozenset(seen), feeds)
                     except runner.YtDlpError as exc:
                         logger.info("Not listing %s's members-only videos: %s", url, exc)
                         return
@@ -933,7 +949,7 @@ class YtDlpSource(Source):
                         yield details if details.access else replace(details, access=_access(entry))
                     yield from self._from_entries(list(entries.values()))
                 return
-        yield from self._list_with_ytdlp(url, known, feeds)
+        yield from self._list_with_ytdlp(url, known, feeds, listed)
 
     def _details_from_api(self, catalogue: Catalogue, ids: list[str]) -> Iterator[VideoDetails]:
         for start in range(0, len(ids), MAX_RESULTS):
@@ -1012,8 +1028,11 @@ class YtDlpSource(Source):
             details[ref.slug] = self._video(info, ref.url)
         return ItemRefresh(details=details, removed=frozenset(removed))
 
-    def _list_with_ytdlp(self, url: str, known: frozenset[str], feeds: frozenset[str] | None = None) -> Iterator[VideoDetails]:
-        yield from self._from_entries(list(self._unseen_entries(url, known, feeds).values()))
+    def _list_with_ytdlp(
+        self, url: str, known: frozenset[str], feeds: frozenset[str] | None = None,
+        listed: Callable[[int, int | None], None] | None = None,
+    ) -> Iterator[VideoDetails]:
+        yield from self._from_entries(list(self._unseen_entries(url, known, feeds, listed).values()))
 
     @staticmethod
     def _batch_lookup(urls: list[str]) -> dict[str, dict]:
@@ -1065,8 +1084,12 @@ class YtDlpSource(Source):
                 elif details := self._from_entry(entry):
                     yield details
 
-    def _unseen_entries(self, url: str, known: frozenset[str], feeds: frozenset[str] | None = None) -> dict[str, dict]:
-        """The collection's listed videos VODLoft does not know yet, by slug, in the listing's order.
+    def _unseen_entries(
+        self, url: str, known: frozenset[str], feeds: frozenset[str] | None = None,
+        listed: Callable[[int, int | None], None] | None = None,
+    ) -> dict[str, dict]:
+        """The collection's listed videos VODLoft does not know yet, by slug, in the listing's order. ``listed`` hears
+        how many videos the pages listed so far, known ones too, and of how many once they are all listed.
 
         YouTube's listing only says how long ago a video came out, which yt-dlp
         turns into a date when asked: the only date a video it cannot look up has.
@@ -1078,19 +1101,26 @@ class YtDlpSource(Source):
                 if video_slug(entry) not in known:
                     entries.setdefault(video_slug(entry), entry)
             return entries
+        so_far = 0
         for index, listing_url in enumerate(implementation.listing_urls(url, feeds)):
             try:
-                listing = self._flat(listing_url, "--extractor-args", "youtubetab:approximate_date")
+                listing = self._listed_entries(
+                    listing_url, "--extractor-args", "youtubetab:approximate_date",
+                    listed=None if listed is None else lambda count, before=so_far: listed(before + count, None),
+                )
             except runner.YtDlpError as exc:
                 if index == 0:
                     raise
                 logger.info("Not listing %s: %s", listing_url, exc)
                 continue
-            for entry in _entries(listing):
+            so_far += len(listing)
+            for entry in listing:
                 if not isinstance(entry, dict) or not entry.get("id") or entry.get("title") in _UNAVAILABLE_TITLES:
                     continue
                 if (entry.get("url") or entry.get("webpage_url")) and video_slug(entry) not in known:
                     entries.setdefault(video_slug(entry), entry)
+        if listed is not None:
+            listed(so_far, so_far)
         return entries
 
     def _from_entry(self, entry: dict) -> VideoDetails | None:

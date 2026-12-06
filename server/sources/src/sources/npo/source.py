@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import MappingProxyType
@@ -317,6 +317,7 @@ class NpoSource(Source):
 
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
+        listed: Callable[[int, int | None], None] | None = None,
     ) -> Iterator[VideoDetails]:
         parsed = parse_link(url)
         if parsed is None or parsed[0] is not LinkKind.COLLECTION:
