@@ -49,6 +49,8 @@ class Episode(
             "published_date",
             "id",
         ),
+        # A list of every season's episodes shows each video once.
+        Index("ix_media_items_episode_collection_source_slug", "collection_id", "source_slug"),
         Index(
             "ix_media_items_episode_collection_publish_status",
             "collection_id",

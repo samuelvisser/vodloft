@@ -108,7 +108,7 @@ Numbering by season needs every season to have a number. If a season has none, t
 
 ## Seasons and episodes
 
-Series can contain multiple seasons. A collection's page shows every episode together, unless **Show seasons** (**Show albums** for music) on its **Edit** page is on: then the page shows one season at a time, with a picker to switch between them, and **All seasons** to see every episode together again. Show seasons is always on when episodes are identified by season and episode, and when the collection's playlists bring in videos its own link does not have; hover over the switch to see why.
+Series can contain multiple seasons. A collection's page shows every episode together, unless **Show seasons** (**Show albums** for music) on its **Edit** page is on: then the page opens on **All seasons**, which shows every video once, and a picker switches to one season at a time. Show seasons is always on when episodes are identified by season and episode, and when the collection's playlists bring in videos its own link does not have; hover over the switch to see why.
 
 ### Renaming, ordering and deleting seasons
 

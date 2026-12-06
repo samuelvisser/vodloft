@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional, Sequence
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
 from backend.services.link_seasons import numbered_in_list_order
 from backend.services.metadata_refresh import refreshes_metadata
@@ -86,7 +86,7 @@ def _episode_view_order(s: Session, collection_slug: str, season_id: int | None)
     if row is None:
         return EpisodeOrder.NEWEST_FIRST
     # A seasonal collection orders the episodes of each season. Its list of every episode stays newest
-    # first: the browser keeps its start as a preview, and the page opens on the latest season.
+    # first: the browser keeps its start as a preview.
     if season_id is None and row.episode_identifier == EpisodeIdentifier.SEASONAL.value:
         return EpisodeOrder.NEWEST_FIRST
     return EpisodeOrder(row.episode_order)
@@ -131,6 +131,29 @@ def _in_list_order(s: Session, collection_slug: str) -> bool:
     return collection is not None and numbered_in_list_order(collection)
 
 
+def _once_per_video():
+    """Whether the episode is the one that shows for its video in a list of every season's episodes: a video in
+    several seasons, such as one in two playlists, has an episode in each, and the list shows it once. The episode
+    with a download wins, then the first one; each part of a video split by chapter is a video of its own here."""
+    other = aliased(Episode)
+    downloaded = (
+        select(EpisodeMediaDownload.id).where(EpisodeMediaDownload.media_item_id == other.id).exists()
+    )
+    first = (
+        select(other.id)
+        .where(
+            other.collection_id == Episode.collection_id,
+            other.source_slug == Episode.source_slug,
+            other.part_of.is_(None),
+        )
+        .order_by(case((downloaded, 0), else_=1), other.id)
+        .limit(1)
+        .correlate(Episode)
+        .scalar_subquery()
+    )
+    return or_(Episode.part_of.is_not(None), Episode.id == first)
+
+
 def _episode_view_stmt(
         collection_slug: str,
         season_id: int | None = None,
@@ -165,6 +188,7 @@ def _episode_view_stmt(
         if newest_first:
             return stmt.order_by(position.desc().nulls_first(), Episode.index.desc(), Episode.id.desc())
         return stmt.order_by(position.asc().nulls_last(), Episode.index.asc(), Episode.id.asc())
+    stmt = stmt.where(_once_per_video())
     if in_list_order:
         if newest_first:
             return stmt.order_by(Episode.index.desc(), Episode.id.desc())
@@ -217,9 +241,10 @@ def get_episode_views_by_collection_page(
     )
     collection_total = int(s.scalar(collection_count_stmt) or 0)
     locked_total = int(s.scalar(collection_count_stmt.where(without_access_clause(Episode))) or 0)
-    view_count_stmt = collection_count_stmt
     if season_id is not None:
-        view_count_stmt = view_count_stmt.where(Episode.season_id == season_id)
+        view_count_stmt = collection_count_stmt.where(Episode.season_id == season_id)
+    else:
+        view_count_stmt = collection_count_stmt.where(_once_per_video())
     if episode_types:
         view_count_stmt = view_count_stmt.where(
             episode_identifier_type_predicate(Episode.episode_identifier, set(episode_types))

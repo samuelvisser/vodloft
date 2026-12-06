@@ -204,3 +204,25 @@ def _give_files_to(session, episode_id):
         **available_artifact(),
     ))
     session.commit()
+
+
+def test_every_season_together_shows_a_video_once_the_downloaded_episode_first(source, session):
+    from backend.api.endpoints.episodes.service import get_episode_views_by_collection_page
+
+    _albums(source)
+    collection = _collection(session, music=True)
+    _index(session, collection, source)
+    first, best = _episodes(session, "b")
+
+    def every_season():
+        page = get_episode_views_by_collection_page(session, "creator", cursor=None, limit=50)
+        session.rollback()
+        return page.total, sorted(episode.id for episode in page.items if episode.slug in (first.slug, best.slug))
+
+    assert every_season() == (4, [first.id])
+    _give_files_to(session, best.id)
+    session.commit()
+    assert every_season() == (4, [best.id])
+    # A season still has its own episode of the video.
+    page = get_episode_views_by_collection_page(session, "creator", cursor=None, limit=50, season_id=best.season_id)
+    assert best.id in [episode.id for episode in page.items]

@@ -225,16 +225,8 @@ export default function CollectionPage() {
       // The season the page's address names, as it does after the user picked one and came back to the page.
       const named = seasonParam ? seasons.find((season) => season.slug === seasonParam) : undefined
       if (named) return named.id
-      if (seasonParam === ALL_SEASONS) return ALL_SEASONS
-      // It opens on the channel season while that holds the whole channel, such as Channel on YouTube.
-      const channel = seasons.find((season) => season.wholeChannel)
-      if (channel) return channel.id
-      // Otherwise on the season with the newest episode, which is the last one unless a season such as a
-      // channel's Videos keeps growing beside the others.
-      const newest = seasons.reduce((best, season) => (
-        (season.newestPublishedAt?.getTime() ?? 0) > (best.newestPublishedAt?.getTime() ?? 0) ? season : best
-      ), seasons[0])
-      return newest.id
+      // Otherwise on every episode together, each video once.
+      return ALL_SEASONS
     })
   }, [showingSeasons, seasons, seasonParam])
 
