@@ -304,7 +304,8 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
         _check_profiles_suit_type(collection, CollectionType(body.type))
     left_out = {
         name for name in (
-            "membership_level", "type", "ytdlp_options", "cookies_mode", "split_chapters", "episode_order", "check_frequency",
+            "membership_level", "type", "ytdlp_options", "cookies_mode", "split_chapters", "show_seasons", "episode_order",
+            "check_frequency",
             "check_cron",
         )
         if getattr(body, name) is None

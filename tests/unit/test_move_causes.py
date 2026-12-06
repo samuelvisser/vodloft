@@ -216,38 +216,6 @@ def test_the_review_waits_while_vodloft_works_on_the_collection_but_not_for_down
     assert ready.busy is None and [part.count for part in ready.effects.moved] == [2]
 
 
-def test_a_downloaded_episode_stays_over_an_undownloaded_copy(source, session, monkeypatch):
-    """The channel season held everything, so a video in a playlist had an episode in both. When the channel season
-    stops holding it, the downloaded episode is the one that stays: it moves to the playlist's season, and the copy
-    that has nothing downloaded goes."""
-    from backend.api.endpoints.collections.seasons import service
-    from backend.db.models import Episode
-    from sqlalchemy import select
-    from test_link_seasons import _list
-    from test_repeat_videos import _give_files_to
-
-    monkeypatch.setattr(service, "queue_renumber", lambda s, collection, renumber: None)
-    source.videos = [_video("a", 2024), _video("b", 2025)]
-    source.lists = [_list("PLone", "One")]
-    source.items = {"PLone": ("a",)}
-    collection = _collection(session, loose="everything")
-    _index(session, collection, source)
-    channel = next(name for name, _, slugs in _seasons(session) if slugs == ["a", "b"])
-    assert ("One", ["a"]) in [(name, slugs) for name, _, slugs in _seasons(session)]
-    downloaded = session.scalars(select(Episode.id).where(
-        Episode.source_slug == "a", Episode.season.has(name=channel))).one()
-    _give_files_to(session, downloaded)
-
-    review = _review(session, loose_videos="by_year")
-    assert review.effects.deleted_files.count == 0
-    assert [(part.to_season, part.count) for part in review.effects.moved] == [("One", 1)]
-
-    _save(session, loose_videos="by_year")
-    assert ("One", ["a"]) in [(name, slugs) for name, _, slugs in _seasons(session)]
-    assert session.scalars(select(Episode.id).where(Episode.source_slug == "a")).all() == [downloaded]
-
-
-
 def test_a_download_that_finishes_under_its_old_name_is_renamed_into_its_new_place(source, session, monkeypatch):
     """A download that was running when the save moved its episode finishes under the name the episode had when it
     started; it gets its new name and metadata after, as the files that were there already did."""

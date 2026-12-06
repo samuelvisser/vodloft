@@ -7,6 +7,7 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from datetime import date, datetime, time
+from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
@@ -50,15 +51,46 @@ MOVIE_DATE_OUTPUT_TEMPLATE_FIELDS = frozenset({
     f"movie_{field}" for field in DATE_OUTPUT_TEMPLATE_FIELDS
 })
 
-COLLECTION_OUTPUT_TEMPLATE_FIELDS = frozenset({
-    "collection", "collection_title", "season", "season_name", "season_index", "season_type", "season_number",
-    "episode", "episode_title", "title", "site_number", "episode_type", "episode_extra_type",
-    "episode_number", "episode_sub_number", "episode_label", "episode_identifier", "episode_published_date",
-    "episode_published_time", "episode_published_datetime", "episode_index", "extra_index",
-    "collection_author", "collection_site_id", "episode_site_id", "episode_uploader", "duration_seconds",
-    "creator_title", "creator_handle", "creator_kind", "section_title", "section_kind",
-    "artist", "album", "album_slug", "album_number", "track_number", "track_number_padded",
-}) | DATE_OUTPUT_TEMPLATE_FIELDS
+
+class TemplateFieldScope(StrEnum):
+    """What an episode template variable is about, which tells which episodes share its value."""
+
+    COLLECTION = "collection"
+    """The collection, or its creator: the same for every episode of it, so a folder it names is the collection's."""
+    SEASON = "season"
+    """The episode's season, or its place in it: a video in two seasons has another value in each."""
+    EPISODE = "episode"
+    """The episode's video itself: the same in each season the video is in."""
+
+
+COLLECTION_OUTPUT_TEMPLATE_FIELD_SCOPES: Mapping[str, TemplateFieldScope] = {
+    **dict.fromkeys((
+        "collection", "collection_title", "collection_author", "collection_site_id", "artist",
+        "creator_title", "creator_handle", "creator_kind",
+    ), TemplateFieldScope.COLLECTION),
+    **dict.fromkeys((
+        "season", "season_name", "season_index", "season_type", "season_number",
+        "album", "album_slug", "album_number", "track_number", "track_number_padded",
+        # The section is the list that is the episode's season, or the feed that brought it.
+        "section_title", "section_kind",
+    ), TemplateFieldScope.SEASON),
+    **dict.fromkeys((
+        "episode_number", "episode_sub_number", "episode_label", "episode_identifier",
+        "episode", "episode_title", "title", "site_number", "episode_type", "episode_extra_type",
+        "episode_published_date", "episode_published_time", "episode_published_datetime", "episode_index",
+        "extra_index", "episode_site_id", "episode_uploader", "duration_seconds",
+        *DATE_OUTPUT_TEMPLATE_FIELDS,
+    ), TemplateFieldScope.EPISODE),
+}
+"""Every variable of an episode template, with what it is about."""
+
+COLLECTION_OUTPUT_TEMPLATE_FIELDS = frozenset(COLLECTION_OUTPUT_TEMPLATE_FIELD_SCOPES)
+
+
+def output_template_fields_about(*scopes: TemplateFieldScope) -> frozenset[str]:
+    """The episode template variables about any of these."""
+    return frozenset(name for name, scope in COLLECTION_OUTPUT_TEMPLATE_FIELD_SCOPES.items() if scope in scopes)
+
 
 # A Video profile keeps single videos and movies with their extras. The movie_* values are empty for a
 # single video, and source names the Site the media came from.

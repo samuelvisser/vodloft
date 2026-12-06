@@ -98,6 +98,12 @@ class _Playlist:
 
 
 @dataclass(frozen=True)
+class _ChannelSeasonNames:
+    whole_channel: str
+    rest: str
+
+
+@dataclass(frozen=True)
 class _View:
     collection: Collection
     seasons: list
@@ -122,7 +128,7 @@ class _View:
     new_lists: list
     repeated_count: int
     feeds: list
-    channel_season_names: dict[str, str]
+    channel_season_names: _ChannelSeasonNames
     channel_season_offered: bool
     channel_names: Names
     collection_names: Names
@@ -202,17 +208,14 @@ def settings_with(
     """The Seasons dialog's settings as the collection has them, with ``roles`` for the feeds of its channel (by
     ``feed_key``; a feed its channel lacks is left out), its lists switched as ``link_seasons`` says, when it can
     take them, and what is part of it in one season or a season per year as ``loose_videos`` says. None when that
-    changes nothing. Everything else stays as it is: its seasons, their names and order, what each list is, and
-    whether its one season also holds what has a season of its own."""
+    changes nothing. Everything else stays as it is: its seasons, their names and order, and what each list is."""
     feeds = _feeds(collection)
     was = feed_roles(collection)
     wanted = {key: role for key, role in roles.items() if key in was}
     lists_on = collection.link_seasons != LinkSeasons.OFF.value
     if link_seasons is not None and takes_lists(collection):
         lists_on = link_seasons != LinkSeasons.OFF
-    grouping = LooseVideos(collection.loose_videos)
-    if loose_videos is not None and (loose_videos == LooseVideos.BY_YEAR or grouping == LooseVideos.BY_YEAR):
-        grouping = loose_videos
+    grouping = loose_videos if loose_videos is not None else LooseVideos(collection.loose_videos)
     if (
         all(was[key] == role for key, role in wanted.items())
         and lists_on == (collection.link_seasons != LinkSeasons.OFF.value)
@@ -261,14 +264,14 @@ def settings_with(
     )
 
 
-def _channel_season_names(collection: Collection) -> dict[str, str]:
-    """What the channel season is called when it holds the whole channel or what is in no list, such as Channel and
-    Videos, by the ``loose_videos`` choice that has it hold that."""
+def _channel_season_names(collection: Collection) -> _ChannelSeasonNames:
+    """What the channel season is called while it holds the whole channel, with no list a season of its own, such as
+    Channel, and while it holds what is in no such list, such as Videos."""
     site = collection_site(collection)
-    return {
-        LooseVideos.EVERYTHING.value: site.channel_collection_names.singular.capitalize(),
-        LooseVideos.ONE_SEASON.value: collection_contract(collection.type).loose_season_on(site),
-    }
+    return _ChannelSeasonNames(
+        whole_channel=site.channel_collection_names.singular.capitalize(),
+        rest=collection_contract(collection.type).loose_season_on(site),
+    )
 
 
 def seasons_view(s: Session, collection_slug: str) -> CollectionSeasonsAPIRead:
@@ -536,11 +539,6 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
     if any(not playlists[link_id].added_by_user for link_id in body.removed_links):
         raise ServiceError(f"Only a link you added can be removed; switch {lists.a} of the channel off instead", field="playlists")
     only = body.outside_videos == OutsideVideos.ONLY
-    if body.loose_videos == LooseVideos.EVERYTHING and collection.kind != CollectionKind.CHANNEL.value:
-        raise ServiceError(
-            f"Only a channel collection can keep every {collection_contract(collection.type).words.episode.singular} in "
-            f"one {collection_contract(collection.type).words.season.singular}", field="loose_videos",
-        )
     if only and body.link_seasons == LinkSeasons.OFF:
         raise ServiceError(
             f"A collection that holds only what its {lists.plural} have needs its {lists.plural} as "

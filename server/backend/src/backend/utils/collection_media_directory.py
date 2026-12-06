@@ -10,7 +10,7 @@ from jinja2 import Environment, TemplateError, nodes
 from jinja_analysis import UnknownOutput, analyze_template, expression_dependencies
 from jinja_analysis.expressions import analysis_environment
 
-from backend.utils.output_template import CREATOR_OUTPUT_TEMPLATE_FIELDS
+from backend.utils.output_template import TemplateFieldScope, output_template_fields_about
 
 _ITEM_MARK, _COLLECTION_START, _COLLECTION_END = "\x01", "\x02", "\x03"
 _SEASON_FOLDER = re.compile(r"^(?:s(?:eason)?[\W_]?\d+|specials|extras|trailers|featurettes)$", re.I)
@@ -83,12 +83,11 @@ def infer_collection_media_directory(
         if any(tree.find_all((nodes.Include, nodes.Import, nodes.FromImport, nodes.Extends))):
             raise ValueError("Collection root cannot be inferred from an external template.")
         _trim_straight_line_filename(tree)
-        # A collection's author and creator are the same for each of its episodes, so a folder named by them is
-        # the collection's own or above it.
+        # The values about the collection, such as its author and creator, are the same for each of its episodes,
+        # so a folder named by them is the collection's own or above it.
+        about_collection = output_template_fields_about(TemplateFieldScope.COLLECTION)
         collection_fields = {
-            name for name in values
-            if name in {"collection", "collection_title", "collection_author", "artist"} | CREATOR_OUTPUT_TEMPLATE_FIELDS
-            or name.startswith("meta_collection_")
+            name for name in values if name in about_collection or name.startswith("meta_collection_")
         }
         known_seasons = {sanitize_component(name).casefold() for name in season_names if name}
         collection_names = {sanitize_component(str(values[name])) for name in ("collection", "collection_title") if values.get(name)}

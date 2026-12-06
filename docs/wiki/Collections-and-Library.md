@@ -108,7 +108,7 @@ Numbering by season needs every season to have a number. If a season has none, t
 
 ## Seasons and episodes
 
-Series can contain multiple seasons. The collection page lets you switch between them rather than treating the entire collection as one long list.
+Series can contain multiple seasons. A collection's page shows every episode together, unless **Show seasons** (**Show albums** for music) on its **Edit** page is on: then the page shows one season at a time, with a picker to switch between them, and **All seasons** to see every episode together again. Show seasons is always on when episodes are identified by season and episode, and when the collection's playlists bring in videos its own link does not have; hover over the switch to see why.
 
 ### Renaming, ordering and deleting seasons
 
@@ -259,10 +259,10 @@ A video in a part of the channel that is a season of its own goes to that season
 
 **What is part of the collection goes in**, under **Seasons**, chooses where the videos that are part of the collection go:
 
-- **One season**: called **Channel** while it holds everything from the channel, and **Videos** when it holds only what has no season of its own. On sites with sound only, such as SoundCloud and Bandcamp, it is called **Singles**.
+- **One season**: called **Channel** while no playlist is a season of its own, as it then holds everything from the channel, and **Videos** while it holds only what has no season of its own. On sites with sound only, such as SoundCloud and Bandcamp, it is called **Singles**.
 - **A season per year**: every video goes to the season of the year it came out.
 
-With one season and some playlists that are a season of their own, **Channel also holds the videos that have a season of their own** (the default on YouTube) keeps every video of the channel in it too, so a video in a playlist season is in two seasons. The collection's page opens on this season. Switch it off to have it hold only the rest, as **Videos**.
+A video is only in this season when it is in no season of its own, so it is never in two seasons for that reason. To see every video of the channel together, choose **All seasons** on the collection's page.
 
 ### Adding a collection to a creator
 
