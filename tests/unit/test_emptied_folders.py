@@ -38,7 +38,7 @@ def test_an_empty_folder_and_its_empty_parents_are_removed_up_to_the_root(root):
     assert root.is_dir() and list(root.iterdir()) == []
 
 
-@pytest.mark.parametrize("leftover", ["notes.txt", ".hidden", ".DS_Store", "Thumbs.db"])
+@pytest.mark.parametrize("leftover", ["notes.txt", ".hidden", ".DS_Store", "Thumbs.db", "._episode.mp4"])
 def test_a_folder_with_any_file_left_stays_with_its_parents(root, leftover):
     episode = _folder(root, "show-slug", "episode")
     (episode / leftover).write_text("the user's own")
@@ -137,7 +137,7 @@ def test_nothing_but_rmdir_can_remove_anything(root, monkeypatch):
     episode = _folder(root, "show", "episode")
     (episode / "keep.txt").write_text("keep")
     monkeypatch.setattr(empty_folders, "_may_try", lambda *_: True)
-    monkeypatch.setattr(empty_folders, "remove_synology_index_data", lambda _folder: False)
+    monkeypatch.setattr(empty_folders, "cleanup_os_meta_files", lambda _folder: False)
 
     def forbidden(*_args, **_kwargs):
         raise AssertionError("only os.rmdir may remove")
@@ -397,3 +397,114 @@ def test_index_data_is_only_removed_from_folders_the_cleanup_may_remove(root):
 
     assert remove_emptied_folders([kept, root], root=root, keep=[kept / "new" / "episode.mp4"]) == []
     assert (kept / "@eaDir").is_dir() and (root / "@eaDir").is_dir()
+
+
+DS_STORE = b"\x00\x00\x00\x01Bud1" + b"\x00" * 24
+APPLE_DOUBLE = b"\x00\x05\x16\x07\x00\x02\x00\x00" + b"\x00" * 24
+WINDOWS_DATABASE = b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1" + b"\x00" * 24
+
+
+def _os_metadata(folder: Path) -> None:
+    """Everything macOS, Windows and a Synology NAS leave in a folder they showed."""
+    (folder / ".DS_Store").write_bytes(DS_STORE)
+    (folder / "._Episode.mp4").write_bytes(APPLE_DOUBLE)
+    (folder / "Thumbs.db").write_bytes(WINDOWS_DATABASE)
+    (folder / "ehthumbs.db").write_bytes(WINDOWS_DATABASE)
+    (folder / "ehthumbs_vista.db").write_bytes(WINDOWS_DATABASE)
+    (folder / ".AppleDouble").mkdir()
+    (folder / ".AppleDouble" / ".Parent").write_bytes(APPLE_DOUBLE)
+    (folder / ".AppleDouble" / "Episode.mp4").write_bytes(APPLE_DOUBLE)
+    _index_data(folder)
+
+
+@pytest.mark.parametrize("name, content", [
+    (".DS_Store", DS_STORE),
+    ("._Episode.mp4", APPLE_DOUBLE),
+    ("Thumbs.db", WINDOWS_DATABASE),
+    ("ehthumbs.db", WINDOWS_DATABASE),
+    ("ehthumbs_vista.db", WINDOWS_DATABASE),
+])
+def test_a_folder_holding_only_one_os_metadata_file_is_removed(root, name, content):
+    episode = _folder(root, "show-slug", "episode")
+    (episode / name).write_bytes(content)
+
+    assert remove_emptied_folders([episode], root=root) == [episode, episode.parent]
+
+
+def test_a_folder_holding_every_kind_of_os_metadata_together_is_removed(root):
+    episode = _folder(root, "show-slug", "episode")
+    _os_metadata(episode)
+    (episode.parent / ".DS_Store").write_bytes(DS_STORE)
+
+    assert remove_emptied_folders([episode], root=root) == [episode, episode.parent]
+    assert list(root.iterdir()) == []
+
+
+@pytest.mark.parametrize("name, content", [
+    ("notes.txt", b"mine"),
+    (".hidden", b"mine"),
+    ("Episode.mp4", b"media"),
+    ("Episode.mp4", DS_STORE),
+    ("._", APPLE_DOUBLE),
+    ("desktop.ini", b"[.ShellClassInfo]"),
+    (".directory", b"[Desktop Entry]"),
+    ("thumbs.db", WINDOWS_DATABASE),
+    (".DS_store", DS_STORE),
+])
+def test_os_metadata_beside_any_other_file_is_left_whole(root, name, content):
+    episode = _folder(root, "show-slug", "episode")
+    _os_metadata(episode)
+    (episode / name).write_bytes(content)
+    before = {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()}
+
+    assert remove_emptied_folders([episode], root=root) == []
+    assert {path.relative_to(root): path.read_bytes() for path in root.rglob("*") if path.is_file()} == before
+
+
+@pytest.mark.parametrize("name", [".DS_Store", "._Episode.mp4", "Thumbs.db", "ehthumbs.db"])
+def test_a_file_with_a_metadata_name_but_not_its_header_is_the_users(root, name):
+    episode = _folder(root, "show-slug", "episode")
+    (episode / ".DS_Store").write_bytes(DS_STORE)
+    (episode / name).write_bytes(b"something of the user's own, under that name")
+
+    assert remove_emptied_folders([episode], root=root) == []
+    assert (episode / name).read_bytes() == b"something of the user's own, under that name"
+
+
+def _replace(path: Path, make) -> None:
+    path.unlink()
+    make(path)
+
+
+@pytest.mark.parametrize("make", [
+    lambda folder: _replace(folder / ".DS_Store", Path.mkdir),
+    lambda folder: _replace(folder / "Thumbs.db", lambda path: path.symlink_to(path.parent.parent / "target.db")),
+    lambda folder: _replace(folder / "._Episode.mp4", os.mkfifo),
+    lambda folder: (folder / ".AppleDouble" / "Episode.mp4").write_bytes(b"mine"),
+    lambda folder: (folder / ".AppleDouble" / "inner").mkdir(),
+    lambda folder: (folder / "#recycle").mkdir(),
+    lambda folder: (folder / ".Trashes").mkdir(),
+    lambda folder: (folder / ".Spotlight-V100").mkdir(),
+])
+def test_anything_that_only_looks_like_os_metadata_keeps_the_whole_folder(root, make):
+    episode = _folder(root, "show-slug", "episode")
+    (episode.parent / "target.db").write_bytes(WINDOWS_DATABASE)
+    _os_metadata(episode)
+    make(episode)
+    before = sorted(path.relative_to(root) for path in root.rglob("*"))
+
+    assert remove_emptied_folders([episode], root=root) == []
+    assert sorted(path.relative_to(root) for path in root.rglob("*")) == before
+    assert (episode.parent / "target.db").read_bytes() == WINDOWS_DATABASE
+
+
+def test_os_metadata_is_left_alone_when_the_folder_is_already_empty_or_kept(root):
+    from downloader.storage.os_metadata import cleanup_os_meta_files
+
+    empty = _folder(root, "empty")
+    kept = _folder(root, "Video")
+    (kept / ".DS_Store").write_bytes(DS_STORE)
+
+    assert cleanup_os_meta_files(empty) is False
+    assert remove_emptied_folders([kept], root=root, keep=[kept / "new" / "episode.mp4"]) == []
+    assert (kept / ".DS_Store").read_bytes() == DS_STORE
