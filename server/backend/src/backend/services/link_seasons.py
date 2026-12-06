@@ -342,7 +342,7 @@ def seasons_plan(collection: Collection) -> str:
     elif taken or not holds_whole_channel(collection):
         # The lists it takes become seasons, so the channel season keeps what is in none of them.
         rest = collection_contract(collection.type).loose_season_on(collection_site(collection))
-        sentences.append(f"{episodes.capitalize()} in none of them go in {rest}.")
+        sentences.append(f"{episodes.capitalize()} in none of them go in {season.a} of their own, {rest}.")
     else:
         sentences.append(f"{loose_season_name(collection)} holds every {words.episode.singular} of the "
                          f"{collection_names(collection).singular}.")

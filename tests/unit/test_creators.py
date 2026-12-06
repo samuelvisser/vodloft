@@ -320,7 +320,7 @@ def test_a_channel_collection_says_in_words_what_its_seasons_will_be(tube, sessi
 
     plan = seasons_plan(_collection(session, "workshop"))
     assert plan.startswith("Every creator playlist becomes a season in VODLoft.")
-    assert plan.endswith("Episodes in none of them go in Videos.")
+    assert plan.endswith("Episodes in none of them go in a season of their own, Not in playlist.")
 
 
 def test_a_creators_own_ytdlp_options_reach_its_collections_before_their_own(client, session, monkeypatch):

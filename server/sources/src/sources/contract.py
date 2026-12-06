@@ -1328,7 +1328,8 @@ class Site:
     ``Feature.OWN_SEASONS``), every season where VODLoft makes them from lists, years or anything else."""
     loose_season: str | None = None
     """What VODLoft calls the season it makes itself of the videos in none of a collection's link seasons. Left out,
-    Videos, or on a Site that is ``audio_only`` Singles. A collection type can name it itself
+    what it is, such as Not in playlist, from the Site's names for its lists; Videos on a Site whose creators have no
+    lists, or on a Site that is ``audio_only`` Singles. A collection type can name it itself
     (``CollectionContract.loose_season``)."""
     share_hosts: tuple[str, ...] = ()
     """The hosts of the short links the Site's apps share, such as SoundCloud's on.soundcloud.com, which redirect to
@@ -1377,7 +1378,10 @@ class Site:
         if self.audio_only and self.episode_tags is VIDEO_TAGS:
             object.__setattr__(self, "episode_tags", TRACK_TAGS)
         if self.loose_season is None:
-            object.__setattr__(self, "loose_season", "Singles" if self.audio_only else "Videos")
+            # The season of what is in none of the creator's lists says so, such as Not in playlist.
+            lists = self.types_of(SectionKind.LIST)
+            loose = "Singles" if self.audio_only else f"Not in {self.section_list_names.singular}" if lists else "Videos"
+            object.__setattr__(self, "loose_season", loose)
 
     def episode_title(self, title: str, description: str | None) -> str:
         """What a collection's episode is called: the Site's title for its video, or on a Site with

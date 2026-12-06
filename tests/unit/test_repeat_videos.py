@@ -55,7 +55,7 @@ def test_a_series_keeps_a_video_in_the_first_season_only(source, session):
     _index(session, collection, source)
 
     assert _seasons(session) == [
-        ("Videos", 1, ["s"]), ("First Album", 2, ["a", "b"]), ("Best Of", 3, ["c"]),
+        ("Not in playlist", 1, ["s"]), ("First Album", 2, ["a", "b"]), ("Best Of", 3, ["c"]),
     ]
 
 
