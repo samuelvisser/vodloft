@@ -96,7 +96,9 @@ class ChannelSeasonNamesAPIRead(ResponseBase):
     whole_channel: str
     """While no list is a season of its own and it holds the whole channel, such as Channel."""
     rest: str
-    """While it holds what is in none of the lists that are a season, such as Videos."""
+    """While it holds what is in none of the lists that are a season, such as Not in playlist."""
+    mixed: str
+    """While lists that are part of the collection add their videos to it too, such as Videos."""
 
 
 class CollectionSeasonsAPIRead(ResponseBase):

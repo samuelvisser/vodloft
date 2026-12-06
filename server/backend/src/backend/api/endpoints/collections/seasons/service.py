@@ -32,7 +32,7 @@ from backend.services.link_seasons import (
     adds_outside_videos, collection_list_kinds, collection_new_lists, feed_season_ids, held_back, leaving, lists_in, moved,
     place,
     LinkListing, holds_only_link_seasons, is_in, section_list_names,
-    channel_season_offered, lists_playlists, loose_season_name, made_from_list, offers_link_seasons, outside_only_in, save_lists,
+    channel_season_offered, lists_playlists, loose_season_name, loose_season_names, made_from_list, offers_link_seasons, outside_only_in, save_lists,
     active_lists, let_go_of_seasons, moved_episodes, rehome_removed, season_removable, seasons_with_parts,
 )
 from backend.services.season_state import CollectionDraft, EpisodeDraft, ListDraft, SeasonsState, apply_state, load_state
@@ -101,6 +101,7 @@ class _Playlist:
 class _ChannelSeasonNames:
     whole_channel: str
     rest: str
+    mixed: str
 
 
 @dataclass(frozen=True)
@@ -266,11 +267,13 @@ def settings_with(
 
 def _channel_season_names(collection: Collection) -> _ChannelSeasonNames:
     """What the channel season is called while it holds the whole channel, with no list a season of its own, such as
-    Channel, and while it holds what is in no such list, such as Videos."""
+    Channel; while it holds what is in no such list, such as Not in playlist; and while lists that are part of the
+    collection add theirs to it, such as Videos."""
     site = collection_site(collection)
     return _ChannelSeasonNames(
         whole_channel=site.channel_collection_names.singular.capitalize(),
         rest=collection_contract(collection.type).loose_season_on(site),
+        mixed=collection_contract(collection.type).loose_season_on(site, mixed=True),
     )
 
 
@@ -659,10 +662,9 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
     # The channel season takes the name its new settings, and those of its lists, give it, such as Channel once it
     # holds everything, unless the user named it themselves.
     named = loose_season_name(collection)
-    if named != was_named:
-        for season in collection.seasons:
-            if season.loose and season.name == was_named:
-                season.name = named
+    for season in collection.seasons:
+        if season.loose and season.name != named and season.name in loose_season_names(collection) | {was_named}:
+            season.name = named
     # Choosing another default, or removing it, leaves one default: the first link that stays, if the user chose none.
     collection.keep_a_default_link(playlists.values())
     removed_slugs = let_go_of_seasons(state, removed) if removed else {}

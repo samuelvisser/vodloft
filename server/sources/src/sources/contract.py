@@ -1329,8 +1329,12 @@ class Site:
     loose_season: str | None = None
     """What VODLoft calls the season it makes itself of the videos in none of a collection's link seasons. Left out,
     what it is, such as Not in playlist, from the Site's names for its lists; Videos on a Site whose creators have no
-    lists, or on a Site that is ``audio_only`` Singles. A collection type can name it itself
+    lists, or on a Site that is ``audio_only`` Singles. While lists that are part of the collection add their videos
+    to it, it is called ``mixed_loose_season``. A collection type can name it itself
     (``CollectionContract.loose_season``)."""
+    mixed_loose_season: str | None = None
+    """What VODLoft calls that season while lists that are part of the collection add their videos to it, so that it
+    holds more than what is in no list. Left out, Videos, or on a Site that is ``audio_only`` Singles."""
     share_hosts: tuple[str, ...] = ()
     """The hosts of the short links the Site's apps share, such as SoundCloud's on.soundcloud.com, which redirect to
     the Site's own pages. Their links are the Site's, and VODLoft follows them to the page they stand for."""
@@ -1382,6 +1386,8 @@ class Site:
             lists = self.types_of(SectionKind.LIST)
             loose = "Singles" if self.audio_only else f"Not in {self.section_list_names.singular}" if lists else "Videos"
             object.__setattr__(self, "loose_season", loose)
+        if self.mixed_loose_season is None:
+            object.__setattr__(self, "mixed_loose_season", "Singles" if self.audio_only else "Videos")
 
     def episode_title(self, title: str, description: str | None) -> str:
         """What a collection's episode is called: the Site's title for its video, or on a Site with

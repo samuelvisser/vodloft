@@ -412,9 +412,11 @@ def test_a_contents_only_list_adds_its_videos_to_the_other_seasons_and_can_be_a_
         run_write_transaction(lambda s: update_seasons(s, "creator", body))
         return view
 
+    # A list that is part of the collection adds its videos to the season of the rest, which is then called Videos, and
+    # Not in playlist again once no list is part of it.
     save(False)
     assert [(name, episodes) for name, _number, episodes in _seasons(session) if episodes] == [
-        ("Not in playlist", ["a", "b"]), ("Two", ["c"]),
+        ("Videos", ["a", "b"]), ("Two", ["c"]),
     ]
     assert not next(playlist for playlist in seasons_view(session, "creator").playlists if playlist.ref == "PLone").as_season
     session.rollback()
@@ -442,7 +444,7 @@ def test_a_collection_of_only_its_lists_puts_a_list_that_is_part_of_it_in_its_ow
 
     # Two is part of the collection: its videos, also another creator's, share the season of what is part of it.
     assert [(name, episodes) for name, _number, episodes in _seasons(session) if episodes] == [
-        (view.channel_season_names.rest, ["b", "guest"]), ("One", ["a"]),
+        (view.channel_season_names.mixed, ["b", "guest"]), ("One", ["a"]),
     ]
 
     _update(session, loose_videos="by_year")

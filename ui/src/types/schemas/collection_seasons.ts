@@ -91,9 +91,10 @@ export const CollectionSeasonsReadSchema = z.object({
     })),
     /** The videos of the channel's feeds can be in one season of their own, rather than a season per year. */
     channelSeasonOffered: z.boolean().default(false),
-    /** What that season is called: while no list is a season of its own it holds the whole channel, such as Channel,
-     *  and otherwise what is in no such list, such as Videos. */
-    channelSeasonNames: z.object({wholeChannel: z.string(), rest: z.string()}),
+    /** What that season is called: while no list is a season of its own it holds the whole channel, such as Channel;
+     *  otherwise what is in no such list, such as Not in playlist, or Videos while lists that are part of the
+     *  collection add theirs to it. */
+    channelSeasonNames: z.object({wholeChannel: z.string(), rest: z.string(), mixed: z.string()}),
     /** What the collection's Site calls a channel, such as channel, or account on SoundCloud. */
     channelNames: NamesSchema,
     linkSeasons: z.enum(['off', 'on']),

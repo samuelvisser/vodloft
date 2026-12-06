@@ -94,12 +94,24 @@ def channel_season_offered(collection: Collection) -> bool:
 
 def loose_season_name(collection: Collection) -> str:
     """The name of the channel season: the Site's name for a channel collection, such as Channel, when it holds the
-    whole channel; otherwise the name of the videos in none of the collection's lists, Videos, or as its Site names
-    them, such as Singles on SoundCloud, unless its type names them itself, such as Singles in a Music collection."""
+    whole channel; otherwise the name of the videos in none of the collection's lists, such as Not in playlist, or
+    Videos while lists that are part of the collection add theirs, or as its Site names them, such as Singles on
+    SoundCloud, unless its type names them itself, such as Singles in a Music collection."""
     site = collection_site(collection)
     if holds_whole_channel(collection):
         return site.channel_collection_names.singular.capitalize()
-    return collection_contract(collection.type).loose_season_on(site)
+    mixed = any(not playlist.as_season for playlist in lists_in(collection))
+    return collection_contract(collection.type).loose_season_on(site, mixed)
+
+
+def loose_season_names(collection: Collection) -> frozenset[str]:
+    """Every name VODLoft gives the collection's channel season, whatever it holds now."""
+    site = collection_site(collection)
+    contract = collection_contract(collection.type)
+    return frozenset({
+        site.channel_collection_names.singular.capitalize(), contract.loose_season_on(site),
+        contract.loose_season_on(site, mixed=True),
+    })
 
 
 def link_seasons_on(collection: Collection) -> bool:

@@ -179,7 +179,11 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     const byYear = looseVideos === 'by_year'
     // With no list a season of its own, the channel season holds the whole channel.
     const holdsWholeChannel = channelSeasonOffered && !byYear && !anyListSeason
-    const looseSeason = view ? view.channelSeasonNames[holdsWholeChannel ? 'wholeChannel' : 'rest'] : undefined
+    // Lists that are part of the collection add their videos to it, so it holds more than what is in no list.
+    const anyListPart = playlistChoices.some((choice) => roleOfList(choice) === 'part')
+    const looseSeason = view
+        ? view.channelSeasonNames[holdsWholeChannel ? 'wholeChannel' : anyListPart ? 'mixed' : 'rest']
+        : undefined
     const names = useMemo(() => view ? namesOf(view, looseSeason!) : undefined, [view, looseSeason])
     // The channel season is named after what it holds, such as Channel or Videos: what changes that renames it, unless
     // the user gave it a name of their own.

@@ -259,7 +259,7 @@ A video in a part of the channel that is a season of its own goes to that season
 
 **What is part of the collection goes in**, under **Seasons**, chooses where the videos that are part of the collection go:
 
-- **One season**: called **Channel** while no playlist is a season of its own, as it then holds everything from the channel, and **Not in playlist** (named after what the site calls its lists) while it holds only what has no season of its own. On sites with sound only, such as SoundCloud and Bandcamp, it is called **Singles**.
+- **One season**: called **Channel** while no playlist is a season of its own, as it then holds everything from the channel; **Not in playlist** (named after what the site calls its lists) while it holds only what has no season of its own, and **Videos** while a playlist or link that is part of the collection adds its videos to it. On sites with sound only, such as SoundCloud and Bandcamp, it is called **Singles**.
 - **A season per year**: every video goes to the season of the year it came out.
 
 A video is only in this season when it is in no season of its own, so it is never in two seasons for that reason. To see every video of the channel together, choose **All episodes** on the collection's page.
