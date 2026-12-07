@@ -15,6 +15,7 @@ import {
   type CollectionLocalMediaProfileContext,
   isCollectionLocalMediaProfileAvailableFor,
   isLocalMediaProfileAvailableForSite,
+  isLocalMediaProfileChosenFor,
 } from '../../types/local_media_profile'
 import type {LocalMediaProfileRead} from '../../types/schemas/local_media_profile'
 import type {SeasonRead} from '../../types/schemas/season'
@@ -48,6 +49,10 @@ type Props = {
   collectionTitle: string
   collectionType: CollectionLocalMediaProfileContext
   siteKey: string | null | undefined
+  /** The collection and its creator, for profiles limited to their chosen creators and collections. */
+  chosenFor: {id: number, creatorId?: number | null}
+  /** The profiles the collection's Download Profiles use, which it keeps. */
+  usedProfileIds: readonly number[]
   seasons: readonly SeasonRead[]
   localMediaProfiles: readonly LocalMediaProfileRead[]
   onDismiss: () => void
@@ -62,6 +67,8 @@ export default function CollectionDownloadAllDialog({
   collectionTitle,
   collectionType,
   siteKey,
+  chosenFor,
+  usedProfileIds,
   seasons,
   localMediaProfiles,
   onDismiss,
@@ -79,8 +86,9 @@ export default function CollectionDownloadAllDialog({
     () => localMediaProfiles.filter((profile) => (
       isCollectionLocalMediaProfileAvailableFor(profile, collectionType)
       && isLocalMediaProfileAvailableForSite(profile, siteKey)
+      && (isLocalMediaProfileChosenFor(profile, chosenFor) || usedProfileIds.includes(profile.id))
     )),
-    [localMediaProfiles, collectionType, siteKey],
+    [localMediaProfiles, collectionType, siteKey, chosenFor, usedProfileIds],
   )
   const profileRegistry = useMemo(
     () => buildLocalMediaProfileSelectRegistry(compatibleProfiles, 'collection', collectionType),

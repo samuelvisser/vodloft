@@ -972,6 +972,8 @@ export default function CollectionPage() {
           collectionTitle={collection.title}
           collectionType={collection.type as CollectionLocalMediaProfileContext}
           siteKey={collection.site?.key}
+          chosenFor={collection}
+          usedProfileIds={downloadProfiles?.map((profile) => profile.localMediaProfileId) ?? []}
           seasons={seasons}
           words={fileWords}
           localMediaProfiles={localMediaProfiles ?? []}

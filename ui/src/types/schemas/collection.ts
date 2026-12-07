@@ -146,6 +146,7 @@ export const CollectionReadSchema = z.looseObject({
     cookiesNeededUntil: ApiDateTimeSchema.nullable().optional(),
     checkFrequency: z.enum(['default', 'less_often', 'own']).default('default'),
     checkCron: z.string().nullable().optional(),
+    creatorId: z.number().nullable().optional(),
     creatorSlug: z.string().nullable().optional(),
     creatorTitle: z.string().nullable().optional(),
     creatorAvatarUrl: z.string().nullable().optional(),

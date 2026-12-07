@@ -20,7 +20,10 @@ import LocalMediaProfileCard from '../LocalMediaProfile/LocalMediaProfileCard'
 import ExistingFilesFields, {defaultExistingFilesFolder, type ExistingFilesChoice} from './ExistingFilesFields'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import {getZodDefaults} from '../../utils/defaultZod'
-import {isCollectionLocalMediaProfileAvailableFor, isLocalMediaProfileAvailableForSite, type CollectionLocalMediaProfileContext} from '../../types/local_media_profile'
+import {
+    isCollectionLocalMediaProfileAvailableFor, isLocalMediaProfileAvailableForSite, isLocalMediaProfileChosenFor,
+    type CollectionLocalMediaProfileContext,
+} from '../../types/local_media_profile'
 
 
 /** The picked profile's output path and its examples, shown as they are: the profile is edited on its own page. */
@@ -63,6 +66,8 @@ type Props = {
     onContinue: () => void
     onCancel: () => void
     collectionSlug?: string
+    /** The creator in the Library the collection joins, when the user chose one. */
+    creatorId?: number | null
     /** The collection chosen in the first step. */
     collection?: CollectionCreatePayloadOut
     /** The Site the chosen collection is on. */
@@ -73,7 +78,7 @@ type Props = {
 }
 
 export default function LocalMediaProfileStep({
-    value, onChange, onSubmit: onSubmitParent, onBack, onContinue, onCancel, collection, collectionType, siteKey,
+    value, onChange, onSubmit: onSubmitParent, onBack, onContinue, onCancel, collection, collectionType, siteKey, creatorId,
     existingFiles, onExistingFilesChange,
 }: Props) {
     const profilesQuery = useLocalMediaProfiles()
@@ -82,7 +87,9 @@ export default function LocalMediaProfileStep({
     const profiles: CollectionLocalMediaProfileRead[] | undefined = profilesQuery.data?.filter(
         (profile): profile is CollectionLocalMediaProfileRead =>
             profile.type === 'collection' && isCollectionLocalMediaProfileAvailableFor(profile, collectionType)
-            && isLocalMediaProfileAvailableForSite(profile, siteKey, knownSiteKeys),
+            && isLocalMediaProfileAvailableForSite(profile, siteKey, knownSiteKeys)
+            // The collection is not added yet, so a profile limited to chosen ones only fits by its creator.
+            && isLocalMediaProfileChosenFor(profile, {creatorId}),
     )
     const profilesError = profilesQuery.isError ? ((profilesQuery.error)?.message ?? 'Failed to load media profiles') : null
     const createDefaults = getZodDefaults(LocalMediaProfileCreateUnionSchema)

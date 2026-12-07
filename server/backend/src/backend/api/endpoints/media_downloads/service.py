@@ -54,6 +54,7 @@ from backend.types.media_download_history_types import MediaDownloadHistoryActio
 from backend.types.episode_types import EpisodePublishStatus
 from backend.services.media_access import media_access, media_locked
 from backend.services.unplayable_formats import blocked_by_drm
+from backend.services.local_media_profile_chosen import profile_chosen_for_collection
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.attention_checks import keep_questions
 from backend.services.removed_downloads import answer_keep_question
@@ -625,6 +626,8 @@ def create_episode_download(s: Session, episode_slug: str, body: EpisodeDownload
     _ensure_downloadable(episode)
 
     profile = _get_profile(s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION, collection_site_key(episode.collection))
+    if not profile_chosen_for_collection(profile, episode.collection):
+        raise HTTPException(status_code=422, detail=f"Local Media Profile '{profile.name}' is not available for {episode.collection.title}")
     redownload_when_final = (
         body.redownload_when_final
         and episode.publish_status == EpisodePublishStatus.PUBLISHED_PRELIMINARY.value

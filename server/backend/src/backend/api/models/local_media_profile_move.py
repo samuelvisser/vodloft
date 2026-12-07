@@ -54,6 +54,8 @@ class LocalMediaProfileMoveCollectionAPIRead(ResponseBase):
     """Whether the target is for this type of Collection."""
     site_offered: bool
     """Whether the target is offered for the Collection's Site."""
+    chosen_offered: bool
+    """Whether the target's chosen creators and collections let it be offered for the Collection."""
     blocked: bool
     can_move_download_profile: bool
     retention_at_risk: int

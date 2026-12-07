@@ -23,6 +23,7 @@ from backend.services.errors import ServiceError
 from backend.services.unplayable_formats import collection_allows_unplayable_formats
 from backend.services.access_checks import ask_for_check, refused_media
 from backend.services.media_access import locked_clause
+from backend.services.local_media_profile_chosen import profile_chosen_for_collection
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.sites import (
     collection_episode_tags, collection_kind, collection_site, collection_site_key, collection_words, place_collection,
@@ -487,6 +488,8 @@ def request_collection_download_all(
         raise HTTPException(status_code=422, detail="Local Media Profile is not available for this collection type")
     if not profile_offered_for_site(s, profile, collection_site_key(collection)):
         raise HTTPException(status_code=422, detail="Local Media Profile is not available for this Site")
+    if not profile_chosen_for_collection(profile, collection):
+        raise HTTPException(status_code=422, detail=f"Local Media Profile is not available for {collection.title}")
 
     if not body.episode_types:
         raise HTTPException(status_code=422, detail="Select at least one episode type")
