@@ -1,7 +1,8 @@
 name: Publish GitHub Wiki
 
 # docs/wiki on main is the only source of VODLoft's docs. This workflow copies it to the GitHub wiki, and has
-# vodloft.com rebuild its /docs pages from it.
+# vodloft-website rebuild docs.vodloft.com from it. vodloft.com also shows the version from pyproject.toml on main, so a
+# change there rebuilds the website too.
 
 on:
   push:
@@ -9,6 +10,8 @@ on:
       - main
     paths:
       - "docs/wiki/**"
+      # vodloft.com shows the version from pyproject.toml; the wiki sync below finds nothing to do then.
+      - "pyproject.toml"
   workflow_dispatch:
 
 permissions:
@@ -48,14 +51,14 @@ jobs:
           git -C wiki commit -m "Sync wiki from ${GITHUB_SHA}"
           git -C wiki push "$WIKI_URL" HEAD
 
-  # vodloft.com/docs is built from docs/wiki on main. This tells the website repository to rebuild it; see "The docs"
+  # docs.vodloft.com is built from docs/wiki on main, and vodloft.com shows the version in pyproject.toml. This tells the website repository to rebuild it; see "The docs"
   # in that repository's docs/self-hosting.md for the WEBSITE_DISPATCH_TOKEN secret (a fine-grained token for
   # samuelvisser/vodloft-website with Contents: read and write). Without it the site catches up once a day.
   rebuild-website:
     runs-on: ubuntu-latest
     permissions: {}
     steps:
-      - name: Rebuild the docs on vodloft.com
+      - name: Rebuild docs.vodloft.com and vodloft.com
         env:
           GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
         run: |
