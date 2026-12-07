@@ -81,9 +81,10 @@ class CollectionContract:
         """What a collection of the type on ``site`` calls the creator behind it: the type's word, or the Site's."""
         return self.creator_names or site.creator_names
 
-    def loose_season_on(self, site: Site) -> str:
-        """What a collection of the type on ``site`` calls the season of what is in none of its link seasons."""
-        return self.loose_season or site.loose_season
+    def loose_season_on(self, site: Site, mixed: bool = False) -> str:
+        """What a collection of the type on ``site`` calls the season of what is in none of its link seasons, or with
+        ``mixed`` while lists that are part of the collection add their videos to it too."""
+        return self.loose_season or (site.mixed_loose_season if mixed else site.loose_season)
 
     def media_names_on(self, site: Site, audio: bool | None = None) -> Names:
         """What a collection of the type on ``site`` calls what the Site's lists hold: its episodes, or the Site's

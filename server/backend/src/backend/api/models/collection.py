@@ -6,12 +6,12 @@ from datetime import date, datetime
 from pydantic import AliasChoices, AliasPath, computed_field, Field, StringConstraints, ValidationInfo, field_validator, model_validator
 
 from backend.api.models.base import RequestBase, ResponseBase, response_model_config
+from backend.api.models.change_preview import ChangePreviewAPIRead
 from backend.api.models.custom_metadata import CustomMetadataResponseBase
 from backend.api.models.profile_bulk import BulkChangeIn, BulkChangesIn, BulkFieldSummaryRead, BulkSummaryRead
 from backend.api.models.source import NamesAPIRead, SiteAPIRead, SourcedResponse
 from backend.types.collection_contracts import collection_contract
-from backend.types.collection_health_types import HealthIssueKind
-from backend.types.collection_types import CheckFrequency, CollectionType, CookiesMode, EpisodeIdentifier, EpisodeOrder
+from backend.types.collection_types import CheckFrequency, CollectionType, CookiesMode, EpisodeIdentifier, EpisodeOrder, SeasonsShownBy
 from backend.types.link_season_types import CollectionKind, LinkSeasons, LooseVideos, OutsideVideos, SourceRole
 from backend.types.resource_names import CUSTOM_COLLECTION_NAMES
 from config.settings.cron_validation import CronExpressionError, validate_cron_expression
@@ -89,6 +89,8 @@ class CollectionAPIUpdate(_CollectionAPIBaseIn):
     cookies_mode: Optional[CookiesMode] = None
     split_chapters: Optional[bool] = None
     """Whether each new video with chapters becomes a season with an episode per chapter; left out, it stays."""
+    show_seasons: Optional[bool] = None
+    """Whether its page shows one season at a time; left out, it stays. Some settings show them whatever it says."""
     episode_order: Optional[EpisodeOrder] = None
     genre: Optional[str] = Field(default=None, max_length=200)
     """The show's genre in its NFO files; left out, it stays as it is, and empty removes it."""
@@ -244,9 +246,15 @@ class _CollectionAPIBaseOut(SourcedResponse, CustomMetadataResponseBase):
     content_rating: Optional[str] = None
     cookies_mode: CookiesMode = CookiesMode.AUTOMATIC
     split_chapters: bool = False
+    show_seasons: bool = False
+    """Whether the user chose to see one season at a time on its page."""
+    seasons_shown_by: Optional[SeasonsShownBy] = None
+    """The setting that makes its page show its seasons whatever ``show_seasons`` says; None when it is up to that."""
     cookies_needed_until: Optional[datetime] = None
     check_frequency: CheckFrequency = CheckFrequency.DEFAULT
     check_cron: Optional[str] = None
+    creator_id: Optional[int] = Field(default=None, validation_alias=AliasChoices("creator_id", AliasPath("collection", "creator_id")))
+    """The creator the collection belongs to, when it was added with one."""
     creator_slug: Optional[str] = Field(
         default=None, validation_alias=AliasChoices(AliasPath("creator", "slug"), AliasPath("collection", "creator", "slug")),
     )
@@ -325,10 +333,8 @@ class CollectionAPIRead(_CollectionAPIBaseOut):
     updated_at: datetime
     added_by: Optional[str] = None
     """Who added it, with user accounts on."""
-    healthy: bool = True
-    """Whether the collection needs nothing from the user, as it stored it."""
-    health_issues: dict[HealthIssueKind, int] = Field(default_factory=dict)
-    """What it needs the user for, by kind of issue, with how many things each concerns."""
+    moves_waiting: int = 0
+    """How many of its downloads wait for its Move action."""
 
 
 class CollectionAPIReadView(CollectionAPIRead):
@@ -365,44 +371,17 @@ class CollectionIdentificationChangeAPIRequest(RequestBase):
     episode_identifier: EpisodeIdentifier
     episode_order: Optional[EpisodeOrder] = None
     """The order the collection lists its episodes in from now on; left out, it keeps its own."""
+    fingerprint: Optional[str] = Field(default=None, max_length=64)
+    """The preview the user agreed to; the change is refused when it would now do something else."""
 
 
-class CollectionIdentificationChangeItemAPIRead(ResponseBase):
-    """One episode that gets a new number."""
-
-    title: str
-    before: str
-    after: str
-
-
-class CollectionIdentificationProfileFilesAPIRead(ResponseBase):
-    name: str
-    files_renamed: int
-    metadata_rewritten: int
-
-
-class CollectionIdentificationDownloadProfileAPIRead(ResponseBase):
-    name: str
-    removed: int
-    """Downloads on disk the profile's cleanup would delete, which it would not have before."""
-    no_longer_wanted: int
-    """Other downloads on disk the profile's filters would leave out; they stay until someone deletes them."""
-    newly_wanted: int
-
-
-class CollectionIdentificationPreviewAPIRead(ResponseBase):
-    """What changing the collection's episode identification would do."""
+class CollectionIdentificationPreviewAPIRead(ChangePreviewAPIRead):
+    """What changing the collection's episode identification would do: its effects are the episodes that get a new
+    number, what that does to each Local Media Profile's files and to what each Download Profile downloads."""
 
     episode_identifier: EpisodeIdentifier = Field(validation_alias="identification")
     episodes: int
-    episodes_renumbered: int
-    changes: list[CollectionIdentificationChangeItemAPIRead]
-    """Every episode that gets a new number, newest first."""
     become_auxiliary: int
-    profiles: list[CollectionIdentificationProfileFilesAPIRead]
-    download_profiles: list[CollectionIdentificationDownloadProfileAPIRead]
-    busy: Optional[str] = None
-    """Why the change can't start now."""
 
 
 class CollectionMetadataRewriteAPIRequest(RequestBase):
@@ -432,17 +411,9 @@ class CollectionBulkChangesIn(BulkChangesIn):
 
     loose_videos: Optional[LooseVideos] = None
     """Whether what is part of each Collection goes in one season or a season per year, as the Seasons dialog sets
-    it; only Collections whose Source lists their videos have it. Whether that one season also holds what has a season
-    of its own stays as each Collection has it."""
+    it; only Collections whose Source lists their videos have it."""
 
     nullable: ClassVar[frozenset[str]] = frozenset({"genre", "content_rating"})
-
-    @field_validator("loose_videos")
-    @classmethod
-    def _grouping(cls, value: Optional[LooseVideos]) -> Optional[LooseVideos]:
-        if value == LooseVideos.EVERYTHING:
-            raise ValueError("Choose one season or a season per year")
-        return value
 
     @field_validator("feeds")
     @classmethod
@@ -470,6 +441,9 @@ class CollectionBulkChangeIn(BulkChangeIn[CollectionBulkChangesIn]):
     the review let the user choose; the others number them again, as the Seasons dialog does by default."""
     saving_token: Optional[str] = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9-]+$")
     """The review's token, by which it follows how far each collection's save is, as the Seasons dialog does."""
+    fingerprints: dict[int, str] = Field(default_factory=dict, max_length=10_000)
+    """By Collection id, the review the user agreed to; saving is refused when it would now do something else to any
+    of them."""
 
 
 class CollectionBulkFeedRead(ResponseBase):

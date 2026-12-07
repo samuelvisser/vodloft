@@ -2,7 +2,7 @@
 
 Most VODLoft configuration can be changed from the **Settings** page. The interface groups normal options into General, Downloads, Quick download, Automation, Messages and actions, Sites, Users, Import and Advanced tabs, and explains environment-variable overrides when they are active. Notifications, media server refreshes, webhooks and scripts have their own page: [[Messages-and-Actions]].
 
-This page is the complete 1.1 reference for settings users may need to configure.
+This page is the complete reference for settings users may need to configure.
 
 ## Where settings are stored
 
@@ -81,6 +81,15 @@ Administrator authentication is normally configured as a deployment environment 
 
 If neither is configured, the VODLoft administrator login is disabled. See [[Security-and-Remote-Access]].
 
+### Health check and metrics
+
+| Setting | Environment variable | Default | What it does |
+| --- | --- | --- | --- |
+| `health.minFreeDiskMb` | `VL_HEALTH__MIN_FREE_DISK_MB` | `1024` | Space in MB to keep free on each disk VODLoft downloads to. Below it, VODLoft says the disk is almost full and downloads wait until there is room again. See [[Downloads-and-File-Integrity#when-the-disk-is-almost-full]]. |
+| `health.metricsEnabled` | `VL_HEALTH__METRICS_ENABLED` | `false` | Serve Prometheus metrics at `/api/v1/metrics`, without signing in. |
+
+The health check at `/api/health` needs no sign-in: Docker uses it to tell whether VODLoft is healthy (the database answers and the scheduler runs), and an uptime monitor can use it too.
+
 ---
 
 ## Downloads
@@ -131,12 +140,13 @@ never changes a profile you already have.
 | `downloadProfileDefaults.autoSubtitles` | `VL_DOWNLOAD_PROFILE_DEFAULTS__AUTO_SUBTITLES` | `fallback` | Auto-generated subtitles: `never`, `fallback` (only when there are no real ones) or `always`. A new Local Media Profile starts with it (see [[Local-Media-Profiles#settings-only-some-sites-have]]). |
 
 Below the system defaults, each Site has a row of its own, the same way as [Per-Site scheduling](#per-site-scheduling):
-**Default** follows the system default, and a Site with a preset starts on its own value. The Daily Wire checks after
-3 days for a different length; YouTube checks for a higher resolution and new SponsorBlock segments, and counts
-3 minutes as a different length. A Site can also have a **Download delay** of its own: the
+**Default** follows the system default, and a Site with a preset starts on its own value. YouTube checks for a higher
+resolution and new SponsorBlock segments, and counts 3 minutes as a different length; The Daily Wire checks after 3 days
+for a different length. A Site can also have a **Download delay** of its own: the
 **Episode download delay** for its episodes only, or 0 for none. Some settings only
-exist on the Sites they are made for, so they have no Default: downloading with the countdown on The Daily Wire, and
-SponsorBlock and its segments on YouTube, and keeping chapters on the sites VODLoft downloads with yt-dlp. The Daily Wire makes no subtitles, so it has no auto-generated subtitles.
+exist on the Sites they are made for, so they have no Default: SponsorBlock and its segments on YouTube, keeping
+chapters on YouTube and most other sites, and downloading with the countdown on The Daily Wire. A Site without
+auto-generated subtitles, such as The Daily Wire, has no setting for them.
 
 ### Speed
 
@@ -244,8 +254,8 @@ scheduling**. Every setting there has a dropdown: **Default** follows the system
 the Site a value of its own.
 
 Some Sites come with a value of their own already, a *preset*. They start on **Own value** with the preset filled in, and
-you can change it or set the Site back to **Default**. The Daily Wire's refresh schedule is `15m,30m,1h,3h,6h,24h,3d`, and
-YouTube's is `30m,2h,6h,24h,3d,7d,14d`, because creators keep testing titles and thumbnails there for up to two weeks.
+you can change it or set the Site back to **Default**. YouTube's refresh schedule is `30m,2h,6h,24h,3d,7d,14d`, because
+creators keep testing titles and thumbnails there for up to two weeks, and The Daily Wire's is `15m,30m,1h,3h,6h,24h,3d`.
 
 VODLoft keeps each Site's settings under `siteSettings` in `config.yml`, by the Site's key, together with its
 [Per-site defaults](#per-site-defaults). A setting that is left out uses the Site's preset, or the system
@@ -255,18 +265,20 @@ setting when it has none. `default` always means the system setting, even on a S
 siteSettings:
   youtube:
     metadataRefresh: 30m,2h,24h   # or off, or default
-  dailywire:
+    upgradeLengthMinutes: default # use the system default instead of YouTube's 3 minutes
+  twitch:
     upcomingAndLive: false
     lookupMinutes:                # the three lookup times always come together
       upcoming: 30
       starting: 2
       live: 5
-    upgradeAfterDays: default     # use the system default instead of The Daily Wire's 3 days
     downloadDelayMinutes: 30      # wait 30 minutes after publishing; 0 waits not at all
     dailyDownloadLimit: 50        # start at most 50 automatic downloads a day; 0 for no limit
 ```
 
 ### Episode lifecycle safeguards
+
+These only show while The Daily Wire is one of your sites.
 
 | Setting | Environment variable | Default | What it does |
 | --- | --- | --- | --- |
@@ -277,30 +289,35 @@ These are safeguards for unusual Daily Wire publication states. Most users shoul
 
 ---
 
+## Import
+
+**Settings › Import** brings over the library of Pinchflat or ytdl-sub, and of WireLoft while The Daily Wire is one of
+your sites. See [[Existing-Files-and-Imports]].
+
 ## Sites
 
-The Sites tab holds sign-ins per site and the settings of each Source VODLoft fetches with. A Source with nothing to set, such as NPO Start, is not listed. A Source made for one site, such as The Daily Wire, only shows while that site is added. A site that has nothing in VODLoft can be removed with the trash button on its row, but VODLoft always keeps at least one site. See [[Sources]] for what each one does. Signing in and API keys are set up per site, under **Authentication** at the top. The Daily Wire's card contains advanced integration settings. Ordinary installations should leave the endpoint, OAuth, and pacing values unchanged.
+The Sites tab lists your sites with their sign-ins under **Authentication** at the top, and below it the settings of the parts of VODLoft that fetch them: **yt-dlp**, which fetches YouTube and most other sites, and cards for sites with settings of their own, such as The Daily Wire. A card for one site only shows while that site is added. A site that has nothing in VODLoft can be removed with the trash button on its row, but VODLoft always keeps at least one site. See [[Sites]] for what each site can do.
 
 ### Authentication
 
 Signing in is optional, and only needed for content that requires an account, such as members-only or age-restricted
-videos. It is set up per site, so YouTube, Twitch and NPO Start each have their own. **Authentication** lists every site
+videos. It is set up per site, so YouTube, Twitch and Vimeo each have their own. **Authentication** lists every site
 VODLoft knows: the sites you picked in the first-run setup, and every site you added since. Each site shows whether it is
 signed in and whether it has an API key; open it to change that.
 
-- **The Daily Wire** has a sign-in of its own: follow the steps shown and authorize VODLoft on The Daily Wire's site.
-  It takes no cookies file. See [[Daily-Wire-Integration]].
-- **Every other site** signs in with a **cookies file**: a `cookies.txt` file (Netscape format) exported from a browser
-  where you are signed in on that site, with a browser extension made for that. Every Source that fetches the site uses
-  the site's own file, for every lookup and download there: yt-dlp on YouTube, and both NPO Start and yt-dlp on npo.nl.
-  A site keeps only its own cookies from the file you choose, so a file with cookies of other sites is fine.
-  There are three ways to give a site its cookies:
-  - **Send cookies to VODLoft** with [[VODLoft's browser extension|Browser-Extension]]: open a page of the site while you
-    are signed in there, and send its cookies with one click. VODLoft adds the site if it did not know it yet.
-  - **Paste cookies**: paste the text of a `cookies.txt` file, such as a cookie-export extension shows.
-  - **Choose file**: pick a `cookies.txt` file you saved.
+- **Every site except The Daily Wire** signs in with a **cookies file**: a `cookies.txt` file (Netscape format) exported
+  from a browser where you are signed in on that site, with a browser extension made for that. **How do I get
+  cookies?** on the row names such extensions and shows the steps. VODLoft uses the site's own file for every lookup
+  and download there. A site keeps only its own cookies from the file you choose, so a file with cookies of other sites
+  is fine. Choose **Choose file** to pick a `cookies.txt` file you saved, or **Paste cookies** to paste its text, such
+  as a cookie-export extension shows. Or use **Send cookies to VODLoft** in [[VODLoft's browser extension|Browser-Extension]]:
+  open a page of the site while you are signed in there, and send its cookies with one click. VODLoft adds the site if
+  it did not know it yet.
+
 - **Some sites also let you sign in with your account**, without a cookies file. The cookies file stays available on
-  them too, and when you use both, the sign-in counts where they overlap.
+  them too, and when you use both, the sign-in counts where they overlap. Every site you can sign in to with your
+  account has the same sign-in card: what signing in gives, **Sign in to** the site, and once signed in the account,
+  its membership where the site has one, and **Refresh status** to show what VODLoft knows now.
   - **Nebula, CuriosityStream, Dropout and Niconico**: fill in your email address and password. Nebula and
     CuriosityStream give VODLoft a sign-in that lasts until you sign out, so VODLoft does not keep your password. Dropout
     and Niconico end their sign-in after a while, so VODLoft keeps your email address and password to sign in again by
@@ -310,7 +327,11 @@ signed in and whether it has an API key; open it to change that.
     file still works then.
   - **SoundCloud**: paste the sign-in token SoundCloud's website keeps in your browser. **Where to find it** shows
     the steps.
+  - **The Daily Wire** signs in this way only, and takes no cookies file: choose **Sign in to The Daily Wire**, open
+    its activation page and enter the code VODLoft shows. See [[The-Daily-Wire#signing-in]].
 - **NPO Start** checks its cookies file with npo.nl, and shows whether it signs in with NPO Plus.
+- **Twitch** also takes an optional free Twitch application, which lets you search Twitch's channels by name on Add
+  media. Its row shows the steps.
 - **YouTube** also takes an optional YouTube Data API key, which makes VODLoft much faster there. See
   [[Settings#youtube-data-api-key]].
 
@@ -329,8 +350,8 @@ For videos that need a signed-in viewer, give the site a cookies file under [[Se
 
 #### Your own yt-dlp options
 
-Optional, and most people leave it empty. Extra yt-dlp options for every download of the yt-dlp Source (YouTube and
-the other sites yt-dlp handles, not The Daily Wire or NPO Start). Write them the way yt-dlp's own option files have
+Optional, and most people leave it empty. Extra yt-dlp options for every download from YouTube and the other sites
+VODLoft downloads with yt-dlp (not The Daily Wire or NPO Start, which VODLoft fetches its own way). Write them the way yt-dlp's own option files have
 them: one or more options per line, and lines starting with `#` are notes. Each line is checked with yt-dlp's own
 parser as you type, and gets one of these results:
 
@@ -376,18 +397,25 @@ How often that is, VODLoft works out each day when the quota resets. It counts w
 
 To see what VODLoft really spends, look in the log under **Logs**: once a new Pacific day starts, VODLoft logs a summary of what each share used the day before, split by kind of call, and how many calls a full share refused. With debug logging on (`logLevel: DEBUG`), the log also shows every YouTube API call with the share it came from. The log under **Logs** starts empty each time VODLoft restarts. To keep a record over days or weeks, turn on **Keep a usage log**: VODLoft then writes the same lines to `youtube-api-usage.log` in the `yt-dlp` folder next to `config.yml`, whatever the log level.
 
-### Sites more than one Source handles
+### Sites VODLoft can fetch in more than one way
 
-Links to npo.nl can be looked up by NPO Start and by yt-dlp. The **Sites** card lists each such site and the Source VODLoft asks first; pick another to change it. On the Add media page, **Look up with** asks another Source for one link.
+Links to npo.nl can be looked up with VODLoft's own NPO Start support and with yt-dlp. The **Which Source to ask first**
+card lists each such site and the way VODLoft tries first; pick another to change it. On the Add media page,
+**Look up with** tries another way for one link. The card only shows while such a site is added.
 
-### API endpoints
+### The Daily Wire
+
+The Daily Wire card only shows while The Daily Wire is one of your sites. It holds advanced settings: ordinary
+installations should leave the API addresses, sign-in settings and request pacing unchanged. See [[The-Daily-Wire]].
+
+#### API endpoints
 
 | Setting | Environment variable | Default |
 | --- | --- | --- |
 | `dwApi.middlewareApi` | `VL_DW_API__MIDDLEWARE_API` | `https://middleware-prod.dailywire.com/middleware` |
 | `dwApi.streamApi` | `VL_DW_API__STREAM_API` | `https://stream.media.dailywire.com` |
 
-### OAuth client
+#### OAuth client
 
 | Setting | Environment variable | Default |
 | --- | --- | --- |
@@ -396,7 +424,7 @@ Links to npo.nl can be looked up by NPO Start and by yt-dlp. The **Sites** card 
 | `dwOauth.clientId` | `VL_DW_OAUTH__CLIENT_ID` | `FCgw3nA6cxkcXLVseAQvCSVBrymwvfpE` |
 | `dwOauth.scope` | `VL_DW_OAUTH__SCOPE` | `openid profile offline_access` |
 
-### Request pacing
+#### Request pacing
 
 | Setting | Environment variable | Default | What it does |
 | --- | --- | --- | --- |
@@ -404,9 +432,7 @@ Links to npo.nl can be looked up by NPO Start and by yt-dlp. The **Sites** card 
 | `dwTimeout.maxFastRequests` | `VL_DW_TIMEOUT__MAX_FAST_REQUESTS` | `350` | Number of fast requests allowed before slower pacing applies. |
 | `dwTimeout.minSlowRequestMs` | `VL_DW_TIMEOUT__MIN_SLOW_REQUEST_MS` | `120000` (2 minutes) | Slower pacing interval used after the fast-request threshold. |
 
-Aggressive request pacing can make Daily Wire throttling more likely. Leave these values alone unless you are diagnosing a specific integration problem.
-
-See [[Daily-Wire-Integration]].
+The pacing only applies to requests to The Daily Wire. Aggressive pacing can make throttling by The Daily Wire more likely. Leave these values alone unless you are diagnosing a specific problem.
 
 ---
 
@@ -422,7 +448,7 @@ VODLoft can optionally use TMDB to enrich movie metadata, particularly release-d
 | `movieMetadata.requestTimeoutSeconds` | `VL_MOVIE_METADATA__REQUEST_TIMEOUT_SECONDS` | `10` | Timeout for one TMDB request. |
 | `movieMetadata.maxRetries` | `VL_MOVIE_METADATA__MAX_RETRIES` | `2` | Retries for transient TMDB failures, from 0 to 5. |
 
-TMDB is optional and separate from Daily Wire authentication.
+TMDB is optional and separate from any sign-in on a site.
 
 ---
 

@@ -14,7 +14,6 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SERVER = REPO_ROOT / "server"
 
 DAILYWIRE_FEATURE_MODULES = {
-    "backend/src/backend/api/endpoints/dailywire/auth/router.py",
     "backend/src/backend/api/endpoints/dailywire/catalog/router.py",
     "backend/src/backend/api/endpoints/dailywire/catalog/service.py",
     "backend/src/backend/api/endpoints/dailywire/movies/router.py",
@@ -27,12 +26,7 @@ DAILYWIRE_FEATURE_MODULES = {
     "backend/src/backend/db/background_migrations/versions/2965d0593097_vodloft_file_names.py",
     "backend/src/backend/db/background_migrations/versions/536d9eeb6f76_daily_wire_episode_access.py",
     "backend/src/backend/services/movies.py",
-    "task_manager/src/task_manager/tasks/helpers/episodes/metadata.py",
-    "task_manager/src/task_manager/tasks/helpers/episodes/same_episode.py",
     "task_manager/src/task_manager/tasks/workers/debug_ep_details/service.py",
-    "task_manager/src/task_manager/tasks/workers/monitor_pending_episode/_helpers.py",
-    "task_manager/src/task_manager/tasks/workers/monitor_pending_episode/service.py",
-    "task_manager/src/task_manager/tasks/workers/refresh_episode_metadata/service.py",
     "task_manager/src/task_manager/tasks/workers/refresh_movie_extras/service.py",
 }
 

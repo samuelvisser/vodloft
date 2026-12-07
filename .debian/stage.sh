@@ -59,6 +59,7 @@ install -m 0755 "$SRC/.debian/files/vodloft" "$PKG/usr/bin/vodloft"
 install -m 0644 "$SRC/.debian/files/vodloft.service" "$PKG/lib/systemd/system/vodloft.service"
 install -m 0640 "$SRC/.debian/files/vodloft.env" "$PKG/etc/vodloft/vodloft.env"
 install -m 0644 "$SRC/.debian/copyright" "$PKG/usr/share/doc/vodloft/copyright"
+install -m 0644 "$SRC/LICENSE" "$PKG/usr/share/doc/vodloft/LICENSE"
 for script in postinst prerm postrm; do
     install -m 0755 "$SRC/.debian/files/$script" "$PKG/DEBIAN/$script"
 done

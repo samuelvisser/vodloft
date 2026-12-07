@@ -40,18 +40,20 @@ def run_rewrite_collection_profile_metadata(
             done=done, total=len(rewrites),
         )
         try:
-            rewrite_metadata(rewrite)
+            written = rewrite_metadata(rewrite)
             # Stored only now that the tags and NFO are both written: a file whose rewrite stopped halfway keeps its
             # old fingerprint, and is written again.
-            record_metadata_rewrite(rewrite)
+            record_metadata_rewrite(rewrite, written)
         except Exception:
             # One file that cannot be rewritten leaves the others to go on; it keeps its old metadata.
             logger.warning("Could not rewrite the metadata of %s", rewrite.media_path, exc_info=True)
             counts.files_failed += 1
             continue
-        counts.files_retagged += rewrite.tags is not None
-        counts.nfos_written += rewrite.nfo is not None
-        counts.nfos_removed += rewrite.removed_nfo is not None
+        counts.files_retagged += written.tags
+        counts.nfos_written += written.nfo
+        counts.nfos_removed += written.removed_nfo
+        # A file VODLoft knew nothing of that already had its metadata.
+        counts.files_unchanged += not written.anything
     summary = counts.summary()
     update_progress(progress, 100, summary, done=len(rewrites), total=len(rewrites))
     return TaskResult(summary=summary, data=counts.as_data())

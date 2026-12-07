@@ -1,5 +1,5 @@
-"""Authentication per Site: a Site's own sign-in, such as The Daily Wire's, a cookies file per Site, a sign-in with
-the user's account that a Source does on a Site, such as yt-dlp's on Nebula or Twitch, the API key a Source uses on a
+"""Authentication per Site: a cookies file per Site, a sign-in with the user's account that a Source does on a Site,
+such as The Daily Wire's or yt-dlp's on Nebula or Twitch, the API key a Source uses on a
 Site, such as YouTube's, and a Site's own API the user registered VODLoft with, such as Twitch's.
 
 Every Source that signs in with cookies uses the cookies file of the Site it fetches, so YouTube and Twitch
@@ -25,7 +25,7 @@ from sqlalchemy.orm import Session
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models import Site as SiteRecord
 from backend.services.errors import ServiceError
-from backend.services.sites import SiteLinkError, add_suggested_sites, remove_site, site_choices, site_of_link, site_record, site_removable, sites_kept
+from backend.services.sites import SiteLinkError, add_picked_sites, remove_site, site_choices, site_of_link, site_record, site_removable, sites_kept
 from sources import (
     ANY_DOMAIN, GENERIC_PREFIX, AccountSignIn, AccountStatus, CookiesStatus, DeviceCode, Feature, SignInCodeEnded, Site, SiteApi,
     SiteApiStatus, Source, all_sources, site_of, sources_for,
@@ -46,8 +46,6 @@ class SiteAuthentication:
     key: str
     name: str
     domains: tuple[str, ...]
-    sign_in_source_key: Optional[str]
-    """The Source made for the Site that has a sign-in of its own, such as The Daily Wire's."""
     cookie_source_keys: tuple[str, ...]
     """The Sources that sign in on the Site with its cookies file."""
     cookie_source_names: tuple[str, ...]
@@ -133,10 +131,6 @@ def _status(site_key: str, sources: list[Source]) -> Optional[CookiesStatus]:
 def _authentication(site: Site, domains: tuple[str, ...], kept: set[str]) -> SiteAuthentication:
     sources = _cookie_sources(site, domains)
     count = _cookie_count(site.key)
-    owner = next(
-        (source for source in all_sources() if source.has(Feature.LOGIN) and any(own.key == site.key for own in source.sites)),
-        None,
-    )
     api_key = next(
         (source for source in (sources_for(f"https://{domains[0]}/") if domains and site.takes_api_key else [])
          if source.has(Feature.API_KEY)),
@@ -145,7 +139,7 @@ def _authentication(site: Site, domains: tuple[str, ...], kept: set[str]) -> Sit
     api_source = _site_api_source(site, domains)
     account_source = _account_source(site, domains)
     return SiteAuthentication(
-        key=site.key, name=site.name, domains=domains, sign_in_source_key=owner.id if owner is not None else None,
+        key=site.key, name=site.name, domains=domains,
         cookie_source_keys=tuple(source.id for source in sources),
         cookie_source_names=tuple(source.name for source in sources), cookies_help=site.cookies_help,
         cookie_count=count, cookies_status=_status(site.key, sources) if count else None,
@@ -412,9 +406,9 @@ def remove_known_site(site_key: str) -> None:
 
 
 def pick_sites(keys: list[str]) -> None:
-    """Make the picked Sites the ones VODLoft knows, such as in onboarding: add the suggested ones it does not know
-    yet, then remove every other Site that has nothing in VODLoft. A Site picked must be suggested or known, and at
-    least one is picked, so VODLoft always keeps one."""
+    """Make the picked Sites the ones VODLoft knows, such as in onboarding: add the ones it does not know yet, then
+    remove every other Site that has nothing in VODLoft. A Site picked must be one VODLoft offers to pick or knows,
+    and at least one is picked, so VODLoft always keeps one."""
     wanted = set(keys)
     if not wanted:
         raise ServiceError("Pick at least one site", status_code=422, field="keys")
@@ -423,7 +417,7 @@ def pick_sites(keys: list[str]) -> None:
     unknown = sorted(wanted - choices)
     if unknown:
         raise ServiceError(f"VODLoft does not know the site '{unknown[0]}'. Add it by its address first", status_code=422, field="keys")
-    run_write_transaction(lambda s: add_suggested_sites(s, wanted))
+    run_write_transaction(lambda s: add_picked_sites(s, wanted))
     with _reading() as s:
         dropped = [key for key in _known_sites(s) if key not in wanted and site_removable(key, sites_kept(s))]
     for key in dropped:

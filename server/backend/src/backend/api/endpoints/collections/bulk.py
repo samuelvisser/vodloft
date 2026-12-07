@@ -12,10 +12,13 @@ from backend.api.models.collection import (
     CollectionAPIUpdate, CollectionBulkChangeIn, CollectionBulkChangesIn, CollectionBulkFeedRead,
     CollectionBulkSummaryRead,
 )
-from backend.api.models.collection_seasons import CollectionBulkReviewItemRead, CollectionBulkReviewRead, CollectionSeasonsAPIUpdate
+from backend.api.models.collection_seasons import (
+    CollectionBulkReviewItemRead, CollectionBulkReviewRead, CollectionSeasonsAPIUpdate, SeasonsReviewAPIRead,
+)
 from backend.api.models.profile_bulk import BulkFieldSummaryRead, BulkResultRead, BulkSelectionIn, BulkValueCountRead
 from backend.api.profile_bulk import in_order, offered_changes, reason_of, skipped, summarize
 from backend.db.models import Collection
+from backend.services.change_preview import check_unchanged
 from backend.services.errors import ServiceError
 from backend.services.link_seasons import section_list_names
 from backend.services.list_previews import saving_plan
@@ -23,7 +26,6 @@ from backend.services.replaced_work import ReplacedWork, stop_replaced_work
 from backend.db.core import get_session
 from backend.services.sites import collection_site
 from backend.types.collection_contracts import collection_contract
-from backend.types.link_season_types import LooseVideos, SourceRole
 from sources import Feature, Names, get_source
 
 from .seasons.service import (
@@ -108,11 +110,7 @@ def summarize_collections(s: Session, body: BulkSelectionIn) -> CollectionBulkSu
             names = section_list_names(collection)
             lists[names.plural] = names
     grouping = [collection for collection in collections if _groups_videos(collection)]
-    # One season that also holds what has a season of its own is one season too.
-    groupings = Counter(
-        LooseVideos.BY_YEAR.value if collection.loose_videos == LooseVideos.BY_YEAR.value else LooseVideos.ONE_SEASON.value
-        for collection in grouping
-    )
+    groupings = Counter(collection.loose_videos for collection in grouping)
     seasons = {}
     for collection in grouping:
         # VODLoft's own seasons, in the collection type's word, as the Seasons dialog names them.
@@ -191,7 +189,7 @@ def review_collections(s: Session, body: CollectionBulkChangeIn) -> CollectionBu
             seasons = _seasons_changes(body.changes, collection)
             if seasons is None:
                 continue
-            review = review_seasons(s, collection.slug, seasons)
+            review = SeasonsReviewAPIRead.model_validate(review_seasons(s, collection.slug, seasons))
         except (HTTPException, ServiceError, ValidationError) as error:
             reviews.append(CollectionBulkReviewItemRead(id=collection.id, slug=collection.slug, title=collection.title, skipped=reason_of(error)))
             continue
@@ -199,6 +197,15 @@ def review_collections(s: Session, body: CollectionBulkChangeIn) -> CollectionBu
             id=collection.id, slug=collection.slug, title=collection.title, view=seasons_view(s, collection.slug), review=review,
         ))
     return CollectionBulkReviewRead(collections=reviews)
+
+
+def check_reviews(s: Session, body: CollectionBulkChangeIn) -> None:
+    """Refuse saving the changes when they would now do something else to a collection than its review the user agreed
+    to showed. Reading only."""
+    for collection in _collections(s, [id_ for id_ in body.ids if id_ in body.fingerprints]):
+        seasons = _seasons_changes(body.changes, collection)
+        if seasons is not None:
+            check_unchanged(body.fingerprints[collection.id], review_seasons(s, collection.slug, seasons))
 
 
 def sync_collections(s: Session, body: BulkSelectionIn) -> BulkResultRead:

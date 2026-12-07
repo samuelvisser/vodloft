@@ -38,7 +38,7 @@ def movies_bulk_delete(body: BulkSelectionIn):
 @router.post("/{movie_slug}/index", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=MovieAPIRead, status_code=status.HTTP_201_CREATED)
 def movie_index(movie_slug: str, access: Access = signed_in()):
     """Index a browsed Daily Wire movie and its extras without downloading anything."""
-    access.check_link_at("dailywire", None)
+    access.check_site("dailywire")
     try:
         movie_data = get_dailywire_movie(movie_slug)
     except Exception as exc:

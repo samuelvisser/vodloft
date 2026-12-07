@@ -16,6 +16,7 @@ from backend.api.models.collection_seasons import (
 from backend.db.core import run_write_transaction
 from backend.security.access import Area, Level
 from backend.security.deps import requires
+from backend.services.change_preview import check_unchanged
 from backend.services.replaced_work import stop_replaced_work
 from backend.services.list_previews import (
     forget_listings, kept_for_dialog, listings, newest_review, saving, saving_plan, start_listings,
@@ -69,6 +70,13 @@ def collection_seasons_put(collection_slug: str, body: CollectionSeasonsAPIUpdat
     links the user adds are looked up first, outside the write."""
     listed = _listed(collection_slug, body.listing_token)
     with db_session() as s:
+        # Saving does what the review showed, or nothing: the user looks again when it would now do something else.
+        if body.fingerprint is not None:
+            kept = kept_for_dialog(collection_slug, body.listing_token)
+            try:
+                check_unchanged(body.fingerprint, _found(lambda: review_seasons(s, collection_slug, body, listed, kept=kept)))
+            finally:
+                s.rollback()
         steps = _found(lambda: saving_steps(s, collection_slug, body, listed))
     # The dialog follows how far the save is by its token (``collection_seasons_saving``).
     plan = saving_plan(collection_slug, body.listing_token, steps)
@@ -129,9 +137,9 @@ def collection_seasons_review(collection_slug: str, body: CollectionSeasonsAPIUp
     listed = _listed(collection_slug, body.listing_token)
     with db_session() as s:
         try:
-            return _found(lambda: review_seasons(
+            return SeasonsReviewAPIRead.model_validate(_found(lambda: review_seasons(
                 s, collection_slug, body, listed, wanted, kept_for_dialog(collection_slug, body.listing_token),
-            ))
+            )))
         finally:
             s.rollback()
 

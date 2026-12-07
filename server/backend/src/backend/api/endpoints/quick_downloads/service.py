@@ -106,7 +106,7 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
         estimate = estimate_choice(options, choice)
         duration = options.duration
     check_quick_rules(
-        source, choice, rules, size_bytes=estimate.size_bytes if estimate else None, duration=duration,
+        source, link.url, choice, rules, size_bytes=estimate.size_bytes if estimate else None, duration=duration,
         codecs=estimate.codecs if estimate else None,
     )
 
@@ -146,7 +146,7 @@ class _OptionsSource:
 def quick_download_preview(s: Session, access: Access, body: QuickDownloadOptionsAPIRequest) -> QuickDownloadPreviewAPIRead | None:
     """The title and thumbnail of a link from a faster lookup than the full one, or None.
 
-    Only Sources and domains the user may use are asked; anything else, and any
+    Only Sources of Sites the user may use are asked; anything else, and any
     failure, gives None, and the full lookup says why.
     """
     url = body.url.strip()

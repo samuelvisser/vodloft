@@ -20,8 +20,7 @@ out. The collection lists only the feeds of its channel it takes, and a video of
 a feed it no longer takes leaves, unless a link season keeps it. A video in a link
 season goes to that season, and a video in several of them to the one that comes
 first. A video in none goes to the channel season, or to its season per year, as the
-collection is set; a channel season that holds the whole channel has every video
-of its feeds, also those of a link season. Once a video has a file it stays where it is,
+collection is set. Once a video has a file it stays where it is,
 until the user moves it.
 
 A collection of one list, such as a playlist or an album, has that list as its
@@ -65,7 +64,7 @@ from backend.services.collection_assets import update_collection_artwork_metadat
 from backend.services.creator_tiers import keep_tiers, tiers_at_source
 from backend.services.media_access import lock_refused, set_access
 from backend.types.season_types import SeasonOrigin
-from backend.services.notifications.emitters import link_seasons_found
+from backend.services.collection_health import note_new_lists
 from backend.services.season_order import arrange
 from backend.services.season_state import EpisodeDraft, SeasonDraft, apply_state, load_state
 from backend.services.source_options import ytdlp_call_options
@@ -194,14 +193,23 @@ def _list_new_episodes(
     membership = {"membership": collection.membership_level} if source.has(Feature.MEMBERSHIP_LEVELS) else {}
     # No transaction stays open while the Source looks videos up.
     s.rollback()
+    found: list[VideoDetails] = []
+    listing: dict = {}
     if plan is not None:
         plan.start("videos")
-        # A Source can't say how many videos there are, so the step counts the new ones it found.
-        found_so_far = _now_and_then(lambda done, _total: plan.progress("videos", None, done=done))
+        media = collection_contract(collection.type).media_names_on(collection_site(collection))
+        # A Source can't say how many videos there are, so the step counts the new ones it found, and before it
+        # found one, how many its listing has listed so far.
+        found_so_far = _now_and_then(
+            lambda done, _total: plan.progress("videos", None, done=done, unit=f"new {media.plural}"),
+        )
+        listed_so_far = _now_and_then(
+            lambda done, _total: plan.progress("videos", None, done=done, unit=f"{media.plural} listed"),
+        )
+        listing = {"listed": lambda done, total: None if found else listed_so_far(done, total)}
     else:
         update_progress(progress, _LISTING_PROGRESS, f"Listing the episodes of '{title}' at {source.name}")
-    found: list[VideoDetails] = []
-    for details in source.list_episodes(url, known=known, feeds=feeds, **membership):
+    for details in source.list_episodes(url, known=known, feeds=feeds, **membership, **listing):
         found.append(with_chapters(source, details) if split else details)
         if plan is not None:
             found_so_far(len(found), None)
@@ -213,7 +221,7 @@ def _list_new_episodes(
         else:
             update_progress(progress, _LISTING_PROGRESS, message)
     if plan is not None:
-        plan.progress("videos", None, done=len(found))
+        plan.progress("videos", None, done=len(found), unit=f"new {media.plural}")
         plan.complete("videos")
     return found
 
@@ -287,7 +295,8 @@ def _index_listed_collection(
         if collection is not None and artwork is not None:
             update_collection_artwork_metadata(collection, artwork)
         if collection is not None and listing is not None:
-            link_seasons_found(w, collection, save_lists(w, collection, listing))
+            save_lists(w, collection, listing)
+            note_new_lists(w, collection)
         added = add_listed_episodes(
             w, collection_id=collection_id, found=[*found, *outside], sources=listing.sources if listing is not None else None,
         )

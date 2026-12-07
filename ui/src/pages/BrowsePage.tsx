@@ -1,5 +1,5 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {canUseSource} from '../lib/access'
+import {canUseSite} from '../lib/access'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {Link, useNavigate, useSearchParams} from 'react-router-dom'
 import {faIcon} from '../icons/faIcon'
@@ -46,7 +46,7 @@ export default function BrowsePage({onboarding = false, onCollectionSelect, onMo
     // The catalogue is the Source's own, so it uses the Source's word for a collection.
     const collectionNames = kindNames(catalogSource, 'collection')
     const collectionsName = capitalized(collectionNames?.plural ?? '')
-    const mayUse = canUseSource(DAILYWIRE_SOURCE_KEY)
+    const mayUse = !catalogSource || catalogSource.sites.some((site) => canUseSite(site.key))
     // A catalogue is only browsed while its Site is added to VODLoft.
     const catalogShown = !catalogSource || sourceShown(catalogSource)
     const canBrowse = mayUse && catalogShown && (!catalogSource || sourceHas(catalogSource, SourceFeature.BROWSE))

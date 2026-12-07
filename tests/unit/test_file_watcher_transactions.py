@@ -219,11 +219,11 @@ def test_resolve_media_download_file_reconciles_and_persists_manual_rename(tmp_p
     original_reconcile = service._reconcile
     checked_without_transaction = False
 
-    def reconcile_without_transaction(current, *, verify_file_size):
+    def reconcile_without_transaction(current, *, verify_file_size, check_segments=True):
         nonlocal checked_without_transaction
         checked_without_transaction = True
         assert not session.in_transaction()
-        return original_reconcile(current, verify_file_size=verify_file_size)
+        return original_reconcile(current, verify_file_size=verify_file_size, check_segments=check_segments)
 
     monkeypatch.setattr(service, "_reconcile", reconcile_without_transaction)
 
@@ -246,6 +246,48 @@ def test_resolve_media_download_file_reconciles_and_persists_manual_rename(tmp_p
         assert persisted.file_path == str(renamed)
         assert persisted.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value
         assert persisted.artifact_error is None
+
+    session.close()
+    engine.dispose()
+
+
+def test_a_rename_does_not_look_at_every_segment_of_a_bundle(tmp_path, monkeypatch):
+    from backend.db.models.media_download import EpisodeMediaDownload
+    from backend.types.download_profile_types import MediaDownloadArtifactStatus
+    from downloader import hls_asset_marker, hls_asset_root
+    from downloader.storage.identity import inspect_artifact
+    from task_manager.tasks.workers.file_watcher import service
+
+    session, engine, download_id, _file_path = _db_with_download(tmp_path)
+    master = tmp_path / "episode.m3u8"
+    master.write_text('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhls/360p/playlist.m3u8\n')
+    root = hls_asset_root(master)
+    (root / "360p").mkdir(parents=True)
+    hls_asset_marker(master).write_text("owned")
+    (root / "360p" / "playlist.m3u8").write_text("#EXTM3U\n#EXTINF:6.0,\nsegment-1.ts\n#EXTINF:6.0,\nsegment-2.ts\n")
+    (root / "360p" / "segment-1.ts").write_bytes(b"x")
+    identity = inspect_artifact(master)
+    download = session.get(EpisodeMediaDownload, download_id)
+    download.file_path = str(master)
+    download.artifact_stat_dev, download.artifact_stat_ino = identity.stat_dev, identity.stat_ino
+    download.artifact_size_bytes, download.artifact_fingerprint = identity.size_bytes, identity.fingerprint
+    session.commit()
+    looked = []
+    monkeypatch.setattr(service, "missing_hls_bundle_files", lambda path: looked.append(path) or [root / "360p" / "segment-2.ts"])
+
+    # A segment is gone, but moving the bundle as a whole need not know that.
+    download = session.get(EpisodeMediaDownload, download_id)
+    assert service.resolve_media_download_file(session, download, check_segments=False) == master
+    session.commit()
+    assert looked == [] and download.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value
+    # The file watcher's full look finds it.
+    service.resolve_media_download_file(session, download)
+    session.commit()
+    assert looked and download.artifact_status == MediaDownloadArtifactStatus.CORRUPTED.value
+    # A bundle that has a problem is always looked at in full, so it is not called whole again without a look.
+    service.resolve_media_download_file(session, download, check_segments=False)
+    session.commit()
+    assert len(looked) == 2 and download.artifact_status == MediaDownloadArtifactStatus.CORRUPTED.value
 
     session.close()
     engine.dispose()

@@ -5,6 +5,7 @@ import {type LocalMediaProfileType} from '../../types/local_media_profile'
 import {type CollectionLocalMediaProfileScope} from '../../types/local_media_profile'
 import {useLocalMediaProfileSites} from '../../lib/queries'
 import CollectionLocalMediaProfileScopeField from './CollectionLocalMediaProfileScopeField'
+import LocalMediaProfileChosenField from './LocalMediaProfileChosenField'
 import LocalMediaProfileSitesField from './LocalMediaProfileSitesField'
 import VideoLocalMediaProfileScopeField from './VideoLocalMediaProfileScopeField'
 
@@ -53,6 +54,7 @@ export default function LocalMediaProfileCommonFields({
                     : <VideoLocalMediaProfileScopeField form={form} isCreating={isCreating}/>}
                 <LocalMediaProfileSitesField form={form} mode={mode}/>
             </div>
+            {mode === 'collection' && <LocalMediaProfileChosenField form={form}/>}
         </>
     )
 }

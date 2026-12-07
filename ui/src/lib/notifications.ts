@@ -3,7 +3,6 @@ import {keepPreviousData, useQuery} from '@tanstack/react-query'
 import {
     AppriseServiceReadSchema,
     DeliveryReadSchema,
-    DestinationPreviewReadSchema,
     DestinationReadSchema,
     NotificationEventReadSchema,
     PersonalNotificationsReadSchema,
@@ -12,7 +11,6 @@ import {
     TestReadSchema,
     WebhookExampleReadSchema,
     type DestinationFormValues,
-    type DestinationPreviewRead,
     type RuleFormValues,
     type TestRead,
 } from '../types/schemas/notifications'
@@ -142,13 +140,6 @@ export function destinationPayload(form: DestinationFormValues) {
         address: (form.address ?? '').trim(), apiKey: (form.apiKey ?? '').trim(), scope: form.scope,
         pathFrom: (form.pathFrom ?? '').trim(), pathTo: (form.pathTo ?? '').trim(),
     }}
-}
-
-export async function previewDestination(form: DestinationFormValues, signal?: AbortSignal): Promise<DestinationPreviewRead> {
-    return parsedOrThrow(
-        await notificationsRequest('/notifications/destinations/preview', 'POST', destinationPayload(form), signal),
-        DestinationPreviewReadSchema,
-    )
 }
 
 export async function testUnsavedDestination(form: DestinationFormValues): Promise<TestRead> {

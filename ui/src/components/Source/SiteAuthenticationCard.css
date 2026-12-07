@@ -81,3 +81,63 @@
 .site-cookies-extension {
     margin-top: 12px;
 }
+
+/* The sign-in card of a Site where VODLoft signs in with the user's own account, the same on every such Site:
+   the Site's icon and name on top, then what signing in gives and its buttons. */
+.site-sign-in {
+    display: grid;
+    gap: 12px;
+    padding: 16px 18px;
+    /* Translucent like the Site rows, so it reads the same on the setup wizard and in either theme. */
+    border: 1px solid rgba(100, 116, 139, 0.24);
+    border-radius: 12px;
+    background: rgba(148, 163, 184, 0.06);
+}
+
+.site-sign-in__header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    min-width: 0;
+}
+
+.site-sign-in__header h4 {
+    margin: 0;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.site-sign-in__icon {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    font-size: 24px;
+    line-height: 1;
+}
+
+.site-sign-in__body {
+    display: grid;
+    gap: 10px;
+}
+
+.site-sign-in__body p {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
+.site-sign-in__body .source-setting-error {
+    color: var(--error);
+}
+
+.site-sign-in__body .settings-field__help {
+    font-size: 13px;
+}
+
+.site-sign-in__actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+}

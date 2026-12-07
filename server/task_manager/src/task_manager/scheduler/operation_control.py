@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 RUN_CANCEL_REQUESTED_META_KEY = "_operation_cancel_requested"
 RUN_CANCEL_REASON_META_KEY = "_operation_cancel_reason"
 OPERATION_CANCEL_REQUESTED_CONTEXT_KEY = "cancel_requested"
+OPERATION_OUTCOME_KNOWN_CONTEXT_KEY = "outcome_known"
+"""Whoever started it knows how it ended already, such as from canceling it themselves: no toast tells them."""
 OPERATION_CANCELABLE_CONTEXT_KEY = "cancelable"
 
 _ACTIVE_OPERATION_STATUSES = {
@@ -189,9 +191,9 @@ def cancel_operation(
 ) -> OperationSnapshot | None:
     """Cancel a high-level operation and every exclusively owned pending/running run.
 
-    UI-initiated cancellation is acknowledged by the request itself. System
-    cancellation (for example the stalled-work watchdog) leaves the notification
-    unseen so OperationNotifier can explain why the work stopped.
+    Whoever cancels it from the UI knows it stopped (``acknowledge``). When the
+    system cancels it, such as the stalled-work watchdog, whoever started it gets
+    a toast that says why the work stopped.
 
     An operation that may not be canceled refuses, also as a part of a canceled action, unless ``force`` says that
     its work stopped already, as the watchdog finds of stalled work.
@@ -263,7 +265,9 @@ def cancel_operation(
         operation.context = {
             **(operation.context or {}),
             OPERATION_CANCEL_REQUESTED_CONTEXT_KEY: True,
+            **({OPERATION_OUTCOME_KNOWN_CONTEXT_KEY: True} if acknowledge else {}),
         }
+        previous_status = operation.status
         operation.status = OperationStatus.RUNNING.value if cleaning_up else OperationStatus.CANCELED.value
         if not cleaning_up:
             operation.completion_progress = 100
@@ -276,9 +280,11 @@ def cancel_operation(
             },
         }
         operation.error = None
-        operation.notification_seen_at = now if acknowledge else None
         operation.finished_at = None if cleaning_up else now
         session.flush()
+        from task_manager.scheduler.operations import tell_finished
+
+        tell_finished(session, operation, previous_status)
         terminal_callbacks = _terminal_callbacks_for_definition_ids(
             session,
             released_definition_ids,
@@ -473,12 +479,11 @@ def restart_operation(operation_id: str) -> OperationSnapshot | None:
         operation.context = {
             key: value
             for key, value in (operation.context or {}).items()
-            if key != OPERATION_CANCEL_REQUESTED_CONTEXT_KEY
+            if key not in (OPERATION_CANCEL_REQUESTED_CONTEXT_KEY, OPERATION_OUTCOME_KNOWN_CONTEXT_KEY)
         }
         operation.message = "Restarting"
         operation.result = None
         operation.error = None
-        operation.notification_seen_at = None
         operation.finished_at = None
         session.flush()
 

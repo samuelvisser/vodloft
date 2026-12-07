@@ -10,21 +10,35 @@ Use Home when you want to know whether VODLoft is operating normally or somethin
 
 ## Add media
 
-**Add media** in the Library takes a link to a collection, an episode, a movie or a single video. VODLoft asks each Source that claims the link's website whether it recognises it, and shows a preview from the first one that does. Continuing opens the normal Add Collection wizard, or the movie page, already filled in. A single video is added straight away and opens its video page. A link to an episode opens the collection it belongs to. If no Source recognises the link, VODLoft says so instead of guessing.
+**Add media** in the Library takes a link to a collection, an episode, a movie or a single video. VODLoft finds the site the link comes from, and shows a preview of what is behind it. Continuing opens the normal Add Collection wizard, or the movie page, already filled in. A single video is added straight away and opens its video page. A link to an episode opens the collection it belongs to. If VODLoft can't find anything at the link, it says so instead of guessing. See [[Sites#adding-media-by-link]].
 
 The Add Collection wizard suggests a collection type and episode identification, which you can change. It suggests **Music** for an album on YouTube Music, for a playlist or channel of a YouTube channel with releases on YouTube Music, as a music artist's has, and for anything on a music site such as Bandcamp or SoundCloud, and says why. Music is always identified by season, with each album as one. Whether its items are tracks or music videos follows from the site: sound only on Bandcamp and SoundCloud, video on YouTube.
 
-**Add empty collection** starts a collection of your own, without a link: give it a name, choose Series or Music, and the Seasons window opens so you can add its links. See [Collections of only playlists](#collections-of-only-playlists).
+**Add custom collection**, under **Or create a custom collection**, starts a collection of your own, without a link: give it a name, choose Series or Music, and the Seasons window opens so you can add playlists and links from any site. See [Collections of only playlists](#collections-of-only-playlists).
 
-## Browse
+## Searching a site
 
-Browse shows The Daily Wire's content that can be added to VODLoft. Collections and movies are kept separate so it is easier to find the kind of media you want.
+Under **Or browse**, the Add media page has a **Search** button for every site you added that VODLoft can search, such as **Search YouTube**, **Search Twitch** or **Search SoundCloud**. [[Sites#what-each-site-can-do]] lists them all. Picking a channel, playlist or album continues to the Add Collection wizard, or opens the collection when it is already in your Library; picking a video or track adds it under **Videos**, as if you had pasted its link.
 
-Adding an item from Browse creates a managed entry in your Library. For collections, VODLoft indexes seasons and episodes. For movies, VODLoft stores the information needed for the local movie page and downloads.
+Most sites search as you type. Some can't find everything, such as Twitch's and Kick's searches, which only find channels, and the search page then says what to paste instead. PeerTube is searched through SepiaSearch, which knows many PeerTube servers but not all of them. Twitch's search needs a free Twitch application, set up on Twitch's row under **Settings → Sites → Authentication**.
+
+On a site with a catalogue, such as The Daily Wire, **Browse** shows it instead, with collections and movies apart.
+
+### Search YouTube
+
+**Search YouTube** finds channels, playlists and videos by name. Type a search and choose **Search** or press Enter; each search costs YouTube API quota, so VODLoft does not search while you type.
+
+With a YouTube Data API key, a search goes through the API and shows subscriber and video counts, durations and upload dates. It costs about 102 units from the search share, and the line above the results says how many API searches are left today. Without a key, when the search share is used up or set to 0, or when the API fails, VODLoft searches with yt-dlp instead. That takes a few seconds longer and shows fewer details, and the line above the results says why yt-dlp answered. The same search within an hour is answered again without asking YouTube.
+
+### Search SoundCloud
+
+**Search SoundCloud** finds SoundCloud accounts, albums, playlists and tracks by name, the way SoundCloud's own search does, with follower and track counts. Type a search and choose **Search** or press Enter. No key or account is needed: VODLoft searches the way yt-dlp reaches SoundCloud. If SoundCloud's search ever stops answering, VODLoft searches only its tracks instead, lists the accounts that made them first, and says so above the results.
+
+A link you share from the SoundCloud app, such as `on.soundcloud.com/…`, works like the full link: VODLoft follows it to the page it stands for, so an artist's share link can be added as a collection.
 
 ## Library
 
-Library contains the collections, movies and videos you have chosen to manage. Each card names the Source it comes from, and when your Library holds items from more than one Source, you can filter it by Source.
+Library contains the collections, creators, movies and videos you have chosen to manage. When your Library holds items from more than one site, you can filter it by site.
 
 It has separate Collections, Movies and Videos views; a view appears once the Library holds that kind of media. Collection filters are remembered in that browser, so returning to the Library restores the last show-type selection you used.
 
@@ -61,7 +75,7 @@ A Collection's edit page has two choices that are normally best left alone.
 After about three weeks VODLoft knows how often a Collection posts, and the edit page suggests a choice when another
 one would suit it better.
 
-**Use the cookies file** appears for Collections from the yt-dlp Source. It uses the cookies file of the Collection's
+**Use the cookies file** appears for Collections from YouTube and the other sites VODLoft downloads with yt-dlp. It uses the cookies file of the Collection's
 site, added under Settings › Sites › Authentication. Signing in for every download can get an account flagged, so by default (**Only when needed**) a
 Collection downloads without the cookies file. When a download fails because the site wants you signed in, such as a
 bot check or a members-only video, the Collection uses the cookies file for a week, starting with the retry. The edit
@@ -94,7 +108,7 @@ Numbering by season needs every season to have a number. If a season has none, t
 
 ## Seasons and episodes
 
-Series can contain multiple seasons. The collection page lets you switch between them rather than treating the entire collection as one long list.
+Series can contain multiple seasons. A collection's page shows every episode together, unless **Show seasons** (**Show albums** for music) on its **Edit** page is on: then the page opens on **All episodes**, and a picker switches to one season at a time. A video in several seasons, such as one in two playlists, has an episode in each, with downloads of its own. **All episodes** shows it once, named after each of its seasons and with the downloads of all of them, and its page lists the downloads per season. Show seasons is always on when episodes are identified by season and episode, and when the collection's playlists bring in videos its own link does not have; hover over the switch to see why.
 
 ### Renaming, ordering and deleting seasons
 
@@ -102,7 +116,9 @@ Series can contain multiple seasons. The collection page lets you switch between
 
 The bin next to a season deletes it when you save. Its videos then go where the collection's settings put them, so a season the settings fill, such as a season per year, comes back with the videos that belong in it; the window warns you when that happens and offers to put those videos in one season instead. Seasons the site itself has, such as the shows of The Daily Wire, can't be deleted.
 
-The list of seasons shows what saving will do as soon as you change something in the window: seasons that go move to **Deleted when you save** under the list, where you can keep a season you deleted, new ones are marked **New when you save**, and a season that will hold a different number of videos says so. Nothing changes until you save.
+The list of seasons shows what saving will do as soon as you change something in the window: seasons that go move to **Deleted when you save** under the list, where you can keep a season you deleted, new ones are marked **New when you save**, and a season that will hold a different number of videos says so.
+
+Saving takes two steps. **Review what changes** first lists everything saving does: new seasons, videos that move to another season and the files that get a new path, videos that get downloaded or leave the collection, and downloaded files that will be deleted. **Number the episodes again** there chooses whether the seasons that change are numbered again or keep their numbers. Nothing changes until you agree, and **Back** returns to the seasons.
 
 Renaming a season or giving it another number doesn't rename files you already downloaded. To give them their new names, use **Rename all episode files** in the collection's **Actions** menu. Turn on **Rename season folders too** there to move files into the folder of the season they are in now, with its new number. In a collection with playlist seasons, downloaded videos then also move to the playlist season they belong in now.
 
@@ -141,11 +157,11 @@ When a playlist season is turned off, its downloaded videos move to the season a
 
 When the channel takes such a video out of the playlist, VODLoft never deletes its files on its own. A video without files leaves the collection. A downloaded one stays, marked **Removed**, and the Home page asks whether to keep it, as for a video its site no longer has. **Keep** keeps it in the collection; **Don't keep** removes it, files and all. If the playlist lists it again, it is back as usual.
 
-When you save the **Seasons** window and downloaded videos belong in another season now, VODLoft shows the **Move** dialog right away, so you can move them, files and all. Otherwise a downloaded video stays where it is when it belongs in another season now, for example because it was added to a playlist after it was downloaded, since moving it renames its files. The collection marks it **Moved**, and its page explains where it belongs now. **Move it there** on its page, or **Move to its new season** in its **Actions** menu, moves it and renames its files to match. To move every such video of the collection at once, use **Move episodes** in the collection's **Actions** menu. Both first show what the move does. The **Home** page lists collections with such videos under **Needs attention**, and the Library marks them with a badge. A nightly health check makes sure that list is right (see [[Settings#collection-health]]).
+When you save the **Seasons** window and downloaded videos belong in another season now, the review lists them and saving moves them, files and all. Otherwise a downloaded video stays where it is when it belongs in another season now, for example because it was added to a playlist after it was downloaded, since moving it renames its files. The collection marks it **Moved**, and its page explains where it belongs now. **Move it there** on its page, or **Move to its new season** in its **Actions** menu, moves it and renames its files to match. To move every such video of the collection at once, use **Move episodes** in the collection's **Actions** menu. Both first show what the move does. The **Home** page lists collections with such videos under **Needs attention**, and the Library marks them with a badge. A nightly health check makes sure that list is right (see [[Settings#collection-health]]).
 
-Episodes can also have different Daily Wire types, such as regular episodes and auxiliary items. Profiles can choose which types they apply to.
+Episodes also have a type, which comes from their site, such as Video, Short and Livestream on YouTube. Profiles can choose which types they apply to.
 
-An episode can appear in VODLoft before final downloadable media exists. You may therefore see an episode that is scheduled, live, processing, still using a countdown version, final, or temporarily unavailable. VODLoft continues monitoring recent non-final episodes automatically.
+An episode can appear in VODLoft before it can be downloaded, such as an announced livestream or premiere. You may therefore see an episode that is upcoming, live, still processing, or final. VODLoft keeps following such episodes automatically (see [Upcoming streams and premieres](#upcoming-streams-and-premieres)).
 
 ### Collections of only playlists
 
@@ -157,7 +173,7 @@ A collection of only playlists doesn't need a link of its own. You can add links
 
 VODLoft checks managed collections automatically, but a collection's **Sync now** action checks that collection immediately.
 
-Use it when you know Daily Wire has published something and you do not want to wait for the next scheduled check.
+Use it when you know something new is out and you do not want to wait for the next scheduled check.
 
 The collection also keeps recent synchronization results. This helps distinguish between VODLoft not having checked yet and a successful check that found nothing new.
 
@@ -169,7 +185,7 @@ The episode page shows its downloads, formats, file sizes, and download history.
 
 ### Bulk download and bulk delete
 
-**Bulk download** on a collection's page downloads many episodes at once with one Local Media Profile. Choose the episode types and, for a series or music, the seasons. For a podcast you can limit it to the latest episodes, the last so many days, or episodes from a start date. Episodes that already have a file for that profile, that are still running, or that VODLoft cannot download (DRM, removed from the Source, or a subscription VODLoft is not signed in with) are skipped. Missing files are downloaded again.
+**Bulk download** on a collection's page downloads many episodes at once with one Local Media Profile. Choose the episode types and, for a series or music, the seasons. For a podcast you can limit it to the latest episodes, the last so many days, or episodes from a start date. Episodes that already have a file for that profile, that are still running, or that VODLoft cannot download (DRM, removed from the site, or a membership VODLoft is not signed in with) are skipped. Missing files are downloaded again.
 
 **Bulk delete downloads** can delete everything, or only episodes older than a number of days, or everything except the latest downloads in the chosen profiles. Episodes without a download do not count toward that number. Switch on **Re-download the deleted episodes** to have VODLoft download each deleted episode again right away. Without that switch, deleting everything turns off the Download Profiles for the chosen profiles first, so they do not download it all again. Deleting only some episodes leaves the Download Profiles on, so episodes they cover can be downloaded again.
 
@@ -179,11 +195,11 @@ The episode page shows its downloads, formats, file sizes, and download history.
 
 ## Movies and extras
 
-Movies are managed separately from collections and are downloaded manually rather than through collection Download Profiles.
+Some sites, such as The Daily Wire, have movies. The Library's **Movies** view only appears once a site with movies is added. Movies are managed separately from collections and are downloaded manually rather than through collection Download Profiles.
 
-A movie page can include the main movie, descriptive and release metadata, available download formats, movie extras supplied by Daily Wire, and download progress/history.
+A movie page can include the main movie, descriptive and release metadata, available download formats, extras such as trailers and featurettes when the site has them, and download progress/history.
 
-Upcoming movies can be added to the Library before their final media is available. VODLoft keeps the local movie entry available and can refresh its Daily Wire metadata as the release approaches.
+Upcoming movies can be added to the Library before they are out. VODLoft keeps the movie in your Library and refreshes its information as the release approaches.
 
 Movie output templates should distinguish the main movie from extras so different items cannot use the same filename. See [[Local-Media-Profiles#movies-and-extras]].
 
@@ -191,13 +207,13 @@ Movie output templates should distinguish the main movie from extras so differen
 
 A single video is one video added on its own, outside any collection. It appears under **Videos** in the Library. Its page shows the uploader, upload date and description, and one download row for each Video Local Media Profile. Single videos are downloaded manually. **Refresh details** asks the site for the current title, description and thumbnail.
 
-Single videos come from yt-dlp, which supports YouTube and well over a thousand other sites. A link to a page yt-dlp has no dedicated support for is shown as "Other sites · best effort": VODLoft tries to find a video on the page, which often works for plain video pages but not always.
+Single videos can come from YouTube and well over a thousand other sites. A link to a page of a site VODLoft knows no site for is shown as "Other sites · best effort": VODLoft tries to find a video on the page, which often works for plain video pages but not always (see [[Sites#adding-media-by-link]]).
 
 ## YouTube channels and playlists
 
-A YouTube channel or playlist, or a playlist on another site yt-dlp supports, can be added as a collection: paste its link in **Add media** or in the Add Collection wizard and pick Podcast or Series, or find it with **Search YouTube** (below). A channel link adds all of the channel's uploads: its videos, Shorts and livestreams, unless you switch a feed off (see [Feeds and the channel's own season](#feeds-and-the-channels-own-season)). A link to the channel's Shorts or Live tab adds only those.
+A YouTube channel or playlist, or a channel or playlist on most other sites, such as Twitch, Vimeo or Dailymotion, can be added as a collection: paste its link in **Add media** or in the Add Collection wizard and pick Podcast or Series, or find it with **Search YouTube** (see [Searching a site](#searching-a-site)). A channel link adds all of the channel's uploads: its videos, Shorts and livestreams, unless you switch a feed off (see [Feeds and the channel's own season](#feeds-and-the-channels-own-season)). A link to the channel's Shorts or Live tab adds only those.
 
-These collections have no seasons of their own, so VODLoft makes one season per upload year. They are added as a Series identified by date by default; pick another episode identification in the Add Collection wizard if you prefer. Seasonal numbers the videos in each year by upload date, such as S2024E01 and S2024E02, and Numbered counts them across the collection. A video found later is numbered after the ones VODLoft already has, so existing file names never change. Download Profiles work as for any other collection. Their streams serve downloaded files only.
+These collections have no seasons of their own, so VODLoft makes one season per upload year. They are added as a Series identified by date by default; pick another episode identification in the Add Collection wizard if you prefer. Seasonal numbers the videos in each year by upload date, such as S2024E01 and S2024E02, and Numbered counts them across the collection. A video found later is numbered after the ones VODLoft already has, so existing file names never change. Download Profiles work as for any other collection.
 
 YouTube videos are tagged **Video**, **Short** or **Livestream**. A livestream keeps its tag after the broadcast ends. Shorts and livestreams are numbered on their own across the collection, such as short.12 and livestream.3, so they never shift the numbers of normal videos, and episode cards show a Short or Livestream badge. Download and RSS profiles choose which tags they want; new YouTube profiles start with Video and Livestream and leave Shorts out. Videos from other sites are all tagged Video.
 
@@ -209,7 +225,7 @@ An announced livestream or premiere is added as soon as VODLoft finds it, marked
 
 A stream that starts late shows as **Delayed**. In a collection named by date, the episode takes the date it was actually published. A stream that is cancelled, or made private before it airs, is removed, like any video its site no longer has. A stream that already went live gets 4 hours to show up as a video before it is removed. See [[Automation-and-Background-Tasks#episodes-their-site-no-longer-has]].
 
-This works for every site yt-dlp supports that announces streams, not only YouTube. If you would rather only see videos once they are published, turn off **Upcoming and live videos** for the site under **Settings → Automation → Per-Site scheduling**, or for every site at once with the system setting there.
+This works for every site that announces streams, not only YouTube. If you would rather only see videos once they are published, turn off **Upcoming and live videos** for the site under **Settings → Automation → Per-Site scheduling**, or for every site at once with the system setting there.
 
 ### Renamed and removed videos
 
@@ -220,18 +236,6 @@ A video that was deleted or made private gets a **Removed** badge. Its downloade
 With a YouTube Data API key this costs 1 unit per 50 episodes a day. Without a key, or once the quota is used up, titles are refreshed from yt-dlp's listing of the collection instead. yt-dlp cannot tell a removed video from one it did not list, so only the API marks videos as removed.
 
 
-### Search SoundCloud
-
-**Search SoundCloud** on the Add media page finds SoundCloud accounts, albums, playlists and tracks by name, the way SoundCloud's own search does, with follower and track counts. Type a search and choose **Search** or press Enter. Picking an account, an album or a playlist continues to the Add Collection wizard; picking a track adds it under **Videos**. No key or account is needed: VODLoft searches the way yt-dlp reaches SoundCloud. If SoundCloud's search ever stops answering, VODLoft searches only its tracks instead, lists the accounts that made them first, and says so above the results.
-
-A link you share from the SoundCloud app, such as `on.soundcloud.com/…`, works like the full link: VODLoft follows it to the page it stands for, so an artist's share link can be added as a collection.
-
-### Search YouTube
-
-**Search YouTube** on the Add media page finds channels, playlists and videos by name. Type a search and choose **Search** or press Enter; each search costs YouTube API quota, so VODLoft does not search while you type. Picking a channel or a playlist continues to the Add Collection wizard, or opens the collection when it is already in your Library; picking a video adds it under **Videos**, as if you had pasted its link.
-
-With a YouTube Data API key, a search goes through the API and collections subscriber and video counts, durations and upload dates. It costs about 102 units from the search share, and the line above the results says how many API searches are left today. Without a key, when the search share is used up or set to 0, or when the API fails, VODLoft searches with yt-dlp instead. That takes a few seconds longer and collections fewer details, and the line above the results says why yt-dlp answered. The same search within an hour is answered again without asking YouTube.
-
 ## Creators
 
 A creator is whoever makes the work you follow: the person or group behind a YouTube channel, a host on The Daily Wire, or an artist on Bandcamp or SoundCloud. In VODLoft a creator only groups collections: it gets a card and a page of its own in your Library, and its collections show on that page instead of next to it in the Library, though a search still finds them. Being part of a creator changes nothing about what a collection holds. Each collection keeps its own link, feeds, playlists, seasons, profiles and files, and decides on its own what it takes in. VODLoft calls a creator what their site calls them, so on The Daily Wire every button and page says host instead, and for music it says artist.
@@ -240,12 +244,12 @@ A creator is whoever makes the work you follow: the person or group behind a You
 
 Every collection is one of two kinds, from its link:
 
-- A **channel** collection is made from a creator's own page: a YouTube channel (or only its Shorts or Live tab), an artist on Bandcamp or SoundCloud, or a Daily Wire show. It can make the creator's playlists or albums seasons of its own (see [Playlists and albums as seasons](#playlists-and-albums-as-seasons)).
+- A **channel** collection is made from a creator's own page: a YouTube channel (or only its Shorts or Live tab), an artist on Bandcamp or SoundCloud, or a Twitch channel. It can make the creator's playlists or albums seasons of its own (see [Playlists and albums as seasons](#playlists-and-albums-as-seasons)).
 - A **list** collection is made from one playlist or album. It holds what that list holds, in the list's order.
 
 Both kinds can be part of a creator, and so can a collection of only playlists.
 
-On a site where VODLoft knows no creators, such as NPO Start, every collection is a list collection.
+On a site where VODLoft knows no creators, such as Vimeo or Dailymotion, every collection is a list collection.
 
 ### Feeds and the channel's own season
 
@@ -255,14 +259,14 @@ A video in a part of the channel that is a season of its own goes to that season
 
 **What is part of the collection goes in**, under **Seasons**, chooses where the videos that are part of the collection go:
 
-- **One season**: called **Channel** while it holds everything from the channel, and **Videos** when it holds only what has no season of its own. On sites with sound only, such as SoundCloud and Bandcamp, it is called **Singles**.
+- **One season**: called **Channel** while no playlist is a season of its own, as it then holds everything from the channel; **Not in playlist** (named after what the site calls its lists) while it holds only what has no season of its own, and **Videos** while a playlist or link that is part of the collection adds its videos to it. On sites with sound only, such as SoundCloud and Bandcamp, it is called **Singles**.
 - **A season per year**: every video goes to the season of the year it came out.
 
-With one season and some playlists that are a season of their own, **Channel also holds the videos that have a season of their own** (the default on YouTube) keeps every video of the channel in it too, so a video in a playlist season is in two seasons. The collection's page opens on this season. Switch it off to have it hold only the rest, as **Videos**.
+A video is only in this season when it is in no season of its own, so it is never in two seasons for that reason. To see every video of the channel together, choose **All episodes** on the collection's page.
 
 ### Adding a collection to a creator
 
-In the Add Collection wizard, a channel or playlist link on a site with creators shows **Add to a creator** (**Add to a host**, **Add to an artist**). Leave it on to group the new collection under the creator behind the link, who is added to your Library when they are not there yet, or pick another creator in your Library. A link to a Daily Wire host's page is not a collection: paste the link to one of their shows instead, and once it is in your Library the host's page offers the rest of their work.
+In the Add Collection wizard, a channel or playlist link on a site with creators shows **Add to a creator** (**Add to a host**, **Add to an artist**). Leave it on to group the new collection under the creator behind the link, who is added to your Library when they are not there yet, or pick another creator in your Library. On a site where a creator's own page is not a collection, such as a host's page on The Daily Wire, paste the link to one of their shows instead, and once it is in your Library the creator's page offers the rest of their work.
 
 A collection that is already in your Library can join later: choose **Add to creator** in its **Actions** menu. VODLoft finds the creator behind the collection's link, which for a playlist is the channel that made it, or you pick another one in your Library, for example for an artist's music videos on their label's channel. A collection of only playlists has no link of its own, so you always pick its creator in your Library. **Remove from creator** in the same menu makes it a plain collection again. Neither changes anything in the collection: it keeps its episodes, numbers, profiles, files, genre and content rating.
 
@@ -278,12 +282,12 @@ The creator's **Edit** page changes their name, and their **Genre** and **Conten
 
 ### A creator on several sites
 
-The same person or group often has a page on more than one site, such as a Daily Wire host who also has a YouTube channel. VODLoft keeps them as one creator, with an account for each site.
+The same person or group often has a page on more than one site, such as a streamer with a YouTube channel and a Twitch channel. VODLoft keeps them as one creator, with an account for each site.
 
 - **Combine with another creator** in a creator page's **Actions** menu makes two creators one. The other creator's accounts and collections move over, and they leave your Library as a creator of their own. Their collections keep their seasons, episodes, profiles and files.
 - **Split off** on one of the accounts in the creator page's **Actions** menu undoes that: the account becomes a creator of its own again, named as its site names them, and takes the collections of that site along.
 
-A creator is called what their site calls them while all their accounts are on one site, such as host on The Daily Wire, and an artist when they have a Music collection. On several sites, they are a creator.
+A creator is called what their site calls them while all their accounts are on one site, such as artist on Bandcamp or host on The Daily Wire, and an artist when they have a Music collection. On several sites, they are a creator.
 
 ### Music artists
 
@@ -308,25 +312,19 @@ Some channels upload a whole album as one long video, with a chapter per track. 
 
 Each part downloads only its own stretch of the video, so it works with everything else in VODLoft: Download Profiles, retention, upgrade checks and RSS feeds treat it like any other episode. A feed only offers a part once it is downloaded, because the site itself only has the whole video. A video without chapters stays one episode, and videos already in the collection when you turn this on stay as they are.
 
-## NPO Start
-
-Series and programmes from NPO Start (npo.nl) can be added without an NPO account. **Search NPO Start** on the Add media page finds series and programmes by name, or paste a link to a series, season or episode. A series is added as a collection with NPO's own seasons. By default it is a Series identified by season, with NPO's episode numbers, such as S02E05; the Add Collection wizard lets you identify episodes by date or number instead. A programme outside a series is added as a single video.
-
-Many NPO programmes are protected by DRM, often whole seasons, and VODLoft marks them as described below. The rest download in the best quality NPO offers without an account. Programmes that need an NPO Plus subscription cannot be downloaded yet.
-
 ## Media protected by DRM
 
-VODLoft cannot download media that is protected by DRM. Such an episode, movie or video shows a DRM badge, and its page says "Protected by DRM, cannot be downloaded" where the download controls would be. VODLoft marks an item this way when its Source reports DRM, or when a download fails because of it. Download Profiles skip protected episodes, and a download that fails because of DRM is not retried.
+VODLoft cannot download media that is protected by DRM. Such an episode, movie or video shows a DRM badge, and its page says "Protected by DRM, cannot be downloaded" where the download controls would be. VODLoft marks an item this way when its site reports DRM, or when a download fails because of it. Download Profiles skip protected episodes, and a download that fails because of DRM is not retried.
 
 ## Locked media: members and subscribers only
 
-Some videos are only for paying viewers: channel members or subscribers on YouTube and other sites, a site's premium subscribers, NPO Plus subscribers, or a Daily Wire membership level such as Insider or All Access. When VODLoft knows a video needs such access, it shows a lock badge with what it needs, such as **Members only** or **All Access**. When the site refuses a download for that reason, the download shows as **Locked** on the Downloads page instead of as an error, and VODLoft does not keep retrying it or send a "download failed" notification.
+Some videos are only for paying viewers: channel members or subscribers on YouTube and other sites, a site's premium subscribers, or a membership level such as The Daily Wire's All Access. When VODLoft knows a video needs such access, it shows a lock badge with what it needs, such as **Members only** or **All Access**. When the site refuses a download for that reason, the download shows as **Locked** on the Downloads page instead of as an error, and VODLoft does not keep retrying it or send a "download failed" notification.
 
 For YouTube, VODLoft spots members-only videos from the badge YouTube shows on the channel page, both when it first finds a video and in its daily check of the channel, with or without a YouTube API key. While VODLoft keeps refreshing a new video's title and thumbnail in its first days, it also asks yt-dlp each time whether the video is for members only, on YouTube and every other site yt-dlp supports. When a site gives no such sign, VODLoft only finds out when a download is refused.
 
 Some channels keep a video for members for a few days and then open it up for everyone. When VODLoft's daily check of a channel, or its refresh of a new video's details, sees that a video is open to everyone now, the lock badge goes away, and a video whose download was refused is downloaded right away. VODLoft also checks refused videos again on its own: a day after they were refused, then after three days and a week, and then weekly for about five weeks. When a video has opened up, its Download Profile downloads it as usual.
 
-If you gained access yourself, for example by joining a channel and adding a new cookies file, or by signing in with a higher Daily Wire membership, VODLoft checks its locked videos again right away. You can also ask for this yourself: **Check again** in a locked download's log, or **Check locked videos again** in a collection's **Actions** menu, which only appears while the collection has locked videos.
+If you gained access yourself, for example by joining a channel and adding a new cookies file, or by signing in with an account that has a higher membership, VODLoft checks its locked videos again right away. You can also ask for this yourself: **Check again** in a locked download's log, or **Check locked videos again** in a collection's **Actions** menu, which only appears while the collection has locked videos.
 
 ## Profiles and files are separate
 

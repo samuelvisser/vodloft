@@ -22,9 +22,11 @@ type Props = {
     collection?: CollectionCreatePayloadOut
     seasons: SeasonDetachedOut[]
     continueLabel?: string
+    /** The wizard is adding the collection: every button waits until it is done. */
+    finishing?: boolean
 }
 
-export default function DownloadProfileStep({value, onChange, onSubmit: onSubmitParent, onBack, onContinue, onCancel, collection, seasons, continueLabel = 'Continue'}: Props) {
+export default function DownloadProfileStep({value, onChange, onSubmit: onSubmitParent, onBack, onContinue, onCancel, collection, seasons, continueLabel = 'Continue', finishing = false}: Props) {
     const episodeIdentifier = collection?.episodeIdentifier
 
     const form = useForm<DownloadProfileBundleIn>({
@@ -71,9 +73,9 @@ export default function DownloadProfileStep({value, onChange, onSubmit: onSubmit
                     />
 
                     <div className="actions">
-                        <button type="button" className="btn" onClick={onBack}>Back</button>
-                        <input type="submit" className="btn btn-primary" value={continueLabel} />
-                        <button type="button" className="btn" onClick={onCancel}>Cancel</button>
+                        <button type="button" className="btn" onClick={onBack} disabled={finishing}>Back</button>
+                        <input type="submit" className="btn btn-primary" value={finishing ? 'Saving…' : continueLabel} disabled={finishing}/>
+                        <button type="button" className="btn" onClick={onCancel} disabled={finishing}>Cancel</button>
                     </div>
                 </form>
             </div>

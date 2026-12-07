@@ -11,6 +11,7 @@ config/*
 !config/config.yaml.default
 data/
 tests/rest/http-client.private.env.json
+*.local.*
 
 # Byte-compiled / optimized / DLL files
 *.zip

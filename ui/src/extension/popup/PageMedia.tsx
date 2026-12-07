@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {faIcon} from '../../icons/faIcon'
-import {can, canUseSource} from '../../lib/access'
+import {can, canUseSite} from '../../lib/access'
 import {addVideo, resolveLink, useCollections, useMovies, useVideos} from '../../lib/queries'
 import {fetchQuickDownloadOptions, type QuickDownloadSettingsForUser} from '../../lib/quickDownloads'
 import {linkTarget} from '../../lib/sourceControls'
@@ -95,7 +95,7 @@ export default function PageMedia({address, pageUrl, settings, onLost}: PageMedi
         ? localVideos?.find((video) => video.slug === target.slug && video.sourceKey === target.sourceKey)?.id
         : undefined)
 
-    const mayAdd = can('add_media') && !!known && canUseSource(known.source.id)
+    const mayAdd = can('add_media') && !!known && canUseSite(link?.siteKey)
     const quickDownloadable = can('quick_downloads') && !!known && known.kind !== 'collection' && known.kind !== 'creator'
         && !known.drmProtected && !known.accessLocked
 

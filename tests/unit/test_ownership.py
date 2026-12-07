@@ -33,7 +33,7 @@ def _user(user_id: int, template: str = "downloader", **levels) -> Access:
     resolved = {**TEMPLATES[template].levels}
     resolved.update(levels)
     return Access.for_user(
-        user_id=user_id, username=f"user{user_id}", levels=resolved, source_limits=None,
+        user_id=user_id, username=f"user{user_id}", levels=resolved, site_rules=None,
         members_only=False, delete_files=False, must_change_password=False,
         template_key=template, session_version=1,
     )

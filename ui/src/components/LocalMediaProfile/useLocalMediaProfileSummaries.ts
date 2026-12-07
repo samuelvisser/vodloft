@@ -3,6 +3,7 @@ import {type UseFormReturn, useWatch} from 'react-hook-form'
 import {useLocalMediaProfileSites} from '../../lib/queries'
 import {useLibraryDefaults} from '../../lib/settings'
 import {
+    namesProfileSites,
     CollectionLocalMediaProfileScopeReg,
     FilenameRestrictionModeReg,
     type LocalMediaProfileType,
@@ -33,7 +34,7 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
             'subtitleMode', 'subtitleLanguages',
             'sponsorblockEnabled', 'sponsorblockSegments',
             'filenameRestrictionMode',
-            'keepChapters', 'cutChapters', 'saveInfoJson', 'episodeNfo',
+            'keepChapters', 'cutChapters', 'saveInfoJson', 'episodeNfo', 'limitedToChosen',
         ],
     }) as [
         string, string, string[] | null, boolean,
@@ -42,7 +43,7 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
         string, string[] | undefined,
         boolean, SponsorBlockSegments | undefined,
         string,
-        boolean | undefined, string[] | undefined, boolean | undefined, string | undefined,
+        boolean | undefined, string[] | undefined, boolean | undefined, string | undefined, boolean | undefined,
     ]
     const [
         name, scope, siteKeys, upcoming,
@@ -51,7 +52,7 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
         subtitleMode, subtitleLanguages,
         sponsorblockEnabled, sponsorblockSegments,
         filenameMode,
-        keepChapters, cutChapters, saveInfoJson, episodeNfo,
+        keepChapters, cutChapters, saveInfoJson, episodeNfo, limitedToChosen,
     ] = values
     const {data: sites} = useLocalMediaProfileSites()
     const {data: defaults} = useLibraryDefaults()
@@ -62,7 +63,8 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
     const profile = [
         name || 'No name yet',
         mode === 'collection' ? CollectionLocalMediaProfileScopeReg.getLabelLoose(scope ?? 'podcast-and-series') : '',
-        [...siteNames, ...(upcoming ? ['upcoming sites'] : [])].join(', '),
+        namesProfileSites(sites, mode) ? [...siteNames, ...(upcoming ? ['upcoming sites'] : [])].join(', ') : '',
+        mode === 'collection' && limitedToChosen ? 'only chosen creators and collections' : '',
     ].filter(Boolean).join(' · ')
 
     const quality = [

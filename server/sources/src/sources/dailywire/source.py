@@ -2,15 +2,18 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from types import MappingProxyType
+
+import requests
 
 from progress_plan import PlanTracker, StageSpec
 
 from ..contract import (
+    AccountSignIn, AccountStatus, DeviceCode, SignInCodeEnded, SignInKind, SignInRejected,
     Access, CollectionArtwork, CollectionDetails, CreatorDetails, FREE_LEVEL, HIGHEST_LEVEL, MembershipLevel, cheapest, Names, SectionType, MAIN_TAG, MIN_NEWEST_EPISODES, SectionKind, SectionRef, EpisodeMedia, EpisodePublishStatus, EpisodeTag, Feature, LinkKind, Playback,
     DownloadOptions, PublishStatusLabel, ResolvedLink, RssEpisodeType, SeasonRef, Site, SiteSetting, SiteSettings, Source, StreamMethod,
-    ReleaseDate, UpgradeChecks, UpgradeImprovement, UpgradeOffer, VideoDetails, publish_status_labels_with,
+    ItemRef, ItemRefresh, ReleaseDate, UpgradeChecks, UpgradeImprovement, UpgradeOffer, VideoDetails, publish_status_labels_with,
 )
 from .api.dw_api.client import ByShowSeason, MiddlewareClient
 from .api.dw_api.movie import MovieMiddlewareClient
@@ -184,6 +187,45 @@ def _membership_plan(membership: str | None) -> str:
     return DwMembershipLevel.FREE.value if plan == HIGHEST_LEVEL else plan
 
 
+def _looked_up(items: Sequence[ItemRef], *, current: EpisodePublishStatus | None) -> ItemRefresh:
+    """Each episode's details, looked up one by one. One The Daily Wire no longer has, or has nothing usable for, such
+    as a recording that never finished processing, is removed. One that could not be looked up, such as when its
+    stream could not be read, is left out, to be tried again later."""
+    client = MiddlewareClient()
+    details: dict[str, VideoDetails] = {}
+    removed: set[str] = set()
+    opened: set[str] = set()
+    for item in items:
+        try:
+            detail = client.get_episode_details(
+                item.slug, require_member_exclusive=item.membership not in (None, FREE_LEVEL, HIGHEST_LEVEL),
+            )
+        except MiddlewareAPIError as exc:
+            if exc.status_code == 404:
+                removed.add(item.slug)
+            else:
+                logger.warning("Could not look up Daily Wire episode %s: %s", item.slug, exc)
+            continue
+        try:
+            # How long it has been processing counts from when VODLoft saw its stream end, where it did.
+            status = resolve_episode_status(
+                detail, current_status=current, publication_timing_reference=item.live_ended_at or detail.published_date,
+                snapshot=observe_episode_detail(detail),
+            ).status
+        except Exception:
+            logger.warning("Could not read the stream of Daily Wire episode %s", item.slug, exc_info=True)
+            continue
+        if status is None:
+            removed.add(item.slug)
+            continue
+        details[item.slug] = _video(
+            detail, None, extras=bool(_EXTRAS_SEASON.search(item.season_name or "")), status=status,
+        )
+        if DwMembershipLevel.FREE in detail.available_for:
+            opened.add(item.slug)
+    return ItemRefresh(details=details, removed=frozenset(removed), open=frozenset(opened))
+
+
 _VIDEO_HEIGHTS = (480, 720, 1080)
 
 
@@ -195,8 +237,13 @@ class DailyWireSource(Source):
         "dailywire", "The Daily Wire", domains,
         # A custom icon in VODLoft's Font Awesome Kit: The Daily Wire's DW letters.
         icon="fak:dailywire", initials="DW",
-        # Its own sign-in is how VODLoft signs in; no Source signs in on it with cookies.
+        # VODLoft signs in with the user's account the way a TV app does; no Source signs in on it with cookies.
         takes_cookies=False,
+        account_sign_in=AccountSignIn(
+            SignInKind.DEVICE_CODE,
+            benefits="Sign in with your Daily Wire account to download what your membership includes, such as "
+                     "members-only episodes and movies. This is optional.",
+        ),
         stream_methods=frozenset({StreamMethod.FILE, StreamMethod.HLS, StreamMethod.LIVE}),
         stream_video_heights=_VIDEO_HEIGHTS,
         # Fixed versions: an HLS stream of 480p, 720p and 1080p, and audio, with its own subtitles.
@@ -250,11 +297,13 @@ class DailyWireSource(Source):
         Feature.MOVIES,
         Feature.MOVIE_EXTRAS,
         Feature.BROWSE,
-        Feature.LOGIN,
+        Feature.ACCOUNT_SIGN_IN,
         Feature.LIVE_EPISODES,
         Feature.MEMBERSHIP_LEVELS,
         Feature.EPISODE_LOOKUPS,
         Feature.EPISODE_LISTS,
+        Feature.PENDING_CHECKS,
+        Feature.METADATA_REFRESH,
         Feature.COLLECTION_DETAILS,
         Feature.OWN_STUDIO,
         Feature.CREATORS,
@@ -329,7 +378,7 @@ class DailyWireSource(Source):
 
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
-        membership: str | None = None,
+        membership: str | None = None, listed: Callable[[int, int | None], None] | None = None,
     ) -> Iterator[VideoDetails]:
         """The show's episodes, season by season. Without ``known`` episodes every season is listed whole; otherwise
         each season newest first, up to the first episode VODLoft has that is out for good, so only what is new is
@@ -376,6 +425,15 @@ class DailyWireSource(Source):
             records += page.items or ()
         # A next page can repeat an episode of the one before.
         return list({record.slug: record for record in records}.values())
+
+    def check_pending(self, items: Sequence[ItemRef]) -> ItemRefresh:
+        """Each upcoming or live episode's details, with where it is in its life now."""
+        return _looked_up(items, current=None)
+
+    def refresh_metadata(self, items: Sequence[ItemRef]) -> ItemRefresh:
+        """Each published episode's details. A published episode stays published unless The Daily Wire says it is
+        upcoming or live again, which hands it back to the pending checks."""
+        return _looked_up(items, current=EpisodePublishStatus.PUBLISHED_FINAL)
 
     def numbers_of(self, number_text: str) -> tuple[int | None, int | None]:
         return _numbers(number_text)
@@ -489,6 +547,41 @@ class DailyWireSource(Source):
             is_extra=is_extra, extra_slug=extra_slug, is_official_trailer=is_official_trailer,
         )
         return Playback(url=selection.url, metadata=selection.metadata)
+
+    def account_status(self, site: Site) -> AccountStatus:
+        """Signed in while VODLoft keeps a sign-in, with the membership level it learnt for the account."""
+        if not DeviceAuthClient().status().authenticated:
+            return AccountStatus(signed_in=False)
+        level = account_level()
+        known = {known.key: known.name for known in self.membership_levels}
+        return AccountStatus(signed_in=True, plan=known.get(level.value) if level is not None else None)
+
+    def start_code_sign_in(self, site: Site) -> DeviceCode:
+        try:
+            flow = DeviceAuthClient().start_device_flow()
+        except requests.RequestException as exc:
+            raise SignInRejected(f"The Daily Wire gave no sign-in code ({exc}). Try again later.") from None
+        return DeviceCode(
+            device_code=flow["device_code"], user_code=flow["user_code"],
+            verification_url=flow["verification_uri_complete"] or flow["verification_uri"],
+            expires_in=flow["expires_in"], interval=flow["interval"],
+        )
+
+    def finish_code_sign_in(self, site: Site, code: DeviceCode, stop: Callable[[float], bool]) -> AccountStatus:
+        try:
+            DeviceAuthClient().poll_until_authorized(code.device_code, code.interval, code.expires_in, stop=stop)
+        except PermissionError as exc:
+            raise SignInCodeEnded(str(exc) if "cancelled" in str(exc) else "The code was turned down. Start again for a new code.") from None
+        except RuntimeError as exc:
+            if "expired" in str(exc):
+                raise SignInCodeEnded("The code ran out before it was entered. Start again for a new code.") from None
+            raise SignInRejected(f"The Daily Wire did not sign in ({exc}). Try again later.") from None
+        except requests.RequestException as exc:
+            raise SignInRejected(f"The Daily Wire did not sign in ({exc}). Try again later.") from None
+        return self.account_status(site)
+
+    def sign_out(self, site: Site) -> None:
+        DeviceAuthClient().revoke()
 
     def import_sign_in(self, records: Mapping[str, str]) -> None:
         store = TokenStore()

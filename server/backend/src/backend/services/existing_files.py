@@ -255,6 +255,8 @@ def _read_sidecar(virtual: str) -> bytes | None:
 
 def run_scan(*, collection_id: int, local_media_profile_id: int) -> dict[str, int]:
     """Scan the folder of a waiting scan and store its matches. The folder is read outside any write transaction."""
+    from backend.services.imports import scan_settled
+
     def start(session: Session) -> int | None:
         scan = session.scalar(select(ExistingFileScan).where(
             ExistingFileScan.collection_id == collection_id,
@@ -297,6 +299,7 @@ def run_scan(*, collection_id: int, local_media_profile_id: int) -> dict[str, in
         def fail(session: Session) -> None:
             scan = session.get(ExistingFileScan, scan_id)
             scan.status, scan.error = FAILED, error
+            scan_settled(session, scan)
 
         run_write_transaction(fail)
         raise
@@ -305,6 +308,7 @@ def run_scan(*, collection_id: int, local_media_profile_id: int) -> dict[str, in
         scan = session.get(ExistingFileScan, scan_id)
         scan.results = [{**asdict(item), "candidates": list(item.candidates), "adopted": False} for item in result.files]
         scan.status = READY
+        scan_settled(session, scan)
 
     run_write_transaction(finish)
     return {

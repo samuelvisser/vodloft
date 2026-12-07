@@ -6,8 +6,10 @@ every rule below holds on its own:
 - A folder is only ever removed with ``os.rmdir``, which the operating system refuses for a folder that
   holds anything at all: a hidden file, a symbolic link, another folder. Nothing here deletes a file or
   walks into a folder, and nothing may be added that does.
-- The one thing that may be cleared out of a folder first is the ``@eaDir`` index data a Synology NAS
-  left there, under the rules of ``synology_index_data``, which lives apart so those rules stay in one place.
+- When ``os.rmdir`` refuses a folder only because an operating system or a NAS left its own metadata
+  there (``.DS_Store``, ``Thumbs.db``, Synology's ``@eaDir``), ``os_metadata.cleanup_os_meta_files``
+  deletes that metadata, but only when nothing else is in the folder, and ``os.rmdir`` is tried once
+  more. Its rules live apart so they stay in one place.
 - Only the folders the caller names are tried, and from each one its parents in turn, stopping at the
   first folder that cannot be removed.
 - The root is never removed and nothing outside it is touched. A folder reached through a symbolic link
@@ -23,7 +25,7 @@ import stat
 from collections.abc import Iterable
 from pathlib import Path
 
-from .synology_index_data import remove_synology_index_data
+from .os_metadata import cleanup_os_meta_files
 
 logger = logging.getLogger(__name__)
 
@@ -52,8 +54,8 @@ def remove_emptied_folders(folders: Iterable[Path], *, root: Path, keep: Iterabl
                 os.rmdir(folder)
             except OSError as error:
                 # Not empty, in use, or not ours to remove: it stays, and so do its parents. The one
-                # exception is a folder that holds nothing but the index data of a Synology NAS.
-                if error.errno not in (errno.ENOTEMPTY, errno.EEXIST) or not remove_synology_index_data(folder):
+                # exception is a folder that holds nothing but metadata an operating system left there.
+                if error.errno not in (errno.ENOTEMPTY, errno.EEXIST) or not cleanup_os_meta_files(folder):
                     break
                 try:
                     os.rmdir(folder)

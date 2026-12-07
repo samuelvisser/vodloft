@@ -489,11 +489,11 @@ def _finalize_execution(
 
 def request_wait_message(reason: str) -> str:
     return {
-        "daily_wire_request_cooldown": "Waiting for The Daily Wire request cooldown",
-        "daily_wire_request_queue": "Waiting for a turn to request The Daily Wire",
+        "request_cooldown": "Waiting for the request cooldown",
+        "request_queue": "Waiting for a turn to make a request",
         "request_spacing": "Waiting for request spacing",
         "lookup_spacing": "Pausing between lookups",
-        "upstream_retry": "Waiting for The Daily Wire retry interval",
+        "upstream_retry": "Waiting for the server's retry interval",
         "retry_backoff": "Waiting to retry the request",
     }.get(reason, "Waiting for an external dependency")
 

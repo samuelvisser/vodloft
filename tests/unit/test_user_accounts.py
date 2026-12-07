@@ -268,6 +268,37 @@ def test_throttle_waits_double_and_clear_on_success():
     assert throttle.wait_seconds("tim", None) == 3
     now[0] = 10.0
     assert throttle.wait_seconds("tim", None) == 0
-    throttle.record_success("tim")
+    throttle.record_success("tim", None)
     throttle.record_failure("tim", None)
     assert throttle.wait_seconds("tim", None) == 0
+
+
+def test_throttle_keeps_blocking_after_many_failures():
+    from backend.security.login_throttle import LoginThrottle
+
+    now = [0.0]
+    throttle = LoginThrottle(free_attempts_per_username=5, clock=lambda: now[0])
+    for _ in range(1200):
+        throttle.record_failure("", "1.2.3.4")
+        now[0] += 301.0
+    throttle.record_failure("", "1.2.3.4")
+    assert throttle.wait_seconds("", "1.2.3.4") == 301
+
+
+def test_throttle_forgets_an_address_after_success_or_an_hour():
+    from backend.security.login_throttle import LoginThrottle
+
+    now = [0.0]
+    throttle = LoginThrottle(free_attempts_per_address=2, clock=lambda: now[0])
+    for name in ("a", "b", "c"):
+        throttle.record_failure(name, "10.0.0.1")
+    assert throttle.wait_seconds("d", "10.0.0.1") > 0
+    throttle.record_success("d", "10.0.0.1")
+    assert throttle.wait_seconds("e", "10.0.0.1") == 0
+
+    for name in ("a", "b", "c"):
+        throttle.record_failure(name, "10.0.0.1")
+    now[0] += 3601.0
+    throttle.record_failure("x", "10.0.0.2")
+    throttle.record_failure("f", "10.0.0.1")
+    assert throttle.wait_seconds("g", "10.0.0.1") == 0

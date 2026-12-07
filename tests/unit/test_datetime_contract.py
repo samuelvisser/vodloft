@@ -11,11 +11,11 @@ from sqlalchemy.exc import StatementError
 
 from backend.api.datetime import api_datetime, api_timezone_payload
 from backend.api.models.base import ResponseBase
-from backend.db.datetime_types import UTCDateTime
+from backend.db.datetime_types import UTCDateTime, utc_datetime
 from sources.dailywire.api.records import DwShowRecord
 from task_manager.scheduler.db import TaskSchedule
 from task_manager.scheduler import scheduler as scheduler_module
-from task_manager.tasks.helpers.episodes.metadata import ensure_utc
+
 
 
 class _TimestampResponse(ResponseBase):
@@ -169,7 +169,7 @@ def test_dailywire_show_payload_round_trips_after_timezone_preparation(monkeypat
 
 def test_runtime_episode_datetime_normalization_rejects_naive_values() -> None:
     with pytest.raises(ValueError, match="must include a timezone"):
-        ensure_utc(datetime(2026, 9, 7, 13, 0))
+        utc_datetime(datetime(2026, 9, 7, 13, 0))
 
 
 def test_scheduler_uses_application_timezone(monkeypatch) -> None:

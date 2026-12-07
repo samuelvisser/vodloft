@@ -10,10 +10,11 @@ Every function only writes what changed, so a check that finds the same as last 
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from backend.db.models import AttentionState, Collection
@@ -55,11 +56,15 @@ def open_state(
     url: str | None = None,
     collection_id: int | None = None,
     data: dict[str, Any] | None = None,
+    dedupe_key: str | None = None,
+    tell: bool = True,
     now: datetime | None = None,
 ) -> AttentionState:
     """Open a state of ``kind`` about ``subject_key``, or refresh the one that is open.
 
-    Only a state that really opens sends its event; a refresh sends nothing.
+    Only a state that really opens sends its event; a refresh sends nothing. ``dedupe_key`` lets rules send many
+    states that open together, such as downloads that failed for one reason, as one message a day. ``tell=False``
+    opens it without an event, for a migration that brings over what was already there.
     """
     definition = DEFINITIONS[kind]
     if definition.shape != Shape.STATE:
@@ -78,7 +83,11 @@ def open_state(
     )
     session.add(row)
     session.flush()
-    emit(session, kind, title=title, body=body, url=url, collection_id=collection_id, data=data, occurred_at=now)
+    if tell:
+        emit(
+            session, kind, title=title, body=body, url=url, collection_id=collection_id, data=data,
+            dedupe_key=dedupe_key, occurred_at=now,
+        )
     return row
 
 
@@ -105,6 +114,62 @@ def resolve_others(
     return resolved
 
 
+@dataclass(frozen=True)
+class Found:
+    """What a check found about one subject: what its state says."""
+
+    title: str
+    body: str = ""
+    url: str | None = None
+    collection_id: int | None = None
+    data: dict[str, Any] = field(default_factory=dict)
+    dedupe_key: str | None = None
+
+
+def sync_states(
+    session: Session, kind: Happening, found: dict[str, Found], *, tell: bool = True, now: datetime | None = None,
+) -> None:
+    """Make the open states of ``kind`` what a check found, by subject: open or refresh each, resolve the rest.
+    ``tell=False`` opens them without events, as ``open_state`` does."""
+    for subject_key, facts in found.items():
+        open_state(
+            session, kind, subject_key, title=facts.title, body=facts.body, url=facts.url,
+            collection_id=facts.collection_id, data=facts.data, dedupe_key=facts.dedupe_key, tell=tell, now=now,
+        )
+    resolve_others(session, kind, set(found), now=now)
+
+
+FOREVER = datetime(9999, 1, 1, tzinfo=timezone.utc)
+"""Put off for good: the state stays out of sight for as long as it is open."""
+LATER = timedelta(days=7)
+"""How long Later puts a state off."""
+
+
+def put_off(session: Session, state_id: int, until: datetime) -> AttentionState | None:
+    """Keep an open state out of sight until ``until``, or for good with ``FOREVER``. None when it is closed or its
+    kind may not be put off."""
+    row = session.get(AttentionState, state_id)
+    if row is None or row.resolved_at is not None or not DEFINITIONS[Happening(row.kind)].may_put_off:
+        return None
+    _set(row, put_off_until=until)
+    return row
+
+
+def put_off_states(session: Session, *, now: datetime | None = None) -> list[AttentionState]:
+    """The open states the user put off and that are still out of sight. Reading only."""
+    return list(session.scalars(select(AttentionState).where(
+        AttentionState.resolved_at.is_(None), AttentionState.put_off_until > (now or _now()),
+    )))
+
+
+def bring_back_put_off(session: Session, *, now: datetime | None = None) -> int:
+    """Show every state the user put off again. Returns how many there were."""
+    rows = put_off_states(session, now=now)
+    for row in rows:
+        row.put_off_until = None
+    return len(rows)
+
+
 def _may_see(session: Session, access: Access, row: AttentionState) -> bool:
     definition = DEFINITIONS[Happening(row.kind)]
     area, level = definition.audience
@@ -114,7 +179,7 @@ def _may_see(session: Session, access: Access, row: AttentionState) -> bool:
     if row.collection_id is None or access.user_id is None or definition.severity == Severity.PROBLEM:
         return False
     collection = session.get(Collection, row.collection_id)
-    return collection is not None and collection.added_by_id == access.user_id and access.allows_source(collection.source_key)
+    return collection is not None and collection.added_by_id == access.user_id and access.allows_site(collection.site_key)
 
 
 def open_states(
@@ -129,3 +194,44 @@ def open_states(
     order = {severity: index for index, severity in enumerate(SEVERITY_ORDER)}
     visible = [row for row in rows if _may_see(session, access, row)]
     return sorted(visible, key=lambda row: order[DEFINITIONS[Happening(row.kind)].severity])
+
+
+REMIND_EVERY = timedelta(days=1)
+"""How often a rule that reminds sends an open state again."""
+
+
+def remind_open_states(session: Session, now: datetime | None = None) -> int:
+    """Send again every state that has been open a day since it opened or was last sent, for the rules that remind.
+
+    Only kinds such a rule hears about are sent, so nothing is stored when no rule reminds. A state put off is not
+    sent until it shows on Home again. Returns how many were sent.
+    """
+    from backend.db.models import NotificationRule
+    from backend.services.notifications.delivery import rule_kinds_for
+    from backend.services.notifications.events import emit
+
+    now = now or _now()
+    wanted = set(session.scalars(select(NotificationRule.event).where(
+        NotificationRule.enabled.is_(True), NotificationRule.remind_daily.is_(True),
+    )))
+    if not wanted:
+        return 0
+    due = now - REMIND_EVERY
+    sent = 0
+    for row in session.scalars(select(AttentionState).where(
+        AttentionState.resolved_at.is_(None),
+        or_(AttentionState.put_off_until.is_(None), AttentionState.put_off_until <= now),
+        func.coalesce(AttentionState.reminded_at, AttentionState.opened_at) <= due,
+    ).order_by(AttentionState.id)):
+        kind = Happening(row.kind)
+        if wanted.isdisjoint(rule_kinds_for(DEFINITIONS[kind])):
+            continue
+        row.reminded_at = now
+        opened = row.opened_at.astimezone()
+        since = f"{opened.day} {opened:%B}"
+        emit(
+            session, kind, title=row.title, body=f"Still open since {since}." + (f"\n{row.body}" if row.body else ""),
+            url=row.url, collection_id=row.collection_id, data=row.data, occurred_at=now, reminder=True,
+        )
+        sent += 1
+    return sent

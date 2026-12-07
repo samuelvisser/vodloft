@@ -1,4 +1,5 @@
 import {z} from 'zod'
+import {ChangePreviewSchema} from './change_preview'
 
 export const EpisodeMoveOutcomeSchema = z.enum([
     'move', 'replace', 'target_has_file', 'path_taken', 'same_path', 'file_missing', 'busy',
@@ -31,6 +32,8 @@ export const LocalMediaProfileMoveCollectionSchema = z.looseObject({
     typeOffered: z.boolean(),
     /** Whether the target is offered for the Collection's Site. */
     siteOffered: z.boolean(),
+    /** Whether the target's chosen creators and collections let it be offered for the Collection. */
+    chosenOffered: z.boolean(),
     blocked: z.boolean(),
     canMoveDownloadProfile: z.boolean(),
     retentionAtRisk: z.int(),
@@ -40,7 +43,8 @@ export const LocalMediaProfileMoveCollectionSchema = z.looseObject({
 })
 export type LocalMediaProfileMoveCollection = z.infer<typeof LocalMediaProfileMoveCollectionSchema>
 
-export const LocalMediaProfileMovePreviewSchema = z.looseObject({
+/** What moving a profile's episodes does: its effects are the files that get another path, by collection. */
+export const LocalMediaProfileMovePreviewSchema = ChangePreviewSchema.extend({
     target: z.looseObject({id: z.int(), slug: z.string(), name: z.string()}),
     collections: z.array(LocalMediaProfileMoveCollectionSchema),
 })

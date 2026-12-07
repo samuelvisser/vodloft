@@ -18,6 +18,7 @@ import {
 } from '../types/schemas/quick_download'
 import type {QuickDownloadSettings} from '../types/schemas/settings'
 import type {TaskOperationRead} from '../types/schemas/operation'
+import {siteAllowed, type SiteRules} from './siteRules'
 import {formatBytes} from '../utils/formatting'
 import {apiUrl, responseError, apiJson} from './api'
 
@@ -296,13 +297,13 @@ export type QuickRules = {
     fixedCodec: QuickCodec | null
     maxBytes: number | null
     maxDurationSeconds: number | null
-    allowedSources: readonly string[] | null
+    sites: SiteRules
     locked: boolean
 }
 
 export const NO_RULES: QuickRules = {
     maxQuality: null, allowed: new Set(['mp4', 'mkv', 'm4a', 'mp3']), fixedCodec: null, maxBytes: null,
-    maxDurationSeconds: null, allowedSources: null, locked: false,
+    maxDurationSeconds: null, sites: {sites: {}, otherSites: true}, locked: false,
 }
 
 export function rulesFromSettings(settings?: QuickDownloadSettings): QuickRules {
@@ -312,15 +313,39 @@ export function rulesFromSettings(settings?: QuickDownloadSettings): QuickRules 
     if (settings.allowMkv) allowed.add('mkv')
     if (settings.allowM4a) allowed.add('m4a')
     if (settings.allowMp3) allowed.add('mp3')
-    const sources = settings.allowedSources.split(',').map((key) => key.trim()).filter(Boolean)
     return {
         maxQuality: settings.maxQuality === 'best' ? null : Number.parseInt(settings.maxQuality, 10),
         allowed,
         fixedCodec: settings.fixedCodec === 'auto' ? null : settings.fixedCodec,
         maxBytes: settings.maxFileGigabytes > 0 ? settings.maxFileGigabytes * 1024 ** 3 : null,
         maxDurationSeconds: settings.maxDurationMinutes > 0 ? settings.maxDurationMinutes * 60 : null,
-        allowedSources: sources.length ? sources : null,
+        sites: quickSiteRules(settings),
         locked: settings.lockToDefaults,
+    }
+}
+
+function siteKeys(value: string): string[] {
+    return value.split(',').map((key) => key.trim()).filter(Boolean)
+}
+
+/** The Sites quick download may use, from the Settings that store them as lists of Site keys. */
+export function quickSiteRules(settings: Pick<QuickDownloadSettings, 'allowedSites' | 'blockedSites' | 'otherSites'>): SiteRules {
+    return {
+        sites: {
+            ...Object.fromEntries(siteKeys(settings.allowedSites).map((key) => [key, true])),
+            ...Object.fromEntries(siteKeys(settings.blockedSites).map((key) => [key, false])),
+        },
+        otherSites: settings.otherSites,
+    }
+}
+
+/** The Settings that store the Sites quick download may use. */
+export function quickSiteSettings(rules: SiteRules): Pick<QuickDownloadSettings, 'allowedSites' | 'blockedSites' | 'otherSites'> {
+    const keys = Object.keys(rules.sites).sort()
+    return {
+        allowedSites: keys.filter((key) => rules.sites[key]).join(','),
+        blockedSites: keys.filter((key) => !rules.sites[key]).join(','),
+        otherSites: rules.otherSites,
     }
 }
 
@@ -349,8 +374,8 @@ export function fitRules(choice: QuickChoice, options: QuickDownloadOptions, rul
 
 /** What keeps the current choice from starting under the rules, as the page shows it. */
 export function ruleProblem(options: QuickDownloadOptions, choice: QuickChoice, rules: QuickRules): string | null {
-    if (rules.allowedSources && !rules.allowedSources.includes(options.link.source.id)) {
-        return `Quick download from ${options.link.source.name} is turned off in Settings.`
+    if (!siteAllowed(rules.sites, options.link.siteKey)) {
+        return `Quick download from ${options.link.siteName} is turned off in Settings.`
     }
     const format = choice.kind === 'audio' ? choice.audioFormat : choice.container
     if (!rules.allowed.has(format)) return `${format.toUpperCase()} is not allowed by the rules in Settings.`

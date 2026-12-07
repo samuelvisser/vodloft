@@ -18,6 +18,12 @@
 
 <h2 align="center">Highly polished self-hosted media manager and RSS generator for YouTube and well over a thousand other sites</h2>
 
+<p align="center">
+  <a href="https://vodloft.com"><b>vodloft.com</b></a> ·
+  <a href="https://github.com/samuelvisser/vodloft/wiki">Documentation</a> ·
+  <a href="https://github.com/samuelvisser/vodloft/releases">Releases</a>
+</p>
+
 
 <p align="center">
   <picture>
@@ -108,14 +114,15 @@ sites, and can import an existing Pinchflat installation for you.
 On top of yt-dlp, VODLoft has its own built-in support for [The Daily Wire](https://www.dailywire.com) and
 [NPO Start](https://npo.nl/start), for extra stability on those sites. For The Daily Wire this includes member content
 through your own subscription, movies with their extras, smart handling of live episodes, and RSS feeds that stream
-episodes without downloading them first. See [Sources](https://github.com/samuelvisser/vodloft/wiki/Sources) for what
-each one can do.
+episodes without downloading them first. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+each site can do.
 
 ### Good to know
 
 - VODLoft never bypasses DRM. Media protected by DRM is still listed, with a **DRM** badge, so you can see what a
   collection contains, but it is never downloaded.
-- RSS feeds for YouTube and other yt-dlp sites serve downloaded files, because their stream links expire after a while.
+- RSS feeds can stream episodes from YouTube and The Daily Wire without downloading them first. Feeds for other sites
+  serve downloaded files, because their stream links expire after a while.
 
 
 ## Running with Docker
@@ -185,6 +192,15 @@ which does the hard work of keeping up with all those sites.
 VODLoft grew out of [WireLoft](https://github.com/samuelvisser/wireloft), an earlier project of mine for The Daily Wire,
 and can import a WireLoft installation. The open-source [DailyWirePodcastProxy](https://github.com/fpnewton/DailyWirePodcastProxy)
 project has helped tremendously in figuring out how The Daily Wire API works. Definitely check it out if you're interested!
+
+
+## License
+Copyright (C) 2026 Samuël Visser
+
+VODLoft is free software: you can redistribute it and/or modify it under the terms of the
+[GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. If you run a modified version of VODLoft for others to use over a
+network, the AGPL asks you to offer them its source code too.
 
 
 ## Disclaimer

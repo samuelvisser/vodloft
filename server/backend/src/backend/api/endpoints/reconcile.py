@@ -7,8 +7,11 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app import db_session
 from backend.api.models.reconcile import MovePreviewAPIRead, ReconcileAPIIn, ReconcileAPIRead
+from backend.db.core import run_write_transaction
 from backend.db.models import Collection, Episode
+from backend.services.change_preview import check_unchanged
 from backend.services.reconcile import ReconcileScope, preview_reconcile, reconcile
 
 Scope = Callable[[Session], ReconcileScope]
@@ -32,6 +35,15 @@ def episode_scope(slug: str) -> Scope:
 def preview_move(s: Session, scope: Scope) -> MovePreviewAPIRead:
     """What the Move action does to the collection, planned without saving anything. Reading only."""
     return MovePreviewAPIRead.model_validate(preview_reconcile(s, scope(s)))
+
+
+def move_as_shown(scope: Scope, body: ReconcileAPIIn) -> ReconcileAPIRead:
+    """Move what the Move dialog showed, or nothing: the user looks again when the move would now do something else,
+    such as after VODLoft listed the collection again."""
+    if body.fingerprint is not None:
+        with db_session() as s:
+            check_unchanged(body.fingerprint, preview_reconcile(s, scope(s)))
+    return run_write_transaction(lambda s: move(s, scope, body))
 
 
 def move(s: Session, scope: Scope, body: ReconcileAPIIn) -> ReconcileAPIRead:

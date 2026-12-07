@@ -17,11 +17,10 @@ from backend.services.import_uploads import (
     write_chunk,
 )
 from backend.services.imports import (
-    ImportOptions, ImportServiceError, cancel_run, enable_run_download_profiles, get_importer, last_run, preview, run_view,
-    start_run,
+    ImportOptions, ImportServiceError, cancel_run, enable_run_download_profiles, get_offered_importer, last_run,
+    offered_importers, preview, run_view, start_run,
 )
 from backend.utils.feed_urls import request_base_url
-from importer.registry import all_importers
 
 from backend.db.core import run_write_transaction
 from ...models.imports import (
@@ -35,7 +34,8 @@ _ADMIN = [requires(Area.USERS, Level.MANAGE)]
 
 def _importer(key: str):
     try:
-        return get_importer(key)
+        with db_session() as s:
+            return get_offered_importer(s, key)
     except ImportServiceError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 
@@ -56,10 +56,10 @@ def _options(body: ImportOptionsAPIRequest, request: Request) -> ImportOptions:
 
 @router.get("", dependencies=_ADMIN, response_model=list[ImporterAPIRead])
 def importers_list():
-    """Every importer, with its upload and its last run."""
+    """Every importer on offer, with its upload and its last run."""
     with db_session() as s:
         out = []
-        for importer in all_importers():
+        for importer in offered_importers(s):
             out.append(ImporterAPIRead.model_validate({
                 "key": importer.key, "name": importer.name, "upload": upload_status(importer),
                 "files": [rule.pattern for rule in importer.upload_files if not rule.secret],

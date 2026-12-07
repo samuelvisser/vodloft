@@ -13,6 +13,7 @@ import {hasSourceFeature, SourceFeature} from '../../types/schemas/source'
 import CronEditor from '../../components/Settings/CronEditor'
 import {useQuery} from '@tanstack/react-query'
 import {toast} from '../../lib/toast'
+import EffectsPreview from '../../components/common/ChangePreview/EffectsPreview'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
 import {removeEpisodePreviewFromStorage} from '../../lib/cache'
 import {forgetDeletedCollection} from '../../lib/deletedCollection'
@@ -27,6 +28,8 @@ import PageHeader, {PageHeaderAction} from '../../components/common/PageHeader'
 import {collectionWords, wordsFor} from '../../lib/collectionWords'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import DialogSwitch from '../../components/common/DialogSwitch'
+import DisabledReason from '../../components/common/DisabledReason'
+import Switch from 'react-switch'
 import {useAccess} from '../../lib/access'
 
 
@@ -39,6 +42,7 @@ type FormState = CollectionFormValue & {
   checkCron: string
   cookiesMode: CookiesMode
   splitChapters: boolean
+  showSeasons: boolean
   episodeOrder: EpisodeOrderValue
   genre: string
   contentRating: string
@@ -79,6 +83,7 @@ export default function EditCollectionPage() {
     checkCron: '0 */6 * * *',
     cookiesMode: 'automatic',
     splitChapters: false,
+    showSeasons: false,
     episodeOrder: 'newest_first',
     genre: '',
     contentRating: '',
@@ -105,6 +110,7 @@ export default function EditCollectionPage() {
       checkCron: collection.checkCron || prev.checkCron,
       cookiesMode: collection.cookiesMode,
       splitChapters: collection.splitChapters,
+      showSeasons: collection.showSeasons,
       episodeOrder: collection.episodeOrder,
       genre: collection.genre ?? '',
       contentRating: collection.contentRating ?? '',
@@ -131,6 +137,11 @@ export default function EditCollectionPage() {
       return ((await r.json()) as {suggestion: string | null}).suggestion
     },
   })
+  // Why the seasons always show, when a setting of the collection makes them.
+  const seasonsShownReason = collection?.seasonsShownBy ? {
+    seasonal: `${words.season.Plural} always show, because the ${words.episode.plural} are identified by ${words.season.singular} and ${words.episode.singular}.`,
+    outside_videos: `${words.season.Plural} always show, because the ${words.season.plural} bring in videos of their own that the collection's link doesn't have.`,
+  }[collection.seasonsShownBy] : undefined
   const cookiesNeededUntil = collection?.cookiesNeededUntil ?? null
   const cookiesInUse = cookiesNeededUntil !== null && cookiesNeededUntil.getTime() > Date.now()
 
@@ -163,6 +174,8 @@ export default function EditCollectionPage() {
       ...(form.checkFrequency === 'own' ? {checkCron: form.checkCron} : {}),
       ...(optionalCookies ? {cookiesMode: form.cookiesMode} : {}),
       ...(chapters ? {splitChapters: form.splitChapters} : {}),
+      // A setting that shows the seasons anyway leaves the user's own choice as it was.
+      ...(collection.seasonsShownBy ? {} : {showSeasons: form.showSeasons}),
     }
     const r = await fetch(`${apiUrl()}/collections/${id}`, {
       method: 'PATCH',
@@ -429,6 +442,29 @@ export default function EditCollectionPage() {
         </div>
 
         <div className="form-row">
+          <label htmlFor="collection-show-seasons">Show {words.season.plural}</label>
+          <DisabledReason reason={seasonsShownReason} placement="below-start">
+            {({describedBy, explain}) => (
+              <span onClick={seasonsShownReason ? explain : undefined} aria-describedby={describedBy}>
+                <Switch
+                  id="collection-show-seasons"
+                  checked={seasonsShownReason ? true : form.showSeasons}
+                  disabled={!!seasonsShownReason || !collection}
+                  onChange={(checked) => setForm((prev) => ({...prev, showSeasons: checked}))}
+                  onColor="#0ea5e9" offColor="#d1d5db" uncheckedIcon={false} checkedIcon={false}
+                  aria-describedby="collection-show-seasons-help"
+                />
+              </span>
+            )}
+          </DisabledReason>
+          <div className="help" id="collection-show-seasons-help">
+            {seasonsShownReason || form.showSeasons
+              ? `The Collection page shows one ${words.season.singular} at a time, with a choice of ${words.season.singular} above the ${words.episode.plural}, or all of them together.`
+              : `The Collection page shows every ${words.episode.singular} together, each with the name of its ${words.season.singular}.`}
+          </div>
+        </div>
+
+        <div className="form-row">
           <label htmlFor="collection-episode-order">{words.episode.Singular} order</label>
           <SimpleSelect
             inputId="collection-episode-order"
@@ -640,6 +676,12 @@ export default function EditCollectionPage() {
               : 'Off, the downloaded files stay on disk.'}
           />
         )}
+        <EffectsPreview
+          path={`/collections/${encodeURIComponent(id)}/delete-downloads/preview`}
+          draft={deleteConfirm && mayDeleteFiles && deleteFiles ? JSON.stringify({localMediaProfileId: null}) : null}
+          nothing="It has no downloaded files."
+          failure="VODLoft could not look up its downloaded files."
+        />
       </ConfirmDialog>
     </section>
   )

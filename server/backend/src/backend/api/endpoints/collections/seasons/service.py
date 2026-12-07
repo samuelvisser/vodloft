@@ -13,11 +13,12 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.api.models.collection_seasons import (
-    CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate, MovedEpisodesAPIRead, SeasonChangeAPIIn, ReviewFilesAPIRead, ReviewVideosAPIRead,
-    SeasonsListingsAPIIn, SeasonsPreviewAPIRead, SeasonsReviewAPIRead, WaitingSeasonAPIRead,
+    CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate, MovedEpisodesAPIRead, SeasonChangeAPIIn,
+    SeasonsListingsAPIIn, SeasonsPreviewAPIRead, WaitingSeasonAPIRead,
 )
 from backend.db.models import Collection, CollectionList, CollectionListItem, Episode, LocalMediaProfileBase, MediaDownloadBase
 from backend.services.collections import reindex_collection
+from backend.services.change_preview import Busy, ChangePreview, FilesDeleted, Videos
 from backend.services.errors import ServiceError
 from backend.services.file_moves import files_stamp
 from backend.services.new_lists import checked_new_link_seasons
@@ -26,12 +27,12 @@ from backend.services.episode_identification import collection_work, queue_renum
 from backend.services.removed_downloads import remove_left_episodes
 from backend.services.replaced_work import REPLACED_KINDS, ReplacedWork, replaced_operations
 from backend.services.list_previews import Listing, ListingState, ListToList
-from backend.services.reconcile import MovesMade, list_labels, move_preview, moves_made
+from backend.services.reconcile import MovesMade, list_labels, move_preview, moves_made, no_room_for
 from backend.services.link_seasons import (
     adds_outside_videos, collection_list_kinds, collection_new_lists, feed_season_ids, held_back, leaving, lists_in, moved,
     place,
     LinkListing, holds_only_link_seasons, is_in, section_list_names,
-    channel_season_offered, lists_playlists, loose_season_name, made_from_list, offers_link_seasons, outside_only_in, save_lists,
+    channel_season_offered, lists_playlists, loose_season_name, loose_season_names, made_from_list, offers_link_seasons, outside_only_in, save_lists,
     active_lists, let_go_of_seasons, moved_episodes, rehome_removed, season_removable, seasons_with_parts,
 )
 from backend.services.season_state import CollectionDraft, EpisodeDraft, ListDraft, SeasonsState, apply_state, load_state
@@ -97,6 +98,13 @@ class _Playlist:
 
 
 @dataclass(frozen=True)
+class _ChannelSeasonNames:
+    whole_channel: str
+    rest: str
+    mixed: str
+
+
+@dataclass(frozen=True)
 class _View:
     collection: Collection
     seasons: list
@@ -121,7 +129,7 @@ class _View:
     new_lists: list
     repeated_count: int
     feeds: list
-    channel_season_names: dict[str, str]
+    channel_season_names: _ChannelSeasonNames
     channel_season_offered: bool
     channel_names: Names
     collection_names: Names
@@ -201,17 +209,14 @@ def settings_with(
     """The Seasons dialog's settings as the collection has them, with ``roles`` for the feeds of its channel (by
     ``feed_key``; a feed its channel lacks is left out), its lists switched as ``link_seasons`` says, when it can
     take them, and what is part of it in one season or a season per year as ``loose_videos`` says. None when that
-    changes nothing. Everything else stays as it is: its seasons, their names and order, what each list is, and
-    whether its one season also holds what has a season of its own."""
+    changes nothing. Everything else stays as it is: its seasons, their names and order, and what each list is."""
     feeds = _feeds(collection)
     was = feed_roles(collection)
     wanted = {key: role for key, role in roles.items() if key in was}
     lists_on = collection.link_seasons != LinkSeasons.OFF.value
     if link_seasons is not None and takes_lists(collection):
         lists_on = link_seasons != LinkSeasons.OFF
-    grouping = LooseVideos(collection.loose_videos)
-    if loose_videos is not None and (loose_videos == LooseVideos.BY_YEAR or grouping == LooseVideos.BY_YEAR):
-        grouping = loose_videos
+    grouping = loose_videos if loose_videos is not None else LooseVideos(collection.loose_videos)
     if (
         all(was[key] == role for key, role in wanted.items())
         and lists_on == (collection.link_seasons != LinkSeasons.OFF.value)
@@ -260,14 +265,16 @@ def settings_with(
     )
 
 
-def _channel_season_names(collection: Collection) -> dict[str, str]:
-    """What the channel season is called when it holds the whole channel or what is in no list, such as Channel and
-    Videos, by the ``loose_videos`` choice that has it hold that."""
+def _channel_season_names(collection: Collection) -> _ChannelSeasonNames:
+    """What the channel season is called while it holds the whole channel, with no list a season of its own, such as
+    Channel; while it holds what is in no such list, such as Not in playlist; and while lists that are part of the
+    collection add theirs to it, such as Videos."""
     site = collection_site(collection)
-    return {
-        LooseVideos.EVERYTHING.value: site.channel_collection_names.singular.capitalize(),
-        LooseVideos.ONE_SEASON.value: collection_contract(collection.type).loose_season_on(site),
-    }
+    return _ChannelSeasonNames(
+        whole_channel=site.channel_collection_names.singular.capitalize(),
+        rest=collection_contract(collection.type).loose_season_on(site),
+        mixed=collection_contract(collection.type).loose_season_on(site, mixed=True),
+    )
 
 
 def seasons_view(s: Session, collection_slug: str) -> CollectionSeasonsAPIRead:
@@ -461,6 +468,8 @@ def update_seasons(
         place(state, with_files={episode.id for episode in moved(state)}, drop=False)
     with plan_step(plan, "files"):
         done = moves_made(s, state, before, list_labels(state))
+        if (problem := no_room_for(done)) is not None:
+            raise ServiceError(problem)
     with plan_step(plan, "save"):
         apply_state(s, state)
         s.flush()
@@ -533,11 +542,6 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
     if any(not playlists[link_id].added_by_user for link_id in body.removed_links):
         raise ServiceError(f"Only a link you added can be removed; switch {lists.a} of the channel off instead", field="playlists")
     only = body.outside_videos == OutsideVideos.ONLY
-    if body.loose_videos == LooseVideos.EVERYTHING and collection.kind != CollectionKind.CHANNEL.value:
-        raise ServiceError(
-            f"Only a channel collection can keep every {collection_contract(collection.type).words.episode.singular} in "
-            f"one {collection_contract(collection.type).words.season.singular}", field="loose_videos",
-        )
     if only and body.link_seasons == LinkSeasons.OFF:
         raise ServiceError(
             f"A collection that holds only what its {lists.plural} have needs its {lists.plural} as "
@@ -658,10 +662,9 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
     # The channel season takes the name its new settings, and those of its lists, give it, such as Channel once it
     # holds everything, unless the user named it themselves.
     named = loose_season_name(collection)
-    if named != was_named:
-        for season in collection.seasons:
-            if season.loose and season.name == was_named:
-                season.name = named
+    for season in collection.seasons:
+        if season.loose and season.name != named and season.name in loose_season_names(collection) | {was_named}:
+            season.name = named
     # Choosing another default, or removing it, leaves one default: the first link that stays, if the user chose none.
     collection.keep_a_default_link(playlists.values())
     removed_slugs = let_go_of_seasons(state, removed) if removed else {}
@@ -800,10 +803,22 @@ def preview_seasons(
 _EXAMPLES = 50
 
 
+@dataclass(frozen=True, kw_only=True)
+class SeasonsReview(ChangePreview):
+    """What saving the Seasons dialog does, for its review. Its effects add to what the Move dialog would say of the
+    moves the seasons it makes and removes, the videos that join and leave, and the files deleted with them."""
+
+    seasons: list = field(default_factory=list)
+    """The seasons saving leaves, in order."""
+    waiting: list = field(default_factory=list)
+    renumber_offered: bool = False
+    files_follow: bool = False
+
+
 def review_seasons(
     s: Session, collection_slug: str, body: CollectionSeasonsAPIUpdate, listed: Listed = Listed(),
     wanted: Callable[[], bool] = lambda: True, kept: dict | None = None,
-) -> SeasonsReviewAPIRead:
+) -> SeasonsReview:
     """What saving the dialog with ``body`` does, for its review: the settings it changes, the seasons it makes and
     removes, the downloads it moves and the numbering after that, the videos that leave and the files deleted with
     them, and how many new videos join. Nothing is saved. While VODLoft works on the collection, or still lists a list
@@ -815,7 +830,7 @@ def review_seasons(
     # Saving stops the work it replaces, so the review does not wait for that; other work it waits for.
     work = collection_work(s, collection, downloads=False, besides=REPLACED_KINDS)
     if work is not None:
-        return SeasonsReviewAPIRead(busy=work.waiting(), busy_operation=work.operation_id)
+        return SeasonsReview(busy=Busy(work.waiting(), work.operation_id))
     replaces = replaced_operations(s, collection.id)
     on = {change.id for change in body.playlists if change.enabled}
     titles = {playlist.id: playlist.title for playlist in collection.lists}
@@ -825,7 +840,7 @@ def review_seasons(
         if (listing.list_id in on and listing.list_id in titles) or listing.link in asked
     ]
     if still:
-        return SeasonsReviewAPIRead(busy=(
+        return SeasonsReview(busy=Busy(
             f"Listing the videos of {Names.joined([Names(name_in_text(title), name_in_text(title)) for title in still]).plural}, "
             "to show exactly what saving changes."
         ))
@@ -849,20 +864,24 @@ def review_seasons(
         joining = len({slug for playlist in lists_in(state.collection) for slug in playlist.items} - known)
     else:
         joining = 0
-    return SeasonsReviewAPIRead(
-        replaces=replaces, seasons=_seasons(state), waiting=_waiting_seasons(state),
+    waiting = _waiting_seasons(state)
+    return SeasonsReview(
+        replaces=replaces, seasons=_seasons(state), waiting=waiting,
         causes=changed_settings(state.collection, MoveCauseOrigin.SEASONS, copy.was_settings),
-        new_seasons=[
-            *(season.name for season in state.ordered_seasons() if season.id < 0),
-            *(waiting.title for waiting in _waiting_seasons(state) if waiting.list_id not in copy.was_waiting),
-        ],
-        deleted_seasons=[name for season_id, name in copy.was_seasons.items() if season_id not in state.seasons],
-        moves=replace(moves, causes=[]),
-        already_waiting=ReviewVideosAPIRead(count=len(already), examples=_titles(s, already)),
-        leaving=ReviewVideosAPIRead(count=len(gone), examples=_titles(s, gone)),
-        extra=ReviewVideosAPIRead(count=len(extra), examples=_titles(s, extra)),
-        deleted_files=ReviewFilesAPIRead(count=len(deleted), examples=_titles(s, deleted), profiles=_profiles(s, deleted)),
-        joining=joining,
+        renumber_offered=moves.renumber_offered, files_follow=moves.files_follow, no_room=moves.no_room,
+        effects=replace(
+            moves.effects,
+            new_seasons=[
+                *(season.name for season in state.ordered_seasons() if season.id < 0),
+                *(season.title for season in waiting if season.list_id not in copy.was_waiting),
+            ],
+            deleted_seasons=[name for season_id, name in copy.was_seasons.items() if season_id not in state.seasons],
+            already_waiting=Videos(len(already), _titles(s, already)),
+            leaving=Videos(len(gone), _titles(s, gone)),
+            extra=Videos(len(extra), _titles(s, extra)),
+            deleted_files=FilesDeleted(len(deleted), _titles(s, deleted), _profiles(s, deleted)),
+            joining=joining,
+        ),
     )
 
 

@@ -1,5 +1,7 @@
 import {sourceControls} from '../../lib/sourceControls'
 import type {TaskOperationRead} from '../../types/schemas/operation'
+import {showsSeasons} from '../../types/schemas/collection'
+import type {SameVideoEpisode} from '../../types/schemas/episode'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import SiteLink from '../../components/common/SiteLink'
 import CreatorLink from '../../components/Creator/CreatorLink'
@@ -122,6 +124,8 @@ function preferredFormatLabel(value?: string | null) {
 
 const EPISODE_SKELETON_COUNT = 12
 const OPERATION_WAITING_MESSAGE = 'Operation is waiting, it should resume soon.'
+/** The season picker's entry, and the address's `season`, for every episode together. */
+const ALL_SEASONS = 'all'
 
 export default function CollectionPage() {
   const { id } = useParams()
@@ -145,10 +149,8 @@ export default function CollectionPage() {
     })
   }, [id])
   const sources = useSourceLookup()
-  // A collection whose lists bring in videos it would not have, or only theirs, is browsed by season, as its lists
-  // are its seasons, whatever numbers its episodes.
-  const isSeasonal = collection?.episodeIdentifier === 'seasonal'
-    || (!!collection?.outsideVideos && collection.outsideVideos !== 'leave_out')
+  // Browsed one season at a time when the user chose it, or a setting makes it, such as numbering by season.
+  const showingSeasons = showsSeasons(collection)
 
   const [syncStarting, setSyncStarting] = useState(false)
   const [metadataRefreshConfirm, setMetadataRefreshConfirm] = useState(false)
@@ -175,7 +177,8 @@ export default function CollectionPage() {
   const [creatorDialog, setCreatorDialog] = useState<'add' | 'remove' | null>(null)
   const [syncLogOpen, setSyncLogOpen] = useState(false)
   const [copiedStreamProfileId, setCopiedStreamProfileId] = useState<number | null>(null)
-  const [selectedSeasonId, setSelectedSeasonId] = useState<number | null>(null)
+  // The season the page shows, or every episode together (ALL_SEASONS), while it shows its seasons.
+  const [selectedSeasonId, setSelectedSeasonId] = useState<number | typeof ALL_SEASONS | null>(null)
   const [operationControlBusy, setOperationControlBusy] = useState<string | null>(null)
 
   const {
@@ -191,11 +194,11 @@ export default function CollectionPage() {
   const seasonSections = useMemo(() => {
     const loose = seasons.filter((season) => season.loose).map((season) => String(season.id))
     const others = seasons.filter((season) => !season.loose).map((season) => String(season.id))
-    return loose.length && others.length ? [loose, others] : undefined
+    return [[ALL_SEASONS], ...(loose.length && others.length ? [loose, others] : [[...loose, ...others]])]
   }, [seasons])
   const seasonReg = useMemo(() => {
-    const spec: Record<string, {label: string}> = {}
-    const values: string[] = []
+    const spec: Record<string, {label: string}> = {[ALL_SEASONS]: {label: `All ${words.episode.plural}`}}
+    const values: string[] = [ALL_SEASONS]
     for (const season of seasons) {
       const value = String(season.id)
       spec[value] = {label: season.name?.trim() || `${words.season.Singular} ${season.index}`}
@@ -203,37 +206,32 @@ export default function CollectionPage() {
     }
     return createSelectRegistry('CollectionSeason', spec, values)
   }, [seasons, words])
+  // One season at a time, or every episode together: always for a collection that does not show its seasons.
+  const bySeason = showingSeasons && selectedSeasonId !== ALL_SEASONS
   // A collection that lists every season's episodes together names each one's season, so that a video in several
-  // seasons, such as a channel's and two playlists', is not taken for a duplicate.
+  // seasons, such as one in two playlists, is not taken for a duplicate.
   const seasonNames = useMemo(
-    () => !isSeasonal && seasons.length > 1 ? new Map(seasons.map((season) => [season.id, seasonReg.getLabel(String(season.id))])) : undefined,
-    [isSeasonal, seasons, seasonReg],
+    () => !bySeason && seasons.length > 1 ? new Map(seasons.map((season) => [season.id, seasonReg.getLabel(String(season.id))])) : undefined,
+    [bySeason, seasons, seasonReg],
   )
 
   useEffect(() => {
-    if (!isSeasonal || seasons.length === 0) {
+    if (!showingSeasons || seasons.length === 0) {
       setSelectedSeasonId(null)
       return
     }
 
     setSelectedSeasonId((current) => {
-      if (current !== null && seasons.some((season) => season.id === current)) return current
+      if (current !== null && (current === ALL_SEASONS || seasons.some((season) => season.id === current))) return current
       // The season the page's address names, as it does after the user picked one and came back to the page.
       const named = seasonParam ? seasons.find((season) => season.slug === seasonParam) : undefined
       if (named) return named.id
-      // It opens on the channel season while that holds the whole channel, such as Channel on YouTube.
-      const channel = seasons.find((season) => season.wholeChannel)
-      if (channel) return channel.id
-      // Otherwise on the season with the newest episode, which is the last one unless a season such as a
-      // channel's Videos keeps growing beside the others.
-      const newest = seasons.reduce((best, season) => (
-        (season.newestPublishedAt?.getTime() ?? 0) > (best.newestPublishedAt?.getTime() ?? 0) ? season : best
-      ), seasons[0])
-      return newest.id
+      // Otherwise on every episode together, each video once.
+      return ALL_SEASONS
     })
-  }, [isSeasonal, seasons, seasonParam])
+  }, [showingSeasons, seasons, seasonParam])
 
-  const episodeSeasonId = isSeasonal ? selectedSeasonId : undefined
+  const episodeSeasonId = bySeason && selectedSeasonId !== null ? selectedSeasonId as number : undefined
 
   const {data: episodeTags, isError: episodeTagsFailed, refetch: refetchEpisodeTags} = useEpisodeTagsInCollection(id)
   const {data: lockedCount, refetch: refetchLocked} = useCollectionLocked(id, can('managed_downloads', 'manage'))
@@ -293,7 +291,7 @@ export default function CollectionPage() {
     seasonId: episodeSeasonId,
     episodeTypes,
     hideLocked: !showLocked,
-    enabled: Boolean(collection) && (!isSeasonal || selectedSeasonId !== null),
+    enabled: Boolean(collection) && (!showingSeasons || selectedSeasonId !== null),
   })
 
   const cachedPreviewEpisodes = useMemo(() => loadEpisodePreviewFromStorage(id), [id])
@@ -309,12 +307,12 @@ export default function CollectionPage() {
       (!typeFiltered || (episode.episodeType !== null && episodeTypeFilter.has(episode.episodeType)))
       && (showLocked || !episode.access || episode.accessGranted)
     ))
-    if (!isSeasonal) return ofTypes
+    if (!bySeason) return ofTypes
     if (selectedSeasonId === null) return []
     return ofTypes
       .filter((episode) => episode.seasonId === selectedSeasonId)
       .sort((a, b) => newestFirst ? b.index - a.index : a.index - b.index)
-  }, [cachedPreviewEpisodes, isSeasonal, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, newestFirst])
+  }, [cachedPreviewEpisodes, bySeason, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, newestFirst])
   const fetchedEpisodes = useMemo(
     () => episodePagesData?.pages.flatMap((page) => page.items) ?? [],
     [episodePagesData],
@@ -332,7 +330,10 @@ export default function CollectionPage() {
   )
 
   const episodeIdPages = useMemo(
-    () => episodePagesData?.pages.map((page) => page.items.map((episode) => episode.id)) ?? [],
+    // A video shown once also has the downloads of its episodes in other seasons.
+    () => episodePagesData?.pages.map((page) => page.items.flatMap((episode) => [
+      episode.id, ...(episode.sameVideo ?? []).map((other) => other.id),
+    ])) ?? [],
     [episodePagesData],
   )
   const {data: downloads} = useCollectionEpisodeDownloads(id, episodeIdPages)
@@ -412,7 +413,7 @@ export default function CollectionPage() {
   }
   const displayedEpisodes = episodes
   const seasonViewLoading = Boolean(
-    isSeasonal && (
+    showingSeasons && (
       seasonsLoading
       || seasonsPlaceholder
       || (seasons.length > 0 && selectedSeasonId === null)
@@ -471,6 +472,17 @@ export default function CollectionPage() {
     )
   }
 
+  // A video shown once, in a list of every season, has the downloads of each of its episodes, and names each season
+  // it is in.
+  const videoDownloads = (ep: {slug: string, sameVideo?: SameVideoEpisode[]}) => {
+    const all = [ep.slug, ...(ep.sameVideo ?? []).map((other) => other.slug)].flatMap((slug) => downloadsBySlug.get(slug) ?? [])
+    return all.length ? all : undefined
+  }
+  const videoSeasons = (ep: {seasonId: number, sameVideo?: SameVideoEpisode[]}) => {
+    const own = seasonNames?.get(ep.seasonId)
+    if (!own || !ep.sameVideo?.length) return own
+    return [own, ...ep.sameVideo.map((other) => other.seasonName)].join(' & ')
+  }
   const visibleItems = displayedEpisodes
   const episodesViewLoading = episodesInitialLoading || seasonViewLoading
 
@@ -820,7 +832,7 @@ export default function CollectionPage() {
         </header>
 
         {/* A collection with one season, such as one made from an album, is that season: there is nothing to choose. */}
-        {isSeasonal && seasons.length > 1 && (
+        {showingSeasons && seasons.length > 1 && (
           <div className="collection-season-filter" aria-label={`${words.season.Singular} selection`}>
             <label htmlFor="collection-season">{words.season.Singular}</label>
             <SimpleSelect
@@ -831,11 +843,12 @@ export default function CollectionPage() {
               value={selectedSeasonId === null ? null : String(selectedSeasonId)}
               onChange={(value) => {
                 const season = seasons.find((item) => item.id === Number(value))
-                setSelectedSeasonId(Number(value))
+                if (value !== ALL_SEASONS && !season) return
+                setSelectedSeasonId(season ? season.id : ALL_SEASONS)
                 // The address names the season, so going back to the page, or to it from an episode, opens it again.
-                if (season) setSearchParams((current) => {
+                setSearchParams((current) => {
                   const next = new URLSearchParams(current)
-                  next.set('season', season.slug)
+                  next.set('season', season ? season.slug : ALL_SEASONS)
                   return next
                 }, {replace: true})
               }}
@@ -859,7 +872,7 @@ export default function CollectionPage() {
               />
             )}
             <LockedEpisodesFilter lockedTotal={lockedTotal} shown={showLocked} onChange={setShowLocked} noun={words.episode}/>
-            {(typeFiltered || lockedHidden) && (!isSeasonal || seasons.length === 1) && displayedTotal !== undefined && (
+            {(typeFiltered || lockedHidden) && (!showingSeasons || seasons.length === 1) && displayedTotal !== undefined && (
               <span className="collection-type-count">
                 {displayedTotal} {displayedTotal === 1 ? countNouns.singular : countNouns.plural}
               </span>
@@ -867,12 +880,12 @@ export default function CollectionPage() {
           </div>
         )}
 
-        {indexingOperation && (isSeasonal
+        {indexingOperation && (showingSeasons
           ? !seasonViewLoading && seasons.length === 0
           : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden) ? (
           // Nothing to show yet because the collection is still being listed for the first time.
           <div className="collection-season-empty" role="status">{nameInText(collection.title)} is still indexing. Please come back later.</div>
-        ) : isSeasonal && !seasonViewLoading && seasons.length === 0 ? (
+        ) : showingSeasons && !seasonViewLoading && seasons.length === 0 ? (
           <div className="collection-season-empty" role="status">No {words.season.plural} are available for {nameInText(collection.title)}.</div>
         ) : episodesViewLoading ? (
           <div className="episodes-grid" role="status" aria-label={`Loading ${words.episode.plural}`} aria-busy="true">
@@ -887,16 +900,16 @@ export default function CollectionPage() {
         ) : (typeFiltered || lockedHidden) && visibleItems.length === 0 && episodePagesData !== undefined ? (
           <div className="collection-season-empty" role="status">
             {typeFiltered
-              ? `No ${lockedHidden ? 'unlocked ' : ''}${words.episode.plural} of the selected types${isSeasonal ? ` in this ${words.season.singular}` : ''}.`
-              : `Every ${words.episode.singular}${isSeasonal ? ` in this ${words.season.singular}` : ''} is locked. Turn on Locked to show them.`}
+              ? `No ${lockedHidden ? 'unlocked ' : ''}${words.episode.plural} of the selected types${bySeason ? ` in this ${words.season.singular}` : ''}.`
+              : `Every ${words.episode.singular}${bySeason ? ` in this ${words.season.singular}` : ''} is locked. Turn on Locked to show them.`}
           </div>
         ) : (
           <div className="episodes-grid" role="list" aria-label={`${nameInText(collection.title)} ${words.episode.plural}`}>
             {visibleItems.map((ep: any) => (
               <EpisodeCard
-                key={ep.id} ep={ep} collectionSlug={id} downloads={downloadsBySlug.get(ep.slug)}
+                key={ep.id} ep={ep} collectionSlug={id} downloads={videoDownloads(ep)}
                 moved={movedEpisodes?.has(ep.slug)}
-                seasonName={seasonNames?.get(ep.seasonId)}
+                seasonName={videoSeasons(ep)}
                 words={words}
                 unplayableAllowed={collection.allowsUnplayableFormats}
               />
@@ -959,6 +972,8 @@ export default function CollectionPage() {
           collectionTitle={collection.title}
           collectionType={collection.type as CollectionLocalMediaProfileContext}
           siteKey={collection.site?.key}
+          chosenFor={collection}
+          usedProfileIds={downloadProfiles?.map((profile) => profile.localMediaProfileId) ?? []}
           seasons={seasons}
           words={fileWords}
           localMediaProfiles={localMediaProfiles ?? []}
@@ -1086,6 +1101,7 @@ export default function CollectionPage() {
         scope_by_local_media_profile
         showDeleteOlderThan
         localMediaProfiles={actionLocalMediaProfiles}
+        previewPath={`/collections/${encodeURIComponent(id)}/delete-downloads/preview`}
       >
         <p>
           Delete downloaded {fileWords.episode.singular} files in "{collection.title}".

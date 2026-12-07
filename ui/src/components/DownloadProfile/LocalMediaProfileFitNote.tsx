@@ -5,7 +5,7 @@ import {useLocalMediaProfileSites} from '../../lib/queries'
 import {CollectionTypeReg} from '../../types/collection'
 import {
     addLocalMediaProfilePath, CollectionLocalMediaProfileScopeReg, isCollectionLocalMediaProfileAvailableFor,
-    isLocalMediaProfileAvailableForSite, PreferredFormatReg,
+    isLocalMediaProfileAvailableForSite, isLocalMediaProfileChosenFor, PreferredFormatReg,
 } from '../../types/local_media_profile'
 import type {CollectionRead} from '../../types/schemas/collection'
 import type {LocalMediaProfileRead} from '../../types/schemas/local_media_profile'
@@ -27,6 +27,9 @@ function mismatches(
     }
     if (collection.site && !isLocalMediaProfileAvailableForSite(profile, collection.site.key, knownSiteKeys)) {
         reasons.push(`It isn't available for ${collection.site.name}, where ${nameInText(collection.title)} is.`)
+    }
+    if (!isLocalMediaProfileChosenFor(profile, collection)) {
+        reasons.push(`It is only available for its chosen creators and collections, and ${nameInText(collection.title)} isn't one of them.`)
     }
     if (format && profile.preferredFormat !== format) {
         reasons.push(`It downloads ${PreferredFormatReg.getLabelLoose(profile.preferredFormat)}, not the requested ${PreferredFormatReg.getLabelLoose(format)}.`)

@@ -13,6 +13,8 @@ import {SettingsLoading, SettingsSection} from '../Settings/SettingsControls'
 import UserEditor from './UserEditor'
 import {getAccess} from '../../lib/access'
 import {AREA_LABELS} from '../../lib/accessLabels'
+import {useSiteChoices} from '../../lib/queries'
+import {siteAllowed} from '../../lib/siteRules'
 import {
     USERS_KEY,
     USER_ACCOUNTS_KEY,
@@ -200,6 +202,7 @@ function describeLevels(user: UserRead, options: AccessOptionsRead): string {
 }
 
 function UserRow({user, options, onEdit}: {user: UserRead, options: AccessOptionsRead, onEdit: () => void}) {
+    const {data: sites = []} = useSiteChoices()
     const queryClient = useQueryClient()
     const [dialog, setDialog] = useState<'password' | 'delete' | null>(null)
     const [oneTime, setOneTime] = useState('')
@@ -223,9 +226,13 @@ function UserRow({user, options, onEdit}: {user: UserRead, options: AccessOption
         }
     }
 
-    const limits = user.sources === null || user.administrator
+    const rules = user.administrator ? null : user.sites
+    const limits = rules === null
         ? null
-        : user.sources.map((limit) => limit.domains ? limit.domains.join(', ') : limit.sourceKey).join('; ') || 'no Sources'
+        : [
+            ...sites.filter((site) => site.added && siteAllowed(rules, site.key)).map((site) => site.name),
+            ...(rules.otherSites ? ['other sites'] : []),
+        ].join(', ') || 'no sites'
 
     return (
         <li className={`users-row${user.enabled ? '' : ' is-disabled'}`}>

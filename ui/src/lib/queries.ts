@@ -32,8 +32,8 @@ import {
     CreatorEpisodePageReadSchema, CreatorOfferingsSchema, CreatorPageReadSchema, CreatorReadSchema, type CreatorPageRead, type CreatorRead,
     CollectionCreatorMatchSchema, type CollectionCreatorMatch,
 } from '../types/schemas/creator'
-import {MovePreviewSchema, type MovePreview, ReconcileResultSchema, type ReconcileResult} from '../types/schemas/reconcile'
-import {HealthChecksSchema, LibraryHealthSchema, type HealthChecks, type HealthIssueKind} from '../types/schemas/collection_health'
+import {ReconcileResultSchema, type ReconcileResult} from '../types/schemas/reconcile'
+import {HealthChecksSchema, type HealthChecks, type HealthIssueKind} from '../types/schemas/collection_health'
 import {downloadStatusesForApi} from './downloadStatusFilters'
 import {
     episodeQueryKeys,
@@ -48,6 +48,7 @@ import {
     LocalMediaProfileReadSchema,
     LocalMediaProfilesStorageRead,
     LocalMediaProfilesStorageReadSchema,
+    DiskForecastReadSchema,
     LocalMediaProfileViewRead,
     LocalMediaProfileViewReadSchema,
 } from "../types/schemas/local_media_profile";
@@ -63,6 +64,7 @@ import {
     EpisodeIndexedActivityReadSchema,
     EpisodeRead,
     EpisodeReadSchema,
+    SameVideoEpisodeSchema,
     EpisodeReadView,
     EpisodeReadViewPage,
 } from "../types/schemas/episode";
@@ -78,8 +80,8 @@ import {TaskOperationRead} from "../types/schemas/operation";
 import {MovieRead, MovieReadSchema} from "../types/schemas/movie";
 import {VideoRead, VideoReadSchema} from "../types/schemas/video";
 import {
-    ApiKeyNoteRead, ApiKeyNoteReadSchema, ApiStatusRead, ApiStatusReadSchema, EpisodeTagRead, EpisodeTagReadSchema, PublishStatusLabelRead, PublishStatusLabelReadSchema, ProgramStatusRead, SourceProblemRead,
-    SourceProblemReadSchema, ProgramStatusReadSchema, ResolvedLinkRead,
+    ApiKeyNoteRead, ApiKeyNoteReadSchema, ApiStatusRead, ApiStatusReadSchema, EpisodeTagRead, EpisodeTagReadSchema, PublishStatusLabelRead, PublishStatusLabelReadSchema, ProgramStatusRead,
+    ProgramStatusReadSchema, ResolvedLinkRead,
     ResolvedLinkReadSchema, LinkFirstLookRead, LinkFirstLookReadSchema, MediaLinksReadSchema, MediaLinkCheckReadSchema, SearchResultsRead, SearchResultsReadSchema, CollectionDetailsRead, CollectionDetailsReadSchema, SourceSiteRead, SourceSiteReadSchema, SiteReadSchema, SourceRead, SiteAuthenticationRead, SiteAuthenticationReadSchema, CodeSignInRead, CodeSignInReadSchema, SiteChoiceRead, SiteChoiceReadSchema,
     SourceReadSchema,
     YtdlpOptionsReadSchema,
@@ -95,7 +97,6 @@ import {
 import {ApiError, apiJson, apiUrl, responseError} from './api'
 import {z} from 'zod'
 import {profilePageSchema} from '../types/schemas/profile_page'
-import {KeepQuestionReadSchema, type KeepQuestionRead} from '../types/schemas/media_download'
 import {LibraryCountsSchema, LibraryPreferencesSchema, type LibraryPreferences} from '../types/schemas/library'
 
 async function fetchJSON<T>(url: string, signal?: AbortSignal): Promise<T> {
@@ -127,6 +128,20 @@ export function useLocalMediaProfileSites() {
             LocalMediaProfileSitesReadSchema,
             signal,
         ),
+    })
+}
+
+/** When each download disk will be full, asked apart from the storage so it never holds up a page. */
+export function useDiskForecasts(enabled: boolean) {
+    return useQuery({
+        queryKey: ['localMediaProfilesStorage', 'forecasts'] as const,
+        enabled: enabled && can('local_media_profiles'),
+        queryFn: ({signal}) => fetchParsed(
+            `${apiUrl()}/local-media-profiles/storage/forecasts`,
+            z.array(DiskForecastReadSchema),
+            signal,
+        ),
+        staleTime: 60 * 60 * 1000,
     })
 }
 
@@ -500,6 +515,13 @@ export async function updateSourceProgram(sourceId: string): Promise<ProgramStat
 }
 
 /** Every Site VODLoft knows, with its sign-in, its cookies file and its API key. */
+/** Whether a Site that takes an API key, such as YouTube, is added; of the given Source's key, or of any Source's.
+ *  What is only about that key, such as how to spend the YouTube API quota, shows only then. */
+export function useApiKeySiteAdded(sourceId?: string): boolean {
+    const {data: sites} = useSiteAuthentication(can('sources', 'manage'))
+    return !!sites?.some((site) => site.apiKeySourceKey !== null && (!sourceId || site.apiKeySourceKey === sourceId))
+}
+
 export function useSiteAuthentication(enabled = true) {
     return useQuery<SiteAuthenticationRead[], Error, SiteAuthenticationRead[], readonly ['siteAuthentication']>({
         queryKey: ['siteAuthentication'] as const,
@@ -599,6 +621,8 @@ export function useRemoveSite() {
             queryClient.invalidateQueries({queryKey: ['siteChoices']}),
             // Add Media only offers the search of a Site that is added.
             queryClient.invalidateQueries({queryKey: ['sources']}),
+            // An importer for a program made for one Site, such as WireLoft, is offered only while that Site is added.
+            queryClient.invalidateQueries({queryKey: ['importers']}),
         ])
     }
 }
@@ -754,21 +778,6 @@ export async function changeSourceApiKey(
     return ApiStatusReadSchema.parse(await response.json())
 }
 
-/** Downloads whose episode left the Source, waiting on Home for someone to say whether to keep them. */
-export function useKeepQuestions() {
-    return useQuery<KeepQuestionRead[], Error, KeepQuestionRead[], readonly ['keepQuestions']>({
-        queryKey: ['keepQuestions'] as const,
-        enabled: can('managed_downloads'),
-        queryFn: ({signal}) => fetchParsed(
-            `${apiUrl()}/media-downloads/keep-questions`,
-            KeepQuestionReadSchema.array(),
-            signal,
-        ),
-        refetchInterval: 60_000,
-    })
-}
-
-/** What the user should fix about any Source, for Needs attention on Home. */
 /** The Sites whose API key would speed up what is in the Library while there is none, for the note on Home. */
 export function useApiKeyNotes() {
     return useQuery<ApiKeyNoteRead[], Error, ApiKeyNoteRead[], readonly ['apiKeyNotes']>({
@@ -792,19 +801,6 @@ export function useAttention() {
     return useQuery<AttentionRead[], Error, AttentionRead[], readonly ['attention']>({
         queryKey: ['attention'] as const,
         queryFn: ({signal}) => fetchParsed(`${apiUrl()}/attention`, AttentionReadSchema.array(), signal),
-        refetchInterval: 60_000,
-    })
-}
-
-export function useSourceProblems() {
-    return useQuery<SourceProblemRead[], Error, SourceProblemRead[], readonly ['sourceProblems']>({
-        queryKey: ['sourceProblems'] as const,
-        enabled: can('sources', 'manage'),
-        queryFn: ({signal}) => fetchParsed(
-            `${apiUrl()}/sources/problems`,
-            SourceProblemReadSchema.array(),
-            signal,
-        ),
         refetchInterval: 60_000,
     })
 }
@@ -1040,34 +1036,18 @@ export async function addCreatorMovies(slug: string, accountId: number, refs: st
     return CreatorPageReadSchema.parse(await response.json())
 }
 
-/** What the Move action of a collection or episode does, by its API path such as `/collections/<slug>`: moving its
- * Moved episodes to the seasons they belong in now. Changes nothing. */
-export async function previewReconcile(path: string, signal?: AbortSignal): Promise<MovePreview> {
-    const response = await fetch(`${apiUrl()}${path}/reconcile/preview`, {method: 'POST', credentials: 'include', signal})
-    if (!response.ok) throw await responseError(response)
-    return MovePreviewSchema.parse(await response.json())
-}
-
 /** Move the Moved episodes of a collection or episode, with whether the collection numbers its episodes again. */
-export async function reconcile(path: string, renumber: Record<string, boolean>): Promise<ReconcileResult> {
+/** Move what the Move dialog showed: ``fingerprint`` is the preview the user agreed to, and the move is refused (409)
+ * when it would now do something else that matters. */
+export async function reconcile(path: string, renumber: Record<string, boolean>, fingerprint?: string): Promise<ReconcileResult> {
     const response = await fetch(`${apiUrl()}${path}/reconcile`, {
         method: 'POST',
         credentials: 'include',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({renumber}),
+        body: JSON.stringify({renumber, fingerprint}),
     })
     if (!response.ok) throw await responseError(response)
     return ReconcileResultSchema.parse(await response.json())
-}
-
-/** What the collection health check found that needs the user: the collections that need them, as each stored its
- * health, and the creators whose collections they could group. */
-export function useCollectionHealth(enabled = true) {
-    return useQuery({
-        queryKey: ['collectionHealth'],
-        enabled,
-        queryFn: ({signal}) => apiJson('/collections/health', (data) => LibraryHealthSchema.parse(data), {signal}),
-    })
 }
 
 /** The checks of the collection health check, and which are on. */
@@ -1089,21 +1069,17 @@ export function resetHealthDismissals(): Promise<HealthChecks> {
     return apiJson('/collections/health/dismissals', (data) => HealthChecksSchema.parse(data), {method: 'DELETE'})
 }
 
-function creatorSuggestionPath(siteKey: string, ref: string) {
-    return `/collections/health/creators/${encodeURIComponent(siteKey)}/${encodeURIComponent(ref)}`
-}
-
-/** Put a suggestion to group a creator's collections off for a week, or dismiss it for good. */
-export async function answerCreatorSuggestion(siteKey: string, ref: string, answer: 'later' | 'dismiss'): Promise<void> {
-    const response = await fetch(apiUrl(`${creatorSuggestionPath(siteKey, ref)}/answer`), {
-        method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({answer}),
+/** Hide a tip from Home for a week, or for as long as it is open. */
+export async function putOffAttention(id: number, until: 'later' | 'dismiss'): Promise<void> {
+    const response = await fetch(apiUrl(`/attention/${id}/put-off`), {
+        method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({until}),
     })
     if (!response.ok) throw await responseError(response)
 }
 
 /** Group the collections of a suggestion under their creator. Answers with the creator's slug. */
 export function groupCreatorSuggestion(siteKey: string, ref: string): Promise<string> {
-    return apiJson(`${creatorSuggestionPath(siteKey, ref)}/group`, (data) => z.object({creatorSlug: z.string()}).parse(data).creatorSlug, {method: 'POST'})
+    return apiJson(`/collections/health/creators/${encodeURIComponent(siteKey)}/${encodeURIComponent(ref)}/group`, (data) => z.object({creatorSlug: z.string()}).parse(data).creatorSlug, {method: 'POST'})
 }
 
 /** Make one of a creator's accounts a creator of their own again, with its collections. Answers with the new
@@ -1345,6 +1321,20 @@ export function useEpisode(episodeId?: string) {
         queryFn: ({signal}) => fetchParsed(
             `${apiUrl()}/episodes/${episodeId}`,
             EpisodeReadSchema,
+            signal,
+        ),
+    })
+}
+
+/** Every episode of the episode's video in its collection, itself too, in season order: a video in several seasons,
+ *  such as one in two playlists, has an episode in each, with downloads of its own. */
+export function useSameVideo(episodeSlug?: string) {
+    return useQuery({
+        queryKey: ['episode', episodeSlug, 'sameVideo'] as const,
+        enabled: !!episodeSlug,
+        queryFn: ({signal}) => fetchParsed(
+            `${apiUrl()}/episodes/${encodeURIComponent(episodeSlug!)}/same-video`,
+            SameVideoEpisodeSchema.array(),
             signal,
         ),
     })

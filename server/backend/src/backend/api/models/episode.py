@@ -119,6 +119,16 @@ class EpisodeAPIRead(_EpisodeAPIBaseOut):
     updated_at: datetime
 
 
+class SameVideoEpisodeAPIRead(ResponseBase):
+    """Another episode of the same video in the collection: its place in another season, with files of its own."""
+
+    id: int
+    slug: str
+    season_id: int
+    season_name: str
+    episode_identifier: str
+
+
 class EpisodeAPIReadView(SourcedResponse, RetentionResponse, _EpisodeIdentifierAPIOut):
     """Small episode representation used by collection grids and browser-side warm caches."""
 
@@ -136,6 +146,8 @@ class EpisodeAPIReadView(SourcedResponse, RetentionResponse, _EpisodeIdentifierA
     thumbnail_landscape_path: Optional[str]
     thumbnail_portrait_path: Optional[str]
     thumbnail_square_path: Optional[str]
+    same_video: list[SameVideoEpisodeAPIRead] = []
+    """In a list of every season's episodes, which shows each video once: the video's episodes in other seasons."""
 
 
 class EpisodeAPIReadViewPage(CursorPageRead[EpisodeAPIReadView]):

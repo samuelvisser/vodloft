@@ -126,7 +126,7 @@ def test_playlists_are_seasons_after_the_videos_in_none_and_take_only_the_creato
 
     # The videos in no playlist come first, then the playlists in the order their first video came out.
     assert _seasons(session) == [
-        ("Videos", 1, ["b", "d"]), ("First Builds", 2, ["a"]), ("Newest Builds", 3, ["c"]),
+        ("Not in playlist", 1, ["b", "d"]), ("First Builds", 2, ["a"]), ("Newest Builds", 3, ["c"]),
     ]
 
 
@@ -175,7 +175,7 @@ def test_a_video_with_files_stays_until_it_is_moved_to_where_it_belongs(source, 
     # The creator adds the downloaded video to its playlist.
     source.items = {"PLone": ("a", "b")}
     _index(session, collection, source)
-    assert _seasons(session) == [("Videos", 1, ["b"]), ("One", 2, ["a"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["b"]), ("One", 2, ["a"])]
 
     episode = session.scalar(select(Episode).where(Episode.source_slug == "b"))
     assert belongs_elsewhere(session, episode).link.title == "One"
@@ -183,12 +183,12 @@ def test_a_video_with_files_stays_until_it_is_moved_to_where_it_belongs(source, 
     assert [moved.source_slug for moved in moved_episodes(session, collection)] == ["b"]
     # Home's Needs attention says why: what the collection's settings make its seasons now.
     from backend.services.link_seasons import seasons_plan
-    from backend.services.collection_health import MovesIssue, unhealthy_collections
-    # The collection stored it in its health when the check placed its videos; Home reads it from there.
-    assert (collection.healthy, collection.health_issues) == (False, {"moves": 1})
-    [unhealthy] = unhealthy_collections(session)
-    assert unhealthy.issues == [MovesIssue(1, seasons_plan(collection))]
-    assert "playlist" in unhealthy.issues[0].seasons_plan
+    # The check opened it on Needs attention when it placed its videos.
+    session.expire_all()
+    [moves] = _moves_states(session)
+    assert (moves.data, moves.body) == ({"count": 1}, seasons_plan(collection))
+    assert "playlist" in moves.body
+    assert session.get(type(collection), collection.id).moves_waiting == 1
     episode_id = episode.id
     session.commit()
     run_write_transaction(lambda w: reconcile(w, ReconcileScope.of_episode(w.get(Episode, episode_id)), renumber={}))
@@ -200,13 +200,23 @@ def test_a_video_with_files_stays_until_it_is_moved_to_where_it_belongs(source, 
     assert belongs_elsewhere(session, session.scalar(select(Episode).where(Episode.source_slug == "b"))) is None
     assert moved_episodes(session, session.get(type(collection), collection.id)) == []
     # Moving it counted again: nothing waits any more.
-    found = session.get(type(collection), collection.id)
-    assert (found.healthy, found.health_issues) == (True, {})
-    assert unhealthy_collections(session) == []
+    assert session.get(type(collection), collection.id).moves_waiting == 0
+    assert _moves_states(session) == []
+
+
+def _moves_states(session):
+    from backend.db.models import AttentionState
+
+    return list(session.scalars(select(AttentionState).where(
+        AttentionState.kind == "moves_waiting", AttentionState.resolved_at.is_(None),
+    )))
 
 
 def test_the_collection_health_check_sets_right_health_that_drifted(source, session):
-    from backend.services.collection_health import check_collection_health, unhealthy_collections
+    from backend.db.core import run_write_transaction
+    from backend.services.attention import resolve_state
+    from backend.services.collection_health import check_collection_health
+    from backend.types.happenings import Happening
 
     source.videos = [_video("a", 2024), _video("b", 2025)]
     source.lists = [_list("PLone", "One")]
@@ -217,23 +227,22 @@ def test_the_collection_health_check_sets_right_health_that_drifted(source, sess
     source.items = {"PLone": ("a", "b")}
     _index(session, collection, source)
     session.expire_all()
-    assert session.get(type(collection), collection.id).health_issues == {"moves": 1}
+    assert session.get(type(collection), collection.id).moves_waiting == 1
     updated_at = session.get(type(collection), collection.id).updated_at
+    session.rollback()
 
     # Something VODLoft missed left its health off.
-    drifted = session.get(type(collection), collection.id)
-    drifted.healthy, drifted.health_issues = True, {}
-    session.commit()
-    assert unhealthy_collections(session) == []
+    run_write_transaction(lambda w: resolve_state(w, Happening.MOVES_WAITING, f"collection:{collection.id}"))
+    assert _moves_states(session) == []
 
     health = check_collection_health(collection.id)
     assert (health.corrected, health.needs_attention, health.healthy) == (["moves"], ["moves"], False)
     session.expire_all()
     found = session.get(type(collection), collection.id)
-    assert (found.healthy, found.health_issues) == (False, {"moves": 1})
+    assert found.moves_waiting == 1
     # Checking is no change to the collection itself.
     assert found.updated_at == updated_at
-    assert [[issue.count for issue in item.issues] for item in unhealthy_collections(session)] == [[1]]
+    assert len(_moves_states(session)) == 1
     # A count that is right is left alone.
     assert check_collection_health(collection.id).corrected == []
     session.rollback()
@@ -252,7 +261,7 @@ def test_moving_a_video_after_the_seasons_were_put_in_another_order_skips_number
     collection = _collection(session, mode="on")
     _index(session, collection, source)
     _give_files(session, "a", "b", "c")
-    assert _seasons(session) == [("Videos", 1, ["b"]), ("One", 2, ["a", "c"]), ("Two", 3, ["d"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["b"]), ("One", 2, ["a", "c"]), ("Two", 3, ["d"])]
 
     # The user puts the seasons in the other order: Two first, so the video in both lists belongs there now.
     view = seasons_view(session, "creator")
@@ -268,7 +277,7 @@ def test_moving_a_video_after_the_seasons_were_put_in_another_order_skips_number
     # its episodes again after the save; the downloaded one in both lists moved along, as the review said.
     assert session.scalar(select(Episode.episode_identifier).where(Episode.source_slug == "b")).startswith("ep.S01E")
     assert moved_episodes(session, session.get(Collection, collection.id)) == []
-    assert _seasons(session) == [("Two", 1, ["c", "d"]), ("One", 2, ["a"]), ("Videos", 3, ["b"])]
+    assert _seasons(session) == [("Two", 1, ["c", "d"]), ("One", 2, ["a"]), ("Not in playlist", 3, ["b"])]
     identifiers = session.scalars(select(Episode.episode_identifier)).all()
     assert len(identifiers) == len(set(identifiers))
 
@@ -293,7 +302,7 @@ def test_a_new_playlist_waits_for_the_users_choice_when_only_selected_ones_are_s
     }
     event = session.scalar(select(NotificationEvent))
     assert (event.title, event.url) == ("New playlist for The Creator", f"/edit-collection/{collection.id}?seasons=1")
-    assert _seasons(session) == [("Videos", 1, ["b"]), ("One", 2, ["a"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["b"]), ("One", 2, ["a"])]
 
 
 def test_a_new_playlist_the_collection_takes_as_contents_adds_its_videos_without_a_season(source, session):
@@ -355,7 +364,7 @@ def test_the_user_renames_and_orders_the_seasons_and_a_new_one_goes_last(source,
 
     view = seasons_view(session, "creator")
     session.rollback()
-    assert ([t.names.singular for t in view.list_types], view.loose_season, view.link_seasons_offered) == (["playlist"], "Videos", True)
+    assert ([t.names.singular for t in view.list_types], view.loose_season, view.link_seasons_offered) == (["playlist"], "Not in playlist", True)
     # The Site's lists as the creator's, named by the backend, so they read apart from the collection's own seasons.
     assert view.model_dump(by_alias=True)["creatorListNames"] == {
         "singular": "creator playlist", "plural": "creator playlists", "a": "a creator playlist",
@@ -389,7 +398,7 @@ def test_a_contents_only_list_adds_its_videos_to_the_other_seasons_and_can_be_a_
     collection = _collection(session)
     _index(session, collection, source)
     assert [(name, episodes) for name, _number, episodes in _seasons(session)] == [
-        ("Videos", ["b"]), ("One", ["a"]), ("Two", ["c"]),
+        ("Not in playlist", ["b"]), ("One", ["a"]), ("Two", ["c"]),
     ]
 
     def save(as_season: bool):
@@ -403,6 +412,8 @@ def test_a_contents_only_list_adds_its_videos_to_the_other_seasons_and_can_be_a_
         run_write_transaction(lambda s: update_seasons(s, "creator", body))
         return view
 
+    # A list that is part of the collection adds its videos to the season of the rest, which is then called Videos, and
+    # Not in playlist again once no list is part of it.
     save(False)
     assert [(name, episodes) for name, _number, episodes in _seasons(session) if episodes] == [
         ("Videos", ["a", "b"]), ("Two", ["c"]),
@@ -412,7 +423,7 @@ def test_a_contents_only_list_adds_its_videos_to_the_other_seasons_and_can_be_a_
 
     save(True)
     assert [(name, episodes) for name, _number, episodes in _seasons(session) if episodes] == [
-        ("Videos", ["b"]), ("One", ["a"]), ("Two", ["c"]),
+        ("Not in playlist", ["b"]), ("One", ["a"]), ("Two", ["c"]),
     ]
 
 
@@ -433,7 +444,7 @@ def test_a_collection_of_only_its_lists_puts_a_list_that_is_part_of_it_in_its_ow
 
     # Two is part of the collection: its videos, also another creator's, share the season of what is part of it.
     assert [(name, episodes) for name, _number, episodes in _seasons(session) if episodes] == [
-        (view.channel_season_names["one_season"], ["b", "guest"]), ("One", ["a"]),
+        (view.channel_season_names.mixed, ["b", "guest"]), ("One", ["a"]),
     ]
 
     _update(session, loose_videos="by_year")
@@ -491,14 +502,14 @@ def test_without_link_seasons_the_whole_channel_can_be_one_season(source, sessio
     seasons = session.scalars(select(Season).order_by(Season.index)).all()
     body = CollectionSeasonsAPIUpdate(
         seasons=[{"id": season.id, "name": season.name} for season in seasons], custom_season_order=False,
-        link_seasons="off", loose_videos="everything",
+        link_seasons="off", loose_videos="one_season",
     )
     session.rollback()
     run_write_transaction(lambda s: update_seasons_call(service, s, body))
 
     # Named as the Site calls a channel, as it is while it holds the whole channel.
     assert [(name, episodes) for name, _number, episodes in _seasons(session) if episodes] == [
-        (view.channel_season_names["everything"], ["a", "b"])]
+        (view.channel_season_names.whole_channel, ["a", "b"])]
 
 
 def test_only_a_whole_creator_can_turn_link_seasons_on(source, session):
@@ -803,7 +814,7 @@ def test_downloaded_videos_of_year_seasons_wait_for_the_move_after_a_save_puts_t
     run_write_transaction(lambda s: update_seasons_call(service, s, body))
 
     # The downloaded one moves along with the one without files, as the review the user agreed to said.
-    assert _seasons(session) == [("Videos", 1, ["a", "b"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["a", "b"])]
     assert moved_episodes(session, session.get(Collection, collection.id)) == []
 
 
@@ -821,15 +832,16 @@ def test_the_channel_season_takes_its_new_name_when_it_holds_the_whole_channel(s
     view = service.seasons_view(session, "creator")
     session.rollback()
     loose = next(season for season in view.seasons if season.loose)
-    assert loose.name == view.channel_season_names["one_season"]
+    assert loose.name == view.channel_season_names.rest
 
     body = CollectionSeasonsAPIUpdate(
         seasons=[{"id": x.id, "name": x.name} for x in view.seasons], custom_season_order=False,
-        link_seasons="on", loose_videos="everything",
+        link_seasons="on", loose_videos="one_season",
+        playlists=[{"id": playlist.id, "enabled": True, "as_season": False} for playlist in view.playlists],
     )
     run_write_transaction(lambda s: update_seasons_call(service, s, body))
 
-    assert session.get(Season, loose.id).name == view.channel_season_names["everything"]
+    assert session.get(Season, loose.id).name == view.channel_season_names.whole_channel
 
 
 def _remove(session, service, *names, **settings):
@@ -893,7 +905,7 @@ def test_a_removed_season_of_a_list_or_a_leftover_season_goes_to_the_seasons_the
     _remove(session, service, "One", "Old", loose_videos="one_season")
 
     # The list is still a season, so its season is made again; the leftover's video goes to the channel season.
-    assert [(name, episodes) for name, _number, episodes in _seasons(session)] == [("Videos", ["b"]), ("One", ["a"])]
+    assert [(name, episodes) for name, _number, episodes in _seasons(session)] == [("Not in playlist", ["b"]), ("One", ["a"])]
 
 
 def test_a_season_the_site_has_itself_is_not_removable(source, session):
@@ -973,10 +985,13 @@ def test_ytdlp_lists_a_playlist_in_its_order_and_a_single_video_as_itself(monkey
 
 
 def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_user_lets_it_go(source, session, monkeypatch):
-    from backend.api.endpoints.media_downloads.service import get_keep_questions
+    from datetime import datetime, timezone
+
+    from backend.api.endpoints.media_downloads.service import answer_keep_questions
+    from backend.api.models.media_download import KeepQuestionAnswerAPIRequest
     from backend.db.core import run_write_transaction
-    from backend.db.models import Episode
-    from backend.services.removed_downloads import answer_keep_question
+    from backend.db.models import AttentionState, Episode
+    from backend.services.attention_checks import keep_questions
     from task_manager.tasks.workers.remove_left_episodes import service as worker
 
     queued = []
@@ -1008,14 +1023,19 @@ def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_
     guest = session.scalar(select(Episode).where(Episode.source_slug == "guest"))
     assert guest.removed_from_source
     assert queued == [] and _removing(session) == []
-    (question,) = get_keep_questions(session)
-    assert (question.episode_title, question.left_link) == ("Video guest", "Collabs")
+    session.rollback()
+    run_write_transaction(lambda s: keep_questions(s, datetime.now(timezone.utc)))
+    asked = select(AttentionState).where(AttentionState.kind == "keep_question", AttentionState.resolved_at.is_(None))
+    (question,) = session.scalars(asked).all()
+    assert (question.kind, question.title, question.data["leftList"]) == ("keep_question", "Video guest", "Collabs")
     assert worker.run_remove_left_episodes(session, collection_id=collection.id) == 0
     assert deleted == []
     session.rollback()
 
-    # Don't keep lets it go, files and all.
-    run_write_transaction(lambda s: answer_keep_question(s, [guest.id], keep=False))
+    # Don't keep lets it go, files and all, and the question leaves Home with the answer.
+    body = KeepQuestionAnswerAPIRequest(episode_ids=[guest.id], keep=False)
+    assert run_write_transaction(lambda s: answer_keep_questions(s, body)).answered == 1
+    assert session.scalars(asked).all() == []
     assert _removing(session) == [collection.id]
     assert worker.run_remove_left_episodes(session, collection_id=collection.id) == 1
     assert deleted == ["/downloads/guest.mp4"]
@@ -1051,7 +1071,7 @@ def test_a_kept_video_stays_and_is_back_when_the_playlist_lists_it_again(source,
     _index(session, collection, source)
     session.expire_all()
     assert not session.get(Episode, guest_id).removed_from_source
-    assert _seasons(session) == [("Videos", 1, ["a"]), ("Collabs", 2, ["guest"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["a"]), ("Collabs", 2, ["guest"])]
 
 
 class LinksSource(CreatorSource):
@@ -1386,12 +1406,12 @@ def test_two_lists_share_one_season_with_the_first_lists_videos_first(source, se
     source.items = {"PLone": ("b", "a"), "PLtwo": ("d", "c")}
     collection = _collection(session)
     _index(session, collection, source)
-    assert _seasons(session) == [("Videos", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b"]), ("Cabin, Part 2", 3, ["c", "d"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b"]), ("Cabin, Part 2", 3, ["c", "d"])]
 
     view = _put_together(session, {"PLtwo": _season_of(session, "PLone")})
 
     # The season keeps its name, and holds the videos of Part 1 in its order, then those of Part 2.
-    assert _seasons(session) == [("Videos", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b", "c", "d"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b", "c", "d"])]
     numbers = dict(session.execute(select(Episode.source_slug, Episode.episode_identifier)).all())
     assert [numbers[slug] for slug in ("b", "a", "d", "c")] == ["ep.S02E01", "ep.S02E02", "ep.S02E03", "ep.S02E04"]
     assert [season.list_titles for season in view.seasons] == [[], ["Cabin, Part 1", "Cabin, Part 2"]]
@@ -1400,11 +1420,11 @@ def test_two_lists_share_one_season_with_the_first_lists_videos_first(source, se
     source.videos.append(_video("f", 2026))
     source.items["PLtwo"] = ("f", "d", "c")
     _index(session, collection, source)
-    assert _seasons(session) == [("Videos", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b", "c", "d", "f"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b", "c", "d", "f"])]
 
     # A list given a season of its own again takes its videos along.
     _put_together(session, {"PLtwo": None})
-    assert _seasons(session) == [("Videos", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b"]), ("Cabin, Part 2", 3, ["c", "d", "f"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b"]), ("Cabin, Part 2", 3, ["c", "d", "f"])]
 
 
 def test_the_downloaded_videos_of_a_list_that_joins_another_season_move_with_their_files(source, session, monkeypatch):
@@ -1449,7 +1469,7 @@ def test_lists_included_as_contents_with_the_rest_by_year_still_decide_what_is_i
     collection = _collection(session)
     _index(session, collection, source)
     _give_files(session, "d")
-    assert _seasons(session) == [("Videos", 1, ["c", "d"]), ("The Tour", 2, ["a", "b"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["c", "d"]), ("The Tour", 2, ["a", "b"])]
 
     _update(session, playlists=_every_list(session, as_season=False), loose_videos="by_year")
 
@@ -1459,7 +1479,7 @@ def test_lists_included_as_contents_with_the_rest_by_year_still_decide_what_is_i
     assert moved_episodes(session, collection) == []
 
     _update(session, playlists=_every_list(session, as_season=True), loose_videos="one_season")
-    assert _seasons(session) == [("Videos", 1, ["c", "d"]), ("The Tour", 2, ["a", "b"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["c", "d"]), ("The Tour", 2, ["a", "b"])]
 
 
 def test_an_episode_of_a_list_included_as_contents_names_its_list_in_templates(source, session):
@@ -1497,7 +1517,7 @@ def test_the_list_of_seasons_says_when_each_ones_newest_episode_came_out(source,
 
     newest = {season.name: season.newest_published_at for season in get_seasons_list(session, collection.slug)}
     assert newest == {
-        "Builds": datetime(2024, 2, 1, tzinfo=timezone.utc), "Videos": datetime(2026, 11, 1, tzinfo=timezone.utc),
+        "Builds": datetime(2024, 2, 1, tzinfo=timezone.utc), "Not in playlist": datetime(2026, 11, 1, tzinfo=timezone.utc),
     }
 
 
@@ -1527,11 +1547,11 @@ def test_a_shared_season_stays_until_every_list_in_it_is_switched_off(source, se
     collection = _collection(session)
     _index(session, collection, source)
     _put_together(session, {"PLtwo": _season_of(session, "PLone")})
-    assert _seasons(session) == [("Videos", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b", "c"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["e"]), ("Cabin, Part 1", 2, ["a", "b", "c"])]
 
     # The list the season is named after goes; the season stays for the list still in it.
     _switch_off(session, "PLone")
-    assert _seasons(session) == [("Videos", 1, ["a", "b", "e"]), ("Cabin, Part 1", 2, ["c"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["a", "b", "e"]), ("Cabin, Part 1", 2, ["c"])]
 
     # With its last list off, the season is deleted, and the channel's season holds the whole channel.
     _switch_off(session, "PLone", "PLtwo")
@@ -1603,8 +1623,8 @@ def test_the_seasons_left_after_others_are_deleted_are_numbered_from_one_in_eith
     source.items = {"PLone": ("a",), "PLtwo": ("b",)}
     collection = _collection(session, mode="on")
     _index(session, collection, source)
-    _save(session, custom=True, order=["Cabin, Part 2", "Cabin, Part 1", "Videos"])
-    assert [(name, number) for name, number, _ in _seasons(session)] == [("Cabin, Part 2", 1), ("Cabin, Part 1", 2), ("Videos", 3)]
+    _save(session, custom=True, order=["Cabin, Part 2", "Cabin, Part 1", "Not in playlist"])
+    assert [(name, number) for name, number, _ in _seasons(session)] == [("Cabin, Part 2", 1), ("Cabin, Part 1", 2), ("Not in playlist", 3)]
 
     # Back in VODLoft's order, the only season left is the first.
     preview = _save(session, custom=False, off=("PLone", "PLtwo"), preview=True)
@@ -1621,7 +1641,7 @@ def test_seasons_per_year_made_in_the_users_own_order_go_by_year(source, session
     source.items = {"PLone": ("b",)}
     collection = _collection(session, mode="on")
     _index(session, collection, source)
-    _save(session, custom=True, order=["Cabin", "Videos"])
+    _save(session, custom=True, order=["Cabin", "Not in playlist"])
 
     _save(session, custom=True, loose="by_year")
 
@@ -1637,13 +1657,14 @@ def test_the_seasons_list_marks_the_channel_season_while_it_holds_the_whole_chan
     source.videos = [_video("a", 2024), _video("b", 2025)]
     source.lists = [_list("PLone", "One")]
     source.items = {"PLone": ("a",)}
-    collection = _collection(session, loose="everything")
+    collection = _collection(session, mode="off")
     _index(session, collection, source)
 
     assert [(season.name, season.whole_channel) for season in get_seasons_list(session, "creator")
             if season.whole_channel] == [(next(season.name for season in collection.seasons if season.loose), True)]
-    collection.loose_videos = "one_season"
+    collection.link_seasons = "on"
     session.commit()
+    _index(session, collection, source)
     assert not any(season.whole_channel for season in get_seasons_list(session, "creator"))
     # The season of what is in no list stays marked, so a collection page lists it first.
     assert [season.name for season in get_seasons_list(session, "creator") if season.loose] == [
@@ -1682,27 +1703,6 @@ def test_a_channel_collection_takes_links_beside_its_playlists(links_source, ses
     # leaves them out of its lists.
     assert ("Mine", ["b"]) in [(name, episodes) for name, _number, episodes in _seasons(session)]
 
-def test_a_channel_season_of_everything_holds_only_the_channels_own_videos(source, session):
-    from backend.db.models import Episode
-
-    source.videos = [_video("a", 2024)]
-    source.lists = [_list("PLcollab", "Collabs")]
-    source.items = {"PLcollab": ("guest", "a")}
-    source.outside = {"guest": _video("guest", 2023)}
-    collection = _collection(session, loose="everything")
-    collection.outside_videos = "add"
-    collection.repeat_videos = "each_season"
-    session.commit()
-
-    _index(session, collection, source)
-
-    # Another channel's video in a playlist is in that playlist's season only, once.
-    seasons = dict((name, episodes) for name, _number, episodes in _seasons(session))
-    assert seasons["Collabs"] == ["a", "guest"]
-    assert "guest" not in next(episodes for name, episodes in seasons.items() if name != "Collabs")
-    assert session.scalar(select(func.count()).select_from(Episode).where(Episode.source_slug.like("guest%"))) == 1
-
-
 def test_every_list_can_be_included_as_contents_only_part_of_the_channel(source, session):
     from backend.api.endpoints.collections.seasons import service
     from backend.api.models.collection_seasons import CollectionSeasonsAPIUpdate
@@ -1733,7 +1733,7 @@ def test_every_list_can_be_included_as_contents_only_part_of_the_channel(source,
     # The list is part of the channel, as a feed is: its videos, also another creator's, are in the channel's season,
     # which holds the whole channel now that no list is a season of its own.
     assert [(name, episodes) for name, _number, episodes in _seasons(session) if episodes] == [
-        (view.channel_season_names["everything"], ["a", "b", "guest"])]
+        (view.channel_season_names.whole_channel, ["a", "b", "guest"])]
     assert not any(link.as_season for link in session.scalars(select(CollectionList)))
 
     # A list the channel adds later is included as the collection takes new ones: part of it.
@@ -1763,3 +1763,70 @@ def test_picked_lists_that_are_all_contents_only_are_as_every_list_included_as_c
     # One season holding the whole channel, as with every list included as contents.
     assert _seasons(session) == [("Collection", 1, ["a", "b"])]
     assert view.loose_videos == "one_season"
+
+
+def test_a_collection_shows_its_seasons_as_it_is_set_unless_a_setting_always_shows_them(source, session):
+    from backend.services.link_seasons import seasons_shown_by
+    from backend.types.collection_types import SeasonsShownBy
+
+    collection = _collection(session, mode="on", identifier="numbered")
+    collection.outside_videos = "leave_out"
+    assert (seasons_shown_by(collection), collection.shows_seasons) == (None, False)
+    collection.show_seasons = True
+    assert collection.shows_seasons
+
+    collection.show_seasons = False
+    # Lists that bring in videos of other creators always show them, while the lists are on.
+    collection.outside_videos = "add"
+    assert (seasons_shown_by(collection), collection.shows_seasons) == (SeasonsShownBy.OUTSIDE_VIDEOS, True)
+    collection.link_seasons = "off"
+    assert seasons_shown_by(collection) is None
+
+    collection.episode_identifier = "seasonal"
+    assert (seasons_shown_by(collection), collection.shows_seasons) == (SeasonsShownBy.SEASONAL, True)
+
+
+def test_a_channel_season_still_named_after_the_whole_channel_is_called_videos_again(source, session):
+    from importlib import import_module
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Season
+
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    source.lists = [_list("PLone", "One")]
+    source.items = {"PLone": ("a",)}
+    collection = _collection(session, mode="on")
+    _index(session, collection, source)
+    view = service.seasons_view(session, "creator")
+    loose = next(season for season in view.seasons if season.loose)
+    session.rollback()
+    run_write_transaction(lambda s: setattr(s.get(Season, loose.id), "name", view.channel_season_names.whole_channel))
+
+    migration = import_module("backend.db.background_migrations.versions.798617328b4b_channel_season_named_videos")
+    run_write_transaction(migration._rename)
+
+    session.expire_all()
+    assert session.get(Season, loose.id).name == view.channel_season_names.rest
+
+
+def test_a_season_of_what_is_in_no_list_still_called_videos_is_named_after_what_it_is(source, session):
+    from importlib import import_module
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Season
+
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    source.lists = [_list("PLone", "One")]
+    source.items = {"PLone": ("a",)}
+    collection = _collection(session, mode="on")
+    _index(session, collection, source)
+    view = service.seasons_view(session, "creator")
+    loose = next(season for season in view.seasons if season.loose)
+    session.rollback()
+    run_write_transaction(lambda s: setattr(s.get(Season, loose.id), "name", "Videos"))
+
+    migration = import_module("backend.db.background_migrations.versions.301332a4f474_season_not_in_a_list")
+    run_write_transaction(migration._rename)
+
+    session.expire_all()
+    assert session.get(Season, loose.id).name == view.channel_season_names.rest == "Not in playlist"

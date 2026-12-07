@@ -69,6 +69,7 @@ def change_download_profiles(s: Session, body: BulkChangeIn[DownloadProfileBulkC
             try:
                 require_local_media_profile_type(
                     s, media_profile_id, LocalMediaProfileType.COLLECTION, collection_site_key(profile.collection),
+                    profile.collection,
                 )
                 require_one_profile_per_local_media_profile(
                     s, collection_id=profile.collection_id, local_media_profile_id=media_profile_id,

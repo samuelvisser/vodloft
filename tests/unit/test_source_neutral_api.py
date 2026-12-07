@@ -103,8 +103,8 @@ def _collection(source_key: str):
         id=1, uuid="collection-uuid", slug="a-collection", title="A Collection", sharing_url="https://example.test/a-collection",
         membership_level="ALL_ACCESS", type=CollectionType.PODCAST.value,
         episode_identifier=EpisodeIdentifier.NUMBERED.value, author_name="Host", author_slug="host",
-        source_key=source_key, ytdlp_options="", cookies_mode="automatic", split_chapters=False, check_frequency="default",
-        episode_order="newest_first", healthy=True, health_issues={},
+        source_key=source_key, ytdlp_options="", cookies_mode="automatic", split_chapters=False, show_seasons=False, check_frequency="default",
+        episode_order="newest_first",
         created_at=now, updated_at=now,
     )
 

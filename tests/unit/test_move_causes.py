@@ -69,15 +69,15 @@ def test_the_review_shows_what_the_change_moves_and_saves_nothing(source, sessio
 
     assert review.busy is None
     assert [(c.setting, c.before, c.after) for c in review.causes] == [("loose_videos", "by_year", "one_season")]
-    assert [(part.to_season, part.count, part.files_moved) for part in review.moves.parts] == [("Collection", 2, 2)]
+    assert [(part.to_season, part.count, part.files_moved) for part in review.effects.moved] == [("Collection", 2, 2)]
     # Each file with the path it has now and the one its Local Media Profile gives it in the new season.
-    assert sorted((f.from_path, f.to_path.split("/")[-2:]) for f in review.moves.parts[0].files) == [
+    assert sorted((f.from_path, f.to_path.split("/")[-2:]) for f in review.effects.moved[0].files) == [
         ("/downloads/a.mp4", ["Collection", "Video a.mp4"]), ("/downloads/b.mp4", ["Collection", "Video b.mp4"]),
     ]
-    assert (review.new_seasons, review.deleted_seasons) == (["Collection"], ["2024", "2025"])
-    assert (review.leaving.count, review.deleted_files.count) == (0, 0)
+    assert (review.effects.new_seasons, review.effects.deleted_seasons) == (["Collection"], ["2024", "2025"])
+    assert (review.effects.leaving.count, review.effects.deleted_files.count) == (0, 0)
     # The change moves them: none waited before.
-    assert review.already_waiting.count == 0
+    assert review.effects.already_waiting.count == 0
     assert [(name, slugs) for name, _, slugs in _seasons(session)] == [("2024", ["a"]), ("2025", ["b"])]
 
 
@@ -97,8 +97,8 @@ def test_the_review_says_which_downloads_already_waited_to_move(source, session)
 
     review = _review(session)
     assert review.causes == []
-    assert [(part.count, part.files_moved) for part in review.moves.parts] == [(2, 2)]
-    assert (review.already_waiting.count, len(review.already_waiting.examples)) == (2, 2)
+    assert [(part.count, part.files_moved) for part in review.effects.moved] == [(2, 2)]
+    assert (review.effects.already_waiting.count, len(review.effects.already_waiting.examples)) == (2, 2)
 
 
 def test_saving_moves_the_downloads_the_review_showed(source, session, monkeypatch):
@@ -116,6 +116,64 @@ def test_saving_moves_the_downloads_the_review_showed(source, session, monkeypat
     assert _causes(session) == []
 
 
+def test_saving_goes_ahead_when_the_change_still_does_what_its_review_showed(source, session, monkeypatch):
+    """The review's fingerprint sums up what the user agreed to. A save whose change grew a little, such as one more
+    downloaded video that moves along, goes ahead: a collection that keeps changing can still be saved. One that names
+    another review is refused, and the dialog shows the review again."""
+    import pytest
+
+    from backend.api.endpoints.collections.seasons import service
+    from backend.api.endpoints.collections.seasons.router import collection_seasons_put
+    from backend.services.change_preview import PreviewChanged
+
+    monkeypatch.setattr(service, "queue_renumber", lambda s, collection, renumber: None)
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    collection = _collection(session, loose="by_year")
+    _index(session, collection, source)
+    _give_files(session, "a")
+
+    shown = _review(session, loose_videos="one_season")
+    assert shown.fingerprint == _review(session, loose_videos="one_season").fingerprint
+    _give_files(session, "b")
+
+    with pytest.raises(PreviewChanged) as refused:
+        collection_seasons_put("creator", _body(session, loose_videos="one_season", fingerprint="0" * 16))
+    assert refused.value.status_code == 409
+    session.expire_all()
+    assert [(name, slugs) for name, _, slugs in _seasons(session)] == [("2024", ["a"]), ("2025", ["b"])]
+
+    collection_seasons_put("creator", _body(session, loose_videos="one_season", fingerprint=shown.fingerprint))
+    session.expire_all()
+    assert [(name, slugs) for name, _, slugs in _seasons(session)] == [("Collection", ["a", "b"])]
+
+
+def test_only_what_matters_in_a_change_refuses_its_save():
+    """Losses count exactly; what moves, gets a new number or joins counts by its order of size, so a collection
+    that keeps changing does not refuse its saves again and again."""
+    import pytest
+
+    from backend.services.change_preview import (
+        ChangePreview, DownloadProfileChange, Effects, FilesDeleted, IdentificationChange, PreviewChanged, Videos,
+        check_unchanged,
+    )
+
+    def renumbered(count):
+        return [IdentificationChange(f"Episode {n}", str(n), str(n + 1)) for n in range(count)]
+
+    shown = ChangePreview(effects=Effects(renumbered=renumbered(3), joining=4, leaving=Videos(2, ["x", "y"]))).fingerprint
+    # A few more of what loses nothing: still the change the user saw.
+    check_unchanged(shown, ChangePreview(effects=Effects(renumbered=renumbered(5), joining=9, leaving=Videos(1, ["x"]))))
+    # Far more of it, or anything deleted, is not.
+    for other in [
+        Effects(renumbered=renumbered(300), joining=4, leaving=Videos(2, ["x", "y"])),
+        Effects(renumbered=renumbered(3), joining=4, leaving=Videos(2, ["x", "y"]), deleted_files=FilesDeleted(1, ["x"])),
+        Effects(renumbered=renumbered(3), joining=4, leaving=Videos(2, ["x", "y"]), deleted_seasons=["2024"]),
+        Effects(renumbered=renumbered(3), joining=4, leaving=Videos(2, ["x", "y"]), downloads=[DownloadProfileChange("Plex", removed=1)]),
+    ]:
+        with pytest.raises(PreviewChanged):
+            check_unchanged(shown, ChangePreview(effects=other))
+
+
 def test_a_change_that_moves_nothing_downloaded_moves_no_files(source, session, monkeypatch):
     from backend.api.endpoints.collections.seasons import service
 
@@ -125,7 +183,7 @@ def test_a_change_that_moves_nothing_downloaded_moves_no_files(source, session, 
     collection = _collection(session, loose="by_year")
     _index(session, collection, source)
 
-    assert _review(session, loose_videos="one_season").moves.parts == []
+    assert _review(session, loose_videos="one_season").effects.moved == []
     _save(session, loose_videos="one_season")
 
     assert renumbered == []
@@ -146,8 +204,8 @@ def test_the_review_waits_while_vodloft_works_on_the_collection_but_not_for_down
     # Such as deleting the collection's downloads, which changes what moves.
     monkeypatch.setattr(service, "collection_work", work)
     waiting = _review(session, loose_videos="one_season")
-    assert waiting.busy is not None and "still working on" in waiting.busy
-    assert waiting.moves is None
+    assert waiting.busy is not None and "still working on" in waiting.busy.text
+    assert waiting.effects.moved == []
     # Downloads go on, as the new videos queue behind them; numbering again and listing the collection again are
     # work saving replaces.
     assert asked["downloads"] is False
@@ -155,39 +213,7 @@ def test_the_review_waits_while_vodloft_works_on_the_collection_but_not_for_down
 
     monkeypatch.setattr(service, "collection_work", lambda s, c, **kwargs: None)
     ready = _review(session, loose_videos="one_season")
-    assert ready.busy is None and [part.count for part in ready.moves.parts] == [2]
-
-
-def test_a_downloaded_episode_stays_over_an_undownloaded_copy(source, session, monkeypatch):
-    """The channel season held everything, so a video in a playlist had an episode in both. When the channel season
-    stops holding it, the downloaded episode is the one that stays: it moves to the playlist's season, and the copy
-    that has nothing downloaded goes."""
-    from backend.api.endpoints.collections.seasons import service
-    from backend.db.models import Episode
-    from sqlalchemy import select
-    from test_link_seasons import _list
-    from test_repeat_videos import _give_files_to
-
-    monkeypatch.setattr(service, "queue_renumber", lambda s, collection, renumber: None)
-    source.videos = [_video("a", 2024), _video("b", 2025)]
-    source.lists = [_list("PLone", "One")]
-    source.items = {"PLone": ("a",)}
-    collection = _collection(session, loose="everything")
-    _index(session, collection, source)
-    channel = next(name for name, _, slugs in _seasons(session) if slugs == ["a", "b"])
-    assert ("One", ["a"]) in [(name, slugs) for name, _, slugs in _seasons(session)]
-    downloaded = session.scalars(select(Episode.id).where(
-        Episode.source_slug == "a", Episode.season.has(name=channel))).one()
-    _give_files_to(session, downloaded)
-
-    review = _review(session, loose_videos="by_year")
-    assert review.deleted_files.count == 0
-    assert [(part.to_season, part.count) for part in review.moves.parts] == [("One", 1)]
-
-    _save(session, loose_videos="by_year")
-    assert ("One", ["a"]) in [(name, slugs) for name, _, slugs in _seasons(session)]
-    assert session.scalars(select(Episode.id).where(Episode.source_slug == "a")).all() == [downloaded]
-
+    assert ready.busy is None and [part.count for part in ready.effects.moved] == [2]
 
 
 def test_a_download_that_finishes_under_its_old_name_is_renamed_into_its_new_place(source, session, monkeypatch):
@@ -211,6 +237,8 @@ def test_a_download_that_finishes_under_its_old_name_is_renamed_into_its_new_pla
     operation = session.query(TaskOperation).filter(TaskOperation.kind == "collection.rename_files").one()
     assert [(target.task_kwargs["episode_ids"], target.task_kwargs["rewrite_metadata"]) for target in operation.targets] == [
         ([download.media_item_id], True)]
+    # VODLoft does it by itself, one for every such download, so nobody gets a toast for each of them.
+    assert operation.source == "SYSTEM"
 
     # Under the name it has now, nothing follows.
     def renamed(w):
@@ -245,8 +273,8 @@ def test_files_whose_names_skip_the_season_stay_where_they_are(source, session, 
     session.rollback()
 
     review = _review(session)
-    assert review.moves.parts == [] and review.already_waiting.count == 0
-    assert review.deleted_seasons == ["2024", "2025"]
+    assert review.effects.moved == [] and review.effects.already_waiting.count == 0
+    assert review.effects.deleted_seasons == ["2024", "2025"]
 
     # The next look at the collection moves them like any other episode, and writes their metadata again.
     rewritten = []
@@ -270,7 +298,7 @@ def test_a_review_the_dialog_replaced_stops(source, session):
         assert (older(), newer()) == (False, True)
         with pytest.raises(ServiceError):
             _review_with(session, older, loose_videos="one_season")
-        assert _review_with(session, newer, loose_videos="one_season").moves.parts
+        assert _review_with(session, newer, loose_videos="one_season").effects.moved
     finally:
         forget_listings("creator", "dialog")
 
@@ -305,7 +333,7 @@ def test_an_open_dialog_keeps_what_its_reviews_read_of_the_files(source, session
         finally:
             reading.close()
 
-    assert [part.files_moved for part in review().moves.parts] == [2]
+    assert [part.files_moved for part in review().effects.moved] == [2]
     files = kept["files"]
     assert set(files["downloads"]) and set(files["paths"])
     review()
@@ -314,5 +342,33 @@ def test_an_open_dialog_keeps_what_its_reviews_read_of_the_files(source, session
     source.videos = [*source.videos, _video("c", 2025, 3)]
     _index(session, session.query(Collection).one(), source)
     _give_files(session, "c")
-    assert [part.files_moved for part in review().moves.parts] == [3]
+    assert [part.files_moved for part in review().effects.moved] == [3]
     assert kept["files"] is not files
+
+
+def test_a_new_output_template_shows_where_each_file_goes_before_it_is_saved(source, session):
+    """The Local Media Profile form shows the path each downloaded file gets under the template it is about to save,
+    as renaming then gives it, and saves nothing."""
+    import pytest
+
+    from backend.db.models import CollectionLocalMediaProfile
+    from backend.services.errors import ServiceError
+    from backend.services.media_paths import PathRules
+    from backend.services.profile_file_renames import preview_file_renames
+
+    _waiting(source, session)
+    profile = session.get(CollectionLocalMediaProfile, 1)
+
+    draft = PathRules.of(profile, "/downloads/library/{{ collection_title }}/{{ episode_title }}.ext")
+    preview = preview_file_renames(session, profile, draft)
+    [renamed] = preview.effects.renamed
+    assert renamed.count == 2
+    assert sorted((f.from_path, f.to_path.split("/downloads/")[-1]) for f in renamed.files) == [
+        ("/downloads/a.mp4", "library/The Creator/Video a.mp4"), ("/downloads/b.mp4", "library/The Creator/Video b.mp4"),
+    ]
+    assert profile.output_template.startswith("/downloads/{{ collection_title }}")
+
+    # A template that can't name the files says so under its field.
+    with pytest.raises(ServiceError) as refused:
+        preview_file_renames(session, profile, PathRules.of(profile, "/elsewhere/{{ episode_title }}.ext"))
+    assert refused.value.field == "outputTemplate"

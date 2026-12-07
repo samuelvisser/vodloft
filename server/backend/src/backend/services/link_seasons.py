@@ -10,10 +10,11 @@ once the answer is not to keep it. A video in
 a playlist that is a season goes to that season, and a video in several of them to the one that comes first, or, in a
 collection set to repeat it, such as an artist's albums, to each of them, as an episode with files of its own.
 
-The channel's own videos, those of its feeds, also have a season: the channel season. It holds every one of them,
-named after the Site's channel collections, such as Channel, or as the collection can be set, only those in none of
-its lists, named as their Site calls them, such as Videos, or Singles for an artist. The collection can also be set to
-give the videos in none of its lists a season per upload year instead.
+The channel's own videos, those of its feeds, also have a season: the channel season. It holds those in none of its
+lists that are seasons, named as their Site calls them, such as Videos, or Singles for an artist; with no list as a
+season, that is every one of them, and it is named after the Site's channel collections, such as Channel. So each video
+is in one season, unless the collection repeats videos. The collection can also be set to give the videos in none of
+its lists a season per upload year instead.
 
 Everything here is about one collection: two collections never keep a video from each other.
 
@@ -41,7 +42,7 @@ from backend.services.season_state import (
 from backend.services.new_lists import ListKind, NewListSetting, list_kinds, new_link_seasons_settings
 from backend.services.sites import collection_creator_names, collection_names, collection_site, collection_words
 from backend.types.collection_contracts import collection_contract
-from backend.types.collection_types import EpisodeIdentifier
+from backend.types.collection_types import EpisodeIdentifier, SeasonsShownBy
 from backend.types.season_types import SeasonOrigin, SeasonType
 from backend.types.link_season_types import (
     CollectionKind, LooseVideos, NewLinkSeasonAction, LinkSeasons, ListStatus, OutsideVideos, RepeatVideos,
@@ -66,12 +67,22 @@ def section_list_names(collection: Collection) -> Names:
 
 
 def holds_whole_channel(collection: Collection) -> bool:
-    """Whether the collection's channel season holds every video of its feeds, also those its lists have: it is set
-    to, or none of its lists are seasons. Only on a Site whose lists can be seasons: elsewhere, such as on The Daily
-    Wire, seasons are the Site's own."""
+    """Whether the collection's channel season holds every video of its feeds: none of its lists are seasons. Only on
+    a Site whose lists can be seasons: elsewhere, such as on The Daily Wire, seasons are the Site's own."""
     if not (channel_season_offered(collection) and loose_in_one_season(collection)):
         return False
-    return collection.loose_videos == LooseVideos.EVERYTHING.value or not lists_are_seasons(collection)
+    return not lists_are_seasons(collection)
+
+
+def seasons_shown_by(collection: Collection) -> SeasonsShownBy | None:
+    """The setting that makes the collection's page always show its seasons, one at a time, rather than every episode
+    together: numbering by season and episode, or lists that bring in videos of their own. None when it is up to the
+    collection's Show seasons setting."""
+    if collection.episode_identifier == EpisodeIdentifier.SEASONAL.value:
+        return SeasonsShownBy.SEASONAL
+    if adds_outside_videos(collection):
+        return SeasonsShownBy.OUTSIDE_VIDEOS
+    return None
 
 
 def channel_season_offered(collection: Collection) -> bool:
@@ -83,12 +94,24 @@ def channel_season_offered(collection: Collection) -> bool:
 
 def loose_season_name(collection: Collection) -> str:
     """The name of the channel season: the Site's name for a channel collection, such as Channel, when it holds the
-    whole channel; otherwise the name of the videos in none of the collection's lists, Videos, or as its Site names
-    them, such as Singles on SoundCloud, unless its type names them itself, such as Singles in a Music collection."""
+    whole channel; otherwise the name of the videos in none of the collection's lists, such as Not in playlist, or
+    Videos while lists that are part of the collection add theirs, or as its Site names them, such as Singles on
+    SoundCloud, unless its type names them itself, such as Singles in a Music collection."""
     site = collection_site(collection)
     if holds_whole_channel(collection):
         return site.channel_collection_names.singular.capitalize()
-    return collection_contract(collection.type).loose_season_on(site)
+    mixed = any(not playlist.as_season for playlist in lists_in(collection))
+    return collection_contract(collection.type).loose_season_on(site, mixed)
+
+
+def loose_season_names(collection: Collection) -> frozenset[str]:
+    """Every name VODLoft gives the collection's channel season, whatever it holds now."""
+    site = collection_site(collection)
+    contract = collection_contract(collection.type)
+    return frozenset({
+        site.channel_collection_names.singular.capitalize(), contract.loose_season_on(site),
+        contract.loose_season_on(site, mixed=True),
+    })
 
 
 def link_seasons_on(collection: Collection) -> bool:
@@ -192,7 +215,7 @@ def repeats_videos(collection: Collection) -> bool:
 def loose_in_one_season(collection: Collection) -> bool:
     """Whether what is part of the collection, the videos in no season of their own, goes to one season, which holds
     the whole channel when it is set to, rather than a season per upload year."""
-    return collection.loose_videos in (LooseVideos.ONE_SEASON.value, LooseVideos.EVERYTHING.value)
+    return collection.loose_videos == LooseVideos.ONE_SEASON.value
 
 
 def loose_season_on(collection: Collection) -> bool:
@@ -328,12 +351,13 @@ def seasons_plan(collection: Collection) -> str:
         sentences.append(f"{Names.joined(skipped).plural.capitalize()} are ignored.")
     if collection.loose_videos == LooseVideos.BY_YEAR.value:
         sentences.append(f"The {episodes} in none of them go in {season.a} per upload year.")
-    elif holds_whole_channel(collection):
-        also = f", also those in {Names.joined(taken).a}" if taken else ""
-        sentences.append(f"{loose_season_name(collection)} holds every {words.episode.singular} of the "
-                         f"{collection_names(collection).singular}{also}.")
+    elif taken or not holds_whole_channel(collection):
+        # The lists it takes become seasons, so the channel season keeps what is in none of them.
+        rest = collection_contract(collection.type).loose_season_on(collection_site(collection))
+        sentences.append(f"{episodes.capitalize()} in none of them go in {season.a} of their own, {rest}.")
     else:
-        sentences.append(f"{episodes.capitalize()} in none of them go in {loose_season_name(collection)}.")
+        sentences.append(f"{loose_season_name(collection)} holds every {words.episode.singular} of the "
+                         f"{collection_names(collection).singular}.")
     return " ".join(sentences)
 
 
@@ -716,18 +740,6 @@ class Belonging:
     """The feed, by ref, whose own season it belongs in."""
 
 
-class _ChannelSeat:
-    """The channel season, as one of the places a video belongs in beside its lists' seasons."""
-
-    title = ""
-
-    def __init__(self, season_ids: set[int]):
-        self._ids = season_ids
-
-    def holds(self, season_id: int | None) -> bool:
-        return season_id in self._ids
-
-
 @dataclass(frozen=True)
 class _FeedSeat:
     """A feed's own season, as one of the places a video of the feed belongs in beside its lists' seasons."""
@@ -739,11 +751,11 @@ class _FeedSeat:
         return self.season_id is not None and season_id == self.season_id
 
 
-_Seat = ListDraft | _ChannelSeat | _FeedSeat
+_Seat = ListDraft | _FeedSeat
 
 
 def _seat_holds(seat: _Seat, season_id: int | None) -> bool:
-    if isinstance(seat, (_ChannelSeat, _FeedSeat)):
+    if isinstance(seat, _FeedSeat):
         return seat.holds(season_id)
     return seat.season_id is not None and seat.season_id == season_id
 
@@ -752,8 +764,7 @@ class _Places:
     """Where each of the collection's videos belongs: the season of the first playlist that has it, or, in a collection
     that repeats videos, of each one, or else the season of what is part of the collection, as the collection is set.
     A video of a feed that is a season of its own belongs in that feed's season, also when a list season has it, if
-    the collection repeats videos; otherwise the list's season wins. A video of the channel's other feeds also belongs
-    in the channel season when it holds everything from the channel. Only videos in such a season move: a Source's own
+    the collection repeats videos; otherwise the list's season wins. Only videos in such a season move: a Source's own
     season and a video split by chapter stay.
 
     A video has an episode for each season it belongs in. One more than that is an extra, which leaves the collection:
@@ -774,7 +785,6 @@ class _Places:
         self.only = holds_only_link_seasons(collection)
         self.parts = _part_slugs(collection) if self.only else frozenset()
         self.loose_ids = {season.id for season in collection.seasons if season.loose}
-        self.channel = _ChannelSeat(self.loose_ids) if self.loose_one and holds_whole_channel(collection) else None
         # The feeds that are a season of their own, by their videos' episode tag, and those seasons.
         self.feeds = feed_seasons(collection)
         self.feed_ids = feed_season_ids(collection)
@@ -786,7 +796,6 @@ class _Places:
             own = _found_list_season(collection)
             self.loose_ids = {own.id} if own is not None else set()
             self.loose_one = list_in_one_season(collection)
-            self.channel = None
             self.feeds = {}
         # A season that its lists just left, for another list's season, empties too.
         self.movable = playlist_ids | self.loose_ids | year_ids | set(self.feed_ids.values()) | left
@@ -814,8 +823,8 @@ class _Places:
         return self.feeds.get(episode_tag(episode))
 
     def seats(self, slug: str) -> list[_Seat]:
-        """Every place the video belongs in: its feed's own season or the channel season first, for a video of the
-        channel's feeds, then the seasons of its lists."""
+        """Every place the video belongs in: its feed's own season first, for a video of such a feed, then the seasons
+        of its lists."""
         lists: list[_Seat] = list(self.every.get(slug) or ([self.holders[slug]] if slug in self.holders else []))
         if slug not in self._feed_of:
             return lists
@@ -823,8 +832,6 @@ class _Places:
         if ref is not None:
             # Without repeating, a list that is a season wins over the feed's own season.
             return [self._feed_seat(ref), *lists] if self.repeats or not lists else lists
-        if self.channel is not None:
-            return [self.channel, *lists]
         return lists
 
     def _plan(self) -> None:
@@ -884,8 +891,6 @@ class _Places:
             seat = self._planned[episode.id]
             if seat is None:
                 return None
-            if isinstance(seat, _ChannelSeat):
-                return Belonging(loose=True)
             if isinstance(seat, _FeedSeat):
                 return Belonging(feed=seat.ref)
             return Belonging(seat)
@@ -894,9 +899,6 @@ class _Places:
         if feed is not None and (holder is None or self.repeats):
             # The feed's own season holds its videos.
             return None if self._feed_seat(feed).holds(episode.season_id) else Belonging(feed=feed)
-        if self.channel is not None and feed is None and not episode.from_link_season:
-            # The channel season holds every video of its feeds.
-            return None if episode.season_id in self.loose_ids else Belonging(loose=True)
         if holder is not None:
             return None if holder.season_id is not None and holder.season_id == episode.season_id else Belonging(holder)
         if self.only and episode.source_slug not in self.parts:
@@ -1037,8 +1039,7 @@ def _add_placements(state: SeasonsState, finder: SeasonFinder, missing: dict[str
         if original is None:
             continue
         for seat in seats:
-            season = (finder.loose_season() if isinstance(seat, _ChannelSeat)
-                      else finder.feed_season(seat.ref) if isinstance(seat, _FeedSeat) else finder.list_season(seat))
+            season = finder.feed_season(seat.ref) if isinstance(seat, _FeedSeat) else finder.list_season(seat)
             index += 1
             identifier = _identifier_in(state.collection, season, original.episode_identifier, identifiers, finder.numbers)
             identifiers.add(identifier)

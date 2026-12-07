@@ -9,6 +9,7 @@ class X(OtherSites):
     name = "X"
     initials = "X"
     domains = ("x.com", "twitter.com")
+    pitch = "Accounts and their videos"
     icon = "fab:x-twitter"
     # yt-dlp titles a post "<account> - <the start of its text>".
     titles_from_description = True

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from types import MappingProxyType
@@ -130,7 +130,8 @@ class NpoSource(Source):
     domains = ("npo.nl",)
     sites = (Site(
         # A custom icon in VODLoft's Font Awesome Kit: NPO's diamond logo.
-        account.SITE_KEY, "NPO Start", domains, icon="fak:npo-start", initials="NP", accesses=(NPO_PLUS,), searchable=True,
+        account.SITE_KEY, "NPO Start", domains, icon="fak:npo-start", initials="NP",
+        pitch="Programmes from the Dutch public broadcasters", accesses=(NPO_PLUS,), searchable=True,
         # Its programme pages only tell the length, which is all the upgrade check can compare.
         upgrade_checks=UpgradeChecks((UpgradeImprovement.LENGTH,)),
         # Its streams download with yt-dlp, which chooses among their versions. They have no subtitles.
@@ -316,6 +317,7 @@ class NpoSource(Source):
 
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
+        listed: Callable[[int, int | None], None] | None = None,
     ) -> Iterator[VideoDetails]:
         parsed = parse_link(url)
         if parsed is None or parsed[0] is not LinkKind.COLLECTION:

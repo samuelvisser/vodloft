@@ -1,5 +1,5 @@
 import {FormEvent, useEffect, useRef, useState} from 'react'
-import {canUseSource} from '../lib/access'
+import {canUseSite} from '../lib/access'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {useNavigate, useSearchParams} from 'react-router-dom'
 import {faIcon} from '../icons/faIcon'
@@ -26,6 +26,8 @@ type AddMediaPageProps = {
     onboarding?: boolean
     onCollection?: (target: MediaLinkTarget) => void
     onMovie?: (target: MediaLinkTarget) => void
+    /** Open a video once it is in the library, such as onboarding finishing setup before it shows the video. */
+    onVideo?: (videoId: number) => void
     /** Browse a Source's catalogue, or search one of its Sites when a Site is given. */
     onBrowse?: (sourceId: string, siteKey?: string) => void
     onBack?: () => void
@@ -34,7 +36,7 @@ type AddMediaPageProps = {
     initialUrl?: string
 }
 
-export default function AddMediaPage({onboarding = false, onCollection, onMovie, onBrowse, onBack, onSkip, initialUrl}: AddMediaPageProps = {}) {
+export default function AddMediaPage({onboarding = false, onCollection, onMovie, onVideo, onBrowse, onBack, onSkip, initialUrl}: AddMediaPageProps = {}) {
     const navigate = useNavigate()
     const [params] = useSearchParams()
     const {data: sources} = useSources()
@@ -162,9 +164,15 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
         ? localVideos?.find((video) => video.slug === target.slug && video.sourceKey === target.sourceKey)
         : undefined
 
+    // Adding a video opens it straight away.
+    const showVideo = (videoId: number) => {
+        if (onVideo) onVideo(videoId)
+        else navigate(`/video/${videoId}`)
+    }
+
     const openVideo = async (videoTarget: MediaLinkTarget) => {
         if (localVideo) {
-            navigate(`/video/${localVideo.id}`)
+            showVideo(localVideo.id)
             return
         }
         setAddingVideo(true)
@@ -172,7 +180,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
         try {
             const video = await addVideo(videoTarget.url, videoTarget.sourceKey)
             await queryClient.invalidateQueries({queryKey: ['videos']})
-            navigate(`/video/${video.id}`)
+            showVideo(video.id)
         } catch (exc) {
             setError(exc instanceof Error ? exc.message : String(exc))
         } finally {
@@ -201,9 +209,9 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
 
     // A Source with a catalogue is browsed; one without is searched, each of its search Sites on its own. Only the
     // Sites added to VODLoft are offered.
-    const browseChoices = (sources ?? []).filter((source) => canUseSource(source.id)).flatMap((source): {source: SourceRead, site?: SearchSiteRead}[] => (
-        sourceHas(source, SourceFeature.BROWSE) ? (source.sites.some((site) => site.added) ? [{source}] : [])
-            : sourceHas(source, SourceFeature.SEARCH) ? source.searchSites.filter((site) => site.added && site.ready).map((site) => ({source, site}))
+    const browseChoices = (sources ?? []).flatMap((source): {source: SourceRead, site?: SearchSiteRead}[] => (
+        sourceHas(source, SourceFeature.BROWSE) ? (source.sites.some((site) => site.added && canUseSite(site.key)) ? [{source}] : [])
+            : sourceHas(source, SourceFeature.SEARCH) ? source.searchSites.filter((site) => site.added && site.ready && canUseSite(site.key)).map((site) => ({source, site}))
             : []
     ))
     const browse = (source: SourceRead, site?: SearchSiteRead) => {
@@ -215,7 +223,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
     // A custom collection starts empty and holds only what the lists added to it have, at a Source that allows it.
     const [emptyOpen, setEmptyOpen] = useState(false)
     const emptyCollections = !onboarding && !onCollection
-        && (sources ?? []).some((source) => canUseSource(source.id) && sourceHas(source, SourceFeature.LINK_COLLECTIONS))
+        && (sources ?? []).some((source) => sourceHas(source, SourceFeature.LINK_COLLECTIONS))
 
     // Hand the link to the Quick download page: one video, episode or movie that can be downloaded.
     const quickDownloadable = !!known && known.kind !== 'collection' && known.kind !== 'creator' && !known.drmProtected && !known.accessLocked

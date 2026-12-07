@@ -24,7 +24,7 @@ def catalog_shows(
     grouping: Literal['host', 'alphabetical'] = 'host',
     access: Access = signed_in(),
 ):
-    access.check_link_at("dailywire", None)
+    access.check_site("dailywire")
     try:
         return api_timezone_payload(
             get_catalog_shows(offset=offset, limit=limit, search=search, grouping=grouping)
@@ -40,7 +40,7 @@ def catalog_movies(
     search: str | None = None,
     access: Access = signed_in(),
 ):
-    access.check_link_at("dailywire", None)
+    access.check_site("dailywire")
     try:
         return api_timezone_payload(get_catalog_movies(offset=offset, limit=limit, search=search))
     except Exception as exc:
@@ -49,7 +49,7 @@ def catalog_movies(
 
 @router.get("", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=DwCatalogRecord)
 def catalog_detail(access: Access = signed_in()):
-    access.check_link_at("dailywire", None)
+    access.check_site("dailywire")
     try:
         return api_timezone_payload(get_catalog())
     except Exception as exc:

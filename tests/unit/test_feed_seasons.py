@@ -86,10 +86,10 @@ def test_a_video_of_a_feed_that_is_also_in_a_list_goes_to_the_list_unless_the_co
     _index(session, collection, source)
 
     _update(session, feed_seasons={"shorts": None})
-    assert dict(_filled(session)) == {"Videos": ["a"], "Best Shorts": ["s1"], "Shorts": ["s2"]}
+    assert dict(_filled(session)) == {"Not in playlist": ["a"], "Best Shorts": ["s1"], "Shorts": ["s2"]}
 
     _update(session, feed_seasons={"shorts": None}, repeat_videos="each_season")
-    assert dict(_filled(session)) == {"Videos": ["a"], "Best Shorts": ["s1"], "Shorts": ["s1", "s2"]}
+    assert dict(_filled(session)) == {"Not in playlist": ["a"], "Best Shorts": ["s1"], "Shorts": ["s1", "s2"]}
 
 
 def test_a_downloaded_video_moves_to_its_feeds_season_with_the_save(feeds_source, session):
@@ -151,8 +151,8 @@ def test_the_library_bulk_edit_makes_a_feed_a_season_after_its_review(feeds_sour
     review = review_collections(session, _bulk([collection.id], feeds={shorts.key: "season"}))
     session.rollback()
     [item] = review.collections
-    assert item.skipped is None and item.review.new_seasons == ["Shorts"]
-    assert item.review.moves.parts[0].count == 1  # the downloaded short moves to the new season
+    assert item.skipped is None and item.review.effects.new_seasons == ["Shorts"]
+    assert item.review.effects.moved[0].count == 1  # the downloaded short moves to the new season
 
     # A change that leaves the collection as it is has nothing to review.
     assert review_collections(session, _bulk([collection.id], feeds={shorts.key: "part"})).collections == []

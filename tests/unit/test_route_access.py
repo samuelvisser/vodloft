@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import sessionmaker
 
 from config.security.passwords import derive_admin_password_client_value
@@ -121,7 +121,7 @@ def test_routes_outside_a_template_answer_not_allowed(app, template):
     from backend.security.access import TEMPLATES, Access
 
     access = Access.for_user(
-        user_id=0, username=template, levels=TEMPLATES[template].levels, source_limits=None,
+        user_id=0, username=template, levels=TEMPLATES[template].levels, site_rules=None,
         members_only=False, delete_files=TEMPLATES[template].delete_files,
         must_change_password=False, template_key=template, session_version=1,
     )
@@ -201,7 +201,7 @@ def test_deleting_files_is_its_own_switch(app):
 
 
 def test_users_only_see_their_own_operations(app):
-    from backend.db.core import run_write_transaction
+    from backend.db.core import get_session, run_write_transaction
     from task_manager.scheduler.db import TaskOperation
 
     downloader = _client_for(app, "downloader")
@@ -219,15 +219,25 @@ def test_users_only_see_their_own_operations(app):
     assert downloader.get("/api/v1/operations/theirs").status_code == 404
     assert [operation["id"] for operation in downloader.get("/api/v1/pull").json()["data"]["operations"]] == ["mine"]
 
-    # Acknowledging marks only the operations this user may see.
-    assert downloader.post("/api/v1/operations/seen", json={"operationIds": ["mine", "theirs"]}).status_code == 204
+    # Toasts are the viewer's own, and marking them seen leaves another person's alone.
+    from backend.db.models import NotificationEvent, User
+    from backend.services.notifications import emit
+    from backend.types.happenings import Happening
 
-    admin = TestClient(app)
-    admin.post("/api/v1/auth/login", json={"username": "admin", "passwordHash": derive_admin_password_client_value("admin-password")})
-    seen = {operation["id"]: operation["notificationSeenAt"] for operation in admin.get("/api/v1/operations").json()}
-    assert seen.keys() == {"mine", "theirs"}
-    assert seen["mine"] is not None
-    assert seen["theirs"] is None
+    def tell(session):
+        admin_id = session.scalar(select(User.id).where(User.username == "admin"))
+        return [
+            emit(session, Happening.OPERATION_FINISHED, title=title, user_id=user_id).id
+            for title, user_id in (("Mine", me), ("Theirs", admin_id))
+        ]
+
+    mine, theirs = run_write_transaction(tell)
+    assert [toast["title"] for toast in downloader.get("/api/v1/pull").json()["data"]["toasts"]] == ["Mine"]
+    assert downloader.post("/api/v1/pull/toasts/seen", json={"ids": [mine, theirs]}).status_code == 204
+    assert downloader.get("/api/v1/pull").json()["data"]["toasts"] == []
+    with get_session() as session:
+        assert session.get(NotificationEvent, mine).toast_seen_at is not None
+        assert session.get(NotificationEvent, theirs).toast_seen_at is None
 
 
 def test_operations_remember_who_asked(app):
@@ -260,11 +270,11 @@ def test_a_limited_user_is_refused_other_links_with_the_reason(app):
         "username": "tim", "passwordHash": password,
         "access": {
             "templateKey": "downloader", "levels": levels,
-            "sources": [{"sourceKey": "ytdlp", "domains": ["https://www.YouTube.com/", "youtu.be"]}],
+            "sites": {"sites": {"youtube": True, "vimeo": False}, "otherSites": True},
         },
     })
     assert created.status_code == 201, created.text
-    assert created.json()["sources"] == [{"sourceKey": "ytdlp", "domains": ["youtu.be", "youtube.com"]}]
+    assert created.json()["sites"] == {"sites": {"youtube": True, "vimeo": False}, "otherSites": True}
 
     tim = TestClient(app)
     tim.post("/api/v1/auth/login", json={"username": "tim", "passwordHash": password})
@@ -278,14 +288,7 @@ def test_a_limited_user_is_refused_other_links_with_the_reason(app):
     ):
         response = tim.post(path, json=body)
         assert response.status_code == 403, (path, response.text)
-        assert "links on vimeo.com" in response.json()["detail"]
-    assert "youtube.com" in tim.post("/api/v1/resolve", json={"url": "https://vimeo.com/1"}).json()["detail"]
-
-
-def test_unknown_sources_cannot_be_given_to_a_user(app):
-    admin = _client_for(app, "administrator")
-    response = admin.post("/api/v1/users", json={
-        "username": "tim", "passwordHash": derive_admin_password_client_value("tim-password"),
-        "access": {"levels": {"quick_downloads": "view"}, "sources": [{"sourceKey": "nope", "domains": None}]},
-    })
-    assert response.status_code == 422
+        assert "may not use Vimeo" in response.json()["detail"]
+    assert "You may use YouTube and other sites." in tim.post(
+        "/api/v1/resolve", json={"url": "https://vimeo.com/1"},
+    ).json()["detail"]

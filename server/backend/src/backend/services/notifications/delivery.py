@@ -11,7 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from datetime import datetime, time, timedelta, timezone
 
-from sqlalchemy import or_, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.db.core import run_write_transaction
@@ -21,7 +21,7 @@ from backend.db.models import (
 from backend.db.models import NotificationEvent as EventRow
 from backend.services.attention import open_state, resolve_state
 from backend.services.users import access_of, is_administrator
-from backend.types.happenings import DEFINITIONS, Happening, Tone
+from backend.types.happenings import DEFINITIONS, HAPPENINGS, Happening, HappeningDefinition, Tone
 
 from .destinations import ACTION_KINDS, MEDIA_SERVERS, Kind, config_of, record_attempt
 from .push import send_push, vapid_key
@@ -61,16 +61,24 @@ def next_summary_at(summary_time: str, now: datetime) -> datetime:
 
 def _rule_wants(session: Session, rule: NotificationRule, event: EventRow) -> bool:
     definition = DEFINITIONS.get(Happening(event.event))
-    if definition is None:
+    wanted = DEFINITIONS.get(Happening(rule.event))
+    if definition is None or wanted is None:
         return False
-    if rule.event == Happening.EVERYTHING:
-        if rule.delivery != "daily" or event.event == Happening.QUICK_DOWNLOAD_FINISHED and not rule.personal:
+    if wanted.happening == Happening.EVERYTHING:
+        if rule.delivery != "daily":
+            return False
+    elif wanted.covers is not None:
+        if definition.severity != wanted.covers:
             return False
     elif rule.event != event.event:
         return False
-    if event.event == Happening.QUICK_DOWNLOAD_FINISHED:
+    if event.reminder and not rule.remind_daily:
+        return False
+    if definition.toast:
+        # How something a person started ended is theirs alone.
         return rule.personal and event.user_id == rule.user_id
-    if rule.personal and not definition.personal:
+    user = session.get(User, rule.user_id) if rule.personal and rule.user_id is not None else None
+    if rule.personal and not (definition.personal or user is None or definition.may_be_chosen_by(access_of(user))):
         return False
     if not definition.collections or event.collection_id is None:
         return True
@@ -83,8 +91,7 @@ def _rule_wants(session: Session, rule: NotificationRule, event: EventRow) -> bo
         if rule.collection_scope == "added" and collection.added_by_id != rule.user_id:
             return False
         # A person only hears about Collections they can see.
-        user = session.get(User, rule.user_id) if rule.user_id is not None else None
-        if user is not None and not access_of(user).allows_source(collection.source_key):
+        if user is not None and not access_of(user).allows_site(collection.site_key):
             return False
     return True
 
@@ -117,16 +124,24 @@ def _push_targets(session: Session, rule: NotificationRule) -> list[PushSubscrip
     return [device for device in devices if device.user_id is None or device.user_id in administrators]
 
 
+def rule_kinds_for(definition: HappeningDefinition) -> list[str]:
+    """The kinds a rule can choose to hear about this kind: itself, its whole severity, and everything."""
+    return [
+        definition.happening.value, Happening.EVERYTHING.value,
+        *(other.happening.value for other in HAPPENINGS if other.covers == definition.severity),
+    ]
+
+
 def enqueue(session: Session, event: EventRow) -> None:
     """Add a delivery for every destination and device each matching rule sends this event to."""
     now = event.occurred_at
+    definition = DEFINITIONS[Happening(event.event)]
     rules = session.scalars(
         select(NotificationRule).where(
             NotificationRule.enabled.is_(True),
-            or_(NotificationRule.event == event.event, NotificationRule.event == Happening.EVERYTHING.value),
+            NotificationRule.event.in_(rule_kinds_for(definition)),
         ).order_by(NotificationRule.position, NotificationRule.id)
     )
-    definition = DEFINITIONS[Happening(event.event)]
     for rule in rules:
         if not _rule_wants(session, rule, event) or _repeated(session, rule, event):
             continue

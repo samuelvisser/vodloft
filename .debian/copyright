@@ -4,9 +4,25 @@ Upstream-Contact: https://github.com/samuelvisser/vodloft/issues
 Source: https://github.com/samuelvisser/vodloft
 
 Files: *
-Copyright: Samuël Visser
-License: other
- See https://github.com/samuelvisser/vodloft. The package also contains a
- build of CPython (Python Software Foundation License) in /opt/vodloft/python
- and VODLoft's Python dependencies in /opt/vodloft/app/.venv, each under its
- own license, which its files in that folder name.
+Copyright: 2026 Samuël Visser
+License: AGPL-3.0+
+Comment:
+ The package also contains a build of CPython (Python Software Foundation
+ License) in /opt/vodloft/python and VODLoft's Python dependencies in
+ /opt/vodloft/app/.venv, each under its own license, which its files in that
+ folder name.
+
+License: AGPL-3.0+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU Affero General Public License as published
+ by the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+ .
+ This program is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU Affero General Public License for more details.
+ .
+ You should have received a copy of the GNU Affero General Public License
+ along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ The full text is in /usr/share/doc/vodloft/LICENSE.

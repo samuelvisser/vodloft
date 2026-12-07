@@ -75,7 +75,7 @@ def create_download_profile(s: Session, body: DownloadProfileAPICreate) -> Downl
     collection = s.get(Collection, body.collection_id)
     require_local_media_profile_type(
         s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION,
-        collection_site_key(collection) if collection is not None else None,
+        collection_site_key(collection) if collection is not None else None, collection,
     )
     require_one_profile_per_local_media_profile(
         s, collection_id=body.collection_id, local_media_profile_id=body.local_media_profile_id,
@@ -95,10 +95,11 @@ def update_download_profile(s: Session, download_profile_id: int, body: Download
     if item is None:
         raise HTTPException(status_code=404, detail="Download profile not found")
 
-    # A profile limited to other Sites after it was chosen stays usable where it already is.
+    # A profile limited to other Sites or collections after it was chosen stays usable where it already is.
+    changed = body.local_media_profile_id != item.local_media_profile_id
     require_local_media_profile_type(
         s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION,
-        collection_site_key(item.collection) if body.local_media_profile_id != item.local_media_profile_id else None,
+        collection_site_key(item.collection) if changed else None, item.collection if changed else None,
     )
     require_one_profile_per_local_media_profile(
         s, collection_id=item.collection_id, local_media_profile_id=body.local_media_profile_id,

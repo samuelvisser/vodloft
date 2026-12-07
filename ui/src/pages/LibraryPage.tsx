@@ -402,14 +402,13 @@ export default function LibraryPage() {
                     )}
                     hasFilters={showSort || showChips}
                     activeCount={activeFilterCount}
-                    footer={(filtered || selection.active) && (
+                    footer={(
+                        // Always shown, like a profile table's count, so turning bulk edit on adds no row.
                         <div className="filter-bar-count" aria-live="polite">
                             <SelectAll selection={selection} filtered={filtered}/>
+                            <strong>{matchingCount.toLocaleString()} {filtered ? 'matching ' : ''}{matchingCount === 1 ? matchingNoun.singular : matchingNoun.plural}</strong>
                             {filtered && (
-                                <>
-                                    <strong>{matchingCount.toLocaleString()} matching {matchingCount === 1 ? matchingNoun.singular : matchingNoun.plural}</strong>
-                                    <button type="button" className="filter-chip-reset" onClick={resetFilters}>Reset filters</button>
-                                </>
+                                <button type="button" className="filter-chip-reset" onClick={resetFilters}>Reset filters</button>
                             )}
                         </div>
                     )}

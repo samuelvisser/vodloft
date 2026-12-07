@@ -14,7 +14,7 @@ from backend.services.sites import collection_kind, place_collection
 from backend.types import work_weights
 from backend.types.collection_types import CollectionType, EpisodeIdentifier
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
-from backend.types.link_season_types import ChannelSeason, CollectionKind, LinkSeasons, LooseVideos, OutsideVideos, RepeatVideos
+from backend.types.link_season_types import CollectionKind, LinkSeasons, OutsideVideos, RepeatVideos
 from backend.utils.helpers import generate_uuid, slugify
 from sources import FREE_LEVEL, HIGHEST_LEVEL, Feature, SectionKind, UnknownSourceError, all_sources, get_source, source_site
 from task_manager.events.transactional import queue_event
@@ -60,9 +60,9 @@ def add_collection(s: Session, collection: Collection, *, added_by_id: int | Non
 def set_kind(collection: Collection) -> None:
     """Tell a new collection what its link is, and give a channel collection its Site's defaults where the request
     left them: its lists are on, each new list of the channel is added as its kind says, the videos
-    they have that the channel's feeds don't are added too, a video in several lists is in each where the Site says
-    so, and the channel season holds what its Site's channels hold. A type that takes only albums, such as Music,
-    starts with only the kinds of list that are albums, where its Site tells them apart."""
+    they have that the channel's feeds don't are added too, and a video in several lists is in each where the Site says
+    so. A type that takes only albums, such as Music, starts with only the kinds of list that are albums, where its
+    Site tells them apart."""
     collection.kind = collection_kind(collection.sharing_url, collection.source_key).value
     if collection.kind != CollectionKind.CHANNEL.value:
         _check_list_type(collection)
@@ -72,10 +72,6 @@ def set_kind(collection: Collection) -> None:
     # The defaults are about the channel's lists, which only a Site whose lists can be seasons has.
     if not site.link_seasons:
         return
-    if collection.loose_videos is None:
-        # The channel season holds what its Site's channels hold: the whole channel, or what is in no list.
-        whole = site.channel_season == ChannelSeason.EVERYTHING
-        collection.loose_videos = (LooseVideos.EVERYTHING if whole else LooseVideos.ONE_SEASON).value
     if collection.link_seasons is None:
         collection.link_seasons = LinkSeasons.ON.value
         if collection.outside_videos is None:
@@ -148,7 +144,10 @@ def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, t
     episodes = select(Episode.id).where(Episode.collection_id == collection.id).scalar_subquery()
     downloads = s.scalars(select(MediaDownloadBase).where(
         MediaDownloadBase.media_item_id.in_(episodes),
-        MediaDownloadBase.artifact_status != MediaDownloadArtifactStatus.ABSENT.value,
+        # An absent or missing download has no file of its own: another download may have its path now.
+        MediaDownloadBase.artifact_status.not_in((
+            MediaDownloadArtifactStatus.ABSENT.value, MediaDownloadArtifactStatus.MISSING.value,
+        )),
     )).all()
     own = s.scalars(select(CollectionLocalAsset.file_path).where(CollectionLocalAsset.collection_id == collection.id))
     return [

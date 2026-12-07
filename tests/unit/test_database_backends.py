@@ -279,3 +279,18 @@ def test_a_concurrent_write_transaction_does_not_wait_on_postgresql(postgresql_d
     finally:
         release.set()
         first.join(timeout=10)
+
+
+def test_a_database_created_at_the_current_schema_is_stamped_and_has_its_settings(tmp_path, monkeypatch):
+    """The path a new PostgreSQL database takes, run on SQLite so it is always tested."""
+    from backend.db import migrations
+    from backend.db.models import Settings
+    from backend.db import get_session
+
+    _use_database(monkeypatch, database_url=None, database_path=tmp_path / "fresh.db")
+    migrations._create_current_schema()
+
+    assert migrations.get_current_revisions() == (migrations.get_head_revision(),)
+    with get_session() as session:
+        settings = session.scalars(select(Settings)).one()
+        assert settings.stream_token

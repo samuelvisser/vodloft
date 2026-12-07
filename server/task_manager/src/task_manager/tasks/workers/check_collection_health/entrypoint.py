@@ -4,13 +4,14 @@ import asyncio
 import logging
 from collections import Counter
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from backend.db.core import get_session
-from backend.db.models import Collection
+from backend.db.core import get_session, write_when_changed
+from backend.db.models import AttentionState, Collection
 from backend.services.collection_health import (
-    TITLES, check_collection_health as check_one, checks_off, creator_suggestions, find_site_creator,
+    TITLES, check_collection_health as check_one, checks_off, find_site_creator, sync_creator_suggestions,
 )
+from backend.types.happenings import Happening
 from backend.types.collection_health_types import HealthIssueKind
 from config import get_settings
 from task_manager.scheduler.registry import on_cron, task
@@ -33,12 +34,14 @@ def _collection_ids() -> tuple[list[int], bool]:
 
 
 def _suggestions() -> int:
-    session = get_session()
-    try:
-        return len(creator_suggestions(session))
-    finally:
-        session.rollback()
-        session.close()
+    """Suggest grouping the creators the check found, and count the suggestions that are open."""
+    def work(session) -> int:
+        sync_creator_suggestions(session)
+        return session.scalar(select(func.count()).select_from(AttentionState).where(
+            AttentionState.kind == Happening.CREATORS_TO_GROUP.value, AttentionState.resolved_at.is_(None),
+        )) or 0
+
+    return write_when_changed(work)
 
 
 def _counted(counts: Counter[str]) -> str:

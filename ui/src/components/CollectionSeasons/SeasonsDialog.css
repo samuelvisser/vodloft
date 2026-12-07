@@ -328,7 +328,7 @@
 
 /* The review: what changed as a row of pills, then one card per thing saving does, as the Move dialog shows them. */
 .seasons-review { display: grid; gap: 12px; align-content: start; }
-.seasons-review .change-identification-steps { margin: 0; }
+.seasons-review .change-preview-steps { margin: 0; }
 .seasons-review-changes h3 { margin: 0 0 .5rem; font-size: .875rem; }
 .seasons-review-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .seasons-review-chip {

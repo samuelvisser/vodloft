@@ -1,9 +1,9 @@
 import {z} from "zod";
-import {HealthIssueKindSchema} from './collection_health'
 import {EpisodeIdentifierReg, EpisodeOrderReg, CollectionTypeReg} from "../collection";
 import {ApiDateTimeSchema} from "./datetime";
 import {NamesSchema, SiteReadSchema, SourcedFields} from "./source";
 import {OutsideVideosValues} from "./collection_seasons";
+import {ChangePreviewSchema} from "./change_preview";
 
 
 /** Ensure https:// if a scheme is missing */
@@ -139,9 +139,14 @@ export const CollectionReadSchema = z.looseObject({
     cookiesMode: z.enum(['automatic', 'never', 'always']).default('automatic'),
     /** Each new video with chapters becomes a season of its own, with an episode per chapter. */
     splitChapters: z.boolean().default(false),
+    /** The user chose to see one season at a time on its page. */
+    showSeasons: z.boolean().default(false),
+    /** The setting that makes its page show its seasons whatever showSeasons says; null when it is up to showSeasons. */
+    seasonsShownBy: z.enum(['seasonal', 'outside_videos']).nullable().default(null),
     cookiesNeededUntil: ApiDateTimeSchema.nullable().optional(),
     checkFrequency: z.enum(['default', 'less_often', 'own']).default('default'),
     checkCron: z.string().nullable().optional(),
+    creatorId: z.number().nullable().optional(),
     creatorSlug: z.string().nullable().optional(),
     creatorTitle: z.string().nullable().optional(),
     creatorAvatarUrl: z.string().nullable().optional(),
@@ -151,12 +156,14 @@ export const CollectionReadSchema = z.looseObject({
     updatedAt: ApiDateTimeSchema,
     /** Who added it, with user accounts on. */
     addedBy: z.string().nullable().optional(),
-    /** Whether it needs nothing from the user, as it stored its health. */
-    healthy: z.boolean().default(true),
-    /** What it needs the user for, by kind of issue, with how many things each concerns. */
-    healthIssues: z.partialRecord(HealthIssueKindSchema, z.int()).default({}),
+    /** How many of its downloads wait for its Move action. */
+    movesWaiting: z.int().default(0),
 })
 export type CollectionRead = z.infer<typeof CollectionReadSchema>;
+
+/** Whether the collection's page shows one season at a time: the user chose it, or a setting makes it. */
+export const showsSeasons = (collection: Pick<CollectionRead, 'showSeasons' | 'seasonsShownBy'> | undefined | null): boolean =>
+    !!collection && (collection.showSeasons || collection.seasonsShownBy != null)
 
 
 export const CollectionReadViewSchema = CollectionReadSchema.extend({
@@ -170,3 +177,13 @@ export const CollectionReadViewSchema = CollectionReadSchema.extend({
     lastOpenedAt: ApiDateTimeSchema.nullable().optional(),
 });
 export type CollectionReadView = z.infer<typeof CollectionReadViewSchema>;
+
+/** What changing a collection's episode identification would do. */
+/** What numbering a collection's episodes another way does: its effects are the episodes that get a new number, what
+ * that does to each Local Media Profile's files and to what each Download Profile downloads. */
+export const CollectionIdentificationPreviewSchema = ChangePreviewSchema.extend({
+    episodeIdentifier: z.enum(EpisodeIdentifierReg.values),
+    episodes: z.number(),
+    becomeAuxiliary: z.number(),
+})
+export type CollectionIdentificationPreview = z.infer<typeof CollectionIdentificationPreviewSchema>

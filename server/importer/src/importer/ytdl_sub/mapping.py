@@ -1090,6 +1090,7 @@ class YtdlSubImporter:
     upload_files = UPLOAD_FILES
     database = "subscriptions.yaml"
     extras = None
+    site_key = None
 
     def read(self, location: ImportLocation) -> ImportPlan:
         config = location.folder / "config.yaml" if location.folder is not None else None

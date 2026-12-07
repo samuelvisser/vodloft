@@ -100,7 +100,6 @@ def test_deleting_collection_cascades_scheduler_work_and_exposes_relationships(t
                 result=None,
                 context={},
                 error=None,
-                notification_seen_at=None,
                 started_at=datetime.now(timezone.utc),
                 finished_at=None,
             )

@@ -83,6 +83,16 @@ def no_real_ytdlp(monkeypatch):
 
     monkeypatch.setattr(runner, "run_json", refuse)
 
+    def listing(*args, cookies=None, listed=None):
+        # A test answers a streamed listing as it answers the whole one, with whatever stands in for run_json.
+        entries = runner.run_json("--flat-playlist", *args, cookies=cookies).get("entries") or []
+        for count in range(1, len(entries) + 1):
+            if listed is not None:
+                listed(count)
+        return list(entries)
+
+    monkeypatch.setattr(runner, "run_listing", listing)
+
 
 @pytest.fixture(autouse=True)
 def site_cookies_directory(tmp_path, monkeypatch):
@@ -132,7 +142,7 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Configure scheduler tests with a file-backed, disposable SQLite DB."""
     from backend.db import core
     from backend.db.core import Base
-    from backend.db.models import Settings
+    from backend.db.models import NotificationEvent, NotificationRule, Settings
     from task_manager.scheduler.db import (
         TaskDefinition,
         TaskOperation,
@@ -165,6 +175,9 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             TaskOperationDependency.__table__,
             TaskOperationTarget.__table__,
             TaskOperationRun.__table__,
+            # How an action someone started ended is an event of theirs.
+            NotificationEvent.__table__,
+            NotificationRule.__table__,
         ],
     )
 

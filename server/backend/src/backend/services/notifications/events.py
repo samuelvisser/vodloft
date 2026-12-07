@@ -26,13 +26,17 @@ def emit(
     data: dict[str, Any] | None = None,
     dedupe_key: str | None = None,
     occurred_at: datetime | None = None,
+    reminder: bool = False,
 ) -> EventRow:
     """Record that something happened, and queue it for every rule that wants it."""
     from .delivery import enqueue
 
+    if DEFINITIONS[happening].covers is not None or happening == Happening.EVERYTHING:
+        raise ValueError(f"{happening} only names what a rule hears about; it never happens itself")
     row = EventRow(
         event=happening.value, severity=DEFINITIONS[happening].severity.value,
         occurred_at=occurred_at or datetime.now(timezone.utc), collection_id=collection_id, user_id=user_id, title=title[:255], body=body, url=url, data=data or {}, dedupe_key=dedupe_key,
+        reminder=reminder,
     )
     session.add(row)
     session.flush()

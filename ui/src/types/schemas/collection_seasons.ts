@@ -1,14 +1,13 @@
 import {z} from 'zod'
 import {NamesSchema, SectionTypeSchema} from './source'
 import {CollectionWordsSchema} from './collection_contract'
-import {MoveCauseSchema, MovePreviewSchema} from './reconcile'
+import {ChangePreviewSchema} from './change_preview'
 
 export const NewLinkSeasonValues = ['ask', 'add', 'contents', 'ignore'] as const
 export type NewLinkSeason = typeof NewLinkSeasonValues[number]
-/** How the collection groups its own videos: for a channel collection, every video of its feeds in one season, the
- *  ones in no list that is a season in one season, or a season per year; for a collection made from one list, the
- *  list's one season or a season per year. */
-export const LooseVideosValues = ['everything', 'one_season', 'by_year'] as const
+/** How the collection groups its own videos: for a channel collection, the ones in no list that is a season in one
+ *  season, or a season per year; for a collection made from one list, the list's one season or a season per year. */
+export const LooseVideosValues = ['one_season', 'by_year'] as const
 export type LooseVideos = typeof LooseVideosValues[number]
 export const OutsideVideosValues = ['leave_out', 'add', 'only'] as const
 export const RepeatVideosValues = ['one_season', 'each_season'] as const
@@ -92,9 +91,10 @@ export const CollectionSeasonsReadSchema = z.object({
     })),
     /** The videos of the channel's feeds can be in one season of their own, rather than a season per year. */
     channelSeasonOffered: z.boolean().default(false),
-    /** What that season is called by how the collection groups its videos, such as Channel while it holds everything
-     *  and Videos while it holds what is in no list. */
-    channelSeasonNames: z.record(z.string(), z.string()),
+    /** What that season is called: while no list is a season of its own it holds the whole channel, such as Channel;
+     *  otherwise what is in no such list, such as Not in playlist, or Videos while lists that are part of the
+     *  collection add theirs to it. */
+    channelSeasonNames: z.object({wholeChannel: z.string(), rest: z.string(), mixed: z.string()}),
     /** What the collection's Site calls a channel, such as channel, or account on SoundCloud. */
     channelNames: NamesSchema,
     linkSeasons: z.enum(['off', 'on']),
@@ -193,32 +193,16 @@ export const SeasonsListingsReadSchema = z.object({
 })
 export type SeasonsListingsRead = z.infer<typeof SeasonsListingsReadSchema>
 
-const ReviewVideosSchema = z.object({count: z.number().default(0), examples: z.array(z.string()).default([])})
-
-/** What saving the Seasons dialog does, for its review: nothing is saved until you agree to it. */
-export const SeasonsReviewReadSchema = z.object({
-    /** What the review waits for, such as a list VODLoft is still listing. */
-    busy: z.string().nullable().default(null),
-    /** The task the review waits for, when it waits for one. */
-    busyOperation: z.string().nullable().default(null),
-    /** The work on the collection saving stops and does again as far as the new settings still need it. */
-    replaces: z.array(z.string()).default([]),
+/** What saving the Seasons dialog does, for its review: nothing is saved until you agree to it. Its effects are the
+ * seasons it makes and removes, what moves where and the numbering after it, what joins and leaves, and the files
+ * deleted with them; its causes the settings saving changes that decide where videos go. */
+export const SeasonsReviewReadSchema = ChangePreviewSchema.extend({
     seasons: z.array(CollectionSeasonReadSchema).default([]),
     waiting: z.array(z.object({listId: z.number(), title: z.string()})).default([]),
-    /** The settings saving changes that decide where videos go, each as it was and as it becomes. */
-    causes: z.array(MoveCauseSchema).default([]),
-    newSeasons: z.array(z.string()).default([]),
-    deletedSeasons: z.array(z.string()).default([]),
-    /** What moves where, and the numbering after it, as the Move dialog says it. */
-    moves: MovePreviewSchema.nullable().default(null),
-    /** The downloads among those that move that already waited to move before the changes. */
-    alreadyWaiting: ReviewVideosSchema.default({count: 0, examples: []}),
-    leaving: ReviewVideosSchema.default({count: 0, examples: []}),
-    /** Episodes that go while their video stays in another season. */
-    extra: ReviewVideosSchema.default({count: 0, examples: []}),
-    deletedFiles: ReviewVideosSchema.extend({profiles: z.array(z.string()).default([])}).default({count: 0, examples: [], profiles: []}),
-    /** New videos that join from the collection's lists, which its Download Profiles then download. */
-    joining: z.number().default(0),
+    /** It can number its episodes again after the move: not when it numbers them by date. */
+    renumberOffered: z.boolean().default(false),
+    /** Files move, so they are renamed and their metadata rewritten also when it keeps its numbers. */
+    filesFollow: z.boolean().default(false),
 })
 export type SeasonsReviewRead = z.infer<typeof SeasonsReviewReadSchema>
 export type LinkSeasonAddFormIn = z.input<typeof LinkSeasonAddFormSchema>

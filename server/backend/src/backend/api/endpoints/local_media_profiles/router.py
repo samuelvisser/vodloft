@@ -5,6 +5,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from backend.api.models.collection_example import ExampleCollectionAPIIn
 
 from backend.api.models.local_media_profile import (
+    LocalMediaProfileRenamePreviewAPIIn,
     LocalMediaProfileSitesAPIRead,
     LocalMediaProfileTemplateSource,
     LocalMediaProfileTemplateSourcePage,
@@ -12,6 +13,7 @@ from backend.api.models.local_media_profile import (
 )
 from backend.api.models.local_media_profile_view import (
     LocalMediaProfileAPIRead,
+    DiskForecastAPIRead,
     LocalMediaProfilesStorageAPIRead,
     LocalMediaProfileViewAPIRead,
     LocalMediaProfileViewPageRead,
@@ -29,6 +31,7 @@ from backend.api.models.operations import (
     LocalMediaProfileRedownloadOperationAccepted,
 )
 from backend.app import db_session
+from backend.services.disk_space import disk_forecasts
 from backend.services.local_media_profile_sites import profile_sites
 from backend.types.local_media_profile_types import (
     LocalMediaProfileType,
@@ -41,12 +44,16 @@ from .output_template import (
     get_random_collection_template_source,
     get_output_template_variables,
 )
-from backend.services.profile_file_renames import request_local_media_profile_file_rename
+from backend.services.profile_file_renames import preview_file_renames, request_local_media_profile_file_rename
+from backend.services.media_paths import PathRules
+from backend.types.local_media_profile_types import LocalMediaProfileFilenameMode
+from backend.db.models import LocalMediaProfileBase
+from backend.api.models.change_preview import ChangePreviewAPIRead
 from .maintenance import (
     request_local_media_profile_download_delete,
     request_local_media_profile_redownload,
 )
-from .move import get_move_preview, request_move
+from .move import check_move, get_move_preview, request_move
 from .advisory import router as advisory_router
 from .preview import router as preview_router
 from .bulk import change_local_media_profiles, delete_local_media_profiles, summarize_local_media_profiles
@@ -91,6 +98,13 @@ def local_media_profiles_storage():
     """How much disk space the downloads of all Local Media Profiles take together."""
     with db_session() as s:
         return get_local_media_profiles_storage(s)
+
+
+@router.get("/storage/forecasts", dependencies=[requires(Area.LOCAL_MEDIA_PROFILES, Level.VIEW)], response_model=list[DiskForecastAPIRead])
+def local_media_profiles_storage_forecasts():
+    """How full each download disk is, and when it will be full at the rate its library grows, if that can be told."""
+    with db_session() as s:
+        return [DiskForecastAPIRead.model_validate(forecast) for forecast in disk_forecasts(s)]
 
 
 @router.get("/as-view", dependencies=[requires_any((Area.LOCAL_MEDIA_PROFILES, Level.VIEW), (Area.ADD_MEDIA, Level.VIEW), (Area.LIBRARY, Level.MANAGE))], response_model=LocalMediaProfileViewPageRead)
@@ -212,8 +226,8 @@ def local_media_profile_random_collection_template_source(
 )
 def local_media_profile_example_template_sources(body: ExampleCollectionAPIIn, request: Request):
     """The newest episodes of a collection that is being added, as examples. They are never saved."""
-    if not deps.request_access(request).allows_source(body.source_key):
-        raise HTTPException(status_code=404, detail="Source not found")
+    if not deps.request_access(request).allows_link(body.source_key, body.sharing_url):
+        raise HTTPException(status_code=404, detail="Site not found")
     try:
         return get_example_template_sources(body.example())
     except Exception as exc:
@@ -229,6 +243,27 @@ def local_media_profiles_view(local_media_profile_slug: str):
     """Retrieve one Local Media Profile together with management statistics."""
     with db_session() as s:
         return get_local_media_profile_view(s, local_media_profile_slug)
+
+
+@router.post(
+    "/{local_media_profile_slug}/rename-files/preview",
+    dependencies=[requires(Area.LOCAL_MEDIA_PROFILES, Level.MANAGE)],
+    response_model=ChangePreviewAPIRead,
+)
+def local_media_profiles_rename_files_preview(local_media_profile_slug: str, body: LocalMediaProfileRenamePreviewAPIIn):
+    """Which files renaming would give another path, and which: under the profile's own output template, or the
+    draft its form is about to save. Changes nothing."""
+    with db_session() as s:
+        profile = s.query(LocalMediaProfileBase).filter_by(slug=local_media_profile_slug).one_or_none()
+        if profile is None:
+            raise HTTPException(status_code=404, detail="Local Media Profile not found")
+        # The request model keeps enum values as plain strings.
+        mode = body.filename_restriction_mode
+        rules = PathRules.of(profile, body.output_template, LocalMediaProfileFilenameMode(mode) if mode else None)
+        try:
+            return ChangePreviewAPIRead.model_validate(preview_file_renames(s, profile, rules))
+        finally:
+            s.rollback()
 
 
 @router.post(
@@ -300,6 +335,10 @@ def local_media_profiles_move_episodes_preview(local_media_profile_slug: str, ta
     status_code=202,
 )
 def local_media_profiles_move_episodes(local_media_profile_slug: str, request: LocalMediaProfileMoveAPIRequest):
+    if request.fingerprint is not None:
+        with db_session() as s:
+            check_move(s, local_media_profile_slug, request)
+
     def work(s):
         return request_move(s, local_media_profile_slug, request)
 

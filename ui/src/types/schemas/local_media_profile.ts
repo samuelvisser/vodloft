@@ -82,8 +82,28 @@ export const LocalMediaProfileStatisticsReadSchema = z.object({
 })
 export type LocalMediaProfileStatisticsRead = z.infer<typeof LocalMediaProfileStatisticsReadSchema>
 
+export const DownloadDiskReadSchema = z.object({
+    path: z.string(),
+    totalBytes: z.number().int().nonnegative(),
+    freeBytes: z.number().int().nonnegative(),
+    vodloftBytes: z.number().int().nonnegative(),
+    otherBytes: z.number().int().nonnegative(),
+    network: z.boolean(),
+    writable: z.boolean(),
+    profileNames: z.array(z.string()),
+})
+export type DownloadDiskRead = z.infer<typeof DownloadDiskReadSchema>
+
+export const DiskForecastReadSchema = z.object({
+    path: z.string(),
+    daysUntilFull: z.int().nonnegative().nullable(),
+    level: z.enum(['ok', 'low', 'critical']),
+})
+export type DiskForecastRead = z.infer<typeof DiskForecastReadSchema>
+
 export const LocalMediaProfilesStorageReadSchema = z.object({
     storageSizeBytes: z.number().int().nonnegative(),
+    disks: z.array(DownloadDiskReadSchema),
 })
 export type LocalMediaProfilesStorageRead = z.infer<typeof LocalMediaProfilesStorageReadSchema>
 

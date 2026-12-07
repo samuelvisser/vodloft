@@ -4,6 +4,7 @@ version = "0.10.1"
 description = "A plan of weighted steps that a long piece of work reports its progress by"
 authors = [{ name = "Samuël Visser", email = "samuvisser@gmail.com" }]
 requires-python = ">=3.15,<3.16"
+license = "AGPL-3.0-or-later"
 dependencies = []
 
 [build-system]
