@@ -15,6 +15,9 @@ from typing import Iterable
 ROOT = Path(__file__).resolve().parent
 UPGRADE_STEPS_TEMPLATE = ROOT / ".github" / "release-notes" / "upgrade-steps.md"
 SEMVER_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
+# VODLoft itself can also have release candidates, such as 1.0.0rc1 (PEP 440's spelling, which Python packaging
+# keeps as it is). Workspace packages only ever have MAJOR.MINOR.PATCH.
+APP_VERSION_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:rc([1-9]\d*))?$")
 VERSION_LINE_PATTERN = re.compile(r'^(?P<prefix>\s*version\s*=\s*")[^"]+(?P<suffix>".*)$')
 MODULE_VERSION_PATTERN = re.compile(
     r'^(?P<prefix>\s*__version__\s*=\s*["\'])[^"\']+(?P<suffix>["\'].*)$'
@@ -76,6 +79,30 @@ def parse_semver(version: str) -> tuple[int, int, int]:
     return tuple(int(part) for part in match.groups())  # type: ignore[return-value]
 
 
+def parse_app_version(version: str) -> tuple[int, int, int, int, int]:
+    """VODLoft's version as a sort key, in which a release candidate comes before its release."""
+    match = APP_VERSION_PATTERN.fullmatch(version)
+    if match is None:
+        raise ReleaseError(
+            f"Version '{version}' is not supported. Use MAJOR.MINOR.PATCH, or MAJOR.MINOR.PATCHrcN for a "
+            "release candidate."
+        )
+    major, minor, patch, candidate = match.groups()
+    if candidate is None:
+        return int(major), int(minor), int(patch), 1, 0
+    return int(major), int(minor), int(patch), 0, int(candidate)
+
+
+def is_release_candidate(version: str) -> bool:
+    return parse_app_version(version)[3] == 0
+
+
+def release_of(version: str) -> str:
+    """The release a version leads to: 1.0.0 for 1.0.0rc2."""
+    major, minor, patch, _final, _candidate = parse_app_version(version)
+    return f"{major}.{minor}.{patch}"
+
+
 def bump_version(version: str, level: str) -> str:
     major, minor, patch = parse_semver(version)
     if level == "major":
@@ -87,14 +114,17 @@ def bump_version(version: str, level: str) -> str:
     raise ReleaseError(f"Unknown version bump '{level}'.")
 
 
-def read_project(manifest: Path) -> tuple[str, str]:
+def read_project(manifest: Path, *, app: bool = False) -> tuple[str, str]:
     with manifest.open("rb") as file:
         project = tomllib.load(file).get("project", {})
     name = project.get("name")
     version = project.get("version")
     if not isinstance(name, str) or not isinstance(version, str):
         raise ReleaseError(f"{manifest} must define [project].name and [project].version.")
-    parse_semver(version)
+    if app:
+        parse_app_version(version)
+    else:
+        parse_semver(version)
     return name, version
 
 
@@ -115,7 +145,7 @@ def discover_components() -> list[Component]:
 
 
 def replace_project_version(text: str, version: str) -> str:
-    parse_semver(version)
+    parse_app_version(version)
     lines = text.splitlines(keepends=True)
     in_project = False
     for index, line in enumerate(lines):
@@ -158,13 +188,15 @@ def module_version_files(component: Component) -> list[Path]:
     return files
 
 
-def version_tags(prefix: str) -> list[tuple[tuple[int, int, int], str]]:
+def version_tags(prefix: str) -> list[tuple[tuple[int, ...], str]]:
+    """The release tags with this prefix, newest first. VODLoft's own (prefix "v") include release candidates."""
     tags = git("tag", "--list", f"{prefix}*", "--sort=-v:refname").splitlines()
-    parsed: list[tuple[tuple[int, int, int], str]] = []
+    parse = parse_app_version if prefix == "v" else parse_semver
+    parsed: list[tuple[tuple[int, ...], str]] = []
     for tag in tags:
         version = tag.removeprefix(prefix)
         try:
-            parsed.append((parse_semver(version), tag))
+            parsed.append((parse(version), tag))
         except ReleaseError:
             continue
     parsed.sort(key=lambda item: item[0], reverse=True)
@@ -207,6 +239,8 @@ def refresh_tags() -> None:
 
 
 def choose_version(label: str, current: str, *, allow_keep: bool) -> str:
+    if is_release_candidate(current):
+        current = release_of(current)
     choices = [
         ("major", bump_version(current, "major")),
         ("minor", bump_version(current, "minor")),
@@ -231,9 +265,9 @@ def choose_version(label: str, current: str, *, allow_keep: bool) -> str:
             return current
         exact_index = "5" if allow_keep else "4"
         if answer in {exact_index, "exact", "e"}:
-            exact = input("Version (MAJOR.MINOR.PATCH): ").strip()
+            exact = input("Version (MAJOR.MINOR.PATCH, or MAJOR.MINOR.PATCHrcN for a release candidate): ").strip()
             try:
-                parse_semver(exact)
+                parse_app_version(exact)
                 return exact
             except ReleaseError as exc:
                 print(exc)
@@ -257,7 +291,7 @@ def choose_package_bump(component: Component, baseline_tag: str) -> str:
 
 def show_status() -> None:
     refresh_tags()
-    app_name, app_version = read_project(ROOT / "pyproject.toml")
+    app_name, app_version = read_project(ROOT / "pyproject.toml", app=True)
     app_release_tag = latest_tag("v")
     print(f"{app_name}: {app_version} (latest tag: {app_release_tag or 'none'})")
 
@@ -292,9 +326,9 @@ def apply_component_version(component: Component, version: str) -> list[Path]:
 
 
 def validate_new_app_version(version: str) -> None:
-    parse_semver(version)
+    parse_app_version(version)
     previous = latest_tag_version("v")
-    if previous is not None and parse_semver(version) <= parse_semver(previous):
+    if previous is not None and parse_app_version(version) <= parse_app_version(previous):
         raise ReleaseError(
             f"VODLoft {version} must be newer than the latest release tag v{previous}."
         )
@@ -318,7 +352,7 @@ def prepare_release(args: argparse.Namespace) -> None:
         raise ReleaseError("uv is required so release preparation can refresh uv.lock safely.")
 
     app_manifest = ROOT / "pyproject.toml"
-    app_name, current_app_version = read_project(app_manifest)
+    app_name, current_app_version = read_project(app_manifest, app=True)
     if args.app_version:
         new_app_version = args.app_version
     elif args.app_bump:
@@ -328,9 +362,18 @@ def prepare_release(args: argparse.Namespace) -> None:
     validate_new_app_version(new_app_version)
 
     package_versions: dict[str, str] = {}
+    candidate = is_release_candidate(new_app_version)
+    if candidate:
+        print(
+            f"\n{new_app_version} is a release candidate: workspace packages keep their versions and get no tags "
+            f"until {release_of(new_app_version)} itself."
+        )
     for component in discover_components():
         prefix = f"{component.tag_prefix}-v"
         tag = latest_tag(prefix)
+        if candidate:
+            package_versions[component.name] = component.version
+            continue
         if args.package_version:
             validate_new_package_version(component, args.package_version, tag)
             package_versions[component.name] = args.package_version
@@ -392,23 +435,40 @@ def tag_exists(tag: str) -> bool:
 
 
 def container_version_tags(version: str) -> list[str]:
+    """The image tags of a release. A release candidate only gets its own: no channel follows it."""
+    if is_release_candidate(version):
+        return [version]
     major, minor, _patch = parse_semver(version)
     return [version, f"{major}.{minor}", str(major)]
 
 
-def verify_publish_state() -> None:
+def publish_branch_allowed(branch: str, version: str) -> bool:
+    """A release is published from main; a release candidate from the pre-release branch it tests."""
+    if is_release_candidate(version):
+        return branch.startswith("pre-release/")
+    return branch == "main"
+
+
+def verify_publish_state(version: str) -> None:
     ensure_clean_worktree()
     branch = git("branch", "--show-current")
-    if branch != "main":
-        raise ReleaseError(f"Publish releases only from main; current branch is '{branch or 'detached HEAD'}'.")
-    run("git", "fetch", "origin", "main", "--tags", capture_output=False)
-    if git("rev-parse", "HEAD") != git("rev-parse", "origin/main"):
-        raise ReleaseError("Local main must exactly match origin/main before publishing a release.")
+    if not publish_branch_allowed(branch, version):
+        where = "a pre-release/* branch" if is_release_candidate(version) else "main"
+        raise ReleaseError(f"Publish {version} only from {where}; current branch is '{branch or 'detached HEAD'}'.")
+    run("git", "fetch", "origin", branch, "--tags", capture_output=False)
+    if git("rev-parse", "HEAD") != git("rev-parse", f"origin/{branch}"):
+        raise ReleaseError(f"Local {branch} must exactly match origin/{branch} before publishing a release.")
 
 
 def tags_to_publish() -> tuple[list[str], str]:
-    _app_name, app_version = read_project(ROOT / "pyproject.toml")
+    _app_name, app_version = read_project(ROOT / "pyproject.toml", app=True)
     validate_new_app_version(app_version)
+    app_release_tag = f"v{app_version}"
+    if tag_exists(app_release_tag):
+        raise ReleaseError(f"Tag {app_release_tag} already exists.")
+    # Workspace packages are tagged with the release itself, never with a release candidate.
+    if is_release_candidate(app_version):
+        return [], app_release_tag
 
     package_tags: list[str] = []
     for component in discover_components():
@@ -430,9 +490,6 @@ def tags_to_publish() -> tuple[list[str], str]:
                 raise ReleaseError(f"Tag {target_tag} already exists.")
             package_tags.append(target_tag)
 
-    app_release_tag = f"v{app_version}"
-    if tag_exists(app_release_tag):
-        raise ReleaseError(f"Tag {app_release_tag} already exists.")
     return package_tags, app_release_tag
 
 
@@ -468,13 +525,15 @@ def push_release_tags(package_tags: list[str], app_release_tag: str) -> None:
 
 
 def publish_release(args: argparse.Namespace) -> None:
-    verify_publish_state()
+    verify_publish_state(read_project(ROOT / "pyproject.toml", app=True)[1])
     if not args.skip_container:
         deploy_command()
     package_tags, app_release_tag = tags_to_publish()
     tags = [*package_tags, app_release_tag]
     app_version = app_release_tag.removeprefix("v")
     image_tags = container_version_tags(app_version)
+    # A release candidate moves none of the channel tags (latest, pre-release, develop, test).
+    tag_level = [] if is_release_candidate(app_version) else ["--tag-level", "main"]
 
     if package_tags:
         print("Package Git tags to publish:")
@@ -486,7 +545,7 @@ def publish_release(args: argparse.Namespace) -> None:
     print(f"  {app_release_tag}")
     if not args.skip_container:
         print("GHCR image tags to publish:")
-        for tag in [*image_tags, "latest"]:
+        for tag in [*image_tags, *(["latest"] if tag_level else [])]:
             print(f"  ghcr.io/samuelvisser/vodloft:{tag}")
 
     if not args.yes:
@@ -498,8 +557,7 @@ def publish_release(args: argparse.Namespace) -> None:
     if not args.skip_container:
         run(
             *deploy_command(),
-            "--tag-level",
-            "main",
+            *tag_level,
             *image_tags,
             capture_output=False,
         )
@@ -524,12 +582,12 @@ def publish_release(args: argparse.Namespace) -> None:
 
 def render_upgrade_steps(version: str) -> str:
     """The short upgrade instructions for one release, pinned to its exact image tag."""
-    parse_semver(version)
+    parse_app_version(version)
     return Template(UPGRADE_STEPS_TEMPLATE.read_text(encoding="utf-8")).substitute(version=version)
 
 
 def print_upgrade_steps(args: argparse.Namespace) -> None:
-    version = args.version or read_project(ROOT / "pyproject.toml")[1]
+    version = args.version or read_project(ROOT / "pyproject.toml", app=True)[1]
     print(render_upgrade_steps(version), end="")
 
 
@@ -542,7 +600,10 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers.add_parser("status", help="Show application/package versions and changed-package state.")
 
     prepare = subparsers.add_parser("prepare", help="Prompt for release versions and update manifests.")
-    prepare.add_argument("--app-version", help="Set an exact VODLoft MAJOR.MINOR.PATCH version.")
+    prepare.add_argument(
+        "--app-version",
+        help="Set an exact VODLoft MAJOR.MINOR.PATCH version, or MAJOR.MINOR.PATCHrcN for a release candidate.",
+    )
     prepare.add_argument("--app-bump", choices=("major", "minor", "patch"))
     prepare.add_argument(
         "--package-version",
