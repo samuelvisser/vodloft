@@ -7,6 +7,7 @@ import json
 import shutil
 import subprocess
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 from conftest import available_artifact, use_database
@@ -274,8 +275,7 @@ def test_rewriting_metadata_retags_the_file_without_downloading_and_clears_numbe
     )
     rewrites = plan.rewrites
     assert plan.untaggable == 0 and len(rewrites) == 1
-    rewrite_metadata(rewrites[0])
-    record_metadata_rewrite(rewrites[0])
+    record_metadata_rewrite(rewrites[0], rewrite_metadata(rewrites[0]))
 
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(media)],
@@ -292,6 +292,66 @@ def test_rewriting_metadata_retags_the_file_without_downloading_and_clears_numbe
     stored = session.get(EpisodeMediaDownload, download.id)
     assert stored.artifact_size_bytes == media.stat().st_size
     assert stored.nfo_path == str(nfo)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None, reason="needs ffmpeg")
+def test_a_file_without_fingerprints_that_has_its_metadata_already_is_not_written(session, tmp_path):
+    from backend.db.models.media_download import EpisodeMediaDownload
+    from backend.services.download_metadata import build_episode_metadata
+    from backend.services.metadata_rewrite import plan_metadata_rewrites, record_metadata_rewrite, rewrite_metadata
+    from downloader.ffmpeg import embed_metadata
+    from downloader.metadata import nfo_fingerprint, render_nfo, tags_fingerprint
+
+    collection = _collection(session, source_key="dailywire", identification="date_based", season_number=3)
+    profile = _profile(session, collection)
+    profile.local_media_profile.metadata_mode = "embed_and_nfo"
+    downloads = []
+    for number in (1, 2):
+        media = tmp_path / f"episode-{number}.m4a"
+        subprocess.run(
+            ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=duration=1", "-c:a", "aac", str(media)],
+            check=True,
+        )
+        episode = _episode(session, collection, number, _date(number), number=str(number), title=f"Episode {number}")
+        downloads.append(_download(session, profile, episode, file_path=str(media)))
+    session.flush()
+    # Written by an earlier VODLoft that kept no fingerprints: the first file has what the profile asks for now, the
+    # second an old title.
+    for download, title in zip(downloads, (None, "An old title")):
+        metadata = build_episode_metadata(download.media, collection, profile.local_media_profile)
+        tags = metadata.ffmpeg_tags() | ({"title": title} if title else {})
+        embed_metadata(download.file_path, tags)
+        Path(download.file_path).with_suffix(".nfo").write_bytes(render_nfo(metadata))
+        for field, value in available_artifact(Path(download.file_path)).items():
+            setattr(download, field, value)
+    session.commit()
+    before = [Path(download.file_path).stat() for download in downloads]
+
+    plan = plan_metadata_rewrites(
+        session, collection_id=collection.id, local_media_profile_id=profile.local_media_profile_id,
+    )
+    assert len(plan.rewrites) == 2
+    written = []
+    for rewrite in plan.rewrites:
+        written.append(rewrite_metadata(rewrite))
+        record_metadata_rewrite(rewrite, written[-1])
+
+    # The first file is left as it is; the second gets its new title. Both NFOs were right already.
+    assert [(done.tags, done.nfo) for done in written] == [(False, False), (True, False)]
+    after = [Path(download.file_path).stat() for download in downloads]
+    assert (after[0].st_ino, after[0].st_mtime_ns) == (before[0].st_ino, before[0].st_mtime_ns)
+    assert after[1].st_ino != before[1].st_ino
+    session.expire_all()
+    for download in downloads:
+        stored = session.get(EpisodeMediaDownload, download.id)
+        metadata = build_episode_metadata(stored.media, collection, profile.local_media_profile)
+        assert stored.tags_fingerprint == tags_fingerprint(metadata.ffmpeg_tags())
+        assert stored.nfo_fingerprint == nfo_fingerprint(render_nfo(metadata))
+        assert stored.nfo_path == str(Path(stored.file_path).with_suffix(".nfo"))
+        assert stored.artifact_size_bytes == Path(stored.file_path).stat().st_size
+    assert plan_metadata_rewrites(
+        session, collection_id=collection.id, local_media_profile_id=profile.local_media_profile_id,
+    ).rewrites == []
 
 
 def test_rewriting_metadata_only_writes_the_files_whose_metadata_changes(session, tmp_path):
@@ -319,13 +379,11 @@ def test_rewriting_metadata_only_writes_the_files_whose_metadata_changes(session
     # Never written by VODLoft with a fingerprint: both files are written once.
     first = plan()
     assert len(first.rewrites) == 2 and first.unchanged == 0
-    rewrite_metadata(first.rewrites[0])
-    record_metadata_rewrite(first.rewrites[0])
+    record_metadata_rewrite(first.rewrites[0], rewrite_metadata(first.rewrites[0]))
     # The second file's rewrite stopped before it was recorded: it is still to be written, the first is right.
     second = plan()
     assert [rewrite.download_id for rewrite in second.rewrites] == [downloads[1].id] and second.unchanged == 1
-    rewrite_metadata(second.rewrites[0])
-    record_metadata_rewrite(second.rewrites[0])
+    record_metadata_rewrite(second.rewrites[0], rewrite_metadata(second.rewrites[0]))
     assert plan().rewrites == [] and plan().unchanged == 2
 
     # Only the episode whose metadata changes is written again.
@@ -334,8 +392,7 @@ def test_rewriting_metadata_only_writes_the_files_whose_metadata_changes(session
     third = plan()
     assert [rewrite.download_id for rewrite in third.rewrites] == [downloads[1].id] and third.unchanged == 1
 
-    rewrite_metadata(third.rewrites[0])
-    record_metadata_rewrite(third.rewrites[0])
+    record_metadata_rewrite(third.rewrites[0], rewrite_metadata(third.rewrites[0]))
 
     # Downloaded with no tags, as the profile embedded none: that matches while the profile still embeds none.
     for download in downloads:
@@ -353,8 +410,7 @@ def test_rewriting_metadata_only_writes_the_files_whose_metadata_changes(session
     removals = plan().rewrites
     assert [(rewrite.tags, rewrite.nfo, rewrite.removed_nfo is not None) for rewrite in removals] == [(None, None, True)] * 2
     for rewrite in removals:
-        rewrite_metadata(rewrite)
-        record_metadata_rewrite(rewrite)
+        record_metadata_rewrite(rewrite, rewrite_metadata(rewrite))
         assert not rewrite.removed_nfo.exists()
     assert plan().rewrites == []
     session.expire_all()

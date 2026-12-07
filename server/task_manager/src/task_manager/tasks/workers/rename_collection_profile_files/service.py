@@ -108,7 +108,8 @@ def _plan_renames(
     moves: list[DownloadRelocation] = []
     unchanged = 0
     for download in downloads:
-        source = resolve_media_download_file(session, download)
+        # The rename moves a local HLS bundle as a whole: it need not look at every segment.
+        source = resolve_media_download_file(session, download, check_segments=False)
         if source is None:
             raise FileNotFoundError(
                 f"Cannot rename media download {download.id}: '{download.file_path}' does not exist"

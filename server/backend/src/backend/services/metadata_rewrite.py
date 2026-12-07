@@ -13,6 +13,10 @@ otherwise, are written; tags it no longer wants are cleared; the same for the NF
 no longer writes one. What matches is left alone, so a file the profile wants no tags in that has none is never
 copied. The fingerprints are stored only once everything of the rewrite is written, so a file whose rewrite stopped
 halfway still counts as not up to date.
+
+A download without a fingerprint, such as one from before VODLoft kept them or a file it adopted, may still have what
+the profile asks for: before copying the file, the rewrite reads its tags (only its header), and compares its NFO, and
+when they are what it would write it only stores the fingerprints.
 """
 from __future__ import annotations
 
@@ -36,7 +40,7 @@ from backend.services.download_options import effective_metadata_mode
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.local_media_profile_types import keeps_tracks
 from config.settings.submodels import MetadataMode
-from downloader.ffmpeg import embed_metadata
+from downloader.ffmpeg import embed_metadata, has_embedded_tags
 from downloader.metadata import NO_METADATA, REWRITTEN_FFMPEG_TAGS, nfo_fingerprint, render_nfo, tags_fingerprint
 from downloader.plan import EMBEDS_METADATA
 from downloader.storage.identity import inspect_artifact
@@ -63,6 +67,23 @@ class MetadataRewrite:
     """``nfo`` is None when the NFO stays as it is, or is removed."""
     removed_nfo: Path | None = None
     """The NFO to remove, as the profile writes none now."""
+    tags_unknown: bool = False
+    """VODLoft does not know which tags the file has: it looks before it writes ``tags``."""
+    nfo_unknown: bool = False
+    """VODLoft does not know what the NFO says: it compares it before it writes ``nfo``."""
+
+
+@dataclass(frozen=True)
+class MetadataWritten:
+    """What ``rewrite_metadata`` changed on disk. A part it found already right is stored, but not written."""
+
+    tags: bool = False
+    nfo: bool = False
+    removed_nfo: bool = False
+
+    @property
+    def anything(self) -> bool:
+        return self.tags or self.nfo or self.removed_nfo
 
 
 @dataclass(frozen=True)
@@ -211,26 +232,37 @@ def plan_metadata_rewrites(
         rewrites.append(MetadataRewrite(
             download_id=download.id, media_path=media_path, tags=tags, cleared_tags=cleared or (),
             nfo=nfo, nfo_path=nfo_path, removed_nfo=removed_nfo,
+            tags_unknown=download.tags_fingerprint is None, nfo_unknown=download.nfo_fingerprint is None,
         ))
     return MetadataRewritePlan(rewrites, untaggable=untaggable, unchanged=unchanged)
 
 
-def rewrite_metadata(rewrite: MetadataRewrite, *, should_cancel=None) -> None:
-    """Write one download's tags and NFO. Runs outside any transaction: retagging copies the whole file."""
-    if rewrite.tags is not None:
+def rewrite_metadata(rewrite: MetadataRewrite, *, should_cancel=None) -> MetadataWritten:
+    """Write one download's tags and NFO, apart from what a file VODLoft knew nothing of has already. Runs outside
+    any transaction: retagging copies the whole file."""
+    tags = rewrite.tags is not None and not (
+        rewrite.tags_unknown and rewrite.tags
+        and has_embedded_tags(str(rewrite.media_path), rewrite.tags, cleared_metadata=rewrite.cleared_tags)
+    )
+    if tags:
         embed_metadata(
             str(rewrite.media_path), rewrite.tags, cleared_metadata=rewrite.cleared_tags, should_cancel=should_cancel,
         )
-    if rewrite.nfo is not None and rewrite.nfo_path is not None:
+    nfo = rewrite.nfo is not None and rewrite.nfo_path is not None and not (
+        rewrite.nfo_unknown and _has_content(rewrite.nfo_path, rewrite.nfo)
+    )
+    if nfo:
         _replace_file(rewrite.nfo_path, rewrite.nfo)
-    if rewrite.removed_nfo is not None:
+    removed_nfo = rewrite.removed_nfo is not None and rewrite.removed_nfo.exists()
+    if removed_nfo:
         rewrite.removed_nfo.unlink(missing_ok=True)
+    return MetadataWritten(tags=tags, nfo=nfo, removed_nfo=removed_nfo)
 
 
-def record_metadata_rewrite(rewrite: MetadataRewrite) -> None:
+def record_metadata_rewrite(rewrite: MetadataRewrite, written: MetadataWritten) -> None:
     """Remember what the rewritten files are now, so VODLoft still knows them as its own, and the fingerprints of
-    the metadata written. Only call it once ``rewrite_metadata`` wrote everything of the rewrite."""
-    media = inspect_artifact(rewrite.media_path) if rewrite.tags is not None else None
+    the metadata they have. Only call it once ``rewrite_metadata`` wrote everything of the rewrite."""
+    media = inspect_artifact(rewrite.media_path) if written.tags else None
     nfo = inspect_artifact(rewrite.nfo_path) if rewrite.nfo is not None and rewrite.nfo_path is not None else None
 
     def record(w: Session) -> None:
@@ -240,6 +272,7 @@ def record_metadata_rewrite(rewrite: MetadataRewrite) -> None:
         if media is not None:
             download.artifact_stat_dev, download.artifact_stat_ino = media.stat_dev, media.stat_ino
             download.artifact_size_bytes, download.artifact_fingerprint = media.size_bytes, media.fingerprint
+        if rewrite.tags is not None:
             download.tags_fingerprint = tags_fingerprint(rewrite.tags) if rewrite.tags else NO_METADATA
         if nfo is not None:
             asset = next((asset for asset in download.assets if asset.asset_key == "nfo"), None)
@@ -257,6 +290,13 @@ def record_metadata_rewrite(rewrite: MetadataRewrite) -> None:
             download.nfo_fingerprint = NO_METADATA
 
     run_write_transaction(record)
+
+
+def _has_content(path: Path, content: bytes) -> bool:
+    try:
+        return path.stat().st_size == len(content) and path.read_bytes() == content
+    except OSError:
+        return False
 
 
 def _replace_file(path: Path, content: bytes) -> None:
