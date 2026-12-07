@@ -64,7 +64,33 @@ Users' apt reads `https://github.com/samuelvisser/vodloft/releases/latest/downlo
 
 The index is signed with the `APT_SIGNING_KEY` repository secret. Create that key once with `.debian/new-signing-key.sh`, which prints how to store it, and keep a backup: users trust this key, so replacing it means every user has to install the new one by hand.
 
-To build a package yourself: `.debian/build-deb.sh --ui-image ghcr.io/samuelvisser/vodloft:X.Y.Z --arch amd64` (or `--ui-dir ui/dist` for a UI you built), which needs Docker and writes it to `dist/`.
+To build a package yourself: `.debian/build-deb.sh --ui-image ghcr.io/samuelvisser/vodloft:X.Y.Z --arch amd64` (or `--ui-dir ui/dist` for a UI you built), which needs Docker and writes it to `dist/`. `.debian/smoke-test.sh dist/vodloft_X.Y.Z_amd64.deb debian:12 ubuntu:22.04` installs it in clean containers and checks that VODLoft starts. The **Debian package** workflow does both, and runs lintian, on every pull request that changes the package or VODLoft's dependencies.
+
+The package bundles the Python named in `.python-version`. `uv` only knows the Python releases that were out when it was released, so when `.python-version` moves to a newer Python, raise `UV_VERSION` in `.debian/stage.sh` too; the build stops with that advice when they do not match.
+
+## Release candidates
+
+A release candidate, such as `1.0.0rc1`, tests a release before it reaches users: on Docker and through apt.
+
+```bash
+git switch pre-release/1.0.0
+git pull --ff-only
+./release.py prepare --app-version 1.0.0rc1
+# commit the version change and push it to pre-release/1.0.0
+./release.py publish
+```
+
+A release candidate is published from its `pre-release/*` branch instead of `main`. Its version uses Python's spelling (`1.0.0rc1`, tag `v1.0.0rc1`); workspace packages keep their versions and get no tags until the release itself. `publish` pushes only the image tag `ghcr.io/samuelvisser/vodloft:1.0.0rc1`, so `latest` and the other channel tags stay where they are.
+
+The workflow makes it a draft pre-release with Debian packages like any release. apt calls its version `1.0.0~rc1`, which comes before `1.0.0`, so a tester's `apt upgrade` later installs the release. Since a pre-release is never `latest`, testers point apt at the candidate's own release, as its notes show:
+
+```bash
+curl -fsSL https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1 ./" | sudo tee /etc/apt/sources.list.d/vodloft.list
+sudo apt update && sudo apt install vodloft
+```
+
+For the next candidate, change `v1.0.0rc1` in that list to `v1.0.0rc2` and run `sudo apt update && sudo apt upgrade`.
 
 If the tag-triggered workflow ever needs to be retried, open **Actions → Publish GitHub Release → Run workflow**, enter the existing application tag (for example `v1.0.0`), and run it. The manual workflow checks out that exact tag and performs the same version verification and draft-release creation as the automatic flow.
 

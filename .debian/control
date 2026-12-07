@@ -3,7 +3,7 @@ Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: Samuël Visser <9252778+samuelvisser@users.noreply.github.com>
 Installed-Size: @INSTALLED_SIZE@
-Depends: adduser, ca-certificates, ffmpeg, init-system-helpers (>= 1.54), tzdata, util-linux
+Depends: libc6 (>= @GLIBC@), adduser, ca-certificates, ffmpeg, init-system-helpers (>= 1.54), tzdata
 Section: video
 Priority: optional
 Homepage: https://vodloft.com
