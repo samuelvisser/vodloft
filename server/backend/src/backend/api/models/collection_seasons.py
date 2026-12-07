@@ -90,6 +90,17 @@ class CollectionNewListAPIRead(ListKindAPIRead):
     action: NewLinkSeasonAction
 
 
+class ChannelSeasonNamesAPIRead(ResponseBase):
+    """What a channel collection's channel season is called, by what it holds."""
+
+    whole_channel: str
+    """While no list is a season of its own and it holds the whole channel, such as Channel."""
+    rest: str
+    """While it holds what is in none of the lists that are a season, such as Not in playlist."""
+    mixed: str
+    """While lists that are part of the collection add their videos to it too, such as Videos."""
+
+
 class CollectionSeasonsAPIRead(ResponseBase):
     seasons: list[CollectionSeasonAPIRead]
     custom_season_order: bool
@@ -111,9 +122,8 @@ class CollectionSeasonsAPIRead(ResponseBase):
     """For a channel collection: the feeds of its channel, and whether it takes each."""
     channel_season_offered: bool
     """The videos of the collection's feeds can be in one season of their own rather than a season per year."""
-    channel_season_names: dict[str, str]
-    """What that season is called by how the collection groups its videos (``loose_videos``), such as Channel while
-    it holds everything and Videos while it holds what is in no list."""
+    channel_season_names: ChannelSeasonNamesAPIRead
+    """What that season is called, by what it holds."""
     channel_names: NamesAPIRead
     """What the collection's Site calls a channel, such as channel, or account on SoundCloud."""
     link_seasons: LinkSeasons

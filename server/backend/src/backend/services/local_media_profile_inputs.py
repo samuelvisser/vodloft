@@ -247,6 +247,7 @@ _KEPT_WHEN_UNSET = {
     "codec_fallback", "container", "audio_codec", "audio_format", "audio_language",
     "kodi_safe_nfo", "file_date_from_publish_date", "show_nfo", "cut_chapters", "save_info_json",
     "episode_title_template", "episode_description_template", "episode_nfo",
+    "limited_to_chosen", "creator_ids", "collection_ids",
 }
 
 class CollectionLocalMediaProfileInput(LocalMediaProfileInput):
@@ -266,6 +267,21 @@ class CollectionLocalMediaProfileInput(LocalMediaProfileInput):
     """A Jinja template for each episode's title in its NFO and embedded metadata; empty keeps the site's."""
     episode_description_template: str | None = Field(default=None, max_length=DESCRIPTION_TEMPLATE_MAX_LENGTH)
     """A Jinja template for each episode's description in its NFO and embedded metadata; empty keeps the site's."""
+    limited_to_chosen: bool = False
+    """The profile is only offered for the chosen creators' collections and the chosen collections."""
+    creator_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list, max_length=1000)
+    collection_ids: list[Annotated[int, Field(gt=0)]] = Field(default_factory=list, max_length=5000)
+
+    @field_validator("creator_ids", "collection_ids")
+    @classmethod
+    def _each_once(cls, value: list[int]) -> list[int]:
+        return list(dict.fromkeys(value))
+
+    @model_validator(mode="after")
+    def _something_chosen(self):
+        if self.limited_to_chosen and not self.creator_ids and not self.collection_ids:
+            raise FieldValueError("collection_ids", "Choose at least one creator or collection")
+        return self
 
     @field_validator("episode_title_template", "episode_description_template")
     @classmethod

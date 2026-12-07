@@ -216,6 +216,7 @@ export default function LocalMediaProfilePage() {
     const siteNames = profile.siteKeys.map((key) => known.find((site) => site.key === key)?.name ?? key).join(', ')
     const onlySites = !sites || everySite ? null
         : profile.includeUpcomingSites ? [siteNames, 'upcoming sites'].filter(Boolean).join(' and ') : `${siteNames} only`
+    const onlyChosen = profile.type === 'collection' && profile.limitedToChosen ? 'only chosen creators and collections' : null
 
     const actionItems: ActionMenuItem[] = [
         ...(profile.type === 'collection' ? [
@@ -336,7 +337,7 @@ export default function LocalMediaProfilePage() {
                             {LocalMediaProfileTypeReg.getLabelLoose(profile.type)} Local Media Profile
                         </div>
                         <div className="local-media-profile-meta">
-                            {PreferredFormatReg.getLabelLoose(profile.preferredFormat)} · {availableFor}{onlySites && ` · ${onlySites}`}
+                            {PreferredFormatReg.getLabelLoose(profile.preferredFormat)} · {availableFor}{onlySites && ` · ${onlySites}`}{onlyChosen && ` · ${onlyChosen}`}
                         </div>
                     </div>
 

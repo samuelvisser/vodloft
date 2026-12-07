@@ -1,5 +1,6 @@
 {
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "scripts": {
     "dev": "npm --prefix ui run dev",
     "dev:pro-icons": "npm --prefix ui run dev:pro-icons",

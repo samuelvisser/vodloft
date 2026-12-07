@@ -18,6 +18,12 @@
 
 <h2 align="center">Highly polished self-hosted media manager and RSS generator for YouTube and well over a thousand other sites</h2>
 
+<p align="center">
+  <a href="https://vodloft.com"><b>vodloft.com</b></a> ·
+  <a href="https://github.com/samuelvisser/vodloft/wiki">Documentation</a> ·
+  <a href="https://github.com/samuelvisser/vodloft/releases">Releases</a>
+</p>
+
 
 <p align="center">
   <picture>
@@ -186,6 +192,15 @@ which does the hard work of keeping up with all those sites.
 VODLoft grew out of [WireLoft](https://github.com/samuelvisser/wireloft), an earlier project of mine for The Daily Wire,
 and can import a WireLoft installation. The open-source [DailyWirePodcastProxy](https://github.com/fpnewton/DailyWirePodcastProxy)
 project has helped tremendously in figuring out how The Daily Wire API works. Definitely check it out if you're interested!
+
+
+## License
+Copyright (C) 2026 Samuël Visser
+
+VODLoft is free software: you can redistribute it and/or modify it under the terms of the
+[GNU Affero General Public License](LICENSE) as published by the Free Software Foundation, either version 3 of the
+License, or (at your option) any later version. If you run a modified version of VODLoft for others to use over a
+network, the AGPL asks you to offer them its source code too.
 
 
 ## Disclaimer

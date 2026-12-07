@@ -226,6 +226,18 @@
     font-size: 1.05rem;
 }
 
+/* A video in several seasons lists the downloads of its episode in each season under that season's name. */
+.episode-view .episode-downloads-season + .episode-downloads-season {
+    margin-top: 12px;
+}
+
+.episode-view .episode-downloads-season h3 {
+    margin: 8px 0 0;
+    font-size: .9rem;
+    font-weight: 600;
+    color: var(--text-muted, #64748b);
+}
+
 .episode-view .download-row {
     /* A fixed first column keeps each row's download status in line with the others. */
     display: grid;

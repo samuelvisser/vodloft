@@ -92,3 +92,53 @@ def test_quick_download_formats_take_artwork_and_tags(tmp_path: Path, extension:
         assert artwork[0]["tags"]["mimetype"] == "image/jpeg"
     tags = {key.lower(): value for key, value in details["format"]["tags"].items()}
     assert tags["title"] == "Example" and tags["artist"] == "A Channel"
+
+
+def _every_tag() -> dict[str, str]:
+    from downloader.metadata import REWRITTEN_FFMPEG_TAGS
+
+    tags = {key: f"{key} é" for key in REWRITTEN_FFMPEG_TAGS}
+    tags.update(date="2026-01-02", season_number="3", episode_id="12", episode_sort="45", track="3/10",
+                media_type="episode", description="First line\nSecond line", youtube_id="abc")
+    return tags
+
+
+@pytest.mark.parametrize("kind", ["m4a", "m4a-artwork", "mp4-artwork", "mp3", "flac", "opus", "mkv"])
+def test_a_file_has_the_tags_embedding_gave_it(tmp_path: Path, kind: str):
+    from downloader.ffmpeg import embed_metadata, has_embedded_tags
+
+    extension = kind.split("-")[0]
+    media = tmp_path / f"episode.{extension}"
+    codec = {"mp3": "libmp3lame", "flac": "flac", "opus": "libopus"}.get(extension, "aac")
+    if extension in {"mp4", "mkv"}:
+        ffmpeg("-f", "lavfi", "-i", "color=s=64x64:r=10", "-f", "lavfi", "-i", "sine=frequency=440",
+               "-t", "0.2", "-c:v", "mpeg4", "-c:a", "aac", "-threads", "1", str(media))
+    else:
+        ffmpeg("-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.2", "-c:a", codec, str(media))
+    if kind.endswith("artwork"):
+        image = tmp_path / "artwork.jpg"
+        ffmpeg("-f", "lavfi", "-i", "color=s=32x32", "-frames:v", "1", "-threads", "1", str(image))
+        embed_media(str(media), thumbnail_path=str(image), audio_only=extension == "m4a")
+    tags = _every_tag()
+
+    assert not has_embedded_tags(str(media), tags)
+    embed_metadata(str(media), tags)
+    # Whatever the format has no place for, such as most tags of an MP4 with artwork, does not count.
+    assert has_embedded_tags(str(media), tags)
+    assert not has_embedded_tags(str(media), {**tags, "title": "Another title"})
+    assert not has_embedded_tags(str(media), {**tags, "episode_id": "13"})
+    # A tag that should be gone is not.
+    without = {key: value for key, value in tags.items() if key != "genre"}
+    assert not has_embedded_tags(str(media), without, cleared_metadata=("genre",))
+    embed_metadata(str(media), without, cleared_metadata=("genre",))
+    # An Opus file keeps its tags on its sound stream, which a cleared tag does not reach yet.
+    assert has_embedded_tags(str(media), without, cleared_metadata=("genre",)) is (extension != "opus")
+
+
+def test_a_file_cannot_tell_its_tags_without_ffprobe(tmp_path: Path):
+    from downloader.ffmpeg import has_embedded_tags
+
+    media = tmp_path / "episode.m4a"
+    ffmpeg("-f", "lavfi", "-i", "sine=frequency=440", "-t", "0.2", "-c:a", "aac", "-metadata", "title=A", str(media))
+    assert has_embedded_tags(str(media), {"title": "A"})
+    assert not has_embedded_tags(str(media), {"title": "A"}, ffmpeg_path=str(tmp_path / "ffmpeg"))

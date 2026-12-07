@@ -27,7 +27,7 @@ import {useQueryClient} from "@tanstack/react-query";
 import {SeasonDetachedOut} from "../../types/schemas/season";
 import {LocalMediaProfileRead} from "../../types/schemas/local_media_profile";
 import {PreferredFormatReg} from "../../types/local_media_profile";
-import {useEpisodeTags, useLocalMediaProfiles, useSiteOptions} from "../../lib/queries";
+import {useCreators, useEpisodeTags, useLocalMediaProfiles, useSiteOptions} from "../../lib/queries";
 import {EpisodeTagRead} from "../../types/schemas/source";
 import {CollectionExamplesContext, useCollectionExamplesQuery} from "../../lib/collectionExamples";
 import {apiUrl} from '../../lib/api'
@@ -179,6 +179,11 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
     const [creator, setCreator] = useState<CreatorChoice>(
         () => initialCreator ? {on: true, target: initialCreator} : persisted?.creator ?? NO_CREATOR,
     )
+    const {data: libraryCreators} = useCreators()
+    // A profile limited to chosen creators is offered for a collection joining one of them.
+    const chosenCreatorId = creator.on && creator.target !== BEHIND_LINK
+        ? libraryCreators?.find((other) => other.slug === creator.target)?.id ?? null
+        : null
     const [existingFiles, setExistingFiles] = useState<ExistingFilesChoice>(
         () => persisted?.existingFiles ?? {enabled: false, folder: '', template: ''},
     )
@@ -465,6 +470,7 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
 
             {step === 3 && collectionSubmit && (collectionAction === 'download' || collectionAction === 'download-stream') && (
                 <LocalMediaProfileStep
+                    creatorId={chosenCreatorId}
                     value={localMediaProfileInput}
                     onChange={setLocalMediaProfileInput}
                     onSubmit={(value) => {

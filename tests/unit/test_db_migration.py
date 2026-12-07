@@ -35,7 +35,8 @@ VODLOFT_0_8_0_REVISION = "bb0e7c5e17cc"
 VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
-HEAD_REVISION = "5b8e2f0c7a91"
+VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
+HEAD_REVISION = "53ccf2a15914"
 
 
 @pytest.fixture
@@ -1700,7 +1701,7 @@ def test_what_the_channel_season_holds_and_where_videos_in_no_list_go_become_one
                 "'seasonal', 'Host', 'host', 'ytdlp', 'oldest_first', :kind, :link_seasons, :loose, :channel)"
             ), {"id": collection_id, "kind": kind, "link_seasons": link_seasons, "loose": loose, "channel": channel})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
 
     with engine.connect() as connection:
         grouping = dict(connection.execute(text("SELECT id, loose_videos FROM collections")).all())
@@ -2128,3 +2129,40 @@ def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database
     command.downgrade(config, "c1e6f150006e")
     with engine.connect() as connection:
         assert json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one()) == old_meta
+
+
+def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "5b8e2f0c7a91")
+    grouping = {"origin": "seasons", "setting": "loose_videos", "subject_id": None, "title": None}
+    causes = {
+        # The change only switched what the channel season held: it changes nothing now.
+        1: [{**grouping, "before": "everything", "after": "one_season"}],
+        2: [{**grouping, "before": "everything", "after": "by_year"},
+            {**grouping, "setting": "link_seasons", "before": "off", "after": "on"}],
+        3: [],
+    }
+    with engine.begin() as connection:
+        for collection_id, loose in ((1, "one_season"), (2, "by_year"), (3, "everything")):
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+                "author_name, author_slug, source_key, episode_order, kind, link_seasons, loose_videos, move_causes) "
+                "VALUES (:id, 'uuid-' || :id, 'c' || :id, 'C', 'https://example.test/' || :id, 'free', 'series', "
+                "'numbered', 'Host', 'host', 'ytdlp', 'oldest_first', 'channel', 'all', :loose, :causes)"
+            ), {"id": collection_id, "loose": loose, "causes": json.dumps(causes[collection_id])})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        rows = connection.execute(text("SELECT id, loose_videos, move_causes, show_seasons FROM collections")).all()
+    assert {row.id: row.loose_videos for row in rows} == {1: "one_season", 2: "by_year", 3: "one_season"}
+    assert {row.id: json.loads(row.move_causes) for row in rows} == {
+        1: [],
+        2: [{**grouping, "before": "one_season", "after": "by_year"},
+            {**grouping, "setting": "link_seasons", "before": "off", "after": "on"}],
+        3: [],
+    }
+    assert not any(row.show_seasons for row in rows)

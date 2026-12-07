@@ -138,6 +138,19 @@ def episode_metadata_refresh(episode_slug: str):
 
 
 @router.get(
+    "/{episode_slug}/same-video", dependencies=[requires(Area.LIBRARY, Level.VIEW)],
+    response_model=list[SameVideoEpisodeAPIRead],
+)
+def episode_same_video_get(episode_slug: str):
+    """Every episode of the episode's video in its collection, each in a season of its own with its own files."""
+    with db_session() as s:
+        try:
+            return same_video_episodes(s, episode_slug)
+        finally:
+            s.rollback()
+
+
+@router.get(
     "/{episode_slug}/season-place", dependencies=[requires(Area.LIBRARY, Level.VIEW)],
     response_model=EpisodeSeasonPlaceAPIRead,
 )

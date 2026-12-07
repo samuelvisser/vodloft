@@ -129,6 +129,8 @@ ARG VODLOFT_VERSION=development
 ARG VODLOFT_REVISION=unknown
 
 LABEL org.opencontainers.image.title="VODLoft" \
+      org.opencontainers.image.url="https://vodloft.com" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/samuelvisser/vodloft" \
       org.opencontainers.image.version="${VODLOFT_VERSION}" \
       org.opencontainers.image.revision="${VODLOFT_REVISION}"

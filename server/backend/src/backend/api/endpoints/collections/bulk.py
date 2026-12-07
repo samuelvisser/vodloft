@@ -26,7 +26,6 @@ from backend.services.replaced_work import ReplacedWork, stop_replaced_work
 from backend.db.core import get_session
 from backend.services.sites import collection_site
 from backend.types.collection_contracts import collection_contract
-from backend.types.link_season_types import LooseVideos, SourceRole
 from sources import Feature, Names, get_source
 
 from .seasons.service import (
@@ -111,11 +110,7 @@ def summarize_collections(s: Session, body: BulkSelectionIn) -> CollectionBulkSu
             names = section_list_names(collection)
             lists[names.plural] = names
     grouping = [collection for collection in collections if _groups_videos(collection)]
-    # One season that also holds what has a season of its own is one season too.
-    groupings = Counter(
-        LooseVideos.BY_YEAR.value if collection.loose_videos == LooseVideos.BY_YEAR.value else LooseVideos.ONE_SEASON.value
-        for collection in grouping
-    )
+    groupings = Counter(collection.loose_videos for collection in grouping)
     seasons = {}
     for collection in grouping:
         # VODLoft's own seasons, in the collection type's word, as the Seasons dialog names them.

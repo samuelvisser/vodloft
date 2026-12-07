@@ -5,10 +5,9 @@ import {ChangePreviewSchema} from './change_preview'
 
 export const NewLinkSeasonValues = ['ask', 'add', 'contents', 'ignore'] as const
 export type NewLinkSeason = typeof NewLinkSeasonValues[number]
-/** How the collection groups its own videos: for a channel collection, every video of its feeds in one season, the
- *  ones in no list that is a season in one season, or a season per year; for a collection made from one list, the
- *  list's one season or a season per year. */
-export const LooseVideosValues = ['everything', 'one_season', 'by_year'] as const
+/** How the collection groups its own videos: for a channel collection, the ones in no list that is a season in one
+ *  season, or a season per year; for a collection made from one list, the list's one season or a season per year. */
+export const LooseVideosValues = ['one_season', 'by_year'] as const
 export type LooseVideos = typeof LooseVideosValues[number]
 export const OutsideVideosValues = ['leave_out', 'add', 'only'] as const
 export const RepeatVideosValues = ['one_season', 'each_season'] as const
@@ -92,9 +91,10 @@ export const CollectionSeasonsReadSchema = z.object({
     })),
     /** The videos of the channel's feeds can be in one season of their own, rather than a season per year. */
     channelSeasonOffered: z.boolean().default(false),
-    /** What that season is called by how the collection groups its videos, such as Channel while it holds everything
-     *  and Videos while it holds what is in no list. */
-    channelSeasonNames: z.record(z.string(), z.string()),
+    /** What that season is called: while no list is a season of its own it holds the whole channel, such as Channel;
+     *  otherwise what is in no such list, such as Not in playlist, or Videos while lists that are part of the
+     *  collection add theirs to it. */
+    channelSeasonNames: z.object({wholeChannel: z.string(), rest: z.string(), mixed: z.string()}),
     /** What the collection's Site calls a channel, such as channel, or account on SoundCloud. */
     channelNames: NamesSchema,
     linkSeasons: z.enum(['off', 'on']),

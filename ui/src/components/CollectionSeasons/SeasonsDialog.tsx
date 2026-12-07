@@ -177,9 +177,13 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     const channelSeasonOffered = !!view && view.kind === 'channel' && view.listsPlaylists && view.hasOwnLink
         && !only && feeds.length > 0
     const byYear = looseVideos === 'by_year'
-    // With no list a season of its own, the channel season holds the whole channel, whichever way it was set.
-    const holdsWholeChannel = channelSeasonOffered && !byYear && (looseVideos === 'everything' || !anyListSeason)
-    const looseSeason = view ? view.channelSeasonNames[holdsWholeChannel ? 'everything' : 'one_season'] : undefined
+    // With no list a season of its own, the channel season holds the whole channel.
+    const holdsWholeChannel = channelSeasonOffered && !byYear && !anyListSeason
+    // Lists that are part of the collection add their videos to it, so it holds more than what is in no list.
+    const anyListPart = playlistChoices.some((choice) => roleOfList(choice) === 'part')
+    const looseSeason = view
+        ? view.channelSeasonNames[holdsWholeChannel ? 'wholeChannel' : anyListPart ? 'mixed' : 'rest']
+        : undefined
     const names = useMemo(() => view ? namesOf(view, looseSeason!) : undefined, [view, looseSeason])
     // The channel season is named after what it holds, such as Channel or Videos: what changes that renames it, unless
     // the user gave it a name of their own.
@@ -194,11 +198,9 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     }, [looseSeason, view]) // eslint-disable-line react-hooks/exhaustive-deps
     const words = dialogWords(collectionWordsGiven ?? (view ? wordsOf(view.words) : collectionWords(null)), view)
     const {season} = words
-    const regs = useMemo(() => view && names ? registries(names, words, view) : null, [view, names, words])
+    const regs = useMemo(() => view && names ? registries(names, words) : null, [view, names, words])
     // Where what is part of the collection goes, which a collection made from one list always chooses.
     const showRest = !!view && (view.madeFromList || ((channelSeasonOffered || only) && anyPart))
-    // Whether the channel season also holds what has a season of its own, which only lists can have besides it.
-    const showAlsoHolds = channelSeasonOffered && !byYear && anyListSeason && anyPart
     // Only lists that are a season of their own put a video in several seasons.
     const showRepeat = listsOn && anyListSeason
 
@@ -1061,9 +1063,8 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                 </button>
                                             )}
                                         </div>
-                                        {(showRest || showAlsoHolds || showRepeat) && settingsFold('seasons', `${season.Singular} settings`, [
+                                        {(showRest || showRepeat) && settingsFold('seasons', `${season.Singular} settings`, [
                                             showRest ? regs.rest.getLabel(byYear ? 'by_year' : 'one_season') : '',
-                                            showAlsoHolds && looseVideos === 'everything' ? `${view.channelSeasonNames.everything} holds everything` : '',
                                             showRepeat ? regs.repeat.getLabel(repeatVideos) : '',
                                         ], (
                                             <div className="seasons-dialog-season-settings">
@@ -1074,24 +1075,11 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                     name="seasons-rest" ariaLabelledBy="seasons-rest-label" className="seasons-dialog-rest"
                                                     value={byYear ? 'by_year' : 'one_season'}
                                                     options={regs.rest.options.map((option) => ({value: option.value, label: option.label}))}
-                                                    onChange={(value) => setValue('looseVideos', value === 'by_year' ? 'by_year'
-                                                        : view.looseVideos === 'everything' ? 'everything' : 'one_season', {shouldDirty: true})}
+                                                    onChange={(value) => setValue('looseVideos', value === 'by_year' ? 'by_year' : 'one_season', {shouldDirty: true})}
                                                 />
                                                 {byYear && <div className="help">{regs.rest.getHelp('by_year')}</div>}
                                                 {errors.looseVideos && <div className="error" role="alert">{errors.looseVideos.message}</div>}
                                             </div>
-                                        )}
-                                        {showAlsoHolds && (
-                                            <label className="seasons-dialog-check">
-                                                <input
-                                                    type="checkbox" checked={looseVideos === 'everything'}
-                                                    onChange={(event) => setValue('looseVideos', event.target.checked ? 'everything' : 'one_season', {shouldDirty: true})}
-                                                />
-                                                <span>
-                                                    {/* Named the same whichever way it is set: ticked, the season is called Channel. */}
-                                                    {view.channelSeasonNames.everything} also holds the {words.videos} that have {season.a} of their own
-                                                </span>
-                                            </label>
                                         )}
                                         {regs && showRepeat && (
                                             <div className="form-row">
