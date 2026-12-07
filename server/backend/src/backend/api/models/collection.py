@@ -253,6 +253,8 @@ class _CollectionAPIBaseOut(SourcedResponse, CustomMetadataResponseBase):
     cookies_needed_until: Optional[datetime] = None
     check_frequency: CheckFrequency = CheckFrequency.DEFAULT
     check_cron: Optional[str] = None
+    creator_id: Optional[int] = Field(default=None, validation_alias=AliasChoices("creator_id", AliasPath("collection", "creator_id")))
+    """The creator the collection belongs to, when it was added with one."""
     creator_slug: Optional[str] = Field(
         default=None, validation_alias=AliasChoices(AliasPath("creator", "slug"), AliasPath("collection", "creator", "slug")),
     )

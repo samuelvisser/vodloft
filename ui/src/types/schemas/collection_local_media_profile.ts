@@ -53,6 +53,10 @@ const CollectionLocalMediaProfileBaseSchema = LocalMediaProfileSchemaRequest.ext
     episodeTitleTemplate: z.string().max(1000).nullable().default(SITE_TITLE_TEMPLATE),
     episodeDescriptionTemplate: z.string().max(4000).nullable().default(SITE_DESCRIPTION_TEMPLATE),
     indexingValues: CollectionLocalMediaProfileIndexingValuesSchema.default([]),
+    /** Only offered for the chosen creators' collections and the chosen collections. */
+    limitedToChosen: z.boolean().default(false),
+    creatorIds: z.array(z.number().int().positive()).default([]),
+    collectionIds: z.array(z.number().int().positive()).default([]),
 })
 
 export const CollectionLocalMediaProfileCreateSchema = CollectionLocalMediaProfileBaseSchema.safeExtend({
@@ -84,5 +88,8 @@ export const CollectionLocalMediaProfileReadSchema = LocalMediaProfileSchemaResp
     episodeTitleTemplate: z.string().nullable().default(null).transform((value) => value ?? SITE_TITLE_TEMPLATE),
     episodeDescriptionTemplate: z.string().nullable().default(null).transform((value) => value ?? SITE_DESCRIPTION_TEMPLATE),
     indexingValues: z.array(IndexingValueEntrySchema).default([]),
+    limitedToChosen: z.boolean().default(false),
+    creatorIds: z.array(z.number()).default([]),
+    collectionIds: z.array(z.number()).default([]),
 })
 export type CollectionLocalMediaProfileRead = z.infer<typeof CollectionLocalMediaProfileReadSchema>

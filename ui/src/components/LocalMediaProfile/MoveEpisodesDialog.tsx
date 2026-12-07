@@ -145,10 +145,13 @@ function CollectionCard({collection, choice, setChoice, source, target, disabled
 
             {!collection.inScope && (
                 <p className="move-episodes-note">
-                    {target} is not offered for this Collection: its {
-                        !collection.typeOffered && !collection.siteOffered ? 'type and Site are'
-                            : !collection.typeOffered ? 'type is' : 'Site is'
-                    } not one the profile is for.
+                    {target} is not offered for this Collection: {
+                        collection.typeOffered || collection.siteOffered
+                            ? !collection.typeOffered ? 'its type is not one the profile is for.'
+                                : !collection.siteOffered ? 'its Site is not one the profile is for.'
+                                    : 'it is not one of the creators and collections the profile is for.'
+                            : 'its type and Site are not one the profile is for.'
+                    }
                 </p>
             )}
             {collection.blocked && (

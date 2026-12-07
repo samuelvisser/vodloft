@@ -26,6 +26,7 @@ from backend.services.adoption import sidecar_assets
 from backend.services.custom_indexes import profile_offered_for_collection_type
 from backend.services.download_metadata import build_episode_metadata, select_thumbnail
 from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode
+from backend.services.local_media_profile_chosen import profile_chosen_for_collection
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.media_paths import media_destination
 from backend.services.sites import collection_site_key
@@ -80,6 +81,8 @@ class CollectionMove:
     """Whether the target is for this type of Collection, such as Podcasts."""
     site_offered: bool
     """Whether the target is offered for the Collection's Site."""
+    chosen_offered: bool
+    """Whether the target's chosen creators and collections let it be offered for the Collection."""
     episodes: list[EpisodeMove] = field(default_factory=list)
     source_download_profiles: list[DownloadProfile] = field(default_factory=list)
     target_download_profiles: list[DownloadProfile] = field(default_factory=list)
@@ -88,7 +91,7 @@ class CollectionMove:
 
     @property
     def in_scope(self) -> bool:
-        return self.type_offered and self.site_offered
+        return self.type_offered and self.site_offered and self.chosen_offered
 
     @property
     def blocked(self) -> bool:
@@ -150,6 +153,7 @@ def plan_profile_move(
             collection=collection,
             type_offered=profile_offered_for_collection_type(target, collection),
             site_offered=profile_offered_for_site(session, target, collection_site_key(collection)),
+            chosen_offered=profile_chosen_for_collection(target, collection),
             source_download_profiles=[dp for dp in collection.download_profiles if dp.local_media_profile_id == source.id],
             target_download_profiles=[dp for dp in collection.download_profiles if dp.local_media_profile_id == target.id],
         )

@@ -120,6 +120,19 @@ export function isCollectionLocalMediaProfileAvailableFor(
     return profileScopesFor(collectionType).includes(String(profile.collectionScope ?? 'podcast-and-series'))
 }
 
+/**
+ * Whether a profile's chosen creators and collections let it be offered for a collection: always, unless it is limited
+ * to its chosen ones. A collection that is not added yet only fits by the creator it joins.
+ */
+export function isLocalMediaProfileChosenFor(
+    profile: LocalMediaProfileRead,
+    collection: {id?: number | null, creatorId?: number | null} | null | undefined,
+): boolean {
+    if (profile.type !== 'collection' || !profile.limitedToChosen || !collection) return true
+    return (collection.id != null && profile.collectionIds.includes(collection.id))
+        || (collection.creatorId != null && profile.creatorIds.includes(collection.creatorId))
+}
+
 /** What a new Local Media Profile has to fit: a collection of a type, or a video or movie, on a Site. */
 export type LocalMediaProfileFit = {
     collectionType?: string | null

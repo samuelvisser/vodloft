@@ -35,7 +35,7 @@ export function profileMode(type: LocalMediaProfileType): LocalMediaProfileMode 
 }
 
 // The form fields in each section, so a section with an error opens.
-const PROFILE_FIELDS = ['name', 'slug', 'collectionScope', 'videoScope', 'siteKeys', 'includeUpcomingSites'] as const
+const PROFILE_FIELDS = ['name', 'slug', 'collectionScope', 'videoScope', 'siteKeys', 'includeUpcomingSites', 'limitedToChosen', 'creatorIds', 'collectionIds'] as const
 const QUALITY_FIELDS = ['preferredFormat', 'qualityGoal', 'videoCodecs', 'codecFallback', 'container', 'audioCodec', 'audioFormat', 'audioLanguage'] as const
 const FILES_FIELDS = ['thumbnailMode', 'metadataMode', 'kodiSafeNfo', 'showNfo', 'episodeNfo', 'downloadCollectionAssets', 'fileDateFromPublishDate', 'saveInfoJson', 'episodeTitleTemplate', 'episodeDescriptionTemplate', 'downloadMode'] as const
 const SUBTITLE_FIELDS = ['subtitleMode', 'subtitleLanguageMode', 'subtitleLanguages', 'autoSubtitles'] as const

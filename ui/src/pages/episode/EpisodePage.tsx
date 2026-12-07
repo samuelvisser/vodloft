@@ -6,7 +6,9 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import type {IconProp} from '@fortawesome/fontawesome-svg-core'
 import {useCollection, useEpisode, useEpisodeDownloads, useLocalMediaProfiles, usePublishStatusLabels, useSameVideo, useSkippedByFilter, useSourceLookup, useWaitingForCountdown} from '../../lib/queries'
 import {OperationStartError, useStartOperation} from '../../lib/operations'
-import {isCollectionLocalMediaProfileAvailableFor, isLocalMediaProfileAvailableForSite} from '../../types/local_media_profile'
+import {
+    isCollectionLocalMediaProfileAvailableFor, isLocalMediaProfileAvailableForSite, isLocalMediaProfileChosenFor,
+} from '../../types/local_media_profile'
 import {EpisodePublishStatus, PUBLISH_STATUS_LABELS} from '../../types/episode'
 import {MediaDownloadViewRead} from '../../types/schemas/media_download'
 import type {EpisodeRead} from '../../types/schemas/episode'
@@ -195,8 +197,8 @@ export default function EpisodePage() {
     const [reconciling, setReconciling] = useState(false)
     const collectionProfiles = profiles?.filter((profile) => (
         isCollectionLocalMediaProfileAvailableFor(profile, collection?.type)
-        // A profile limited to other Sites still shows the download it already made.
-        && (isLocalMediaProfileAvailableForSite(profile, collection?.site?.key)
+        // A profile limited to other Sites or collections still shows the download it already made.
+        && ((isLocalMediaProfileAvailableForSite(profile, collection?.site?.key) && isLocalMediaProfileChosenFor(profile, collection))
             || !!downloads?.some((download) => download.localMediaProfileId === profile.id))
     ))
     const metadataRefreshOperation = useActiveOperation(

@@ -32,6 +32,8 @@ export const LocalMediaProfileMoveCollectionSchema = z.looseObject({
     typeOffered: z.boolean(),
     /** Whether the target is offered for the Collection's Site. */
     siteOffered: z.boolean(),
+    /** Whether the target's chosen creators and collections let it be offered for the Collection. */
+    chosenOffered: z.boolean(),
     blocked: z.boolean(),
     canMoveDownloadProfile: z.boolean(),
     retentionAtRisk: z.int(),
