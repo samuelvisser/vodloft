@@ -2,11 +2,12 @@ name: Stack guard
 
 # A pull request may only target main or the branch of another open pull request. See .github/scripts/stack_guard.py.
 #
-# pull_request_target runs the workflow as it is on the base branch, with a token that can write statuses, even for
-# pull requests stacked on another branch. It never checks out or runs the pull request's own code.
+# This runs on pull_request, not pull_request_target: GitHub blocks pull_request_target on public repositories by
+# default. pull_request gets a token that can write statuses only for pull requests from this repository's own
+# branches, so pull requests from forks are skipped. The script itself is always checked out from the default branch.
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited, synchronize, closed]
 
 permissions:
@@ -22,6 +23,7 @@ concurrency:
 
 jobs:
   guard:
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
       - name: Check out the workflow scripts
