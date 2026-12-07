@@ -378,7 +378,7 @@ class DailyWireSource(Source):
 
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
-        membership: str | None = None,
+        membership: str | None = None, listed: Callable[[int, int | None], None] | None = None,
     ) -> Iterator[VideoDetails]:
         """The show's episodes, season by season. Without ``known`` episodes every season is listed whole; otherwise
         each season newest first, up to the first episode VODLoft has that is out for good, so only what is new is

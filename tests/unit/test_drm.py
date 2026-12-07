@@ -144,7 +144,7 @@ def test_automatic_downloads_skip_protected_episodes(session):
         def movie_playback(self, **_kwargs):
             raise NotImplementedError
 
-        def list_episodes(self, url, *, known, feeds=None):
+        def list_episodes(self, url, *, known, feeds=None, listed=None):
             return iter([_details("open"), _details("locked", drm=True)])
 
     collection = Collection(
