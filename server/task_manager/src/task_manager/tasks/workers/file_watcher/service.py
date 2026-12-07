@@ -104,6 +104,7 @@ def resolve_media_download_file(
     *,
     verify_file_size: bool | None = None,
     release_read_transaction: bool = False,
+    check_segments: bool = True,
 ) -> Path | None:
     """Return the current physical file, reconciling the artifact first when needed.
 
@@ -116,6 +117,9 @@ def resolve_media_download_file(
     only to load the artifact is committed before any potentially slow filesystem
     I/O. The helper refuses to do that when SQLAlchemy still has pending ORM
     mutations, preserving ownership of wider write transactions.
+
+    Without ``check_segments`` a local HLS bundle is not checked file by file, which takes a look at each of its
+    thousands of segments: for callers that move the bundle as a whole, such as renaming it.
     """
     if download.artifact_status == MediaDownloadArtifactStatus.ABSENT.value:
         return None
@@ -126,7 +130,9 @@ def resolve_media_download_file(
     if verify_file_size is None:
         verify_file_size = get_settings().file_watcher.verify_file_size
 
-    updates = _reconcile(download, verify_file_size=verify_file_size)
+    # A bundle that has a problem is checked in full: only that can tell it is whole again.
+    check_segments = check_segments or download.artifact_status != MediaDownloadArtifactStatus.AVAILABLE.value
+    updates = _reconcile(download, verify_file_size=verify_file_size, check_segments=check_segments)
     if updates and not _apply_reconciliation_with_transaction(s, download, updates):
         return None
     if download.artifact_status == MediaDownloadArtifactStatus.MISSING.value:
@@ -169,6 +175,7 @@ def _reconcile(
     download: MediaDownloadBase,
     *,
     verify_file_size: bool,
+    check_segments: bool = True,
 ) -> _ArtifactUpdates:
     path = download.file_path
     try:
@@ -185,6 +192,7 @@ def _reconcile(
                 path=renamed.path,
                 size=renamed.identity.size_bytes,
                 verify_file_size=verify_file_size,
+                check_segments=check_segments,
             )
             if problem is None:
                 values.update(
@@ -254,6 +262,7 @@ def _reconcile(
         path=path,
         size=path_stat.st_size,
         verify_file_size=verify_file_size,
+        check_segments=check_segments,
     )
     if problem is not None:
         status, message = problem
@@ -286,6 +295,7 @@ def _size_problem(
     path: str,
     size: int,
     verify_file_size: bool,
+    check_segments: bool = True,
 ) -> Optional[tuple[MediaDownloadArtifactStatus, str]]:
     if size == 0:
         return MediaDownloadArtifactStatus.CORRUPTED, f"File at '{path}' is empty"
@@ -302,7 +312,7 @@ def _size_problem(
                 MediaDownloadArtifactStatus.CORRUPTED,
                 f"Local HLS bundle for '{path}' is missing its VODLoft asset directory",
             )
-        missing_files = missing_hls_bundle_files(path)
+        missing_files = missing_hls_bundle_files(path) if check_segments else []
         if missing_files:
             return (
                 MediaDownloadArtifactStatus.CORRUPTED,

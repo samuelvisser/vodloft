@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
@@ -80,6 +81,76 @@ def has_attached_picture(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> boo
         logger.warning("Could not tell whether %s has artwork", media_path, exc_info=True)
         return False
     return "(attached pic)" in result.stderr
+
+
+# An MP4 with artwork keeps its tags in MP4's own atoms (see embed_media), which have no place for the other tags
+# VODLoft writes, and keep media_type as a number.
+_MP4_ATOM_TAGS = frozenset({
+    "title", "description", "comment", "album", "track", "show", "artist", "album_artist", "date", "season_number",
+    "episode_id", "episode_sort", "genre",
+})
+# The tags a format has no place for: ffmpeg leaves them out of the file.
+_DROPPED_TAGS = {".flac": frozenset({"description"}), ".opus": frozenset({"description"})}
+
+
+def has_embedded_tags(
+    media_path: str, metadata: Mapping[str, str], *, cleared_metadata: tuple[str, ...] = (),
+    ffmpeg_path: str = "ffmpeg",
+) -> bool:
+    """Whether the file has the tags ``embed_metadata`` would give it already: each tag of ``metadata``, apart from
+    the ones its format has no place for, and none of ``cleared_metadata``. Reads only the file's header with
+    ffprobe, next to ffmpeg; False when it cannot tell, so the tags are written."""
+    probe = _probe_tags(media_path, ffmpeg_path=ffmpeg_path)
+    if probe is None:
+        return False
+    tags, has_artwork = probe
+    suffix = Path(media_path).suffix.lower()
+    for key, value in metadata.items():
+        # embed_media writes no empty tag, and the format keeps no tag it has no place for.
+        if value and _keeps_tag(suffix, key.lower(), has_artwork=has_artwork) and tags.get(key.lower()) != value:
+            return False
+    return not any(tags.get(key.lower()) for key in cleared_metadata)
+
+
+def _keeps_tag(suffix: str, key: str, *, has_artwork: bool) -> bool:
+    if suffix in {".mp4", ".m4a", ".m4v"} and has_artwork:
+        return key in _MP4_ATOM_TAGS
+    return key not in _DROPPED_TAGS.get(suffix, frozenset())
+
+
+def _probe_tags(media_path: str, *, ffmpeg_path: str) -> tuple[dict[str, str], bool] | None:
+    """The tags of the file, by lowercase name, and whether it carries artwork; None when ffprobe cannot tell. An
+    Opus file keeps its tags on its sound stream."""
+    ffprobe = _ffprobe_beside(ffmpeg_path)
+    if ffprobe is None:
+        return None
+    try:
+        result = subprocess.run(
+            [ffprobe, "-v", "error", "-show_entries", "format_tags:stream_tags:stream_disposition=attached_pic",
+             "-of", "json", media_path],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_DURATION_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            return None
+        found = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        logger.warning("Could not read the tags of %s", media_path, exc_info=True)
+        return None
+    streams = found.get("streams") or []
+    if Path(media_path).suffix.lower() == ".opus":
+        source = next((stream.get("tags") or {} for stream in streams), {})
+    else:
+        source = found.get("format", {}).get("tags") or {}
+    tags = {str(key).lower(): str(value) for key, value in source.items()}
+    has_artwork = any((stream.get("disposition") or {}).get("attached_pic") for stream in streams)
+    return tags, has_artwork
+
+
+def _ffprobe_beside(ffmpeg_path: str) -> str | None:
+    """ffprobe, which comes with ffmpeg: in the same folder as a configured ffmpeg, or on PATH."""
+    path = Path(ffmpeg_path)
+    name = path.name.replace("ffmpeg", "ffprobe") if "ffmpeg" in path.name else "ffprobe"
+    return shutil.which(str(path.with_name(name)) if path.parent != Path() else name)
 
 
 def remux_to_mp4(
