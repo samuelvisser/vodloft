@@ -5,4 +5,4 @@ docker pull ghcr.io/samuelvisser/vodloft:${version} && docker tag ghcr.io/samuel
 docker compose up -d
 ```
 
-This installs exactly ${version}, even if a newer version is out. New to Docker, or want to go back? See [Upgrade VODLoft](https://github.com/samuelvisser/vodloft/wiki/Backups-and-Upgrades#upgrade-vodloft) in the wiki.
+This installs exactly ${version}, even if a newer version is out. New to Docker, or want to go back? See [Upgrade VODLoft](https://docs.vodloft.com/backups-and-upgrades/#upgrade-vodloft) in the documentation.

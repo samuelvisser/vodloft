@@ -5,9 +5,9 @@
 # Settings are only saved here if they differ from the defaults, so that new
 # defaults can still auto-apply.
 #
-# Available settings can be found in the wiki:
-# https://github.com/samuelvisser/vodloft/wiki/Settings
-# As mentioned in the wiki, any setting can also be overwritten with an environment
+# Available settings can be found in the documentation:
+# https://docs.vodloft.com/settings/
+# As mentioned in the documentation, any setting can also be overwritten with an environment
 # variable. VL_* environment variables and .env values take precedence over this file.
 
 crypto:

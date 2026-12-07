@@ -1,6 +1,6 @@
 [Unit]
 Description=VODLoft
-Documentation=https://github.com/samuelvisser/vodloft/wiki
+Documentation=https://docs.vodloft.com
 Wants=network-online.target
 After=network-online.target postgresql.service
 

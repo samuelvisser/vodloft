@@ -20,7 +20,7 @@
 
 <p align="center">
   <a href="https://vodloft.com"><b>vodloft.com</b></a> ·
-  <a href="https://github.com/samuelvisser/vodloft/wiki">Documentation</a> ·
+  <a href="https://docs.vodloft.com">Documentation</a> ·
   <a href="https://github.com/samuelvisser/vodloft/releases">Releases</a>
 </p>
 
@@ -114,7 +114,7 @@ sites, and can import an existing Pinchflat installation for you.
 On top of yt-dlp, VODLoft has its own built-in support for [The Daily Wire](https://www.dailywire.com) and
 [NPO Start](https://npo.nl/start), for extra stability on those sites. For The Daily Wire this includes member content
 through your own subscription, movies with their extras, smart handling of live episodes, and RSS feeds that stream
-episodes without downloading them first. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+episodes without downloading them first. See [Sites](https://docs.vodloft.com/sites/) for what
 each site can do.
 
 ### Good to know
@@ -174,14 +174,14 @@ services:
 
 * `TZ` -- Container timezone. Defaults to `UTC`.
 * `VL_ADMIN_AUTH__PASSWORD` -- Set this to require a password to access the Web UI. Leave it unset for open access on your local network. Always set this when exposing VODLoft through a reverse proxy.
-* `VL_DATABASE_URL` -- Keep the database in PostgreSQL instead of SQLite, for example `postgresql+psycopg://vodloft:password@postgres/vodloft`. [`.docker/docker-compose.postgresql.yml`](.docker/docker-compose.postgresql.yml) sets this up with a PostgreSQL container. An empty PostgreSQL database is filled from the existing SQLite database on its first start. See [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#choose-a-database).
+* `VL_DATABASE_URL` -- Keep the database in PostgreSQL instead of SQLite, for example `postgresql+psycopg://vodloft:password@postgres/vodloft`. [`.docker/docker-compose.postgresql.yml`](.docker/docker-compose.postgresql.yml) sets this up with a PostgreSQL container. An empty PostgreSQL database is filled from the existing SQLite database on its first start. See [Installation](https://docs.vodloft.com/installation/#choose-a-database).
 * `API_URL` -- Override the API base URL given to the Web UI. This defaults to the relative `/api`, which works out of the box regardless of which host port you map. The Web UI adds the API version itself (`/api/v1/...`), so leave it out here.
 
 Literally every setting VODLoft provides can be managed by environment variables, too. However, I generally do not advise
 using environment variables for anything but the above examples. Any setting configured by environment variable cannot be changed in the VODLoft UI.
 
-See the [Settings documentation](https://github.com/samuelvisser/vodloft/wiki/Settings) for all available settings, including their `config.yml` keys, environment variables, defaults, and explanations.
-The [wiki](https://github.com/samuelvisser/vodloft/wiki) covers everything else, from your first run to backups and upgrades.
+See the [Settings documentation](https://docs.vodloft.com/settings/) for all available settings, including their `config.yml` keys, environment variables, defaults, and explanations.
+The [documentation](https://docs.vodloft.com) covers everything else, from your first run to backups and upgrades.
 
 
 ## Special thanks
