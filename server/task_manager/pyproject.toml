@@ -4,6 +4,7 @@ version = "0.10.1"
 description = "Task scheduling and event management system for VODLoft."
 authors = [{ name = "Samuël Visser", email = "samuvisser@gmail.com" }]
 requires-python = ">=3.15,<3.16"
+license = "AGPL-3.0-or-later"
 dependencies = [
   "APScheduler>=3.11.3,<4.0",
   "pyventus>=0.8.0",
