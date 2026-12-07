@@ -38,7 +38,7 @@ export async function readSeasons(response: Response): Promise<CollectionSeasons
 export type SourceRole = 'season' | 'part' | 'off'
 
 /** The registries of the dialog's choices, in the words of the collection's Site. */
-export function registries(names: ListNames, words: Words, view: CollectionSeasonsRead) {
+export function registries(names: ListNames, words: Words) {
     const own = `${capitalized(words.season.a)} of its own`
     return {
         // What each source is: one choice each, for a feed and a list alike.
@@ -65,8 +65,7 @@ export function registries(names: ListNames, words: Words, view: CollectionSeaso
             by_year: {label: `${capitalized(words.season.a)} per year`, help: `Every ${words.video} goes to the ${words.season.singular} of its upload year.`},
         }),
         // How the collection groups the videos that are part of it, as a Move cause names the setting's values.
-        grouping: createSelectRegistry(`LooseVideos-${words.season.singular}-${view.channelSeasonNames.everything}`, {
-            everything: {label: `One ${words.season.singular}, also holding what has ${words.season.a} of its own`, help: ''},
+        grouping: createSelectRegistry(`LooseVideos-${words.season.singular}`, {
             one_season: {label: `One ${words.season.singular}`, help: ''},
             by_year: {label: `${capitalized(words.season.a)} per year`, help: ''},
         } as Record<LooseVideos, {label: string, help: string}>),

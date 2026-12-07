@@ -1159,17 +1159,6 @@ class SignInCodeEnded(SignInRejected):
 ANY_DOMAIN = "*"
 
 
-class ChannelSeason(StrEnum):
-    """What the one season of a channel collection's own videos holds, beside the seasons of its lists."""
-
-    EVERYTHING = "everything"
-    """Every video of its feeds, also the ones a list has, so the season is the whole channel. It is named after the
-    Site's channel collections, such as Channel on YouTube."""
-    UNLISTED = "unlisted"
-    """Only the videos of its feeds that none of its lists has, named as the Site calls such videos
-    (``Site.loose_season``), such as Videos, or Singles in a Music collection."""
-
-
 class ProfileSeasons(StrEnum):
     """Which seasons a new Download Profile of a seasonal collection picks, beside the upcoming ones."""
 
@@ -1307,9 +1296,6 @@ class Site:
     custom_season_names: Names = Names("list", "lists")
     """What VODLoft calls the seasons of a custom collection on the Site, whose seasons are the lists the user gave
     it, unless the collection's type names its seasons itself. A custom collection is on the Site of its first list."""
-    channel_season: ChannelSeason | None = None
-    """What a new channel collection's channel season holds. Left out, the whole channel, or on a Site that is
-    ``audio_only`` only what is in none of its lists, such as an artist's singles."""
     section_types: tuple[SectionType, ...] = (
         SectionType("videos", SectionKind.FEED, Names("video", "videos")),
         SectionType(LIST_TYPE, SectionKind.LIST, Names("playlist", "playlists")),
@@ -1342,8 +1328,13 @@ class Site:
     ``Feature.OWN_SEASONS``), every season where VODLoft makes them from lists, years or anything else."""
     loose_season: str | None = None
     """What VODLoft calls the season it makes itself of the videos in none of a collection's link seasons. Left out,
-    Videos, or on a Site that is ``audio_only`` Singles. A collection type can name it itself
+    what it is, such as Not in playlist, from the Site's names for its lists; Videos on a Site whose creators have no
+    lists, or on a Site that is ``audio_only`` Singles. While lists that are part of the collection add their videos
+    to it, it is called ``mixed_loose_season``. A collection type can name it itself
     (``CollectionContract.loose_season``)."""
+    mixed_loose_season: str | None = None
+    """What VODLoft calls that season while lists that are part of the collection add their videos to it, so that it
+    holds more than what is in no list. Left out, Videos, or on a Site that is ``audio_only`` Singles."""
     share_hosts: tuple[str, ...] = ()
     """The hosts of the short links the Site's apps share, such as SoundCloud's on.soundcloud.com, which redirect to
     the Site's own pages. Their links are the Site's, and VODLoft follows them to the page they stand for."""
@@ -1391,11 +1382,12 @@ class Site:
         if self.audio_only and self.episode_tags is VIDEO_TAGS:
             object.__setattr__(self, "episode_tags", TRACK_TAGS)
         if self.loose_season is None:
-            object.__setattr__(self, "loose_season", "Singles" if self.audio_only else "Videos")
-        if self.channel_season is None:
-            object.__setattr__(
-                self, "channel_season", ChannelSeason.UNLISTED if self.audio_only else ChannelSeason.EVERYTHING,
-            )
+            # The season of what is in none of the creator's lists says so, such as Not in playlist.
+            lists = self.types_of(SectionKind.LIST)
+            loose = "Singles" if self.audio_only else f"Not in {self.section_list_names.singular}" if lists else "Videos"
+            object.__setattr__(self, "loose_season", loose)
+        if self.mixed_loose_season is None:
+            object.__setattr__(self, "mixed_loose_season", "Singles" if self.audio_only else "Videos")
 
     def episode_title(self, title: str, description: str | None) -> str:
         """What a collection's episode is called: the Site's title for its video, or on a Site with
