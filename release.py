@@ -443,9 +443,9 @@ def container_version_tags(version: str) -> list[str]:
 
 
 def publish_branch_allowed(branch: str, version: str) -> bool:
-    """A release is published from main; a release candidate from the pre-release branch it tests."""
+    """A release is published from main; a release candidate from main or the pre-release branch it tests."""
     if is_release_candidate(version):
-        return branch.startswith("pre-release/")
+        return branch == "main" or branch.startswith("pre-release/")
     return branch == "main"
 
 
@@ -453,7 +453,7 @@ def verify_publish_state(version: str) -> None:
     ensure_clean_worktree()
     branch = git("branch", "--show-current")
     if not publish_branch_allowed(branch, version):
-        where = "a pre-release/* branch" if is_release_candidate(version) else "main"
+        where = "main or a pre-release/* branch" if is_release_candidate(version) else "main"
         raise ReleaseError(f"Publish {version} only from {where}; current branch is '{branch or 'detached HEAD'}'.")
     run("git", "fetch", "origin", branch, "--tags", capture_output=False)
     if git("rev-parse", "HEAD") != git("rev-parse", f"origin/{branch}"):

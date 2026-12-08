@@ -91,9 +91,15 @@ fi
     printf ' -- %s  %s\n' "$(sed -n 's/^Maintainer: //p' "$SRC/.debian/control")" \
         "$(date -u -R -d "@$(stat -c %Y "$SRC/pyproject.toml")")"
 } | gzip -9n > "$PKG/usr/share/doc/vodloft/changelog.gz"
+# The apt repository postinst adds: the latest release's, or for a release candidate its own release's.
+case "$VERSION" in
+    *rc*) apt_repository="https://github.com/samuelvisser/vodloft/releases/download/v$VERSION/" ;;
+    *) apt_repository="https://github.com/samuelvisser/vodloft/releases/latest/download/" ;;
+esac
 for script in postinst prerm postrm; do
     install -m 0755 "$SRC/.debian/files/$script" "$PKG/DEBIAN/$script"
 done
+sed -i "s|@APT_REPOSITORY@|$apt_repository|" "$PKG/DEBIAN/postinst"
 (cd "$PKG" && find etc -type f -printf '/%p\n' | LC_ALL=C sort) > "$PKG/DEBIAN/conffiles"
 (cd "$PKG" && find . \( -path ./DEBIAN -o -path ./etc \) -prune -o -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 md5sum) \
     > "$PKG/DEBIAN/md5sums"

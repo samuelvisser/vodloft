@@ -32,7 +32,7 @@ for image in "$@"; do
         /opt/vodloft/app/.venv/bin/yt-dlp --version
         ffmpeg -hide_banner -version | head -n1
         if [ -f /etc/apt/keyrings/vodloft-archive-keyring.gpg ]; then
-            grep -q "releases/latest/download" /etc/apt/sources.list.d/vodloft.sources
+            grep -Eq "releases/(latest/download|download/v[0-9.]+rc[0-9]+)/" /etc/apt/sources.list.d/vodloft.sources
             echo "Added the apt repository"
         fi
         apt-get remove -y -qq vodloft >/dev/null

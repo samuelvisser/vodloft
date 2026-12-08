@@ -106,9 +106,10 @@ def test_a_release_candidate_moves_no_channel_tag(monkeypatch):
     assert [call for call in calls if call[0] == "./deploy.sh"] == [("./deploy.sh", "1.0.0rc1")]
 
 
-def test_a_release_candidate_is_published_from_its_pre_release_branch():
+def test_a_release_candidate_is_published_from_main_or_its_pre_release_branch():
     assert release_tool.publish_branch_allowed("pre-release/1.0.0", "1.0.0rc1")
-    assert not release_tool.publish_branch_allowed("main", "1.0.0rc1")
+    assert release_tool.publish_branch_allowed("main", "1.0.0rc1")
+    assert not release_tool.publish_branch_allowed("develop", "1.0.0rc1")
     assert release_tool.publish_branch_allowed("main", "1.0.0")
     assert not release_tool.publish_branch_allowed("pre-release/1.0.0", "1.0.0")
 

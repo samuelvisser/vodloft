@@ -80,7 +80,8 @@ git pull --ff-only
 ./release.py publish
 ```
 
-A release candidate is published from its `pre-release/*` branch instead of `main`. Its version uses Python's spelling (`1.0.0rc1`, tag `v1.0.0rc1`); workspace packages keep their versions and get no tags until the release itself. `publish` pushes only the image tag `ghcr.io/samuelvisser/vodloft:1.0.0rc1`, so `latest` and the other channel tags stay where they are.
+A release candidate is published from its `pre-release/*` branch, or from `main` once that branch is merged into it, like
+a release. Its version uses Python's spelling (`1.0.0rc1`, tag `v1.0.0rc1`); workspace packages keep their versions and get no tags until the release itself. `publish` pushes only the image tag `ghcr.io/samuelvisser/vodloft:1.0.0rc1`, so `latest` and the other channel tags stay where they are.
 
 The workflow makes it a draft pre-release with Debian packages like any release. apt calls its version `1.0.0~rc1`, which comes before `1.0.0`, so a tester's `apt upgrade` later installs the release. Since a pre-release is never `latest`, testers point apt at the candidate's own release, as its notes show:
 
@@ -89,6 +90,8 @@ curl -fsSL https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1/v
 echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1 ./" | sudo tee /etc/apt/sources.list.d/vodloft.list
 sudo apt update && sudo apt install vodloft
 ```
+
+A release candidate's `.deb` installed by hand adds that same repository, its own release, rather than `latest`.
 
 For the next candidate, change `v1.0.0rc1` in that list to `v1.0.0rc2` and run `sudo apt update && sudo apt upgrade`.
 

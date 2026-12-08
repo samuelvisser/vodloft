@@ -26,6 +26,7 @@ RELEASE_REVISIONS = (
     ("0.9.1", "5b8e2d4c9a17"),
     ("0.10.0", "4c7e19a2b6d0"),
     ("0.10.1", "c41e7d09b2a8"),
+    ("1.0.0", "53ccf2a15914"),
 )
 VODLOFT_0_1_0_REVISION = "f4abb559e3ab"
 VODLOFT_0_5_0_REVISION = "817515eb8209"
@@ -1638,6 +1639,18 @@ def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database):
         assert connection.execute(text("SELECT ytdlp_options FROM collections")).scalar_one() == collection_options
 
 
+def test_1_0_0_downgrades_to_0_10_1_and_upgrades_again(migration_database):
+    _database_path, _engine = migration_database
+    from backend.db.migrations import check_database, get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, HEAD_REVISION)
+    command.downgrade(config, VODLOFT_0_10_1_REVISION)
+    command.upgrade(config, HEAD_REVISION)
+
+    check_database()
+
+
 def test_0_10_1_downgrades_to_0_10_0_and_upgrades_again(migration_database):
     _database_path, _engine = migration_database
     from backend.db.migrations import check_database, get_alembic_config
@@ -1856,7 +1869,7 @@ def test_source_number_is_called_site_number_in_saved_templates(migration_databa
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "927c19d4a79c")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     template = "/downloads/{{ source_number }} {{ title | default('source_number') }} source_number.ext"
     with engine.begin() as connection:
         connection.execute(text(
@@ -1871,7 +1884,7 @@ def test_source_number_is_called_site_number_in_saved_templates(migration_databa
             "/downloads/{{ site_number }} {{ title | default('source_number') }} source_number.ext"
         )
 
-    command.downgrade(config, "927c19d4a79c")
+    command.downgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == template
 
@@ -1881,7 +1894,7 @@ def test_collections_no_longer_keep_episode_number_counters(migration_database):
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "c41e7d09b2a8")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         for parent_table, key in (
             ("collections", "ep_id.latest_aux_num"), ("collections", "ep_id.latest_trailer_num"),
@@ -1906,7 +1919,7 @@ def test_events_get_their_severity_and_failing_destinations_their_default_rule(m
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "069fcefa4bc4")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         for event in ("disk_almost_full", "new_lists_found", "episode_downloaded"):
             connection.execute(text(
@@ -1919,15 +1932,16 @@ def test_events_get_their_severity_and_failing_destinations_their_default_rule(m
             "VALUES (4, 0, 'task_failing', 1, 'task_failing', 'any', '[]', 1, '[]', 'now', '08:00')"
         ))
 
-    command.upgrade(config, "bcec37451c0d")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         assert dict(connection.execute(text("SELECT event, severity FROM notification_events")).all()) == {
             "disk_almost_full": "problem", "new_lists_found": "needs_you", "episode_downloaded": "news",
         }
+        # Not every old default rule was there as it came, so the failing destinations rule stays one of its own.
         assert connection.execute(text(
             "SELECT event, push, position = (SELECT max(position) FROM notification_rules) FROM notification_rules "
-            "WHERE default_key = 'destination_failing'"
+            "WHERE event = 'destination_failing'"
         )).one() == ("destination_failing", 1, 1)
 
 
@@ -1936,7 +1950,7 @@ def test_stored_collection_health_and_put_off_suggestions_become_attention_state
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "bcec37451c0d")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         for collection_id, issues in ((1, '{"moves": 3}'), (2, '{"new_lists": 1}'), (3, '{}')):
             connection.execute(text(
@@ -1989,13 +2003,13 @@ def test_untouched_default_rules_become_one_rule_per_severity(migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "58a70dd25daf")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM notification_rules"))
         for position, key in enumerate((*_OLD_PROBLEM_DEFAULTS, "update_available", "new_lists_found"), start=1):
             _shared_rule(connection, key, position=position)
 
-    command.upgrade(config, "7d2b9e41c6a3")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text(
@@ -2011,14 +2025,14 @@ def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "58a70dd25daf")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM notification_rules"))
         for position, key in enumerate(_OLD_PROBLEM_DEFAULTS, start=1):
             _shared_rule(connection, key, position=position, enabled=0 if key == "disk_almost_full" else 1)
         _shared_rule(connection, "new_lists_found", position=9, destinations="[3]")
 
-    command.upgrade(config, "7d2b9e41c6a3")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text(
@@ -2028,8 +2042,8 @@ def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off
         assert (None, "disk_almost_full", 0) in rows and (None, "new_lists_found", 1) in rows
         assert len(rows) == len(_OLD_PROBLEM_DEFAULTS) + 3
 
-    command.downgrade(config, "58a70dd25daf")
-    command.upgrade(config, "7d2b9e41c6a3")
+    command.downgrade(config, VODLOFT_0_10_1_REVISION)
+    command.upgrade(config, HEAD_REVISION)
 
 
 def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_database):
@@ -2037,7 +2051,7 @@ def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_datab
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "7d2b9e41c6a3")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO sites (key, name, domains, position) VALUES "
@@ -2059,7 +2073,7 @@ def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_datab
                 "INSERT INTO user_source_access (user_id, source_key, domains) VALUES (:user_id, :source_key, :domains)"
             ), {"user_id": user_id, "source_key": source_key, "domains": domains})
 
-    command.upgrade(config, "c1e6f150006e")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT id, all_sites, other_sites FROM users ORDER BY id")).all() == [
@@ -2074,7 +2088,7 @@ def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_datab
             (4, "dailywire", 1),
         ]
 
-    command.downgrade(config, "7d2b9e41c6a3")
+    command.downgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.connect() as connection:
         assert connection.execute(text(
             "SELECT user_id, source_key, domains FROM user_source_access ORDER BY user_id, source_key"
@@ -2083,7 +2097,7 @@ def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_datab
             (3, "dailywire", None), (3, "ytdlp", None),
             (4, "dailywire", None),
         ]
-    command.upgrade(config, "c1e6f150006e")
+    command.upgrade(config, HEAD_REVISION)
 
 
 def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database):
@@ -2091,7 +2105,7 @@ def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "c1e6f150006e")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     old_meta = {
         "_operation_wait_state": {
             "reason": "daily_wire_request_queue", "message": "Waiting for a turn to request The Daily Wire",
@@ -2113,7 +2127,7 @@ def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database
             "max_retries, meta) VALUES (1, 9, 'SYSTEM', NULL, 'RUNNING', 0, 0, :meta)"
         ), {"meta": json.dumps(old_meta)})
 
-    command.upgrade(config, "5b8e2f0c7a91")
+    command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
         meta = json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one())
@@ -2126,7 +2140,7 @@ def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database
         "title": "daily_wire_request_queue explained",
     }
 
-    command.downgrade(config, "c1e6f150006e")
+    command.downgrade(config, VODLOFT_0_10_1_REVISION)
     with engine.connect() as connection:
         assert json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one()) == old_meta
 
@@ -2136,7 +2150,7 @@ def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migratio
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "5b8e2f0c7a91")
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
     grouping = {"origin": "seasons", "setting": "loose_videos", "subject_id": None, "title": None}
     causes = {
         # The change only switched what the channel season held: it changes nothing now.
