@@ -29,6 +29,10 @@ _STILL = re.compile(
     r"^(?P<base>https?://i\d?\.ytimg\.com/vi(?P<webp>_webp)?/[\w-]{11}/)(?:hq|sd|mq)?default\.(?:jpg|webp)(?:\?.*)?$"
 )
 _ANY_STILL = re.compile(r"^https?://i\d?\.ytimg\.com/vi(?:_webp)?/[\w-]{11}/")
+# ffmpeg opens a picture's address only over the web: a site's metadata names the picture, and ffmpeg would otherwise
+# also read a file on the server, or a playlist that names one.
+_WEB_ADDRESS = re.compile(r"^https?://", re.IGNORECASE)
+_WEB_PROTOCOLS = "http,https,tcp,tls"
 # A playlist's own picture, which the playlist's owner uploaded.
 _PLAYLIST_PICTURE = re.compile(r"^https?://i\d?\.ytimg\.com/s_p/")
 _TIMEOUT_SECONDS = 5
@@ -109,13 +113,16 @@ def still_missing(url: str | None) -> bool:
 
 def as_jpeg(url: str) -> bytes | None:
     """A JPEG of the picture at ``url``, whatever kind of picture it is, or None when it can't be read."""
+    if not _WEB_ADDRESS.match(url):
+        logger.warning("Not keeping the picture %s, because it is not a web address", url)
+        return None
     ffmpeg_program = shutil.which(get_settings().download_settings.ffmpeg_path)
     if ffmpeg_program is None:
         logger.warning("Not keeping the picture %s, because ffmpeg is not installed", url)
         return None
     try:
         result = subprocess.run(
-            [ffmpeg_program, "-loglevel", "error", "-i", url, "-frames:v", "1", "-q:v", "2", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
+            [ffmpeg_program, "-nostdin", "-loglevel", "error", "-protocol_whitelist", _WEB_PROTOCOLS, "-i", url, "-frames:v", "1", "-q:v", "2", "-f", "image2", "-c:v", "mjpeg", "pipe:1"],
             capture_output=True, timeout=_FRAME_TIMEOUT_SECONDS, check=False,
         )
     except subprocess.TimeoutExpired:
@@ -146,7 +153,7 @@ def first_frame(url: str) -> bytes | None:
                 [
                     *runner.command(cookies=cookies_for(url)), "--no-playlist", "--no-progress", "--ffmpeg-location", ffmpeg_program,
                     "-f", _FRAME_FORMAT, "--download-sections", f"*0-{_FRAME_SECONDS}",
-                    "--merge-output-format", "mp4", "-o", str(clip), url,
+                    "--merge-output-format", "mp4", "-o", str(clip), "--", url,
                 ],
                 capture_output=True, text=True, timeout=_FRAME_TIMEOUT_SECONDS, check=False,
             )

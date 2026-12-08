@@ -6,6 +6,7 @@ from copy import deepcopy
 
 from jinja2 import Environment, nodes
 from jinja2.runtime import EvalContext, Undefined
+from jinja2.sandbox import ImmutableSandboxedEnvironment, SandboxedEnvironment
 from jinja2.visitor import NodeTransformer
 
 from .filters import VOLATILE_FILTERS
@@ -90,8 +91,25 @@ def expression_dependencies(node: nodes.Node) -> frozenset[str]:
     return frozenset(dependencies)
 
 
+# What a sandbox copies of the caller's environment: everything that changes how a template is read or a value printed.
+_SETTINGS = (
+    "block_start_string", "block_end_string", "variable_start_string", "variable_end_string", "comment_start_string",
+    "comment_end_string", "line_statement_prefix", "line_comment_prefix", "trim_blocks", "lstrip_blocks",
+    "newline_sequence", "keep_trailing_newline", "undefined", "finalize", "autoescape",
+)
+
+
 def analysis_environment(environment: Environment) -> Environment:
-    result = environment.overlay()
+    """The environment the analysis folds constants in: the caller's, always sandboxed.
+
+    Folding evaluates parts of a template that may come from another program's settings, so it reads attributes
+    the way a sandboxed render would, also when the caller hands in a plain environment.
+    """
+    if isinstance(environment, SandboxedEnvironment):
+        result = environment.overlay()
+    else:
+        result = ImmutableSandboxedEnvironment(**{name: getattr(environment, name) for name in _SETTINGS})
+        result.tests = dict(environment.tests)
     result.filters = dict(environment.filters)
     result.filters[EMIT_FILTER] = environment.finalize or str
     result.filters[JINJA_UNDEFINED_FILTER] = _jinja_undefined
