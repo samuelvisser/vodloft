@@ -161,6 +161,30 @@ def test_a_counted_collection_counts_its_videos_again_and_leaves_shorts_alone(se
     }
 
 
+def test_numbering_by_season_again_puts_a_downloaded_episode_in_its_playlists_order_too(session):
+    from backend.db.models import CollectionList, CollectionListItem
+
+    collection = _collection(session, source_key="ytdlp", identification="date_based")
+    episodes = [_episode(session, collection, index, _date(index)) for index in (1, 2, 3)]
+    for episode in episodes:
+        episode.source_slug = f"v{episode.index}"
+    link = CollectionList(
+        collection_id=collection.id, ref="PL1", url="https://example.test/PL1", title="One", source_key="ytdlp",
+        site_position=0, enabled=True, season_id=collection.seasons[0].id,
+    )
+    session.add(link)
+    session.flush()
+    session.add_all(CollectionListItem(list_id=link.id, source_slug=slug, position=position)
+                    for position, slug in enumerate(["v3", "v1", "v2"]))
+    # Episode 1 has its file; numbering again renames it, so it takes its place in the playlist like the others.
+    _download(session, _profile(session, collection), episodes[0])
+    session.commit()
+
+    _change(session, collection, "seasonal")
+
+    assert _identifiers(session, collection) == {"ep-3": "ep.S01E01", "ep-1": "ep.S01E02", "ep-2": "ep.S01E03"}
+
+
 def test_a_season_without_a_number_refuses_seasonal_numbering(session):
     from backend.services.episode_identification import plan_identification
     from backend.services.errors import ServiceError

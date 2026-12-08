@@ -137,8 +137,9 @@ def number_episodes(state: SeasonsState, identification: EpisodeIdentifier) -> I
         state.episodes[episode_id].episode_identifier = identifier
     state.collection.episode_identifier = identification.value
     if identification is EpisodeIdentifier.SEASONAL:
-        # A playlist season numbers its videos in the playlist's order, as it does when they are added.
-        number_lists(state)
+        # A playlist season numbers its videos in the playlist's order, as it does when they are added. Every episode
+        # is numbered again, also one with files, which are renamed after it.
+        number_lists(state, files_keep_numbers=False)
     return plan
 
 

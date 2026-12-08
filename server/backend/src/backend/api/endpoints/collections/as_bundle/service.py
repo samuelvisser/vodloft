@@ -60,7 +60,10 @@ def create_collection_bundle(
     # fetch-new-episodes worker runs. Normalize them here so their persistent
     # indices are correct from the moment they are first stored.
     seasons: list[Season] = []
-    for season_in, index, season_type, season_number in number_initial_seasons(payload.seasons):
+    from backend.services.sites import collection_site
+
+    extras_season = collection_site(collection).extras_season
+    for season_in, index, season_type, season_number in number_initial_seasons(payload.seasons, extras_season=extras_season):
         season = create_database_fields(Season, season_in)
         season.index = index
         season.season_type = season_type.value

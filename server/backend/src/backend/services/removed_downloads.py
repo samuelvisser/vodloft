@@ -89,15 +89,27 @@ def delete_episode(s: Session, episode: Episode) -> None:
     """Delete an episode, with its download records.
 
     ``s`` is a write transaction's session."""
+    delete_episodes(s, [episode])
+
+
+def delete_episodes(s: Session, episodes: Iterable[Episode]) -> None:
+    """Delete episodes, with their download records, and number each of their collections again once.
+
+    ``s`` is a write transaction's session."""
     from backend.services.custom_indexes import request_collection_custom_index_reconciliation
     from task_manager.events.transactional import queue_event
 
-    queue_event(s, "episode.deleted", {
-        "resource_id": episode.id, "id": episode.id, "slug": episode.slug, "collection_id": episode.collection_id,
-    })
-    request_collection_custom_index_reconciliation(s, episode.collection_id)
-    s.delete(episode)
+    collection_ids: list[int] = []
+    for episode in episodes:
+        queue_event(s, "episode.deleted", {
+            "resource_id": episode.id, "id": episode.id, "slug": episode.slug, "collection_id": episode.collection_id,
+        })
+        if episode.collection_id not in collection_ids:
+            collection_ids.append(episode.collection_id)
+        s.delete(episode)
     s.flush()
+    for collection_id in collection_ids:
+        request_collection_custom_index_reconciliation(s, collection_id)
 
 
 def _open(download) -> bool:

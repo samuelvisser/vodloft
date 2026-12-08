@@ -24,11 +24,11 @@ _NUMBERED_SEASON_PATTERN = re.compile(
 )
 
 
-def season_type_from_name(name: str) -> SeasonType:
-    """Infer The Daily Wire season semantics from its human-readable name."""
+def season_type_from_name(name: str, *, extras_season: bool) -> SeasonType:
+    """A season's type from its name, on a Site that keeps extras in a season of their own (``Site.extras_season``)."""
     return (
         SeasonType.EXTRA
-        if _EXTRAS_NAME_PATTERN.search(name or "")
+        if extras_season and _EXTRAS_NAME_PATTERN.search(name or "")
         else SeasonType.NORMAL
     )
 
@@ -55,15 +55,17 @@ def order_initial_seasons(seasons: Sequence[SeasonT]) -> list[SeasonT]:
     return [season for _, season in decorated]
 
 
-def number_initial_seasons(seasons: Sequence[SeasonT]) -> list[tuple[SeasonT, int, SeasonType, int]]:
+def number_initial_seasons(
+    seasons: Sequence[SeasonT], *, extras_season: bool,
+) -> list[tuple[SeasonT, int, SeasonType, int]]:
     """Each season of a newly added collection in its persistent order, with its index, type and number.
 
-    Normal seasons are numbered from 1 in that order, and seasons of extras are numbered 0.
+    Normal seasons are numbered from 1 in that order, and seasons of extras, on a Site that has them, are numbered 0.
     """
     numbered: list[tuple[SeasonT, int, SeasonType, int]] = []
     regular_season_number = 0
     for index, season in enumerate(order_initial_seasons(seasons), start=1):
-        season_type = season_type_from_name(season.name)
+        season_type = season_type_from_name(season.name, extras_season=extras_season)
         if season_type is SeasonType.NORMAL:
             regular_season_number += 1
         numbered.append((season, index, season_type, regular_season_number if season_type is SeasonType.NORMAL else 0))
