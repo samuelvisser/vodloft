@@ -128,6 +128,21 @@ jobs:
           docker cp "$container:/app/build-id" ui-build/build-id
           docker rm "$container"
 
+      # The packages carry the repository's public key, so a .deb installed by hand adds the repository.
+      - name: Take the public key of the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "The APT_SIGNING_KEY secret is missing; create it with .debian/new-signing-key.sh." >&2
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          gpg --batch --export > ui-build/vodloft-archive-keyring.gpg
+
       - uses: actions/upload-artifact@v4
         with:
           name: debian-ui
@@ -158,7 +173,7 @@ jobs:
         shell: bash
         run: |
           .debian/build-deb.sh --ui-dir ui-build/ui --build-id "$(cat ui-build/build-id)" \
-            --arch "${{ matrix.arch }}" --out dist
+            --keyring ui-build/vodloft-archive-keyring.gpg --arch "${{ matrix.arch }}" --out dist
 
       - uses: actions/upload-artifact@v4
         with:
