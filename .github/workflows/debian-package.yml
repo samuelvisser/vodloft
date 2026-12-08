@@ -37,8 +37,13 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/ui"
           echo '<!doctype html><html><body>VODLoft</body></html>' > "$RUNNER_TEMP/ui/index.html"
+          # A throwaway key in place of the repository's own, which only releases get.
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --passphrase '' --quick-generate-key "VODLoft CI" ed25519 sign 1d
+          gpg --batch --export > "$RUNNER_TEMP/keyring.gpg"
           .debian/build-deb.sh --ui-dir "$RUNNER_TEMP/ui" --build-id "ci-${{ github.run_id }}" \
-            --arch "${{ matrix.arch }}" --out dist
+            --keyring "$RUNNER_TEMP/keyring.gpg" --arch "${{ matrix.arch }}" --out dist
 
       - name: Install and start it
         shell: bash

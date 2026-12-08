@@ -78,6 +78,11 @@ install -m 0640 "$SRC/.debian/files/vodloft.env" "$PKG/etc/vodloft/vodloft.env"
 install -m 0644 "$SRC/.debian/copyright" "$PKG/usr/share/doc/vodloft/copyright"
 install -m 0644 "$SRC/LICENSE" "$PKG/usr/share/doc/vodloft/LICENSE"
 install -m 0644 "$SRC/.debian/lintian-overrides" "$PKG/usr/share/lintian/overrides/vodloft"
+# The key of VODLoft's apt repository, which postinst adds. A conffile, so it stays when VODLoft is removed but
+# not purged, and apt can still read the repository to install it again.
+if [ -f /work/vodloft-archive-keyring.gpg ]; then
+    install -D -m 0644 /work/vodloft-archive-keyring.gpg "$PKG/etc/apt/keyrings/vodloft-archive-keyring.gpg"
+fi
 # A native package's changelog: what changed is in each release's notes on GitHub.
 {
     printf 'vodloft (%s) stable; urgency=medium\n\n' "$DEB_VERSION"
@@ -89,8 +94,8 @@ install -m 0644 "$SRC/.debian/lintian-overrides" "$PKG/usr/share/lintian/overrid
 for script in postinst prerm postrm; do
     install -m 0755 "$SRC/.debian/files/$script" "$PKG/DEBIAN/$script"
 done
-echo /etc/vodloft/vodloft.env > "$PKG/DEBIAN/conffiles"
-(cd "$PKG" && find . -path ./DEBIAN -prune -o -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 md5sum) \
+(cd "$PKG" && find etc -type f -printf '/%p\n' | LC_ALL=C sort) > "$PKG/DEBIAN/conffiles"
+(cd "$PKG" && find . \( -path ./DEBIAN -o -path ./etc \) -prune -o -type f -printf '%P\0' | LC_ALL=C sort -z | xargs -0 md5sum) \
     > "$PKG/DEBIAN/md5sums"
 
 # The oldest glibc the bundled Python, Deno and compiled modules work with, which decides the oldest

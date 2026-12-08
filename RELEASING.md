@@ -62,7 +62,7 @@ The same workflow builds VODLoft's Debian packages (`vodloft_X.Y.Z_amd64.deb` an
 
 Users' apt reads `https://github.com/samuelvisser/vodloft/releases/latest/download`, which GitHub sends to the newest published release that is not a pre-release. A version therefore reaches `apt upgrade` when you publish its draft, and never while it is a draft or a `v0.*` pre-release; a pre-release's packages can still be installed from its release page.
 
-The index is signed with the `APT_SIGNING_KEY` repository secret. Create that key once with `.debian/new-signing-key.sh`, which prints how to store it, and keep a backup: users trust this key, so replacing it means every user has to install the new one by hand.
+The packages also carry the public key (`/etc/apt/keyrings/vodloft-archive-keyring.gpg`), and their first install adds `/etc/apt/sources.list.d/vodloft.sources` unless apt already reads VODLoft from somewhere, so a `.deb` installed by hand is updated by `apt upgrade` too. The index is signed with the `APT_SIGNING_KEY` repository secret. Create that key once with `.debian/new-signing-key.sh`, which prints how to store it, and keep a backup: users trust this key, so replacing it means every user has to install the new one by hand.
 
 To build a package yourself: `.debian/build-deb.sh --ui-image ghcr.io/samuelvisser/vodloft:X.Y.Z --arch amd64` (or `--ui-dir ui/dist` for a UI you built), which needs Docker and writes it to `dist/`. `.debian/smoke-test.sh dist/vodloft_X.Y.Z_amd64.deb debian:12 ubuntu:22.04` installs it in clean containers and checks that VODLoft starts. The **Debian package** workflow does both, and runs lintian, on every pull request that changes the package or VODLoft's dependencies.
 

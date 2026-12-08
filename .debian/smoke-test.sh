@@ -31,11 +31,23 @@ for image in "$@"; do
         vodloft db current
         /opt/vodloft/app/.venv/bin/yt-dlp --version
         ffmpeg -hide_banner -version | head -n1
-        apt-get purge -y -qq vodloft >/dev/null
-        if [ -e /opt/vodloft ] || [ -e /etc/vodloft ]; then
-            echo "Purging left /opt/vodloft or /etc/vodloft behind" >&2
+        if [ -f /etc/apt/keyrings/vodloft-archive-keyring.gpg ]; then
+            grep -q "releases/latest/download" /etc/apt/sources.list.d/vodloft.sources
+            echo "Added the apt repository"
+        fi
+        apt-get remove -y -qq vodloft >/dev/null
+        if [ -f /etc/apt/sources.list.d/vodloft.sources ] && [ ! -f /etc/apt/keyrings/vodloft-archive-keyring.gpg ]; then
+            echo "Removing VODLoft left its apt repository without its key" >&2
             exit 1
         fi
+        apt-get purge -y -qq vodloft >/dev/null
+        for leftover in /opt/vodloft /etc/vodloft /etc/apt/sources.list.d/vodloft.sources \
+            /etc/apt/keyrings/vodloft-archive-keyring.gpg; do
+            if [ -e "$leftover" ]; then
+                echo "Purging left $leftover behind" >&2
+                exit 1
+            fi
+        done
     '
     echo "::endgroup::"
     echo "VODLoft installs and runs on $image"
