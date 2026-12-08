@@ -12,16 +12,12 @@ from task_manager.events.transactional import queue_event
 
 
 def collection_indexed(s: Session, collection_id: int) -> bool:
-    """Whether the collection's first index finished. The seasons it found are the collection's from the start, and
-    only a season found after it is a new one."""
-    from task_manager.scheduler.db import TaskOperation
-    from task_manager.scheduler.types import OperationStatus
+    """Whether a search for the collection's episodes ever finished, the first index or a later check when that one
+    failed. The seasons the first one found are the collection's from the start, and only a season found after it
+    is a new one."""
+    from backend.db.models import Collection
 
-    return s.scalar(select(TaskOperation.id).where(
-        TaskOperation.kind == "collection.index", TaskOperation.resource_type == "collection",
-        TaskOperation.resource_id == collection_id,
-        TaskOperation.status.in_((OperationStatus.SUCCEEDED.value, OperationStatus.PARTIAL.value)),
-    ).limit(1)) is not None
+    return s.scalar(select(Collection.first_indexed_at).where(Collection.id == collection_id)) is not None
 
 
 def create_season_record(
