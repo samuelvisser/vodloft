@@ -381,6 +381,10 @@ class _Converter:
                 value = nodes.CondExpr(value, self.replacement(field_.replacement, value), _const(default))
                 always, value_type = True, "str"
             node = self.conversion(field_, value, value_type, always=always, default=default)
+            if (field_.conversion == "s" and value_type == "index" and field_.width is None and field_.precision is None
+                    and field_.candidates[-1].name in ("playlist_index", "playlist_autonumber")):
+                weaken("close", f"yt-dlp pads it to as many digits as the playlist's size has; VODLoft always pads it "
+                                f"to {self.options.playlist_index_width}")
         except _Unsupported as exc:
             weaken("unsupported", f"left out: {exc.reason}")
             report.add(field_.source, "", support, "; ".join(reasons))
@@ -521,8 +525,8 @@ class _Converter:
         conversion = field_.conversion
         width, precision, flags = field_.width, field_.precision, field_.flags.replace("#", "")
         name = field_.candidates[-1].name if field_.candidates else ""
-        if conversion in "sS" and value_type == "index" and width is None and precision is None:
-            # yt-dlp pads playlist_index, playlist_autonumber and autonumber with zeros for %s.
+        if conversion == "s" and value_type == "index" and width is None and precision is None:
+            # yt-dlp pads playlist_index, playlist_autonumber and autonumber with zeros for %s, not for %S.
             size = {"playlist_index": self.options.playlist_index_width,
                     "playlist_autonumber": self.options.playlist_index_width,
                     "autonumber": 5}.get(name)

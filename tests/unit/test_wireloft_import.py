@@ -215,9 +215,10 @@ def test_an_imported_feed_gets_its_url_on_vodlofts_address(installation):
     # A feed URL the person changed in VODLoft is theirs to keep.
     feed.feed_url = "https://my.example/feed.xml"
     session.commit()
-    _run(session, options)
-    session.refresh(feed)
-    assert feed.feed_url == "https://my.example/feed.xml"
+    for _ in range(2):  # Also on every run after the one that kept it.
+        _run(session, options)
+        session.refresh(feed)
+        assert feed.feed_url == "https://my.example/feed.xml"
 
 
 def test_a_show_already_in_vodloft_is_linked_and_a_taken_feed_token_is_refused(installation):
