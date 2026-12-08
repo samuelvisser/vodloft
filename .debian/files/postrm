@@ -12,6 +12,10 @@ if [ "$1" = purge ]; then
     # Purging removes the service settings in /etc/vodloft and the temporary downloads. VODLoft's own files
     # stay, since its downloads are among them.
     rm -rf /etc/vodloft /var/cache/vodloft
+    # The apt repository, only when the package added it.
+    if grep -qs "^# Added by the vodloft package" /etc/apt/sources.list.d/vodloft.sources; then
+        rm -f /etc/apt/sources.list.d/vodloft.sources
+    fi
     if [ -d /var/lib/vodloft ]; then
         echo "Keeping /var/lib/vodloft (settings, database and downloads); remove it yourself when you no longer need it."
     fi

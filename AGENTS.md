@@ -339,5 +339,10 @@ to `RELEASE_REVISIONS` in `tests/unit/test_db_migration.py`, which checks that t
 release. Tests of data changes made by a replaced migration move to the merged one, starting from the previous
 release's revision.
 
+A release candidate (such as 1.0.0rc1) is published like a release, so its migration ships: it is named for the
+release it leads to (`vodloft_1_0_0`), and nothing it holds may change afterwards. Schema changes after it are new migrations
+after it, merged into one for the next candidate or release that ships them, named for that version
+(`vodloft_1_0_0rc2`), and listed in `RELEASE_REVISIONS` like a release.
+
 Background migrations stay separate and are not merged per release, unless I ask for it. If I ask you to prepare
 for a new release and did not say anything about background migrations, ask me whether I want those merged too.
