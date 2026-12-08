@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom'
-import CollectionForm, { CollectionFormValue, defaultCollectionFormValue } from '../../components/CollectionForm'
+import {Controller, useForm} from 'react-hook-form'
+import {zodResolver} from '@hookform/resolvers/zod'
 import CustomMetadataEditor from '../../components/CustomMetadataEditor/CustomMetadataEditor'
 import { useQueryClient } from '@tanstack/react-query'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
@@ -18,7 +19,11 @@ import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
 import {removeEpisodePreviewFromStorage} from '../../lib/cache'
 import {forgetDeletedCollection} from '../../lib/deletedCollection'
 import {episodeQueryKeys} from '../../lib/collectionQueryOptions'
-import {CheckFrequencyReg, type CheckFrequency, CollectionTypeReg, CollectionTypeValue, CookiesModeReg, type CookiesMode, SplitChaptersReg, episodeIdentifierRegFor, musicIdentificationAdvice, EpisodeIdentifierValue, EpisodeOrderReg, EpisodeOrderValue} from '../../types/collection'
+import {CheckFrequencyReg, CollectionTypeReg, CookiesModeReg, SplitChaptersReg, episodeIdentifierRegFor, musicIdentificationAdvice, EpisodeIdentifierValue, EpisodeOrderReg} from '../../types/collection'
+import {CollectionUpdateFormSchema, type CollectionRead, type CollectionUpdateFormIn, type CollectionUpdateFormOut} from '../../types/schemas/collection'
+import {getZodDefaults} from '../../utils/defaultZod'
+import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
+import {capitalized} from '../../types/creator'
 import ChangeIdentificationDialog from '../../components/ChangeIdentificationDialog/ChangeIdentificationDialog'
 import ProgressSelect from '../../components/common/ProgressSelect'
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
@@ -35,18 +40,23 @@ import {useAccess} from '../../lib/access'
 
 type RouteParams = { id?: string }
 
-type FormState = CollectionFormValue & {
-  url: string
-  ytdlpOptions: string
-  checkFrequency: CheckFrequency
-  checkCron: string
-  cookiesMode: CookiesMode
-  splitChapters: boolean
-  showSeasons: boolean
-  episodeOrder: EpisodeOrderValue
-  genre: string
-  contentRating: string
-  type: CollectionTypeValue
+/** The form's values for a collection as the server has it. */
+function formValues(collection: CollectionRead): CollectionUpdateFormIn {
+  return {
+    sharingUrl: collection.sharingUrl ?? '',
+    title: collection.title,
+    authorName: collection.authorName,
+    genre: collection.genre ?? '',
+    contentRating: collection.contentRating ?? '',
+    type: CollectionTypeReg.normalize(collection.type) ?? 'series',
+    showSeasons: collection.showSeasons,
+    episodeOrder: collection.episodeOrder,
+    ytdlpOptions: collection.ytdlpOptions ?? '',
+    checkFrequency: collection.checkFrequency,
+    checkCron: collection.checkCron || getZodDefaults(CollectionUpdateFormSchema).checkCron,
+    cookiesMode: collection.cookiesMode,
+    splitChapters: collection.splitChapters,
+  }
 }
 
 export default function EditCollectionPage() {
@@ -66,66 +76,47 @@ export default function EditCollectionPage() {
   }, {replace: true})
   const [urlCopied, setUrlCopied] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
-  const [optionsError, setOptionsError] = useState<string | null>(null)
-  const [nameError, setNameError] = useState<string | null>(null)
   const [deleteFiles, setDeleteFiles] = useState(false)
   const mayDeleteFiles = !!useAccess().access?.deleteFiles
-  const {data: collection} = useCollection(id)
+  const {data: collection, isFetchedAfterMount} = useCollection(id)
   // A Music collection that is one album, such as one made from an album, has no albums to group its tracks by.
   const {data: seasons} = useCollectionSeasons(id)
   const oneAlbum = seasons?.length === 1
-  const initializedCollectionId = useRef<string | undefined>(undefined)
+  const form = useForm<CollectionUpdateFormIn, unknown, CollectionUpdateFormOut>({
+    resolver: zodResolver(CollectionUpdateFormSchema),
+    defaultValues: getZodDefaults(CollectionUpdateFormSchema),
+    shouldFocusError: true,
+  })
+  const {register, control, reset, watch, formState: {errors, isSubmitting}} = form
+  const values = watch()
+  // The collection the form was filled from, and whether that was the server's copy rather than the browser's.
+  const filledFrom = useRef<{id: string, fresh: boolean} | null>(null)
 
-  const [form, setForm] = useState<FormState>(() => ({
-    url: '',
-    ytdlpOptions: '',
-    checkFrequency: 'default',
-    checkCron: '0 */6 * * *',
-    cookiesMode: 'automatic',
-    splitChapters: false,
-    showSeasons: false,
-    episodeOrder: 'newest_first',
-    genre: '',
-    contentRating: '',
-    type: 'series',
-    ...defaultCollectionFormValue,
-  }))
   // What the collection calls its seasons and episodes, by the type chosen here.
-  const words = wordsFor({type: form.type, site: collection?.site})
+  const type = values.type ?? 'series'
+  const words = wordsFor({type, site: collection?.site})
   // What the parts of a video split by its chapters are: sound in a Music collection, such as an album of tracks.
-  const parts = collectionWords(form.type, 'audio')
+  const parts = collectionWords(type, 'audio')
   const musicParts = collectionWords('music', 'audio')
 
+  // The page opens with the collection as the browser kept it, then takes the server's copy once that arrives, keeping
+  // what the user already changed: saving the browser's copy could undo a change made elsewhere since.
   useEffect(() => {
-    if (!id || !collection || collection.slug !== id || initializedCollectionId.current === id) return
-
-    initializedCollectionId.current = id
-    setForm((prev) => ({
-      ...prev,
-      url: collection.sharingUrl ?? '',
-      name: collection.title,
-      author: collection.authorName,
-      ytdlpOptions: collection.ytdlpOptions ?? '',
-      checkFrequency: collection.checkFrequency,
-      checkCron: collection.checkCron || prev.checkCron,
-      cookiesMode: collection.cookiesMode,
-      splitChapters: collection.splitChapters,
-      showSeasons: collection.showSeasons,
-      episodeOrder: collection.episodeOrder,
-      genre: collection.genre ?? '',
-      contentRating: collection.contentRating ?? '',
-      type: CollectionTypeReg.normalize(collection.type) ?? prev.type,
-    }))
-  }, [id, collection])
+    if (!id || !collection || collection.slug !== id) return
+    const filled = filledFrom.current
+    if (filled?.id === id && (filled.fresh || !isFetchedAfterMount)) return
+    reset(formValues(collection), {keepDirtyValues: filled?.id === id})
+    filledFrom.current = {id, fresh: isFetchedAfterMount}
+  }, [id, collection, isFetchedAfterMount, reset])
 
   const [identificationTarget, setIdentificationTarget] = useState<EpisodeIdentifierValue | null>(null)
 
+  const creator = collection?.creatorSlug && collection.creatorTitle && collection.creatorNames ? {
+    slug: collection.creatorSlug, title: collection.creatorTitle, word: collection.creatorNames.singular,
+  } : null
   const usesYtdlp = hasSourceFeature(collection, SourceFeature.YTDLP_OPTIONS)
   const optionalCookies = hasSourceFeature(collection, SourceFeature.OPTIONAL_COOKIES)
   const chapters = hasSourceFeature(collection, SourceFeature.CHAPTERS)
-  const [cronError, setCronError] = useState<string | null>(null)
-  const [typeError, setTypeError] = useState<string | null>(null)
-  const [urlError, setUrlError] = useState<string | null>(null)
   // A collection that holds only what its links have may go without a link of its own, or change it.
   const linkOptional = collection?.outsideVideos === 'only'
   const {data: suggestion} = useQuery({
@@ -146,93 +137,54 @@ export default function EditCollectionPage() {
   const cookiesInUse = cookiesNeededUntil !== null && cookiesNeededUntil.getTime() > Date.now()
 
   const onCancel = () => navigate(`/collection/${id ?? ''}`)
-  const onSave = async () => {
-    if (!id || !collection) return
-    if (!form.name.trim()) {
-      setNameError('Give the collection a name.')
-      document.getElementById('collection-name')?.focus()
-      return
-    }
-    const payload = {
-      title: form.name,
-      description: collection.description,
-      sharingUrl: form.url.trim() || null,
-      ...(collection.membershipLevel !== undefined ? {membershipLevel: collection.membershipLevel} : {}),
-      authorName: form.author,
-      authorHeadshotPath: collection.authorHeadshotPath ?? null,
-      backgroundImagePath: collection.backgroundImagePath ?? null,
-      logoImagePath: collection.logoImagePath ?? null,
-      thumbnailLandscapePath: collection.thumbnailLandscapePath ?? null,
-      thumbnailPortraitPath: collection.thumbnailPortraitPath ?? null,
-      thumbnailSquarePath: collection.thumbnailSquarePath ?? null,
-      ...(usesYtdlp ? {ytdlpOptions: form.ytdlpOptions} : {}),
-      type: form.type,
-      episodeOrder: form.episodeOrder,
-      genre: form.genre,
-      contentRating: form.contentRating,
-      checkFrequency: form.checkFrequency,
-      ...(form.checkFrequency === 'own' ? {checkCron: form.checkCron} : {}),
-      ...(optionalCookies ? {cookiesMode: form.cookiesMode} : {}),
-      ...(chapters ? {splitChapters: form.splitChapters} : {}),
-      // A setting that shows the seasons anyway leaves the user's own choice as it was.
-      ...(collection.seasonsShownBy ? {} : {showSeasons: form.showSeasons}),
-    }
-    const r = await fetch(`${apiUrl()}/collections/${id}`, {
+  const onSave = buildServerAwareSubmit<CollectionUpdateFormIn, CollectionUpdateFormOut>(form, (data) => {
+    if (!id || !collection) return Promise.resolve(undefined)
+    return fetch(`${apiUrl()}/collections/${id}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {'Content-Type': 'application/json'},
       credentials: 'include',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        title: data.title,
+        description: collection.description,
+        sharingUrl: data.sharingUrl || null,
+        ...(collection.membershipLevel !== undefined ? {membershipLevel: collection.membershipLevel} : {}),
+        authorName: data.authorName,
+        authorHeadshotPath: collection.authorHeadshotPath ?? null,
+        backgroundImagePath: collection.backgroundImagePath ?? null,
+        logoImagePath: collection.logoImagePath ?? null,
+        thumbnailLandscapePath: collection.thumbnailLandscapePath ?? null,
+        thumbnailPortraitPath: collection.thumbnailPortraitPath ?? null,
+        thumbnailSquarePath: collection.thumbnailSquarePath ?? null,
+        ...(usesYtdlp ? {ytdlpOptions: data.ytdlpOptions} : {}),
+        type: data.type,
+        episodeOrder: data.episodeOrder,
+        genre: data.genre,
+        contentRating: data.contentRating,
+        checkFrequency: data.checkFrequency,
+        ...(data.checkFrequency === 'own' ? {checkCron: data.checkCron} : {}),
+        ...(optionalCookies ? {cookiesMode: data.cookiesMode} : {}),
+        ...(chapters ? {splitChapters: data.splitChapters} : {}),
+        // A setting that shows the seasons anyway leaves the user's own choice as it was.
+        ...(collection.seasonsShownBy ? {} : {showSeasons: data.showSeasons}),
+      }),
     })
-    if (r.status === 422) {
-      const body = await r.json().catch(() => null)
-      const problemAt = (...names: string[]) => (body?.detail ?? []).find(
-        (item: any) => Array.isArray(item?.loc) && names.some((name) => item.loc.includes(name)),
-      )
-      const titleProblem = problemAt('title')
-      if (titleProblem) {
-        setNameError(String(titleProblem.msg).replace(/^Value error, /, ''))
-        document.getElementById('collection-name')?.focus()
-        return
+  }, {
+    genericMessage: 'The collection could not be saved',
+    onSuccess: async () => {
+      if (!id || !collection) return
+      if (values.episodeOrder !== collection.episodeOrder) {
+        // The stored preview and loaded pages are in the old order.
+        removeEpisodePreviewFromStorage(id)
+        qc.removeQueries({queryKey: episodeQueryKeys.forCollection(id)})
       }
-      const problem = problemAt('ytdlpOptions')
-      if (problem) {
-        setOptionsError(String(problem.msg).replace(/^Value error, /, ''))
-        return
-      }
-      const urlProblem = problemAt('sharingUrl', 'sharing_url')
-      if (urlProblem) {
-        setUrlError(String(urlProblem.msg).replace(/^Value error, /, ''))
-        return
-      }
-      const typeProblem = problemAt('type')
-      if (typeProblem) {
-        setTypeError(String(typeProblem.msg).replace(/^Value error, /, ''))
-        return
-      }
-      const cronProblem = problemAt('checkCron', 'check_cron')
-      if (cronProblem) {
-        setCronError(String(cronProblem.msg).replace(/^Value error, /, ''))
-        return
-      }
-    }
-    if (!r.ok) {
-      const msg = `Failed to save collection (HTTP ${r.status})`
-      console.error(msg)
-      alert(msg)
-      return
-    }
-    if (form.episodeOrder !== collection.episodeOrder) {
-      // The stored preview and loaded pages are in the old order.
-      removeEpisodePreviewFromStorage(id)
-      qc.removeQueries({queryKey: episodeQueryKeys.forCollection(id)})
-    }
-    await Promise.all([
-      qc.invalidateQueries({ queryKey: ['collection', id] }),
-      qc.invalidateQueries({ queryKey: ['collections'] }),
-      qc.invalidateQueries({ queryKey: ['collectionsView'] }),
-    ])
-    navigate(`/collection/${id ?? ''}`)
-  }
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['collection', id] }),
+        qc.invalidateQueries({ queryKey: ['collections'] }),
+        qc.invalidateQueries({ queryKey: ['collectionsView'] }),
+      ])
+      navigate(`/collection/${id}`)
+    },
+  })
 
   const closeDeleteConfirm = () => { setDeleteConfirm(false); setDeleteFiles(false) }
   const onConfirmDelete = async () => {
@@ -276,9 +228,9 @@ export default function EditCollectionPage() {
   }
 
   const onCopyUrl = async () => {
-    if (!form.url) return
+    if (!values.sharingUrl) return
     try {
-      await navigator.clipboard.writeText(form.url)
+      await navigator.clipboard.writeText(values.sharingUrl)
       setUrlCopied(true)
       setTimeout(() => setUrlCopied(false), 2000)
     } catch {
@@ -305,7 +257,7 @@ export default function EditCollectionPage() {
         )}
       />
 
-      <form className="form" onSubmit={(e) => e.preventDefault()}>
+      <form className="form" onSubmit={onSave} noValidate>
         <div className="form-row">
           <label htmlFor="collection-url">Collection URL</label>
           <div className="rss-feed-url-group">
@@ -315,10 +267,9 @@ export default function EditCollectionPage() {
               type="url"
               inputMode="url"
               placeholder="https://…"
-              value={form.url}
-              onChange={(e) => { setForm({ ...form, url: e.target.value }); setUrlError(null) }}
+              {...register('sharingUrl')}
               disabled={!linkOptional}
-              aria-invalid={urlError ? true : undefined}
+              aria-invalid={errors.sharingUrl ? true : undefined}
               aria-describedby={linkOptional ? 'collection-url-help' : undefined}
             />
             <div className="rss-feed-url-actions">
@@ -326,7 +277,7 @@ export default function EditCollectionPage() {
                 type="button"
                 className="rss-feed-url-action"
                 onClick={onCopyUrl}
-                disabled={!form.url}
+                disabled={!values.sharingUrl}
                 aria-label={urlCopied ? 'Collection URL copied' : 'Copy collection URL'}
                 title={urlCopied ? 'Copied!' : 'Copy collection URL'}
                 aria-live="polite"
@@ -340,7 +291,7 @@ export default function EditCollectionPage() {
               </button>
             </div>
           </div>
-          {urlError && <div className="error" role="alert">{urlError}</div>}
+          {errors.sharingUrl && <div className="error" role="alert">{errors.sharingUrl.message}</div>}
           {linkOptional && (
             <div className="help" id="collection-url-help">
               {collection?.kind === 'custom'
@@ -350,16 +301,42 @@ export default function EditCollectionPage() {
           )}
         </div>
 
-        <CollectionForm
-          value={form}
-          onChange={(v: CollectionFormValue) => { setForm((prev) => ({ ...prev, ...v })); setNameError(null) }}
-          nameError={nameError}
-          creator={collection?.creatorSlug && collection.creatorTitle && collection.creatorNames ? {
-            slug: collection.creatorSlug,
-            title: collection.creatorTitle,
-            word: collection.creatorNames.singular,
-          } : null}
-        />
+        <div className="form-row">
+          <label htmlFor="collection-name">Collection name</label>
+          <input
+            id="collection-name"
+            className="input"
+            type="text"
+            {...register('title')}
+            aria-invalid={errors.title ? true : undefined}
+            aria-describedby={errors.title ? 'collection-name-error' : undefined}
+          />
+          {errors.title && <div id="collection-name-error" className="error" role="alert">{errors.title.message}</div>}
+        </div>
+
+        <div className="form-row">
+          <label htmlFor="collection-author">{creator ? capitalized(creator.word) : 'Author'}</label>
+          {creator ? (
+            // A creator's collection has its creator's name as its author.
+            <input id="collection-author" className="input" type="text" value={creator.title} disabled aria-describedby="collection-author-help"/>
+          ) : (
+            <input
+              id="collection-author"
+              className="input"
+              type="text"
+              {...register('authorName')}
+              aria-invalid={errors.authorName ? true : undefined}
+              aria-describedby={errors.authorName ? 'collection-author-error' : undefined}
+            />
+          )}
+          {errors.authorName && <div id="collection-author-error" className="error" role="alert">{errors.authorName.message}</div>}
+          {creator && (
+            <div className="help" id="collection-author-help">
+              The name of its {creator.word}. Change it on the{' '}
+              <Link to={`/edit-creator/${creator.slug}`}>{creator.word}'s Edit page</Link>.
+            </div>
+          )}
+        </div>
 
         <div className="form-row">
           <label htmlFor="collection-genre">Genre</label>
@@ -368,10 +345,11 @@ export default function EditCollectionPage() {
             className="input"
             type="text"
             placeholder="Documentaries"
-            value={form.genre}
-            onChange={(e) => setForm((prev) => ({...prev, genre: e.target.value}))}
+            {...register('genre')}
+            aria-invalid={errors.genre ? true : undefined}
             aria-describedby="collection-genre-help"
           />
+          {errors.genre && <div className="error" role="alert">{errors.genre.message}</div>}
           <div className="help" id="collection-genre-help">
             Written into the NFO files that a Local Media Profile saves, so Jellyfin, Emby and Kodi show it.
           </div>
@@ -384,10 +362,11 @@ export default function EditCollectionPage() {
             className="input"
             type="text"
             placeholder="TV-14"
-            value={form.contentRating}
-            onChange={(e) => setForm((prev) => ({...prev, contentRating: e.target.value}))}
+            {...register('contentRating')}
+            aria-invalid={errors.contentRating ? true : undefined}
             aria-describedby="collection-content-rating-help"
           />
+          {errors.contentRating && <div className="error" role="alert">{errors.contentRating.message}</div>}
           <div className="help" id="collection-content-rating-help">
             The rating media servers show for the show and its {words.episode.plural}, such as TV-14 or TV-Y.
           </div>
@@ -395,20 +374,19 @@ export default function EditCollectionPage() {
 
         <div className="form-row">
           <label htmlFor="collection-type">Collection type</label>
-          <SimpleSelect
-            inputId="collection-type"
-            registry={CollectionTypeReg}
-            value={form.type}
-            onChange={(value) => {
-              setTypeError(null)
-              setForm((prev) => ({...prev, type: value as CollectionTypeValue}))
-            }}
-            aria-invalid={!!typeError}
-            aria-describedby={typeError ? 'collection-type-error' : 'collection-type-help'}
-          />
-          {typeError && <div id="collection-type-error" className="error" role="alert">{typeError}</div>}
+          <Controller name="type" control={control} render={({field}) => (
+            <SimpleSelect
+              inputId="collection-type"
+              registry={CollectionTypeReg}
+              value={field.value}
+              onChange={field.onChange}
+              aria-invalid={!!errors.type}
+              aria-describedby={errors.type ? 'collection-type-error' : 'collection-type-help'}
+            />
+          )}/>
+          {errors.type && <div id="collection-type-error" className="error" role="alert">{errors.type.message}</div>}
           <div className="help" id="collection-type-help">
-            {CollectionTypeReg.getHelp(form.type) ? `${CollectionTypeReg.getHelp(form.type)}. ` : ''}The Local Media Profiles offered for this collection depend on
+            {CollectionTypeReg.getHelp(type) ? `${CollectionTypeReg.getHelp(type)}. ` : ''}The Local Media Profiles offered for this collection depend on
             its type: a Music collection takes profiles available for Music.
           </div>
         </div>
@@ -417,7 +395,7 @@ export default function EditCollectionPage() {
           <label htmlFor="collection-episode-identification">{words.episode.Singular} identification</label>
           <ProgressSelect
             inputId="collection-episode-identification"
-            registry={episodeIdentifierRegFor(form.type)}
+            registry={episodeIdentifierRegFor(type)}
             value={collection?.episodeIdentifier ?? null}
             isDisabled={!collection}
             definition={frontendOperationDefinitions['collection.change_identification']}
@@ -436,8 +414,8 @@ export default function EditCollectionPage() {
             How VODLoft numbers the {words.episode.plural}. Changing it numbers every {words.episode.singular} again, renames the files
             that are named by their numbers and rewrites their metadata.
           </div>
-          {musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneAlbum) && (
-            <div className="help form-advice" role="status">{musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneAlbum)}</div>
+          {musicIdentificationAdvice(type, collection?.episodeIdentifier, oneAlbum) && (
+            <div className="help form-advice" role="status">{musicIdentificationAdvice(type, collection?.episodeIdentifier, oneAlbum)}</div>
           )}
         </div>
 
@@ -446,19 +424,22 @@ export default function EditCollectionPage() {
           <DisabledReason reason={seasonsShownReason} placement="below-start">
             {({describedBy, explain}) => (
               <span onClick={seasonsShownReason ? explain : undefined} aria-describedby={describedBy}>
-                <Switch
-                  id="collection-show-seasons"
-                  checked={seasonsShownReason ? true : form.showSeasons}
-                  disabled={!!seasonsShownReason || !collection}
-                  onChange={(checked) => setForm((prev) => ({...prev, showSeasons: checked}))}
-                  onColor="#0ea5e9" offColor="#d1d5db" uncheckedIcon={false} checkedIcon={false}
-                  aria-describedby="collection-show-seasons-help"
-                />
+                <Controller name="showSeasons" control={control} render={({field}) => (
+                  <Switch
+                    id="collection-show-seasons"
+                    checked={seasonsShownReason ? true : !!field.value}
+                    disabled={!!seasonsShownReason || !collection}
+                    onChange={field.onChange}
+                    onColor="#0ea5e9" offColor="#d1d5db" uncheckedIcon={false} checkedIcon={false}
+                    aria-describedby="collection-show-seasons-help"
+                  />
+                )}/>
               </span>
             )}
           </DisabledReason>
+          {errors.showSeasons && <div className="error" role="alert">{errors.showSeasons.message}</div>}
           <div className="help" id="collection-show-seasons-help">
-            {seasonsShownReason || form.showSeasons
+            {seasonsShownReason || values.showSeasons
               ? `The Collection page shows one ${words.season.singular} at a time, with a choice of ${words.season.singular} above the ${words.episode.plural}, or all of them together.`
               : `The Collection page shows every ${words.episode.singular} together, each with the name of its ${words.season.singular}.`}
           </div>
@@ -466,12 +447,11 @@ export default function EditCollectionPage() {
 
         <div className="form-row">
           <label htmlFor="collection-episode-order">{words.episode.Singular} order</label>
-          <SimpleSelect
-            inputId="collection-episode-order"
-            registry={EpisodeOrderReg}
-            value={form.episodeOrder}
-            onChange={(value) => setForm((prev) => ({...prev, episodeOrder: value as EpisodeOrderValue}))}
-          />
+          <Controller name="episodeOrder" control={control} render={({field}) => (
+            <SimpleSelect inputId="collection-episode-order" registry={EpisodeOrderReg} value={field.value} onChange={field.onChange}
+                          aria-invalid={!!errors.episodeOrder}/>
+          )}/>
+          {errors.episodeOrder && <div className="error" role="alert">{errors.episodeOrder.message}</div>}
           <div className="help">
             {collection?.episodeIdentifier === 'seasonal'
               ? `The order of the ${words.episode.plural} within each ${words.season.singular}`
@@ -484,18 +464,18 @@ export default function EditCollectionPage() {
         {usesYtdlp && (
           <div className="form-row">
             <label htmlFor="collection-ytdlp-options">Your own yt-dlp options</label>
-            <OptionsEditor
-              id="collection-ytdlp-options"
-              value={form.ytdlpOptions}
-              onChange={(value) => {
-                setOptionsError(null)
-                setForm((prev) => ({ ...prev, ytdlpOptions: value }))
-              }}
-              invalid={!!optionsError}
-              describedBy={optionsError ? 'collection-ytdlp-options-errors' : 'collection-ytdlp-options-help'}
-            />
-            {optionsError && (
-              <div id="collection-ytdlp-options-errors" className="error" role="alert" aria-live="polite">{optionsError}</div>
+            <Controller name="ytdlpOptions" control={control} render={({field}) => (
+              <OptionsEditor
+                id="collection-ytdlp-options"
+                value={field.value ?? ''}
+                onChange={field.onChange}
+                onBlur={field.onBlur}
+                invalid={!!errors.ytdlpOptions}
+                describedBy={errors.ytdlpOptions ? 'collection-ytdlp-options-errors' : 'collection-ytdlp-options-help'}
+              />
+            )}/>
+            {errors.ytdlpOptions && (
+              <div id="collection-ytdlp-options-errors" className="error" role="alert" aria-live="polite">{errors.ytdlpOptions.message}</div>
             )}
             <div className="help" id="collection-ytdlp-options-help">
               <ReadMore summary="Exceptions for this Collection, on top of the yt-dlp Source’s options in Settings. Most Collections leave this empty.">
@@ -508,52 +488,46 @@ export default function EditCollectionPage() {
 
         <div className="form-row">
           <label htmlFor="collection-check-frequency">Look for new {words.episode.plural}</label>
-          <SimpleSelect
-            inputId="collection-check-frequency"
-            registry={CheckFrequencyReg}
-            value={form.checkFrequency}
-            onChange={(value) => {
-              setCronError(null)
-              setForm((prev) => ({...prev, checkFrequency: value as CheckFrequency}))
-            }}
-          />
+          <Controller name="checkFrequency" control={control} render={({field}) => (
+            <SimpleSelect inputId="collection-check-frequency" registry={CheckFrequencyReg} value={field.value} onChange={field.onChange}
+                          aria-invalid={!!errors.checkFrequency}/>
+          )}/>
+          {errors.checkFrequency && <div className="error" role="alert">{errors.checkFrequency.message}</div>}
           <div className="help">
-            {form.checkFrequency === 'less_often'
+            {values.checkFrequency === 'less_often'
               ? 'At most every six hours, for a Collection that rarely posts. It still saves checks for everything else.'
-              : form.checkFrequency === 'own'
+              : values.checkFrequency === 'own'
                 ? 'Only on the schedule below; the regular checks leave this Collection alone.'
                 : 'On the schedule in Settings, like other Collections.'}
             {suggestion ? <> {suggestion}</> : null}
           </div>
         </div>
 
-        {form.checkFrequency === 'own' && (
+        {values.checkFrequency === 'own' && (
           <div className="form-row">
-            <CronEditor
-              id="collection-check-cron"
-              label="Check schedule"
-              value={form.checkCron}
-              error={cronError ?? undefined}
-              onChange={(value) => {
-                setCronError(null)
-                setForm((prev) => ({...prev, checkCron: value}))
-              }}
-            />
+            <Controller name="checkCron" control={control} render={({field}) => (
+              <CronEditor
+                id="collection-check-cron"
+                label="Check schedule"
+                value={field.value ?? ''}
+                error={errors.checkCron?.message}
+                onChange={field.onChange}
+              />
+            )}/>
           </div>
         )}
 
         {chapters && (
           <div className="form-row">
             <label htmlFor="collection-split-chapters">Videos with chapters</label>
-            <SimpleSelect
-              inputId="collection-split-chapters"
-              registry={SplitChaptersReg}
-              value={form.splitChapters ? 'split' : 'whole'}
-              onChange={(value) => setForm((prev) => ({...prev, splitChapters: value === 'split'}))}
-            />
+            <Controller name="splitChapters" control={control} render={({field}) => (
+              <SimpleSelect inputId="collection-split-chapters" registry={SplitChaptersReg} value={field.value ? 'split' : 'whole'}
+                            onChange={(value) => field.onChange(value === 'split')} aria-invalid={!!errors.splitChapters}/>
+            )}/>
+            {errors.splitChapters && <div className="error" role="alert">{errors.splitChapters.message}</div>}
             <div className="help">
               <ReadMore summary={
-                form.splitChapters
+                values.splitChapters
                   ? `Each new video with chapters becomes ${parts.season.a} of its own, named after the video, with ${parts.episode.a} per chapter.`
                   : `Each video is one ${words.episode.singular}, chapters and all.`
               }>
@@ -570,19 +544,18 @@ export default function EditCollectionPage() {
         {optionalCookies && (
           <div className="form-row">
             <label htmlFor="collection-cookies-mode">Use the cookies file</label>
-            <SimpleSelect
-              inputId="collection-cookies-mode"
-              registry={CookiesModeReg}
-              value={form.cookiesMode}
-              onChange={(value) => setForm((prev) => ({...prev, cookiesMode: value as CookiesMode}))}
-            />
+            <Controller name="cookiesMode" control={control} render={({field}) => (
+              <SimpleSelect inputId="collection-cookies-mode" registry={CookiesModeReg} value={field.value} onChange={field.onChange}
+                            aria-invalid={!!errors.cookiesMode}/>
+            )}/>
+            {errors.cookiesMode && <div className="error" role="alert">{errors.cookiesMode.message}</div>}
             <div className="help">
               <ReadMore summary={
-                form.cookiesMode === 'automatic'
+                values.cookiesMode === 'automatic'
                   ? (cookiesInUse
                     ? `A download needed signing in, so downloads use the cookies file until ${cookiesNeededUntil!.toLocaleDateString()}.`
                     : 'Downloads run without the cookies file until one fails because the site wants you signed in.')
-                  : form.cookiesMode === 'always'
+                  : values.cookiesMode === 'always'
                     ? 'Every download of this Collection signs in with the cookies file.'
                     : 'Downloads of this Collection never sign in, even when that makes them fail.'
               }>
@@ -594,6 +567,8 @@ export default function EditCollectionPage() {
             </div>
           </div>
         )}
+
+        {errors.root && <div className="form-error-card" role="alert">{errors.root.message}</div>}
 
         <div className="actions">
           <button
@@ -607,7 +582,8 @@ export default function EditCollectionPage() {
             <span>Delete collection</span>
           </button>
           <button type="button" className="btn" onClick={onCancel}>Cancel</button>
-          <button type="button" className="btn btn-primary" onClick={onSave} disabled={!collection}>Save changes</button>
+          {/* Saving waits for the server's copy of the collection, so it never saves what the browser kept of it. */}
+          <button type="submit" className="btn btn-primary" disabled={!collection || !isFetchedAfterMount || isSubmitting}>Save changes</button>
         </div>
       </form>
 
@@ -617,7 +593,7 @@ export default function EditCollectionPage() {
           collectionSlug={collection.slug}
           collectionTitle={collection.title}
           current={collection.episodeIdentifier as EpisodeIdentifierValue}
-          collectionType={form.type}
+          collectionType={type}
           target={identificationTarget}
           episodeOrder={collection.episodeOrder}
           words={wordsFor(collection)}
