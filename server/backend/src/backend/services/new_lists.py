@@ -86,6 +86,6 @@ def checked_new_link_seasons(
     kinds = list(kinds)
     unknown = sorted(set(wanted) - {kind.key for kind in kinds})
     if unknown:
-        raise ServiceError(f"This collection's site has no lists of the kind {unknown[0]}", field="new_lists")
+        raise ServiceError(f"This collection's site has no lists of the kind {unknown[0]}", field="newLists")
     settings = default_new_link_seasons(kinds, albums_only=albums_only)
     return {key: NewLinkSeasonAction(wanted.get(key, action)).value for key, action in settings.items()}

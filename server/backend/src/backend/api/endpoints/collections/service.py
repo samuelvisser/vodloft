@@ -315,7 +315,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
     if link is None and not holds_only_link_seasons(collection):
         raise ServiceError(
             "Give the collection its link: only a collection that holds what its playlists have can go without",
-            field="sharing_url",
+            field="sharingUrl",
         )
     moved = link != collection.sharing_url
     update_database_fields(collection, body, exclude_fields=(left_out | {"sharing_url"}))
@@ -332,7 +332,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
                     f"A custom collection with {collection_words(collection).season.plural} can only take a channel's "
                     f"link. Add the {names.singular} as one more of its {collection_words(collection).season.plural} "
                     "instead",
-                    field="sharing_url",
+                    field="sharingUrl",
                 )
             collection.outside_videos = OutsideVideos.LEAVE_OUT.value
             collection.link_seasons = LinkSeasons.OFF.value
@@ -343,7 +343,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
         if link is not None and holds_only_link_seasons(collection) and not lists_playlists(collection):
             raise ServiceError(
                 "Give the link of a whole channel whose playlists VODLoft can list, or leave it empty",
-                field="sharing_url",
+                field="sharingUrl",
             )
         place_collection(s, collection)
     s.flush()

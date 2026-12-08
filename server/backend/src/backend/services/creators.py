@@ -57,7 +57,7 @@ def check_joins(collection: Collection) -> None:
     """Refuses a collection that can't be in a creator."""
     if not can_join(collection):
         site = collection_site(collection)
-        raise ServiceError(f"{site.name or 'Its Site'} has no {site.creator_names.plural} VODLoft can add", field="creator_slug")
+        raise ServiceError(f"{site.name or 'Its Site'} has no {site.creator_names.plural} VODLoft can add", field="creatorSlug")
 
 
 def check_has_link(collection: Collection) -> None:
@@ -65,7 +65,7 @@ def check_has_link(collection: Collection) -> None:
     if collection.sharing_url is None:
         raise ServiceError(
             f"{name_in_text(collection.title)} has no link of its own to find a creator behind: pick one in your library",
-            field="creator_slug",
+            field="creatorSlug",
         )
 
 
@@ -180,7 +180,7 @@ def new_creator(s: Session, source_key: str, details: CreatorDetails, *, added_b
     record = site_record(s, site)
     existing = account_in_library(s, record.key, details.ref)
     if existing is not None:
-        raise ServiceError(f"{name_in_text(details.title)} is already in your library, as {name_in_text(existing.creator.title)}", field="creator_slug")
+        raise ServiceError(f"{name_in_text(details.title)} is already in your library, as {name_in_text(existing.creator.title)}", field="creatorSlug")
     creator = Creator(
         uuid=generate_uuid(), slug=_unique_slug(s, Creator, slugify(details.handle or details.title) or details.ref),
         title=details.title, description=details.description, avatar_path=details.avatar_url,
@@ -200,7 +200,7 @@ def join_creator(s: Session, collection: Collection, creator: Creator) -> None:
 
     ``s`` is a write transaction's session."""
     if collection.creator_id is not None:
-        raise ServiceError(f"{name_in_text(collection.title)} is already in {name_in_text(collection.creator.title)}", field="creator_slug")
+        raise ServiceError(f"{name_in_text(collection.title)} is already in {name_in_text(collection.creator.title)}", field="creatorSlug")
     check_joins(collection)
     belong_to(collection, creator)
     s.flush()
@@ -252,7 +252,7 @@ def update_creator_settings(
         setattr(creator, field, new)
     if ytdlp_options is not None and ytdlp_options != creator.ytdlp_options:
         if ytdlp_options and not takes_ytdlp_options(creator):
-            raise ServiceError(f"{creator.title} has no collection that takes yt-dlp options", field="ytdlp_options")
+            raise ServiceError(f"{creator.title} has no collection that takes yt-dlp options", field="ytdlpOptions")
         creator.ytdlp_options = ytdlp_options
 
 
@@ -357,7 +357,7 @@ def combine_creators(s: Session, creator: Creator, other: Creator) -> None:
 
     ``s`` is a write transaction's session."""
     if other.id == creator.id:
-        raise ServiceError(f"{name_in_text(creator.title)} can't be combined with themselves", field="other_slug")
+        raise ServiceError(f"{name_in_text(creator.title)} can't be combined with themselves", field="otherSlug")
     for account in list(other.accounts):
         other.accounts.remove(account)
         creator.accounts.append(account)
@@ -384,7 +384,7 @@ def split_account(s: Session, account: CreatorAccount, details: CreatorDetails |
     ``details`` was looked up before the write transaction; ``s`` is a write transaction's session."""
     creator = account.creator
     if len(creator.accounts) < 2:
-        raise ServiceError(f"{name_in_text(creator.title)} has only this account", field="account_id")
+        raise ServiceError(f"{name_in_text(creator.title)} has only this account", field="accountId")
     own = Creator(
         uuid=generate_uuid(),
         slug=_unique_slug(s, Creator, slugify((details.handle or details.title) if details else account.handle or creator.title) or account.site_ref),

@@ -89,7 +89,7 @@ def _check_list_type(collection: Collection) -> None:
         return
     site = source_site(collection.sharing_url, collection.source_key)
     if collection.list_type not in {type_.key for type_ in site.types_of(SectionKind.LIST)}:
-        raise ServiceError(f"{site.name} has no type of list {collection.list_type!r}", field="list_type")
+        raise ServiceError(f"{site.name} has no type of list {collection.list_type!r}", field="listType")
 
 
 def reindex_collection(s: Session, collection: Collection, *, by_user: bool = False) -> None:

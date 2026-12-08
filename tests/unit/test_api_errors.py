@@ -134,3 +134,24 @@ def test_a_validators_own_words_reach_the_form_without_pydantics_prefix() -> Non
     assert [(item["loc"], item["msg"]) for item in detail] == [
         (["body", "timezone"], "Enter a valid IANA timezone, such as Europe/Amsterdam"),
     ]
+
+
+def test_every_service_refusal_names_its_field_as_the_form_does() -> None:
+    """A field named in Python's snake_case lands under no form field: every ServiceError names the camelCase one."""
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / "server"
+    wrong = []
+    for path in root.glob("*/src/**/*.py"):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and getattr(node.func, "id", getattr(node.func, "attr", None)) == "ServiceError"):
+                continue
+            for keyword in node.keywords:
+                names = []
+                if keyword.arg == "field" and isinstance(keyword.value, ast.Constant):
+                    names = [keyword.value.value]
+                elif keyword.arg == "other_fields" and isinstance(keyword.value, ast.Dict):
+                    names = [key.value for key in keyword.value.keys if isinstance(key, ast.Constant)]
+                wrong += [f"{path.relative_to(root)}:{node.lineno} {name}" for name in names if isinstance(name, str) and "_" in name]
+    assert wrong == []

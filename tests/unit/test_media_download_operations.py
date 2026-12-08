@@ -1175,34 +1175,6 @@ def test_deleting_parent_collection_releases_reserved_download_queue_slot(monkey
         engine.dispose()
 
 
-def test_episode_with_any_media_download_can_only_be_removed_with_collection():
-    import pytest
-    from fastapi import HTTPException
-
-    from backend.api.endpoints.episodes.service import delete_episode
-    from backend.db.models.media_download import MediaDownloadBase
-
-    session, engine = _session()
-    try:
-        download = _make_download(session, slug="persistent-history")
-        download_id = download.id
-        episode_slug = download.media.slug
-        collection = download.media.collection
-        session.commit()
-
-        with pytest.raises(HTTPException) as exc_info:
-            delete_episode(session, episode_slug)
-        assert exc_info.value.status_code == 409
-        assert session.get(MediaDownloadBase, download_id) is not None
-
-        session.delete(collection)
-        session.commit()
-        assert session.get(MediaDownloadBase, download_id) is None
-    finally:
-        session.close()
-        engine.dispose()
-
-
 def test_redownload_dependencies_freeze_weights_and_preserve_child_ownership(monkeypatch):
     from backend.types.download_profile_types import MediaDownloadArtifactStatus
     from task_manager.scheduler.operations import create_operation

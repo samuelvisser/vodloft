@@ -463,3 +463,40 @@ def test_seasonal_collection_orders_each_season_and_lists_every_episode_newest_f
         assert _all_pages(session, "seasonal") == ["5", "4", "3", "2", "1"]
 
     engine.dispose()
+
+
+def test_a_link_season_pages_in_its_links_order_also_when_two_links_list_one_video():
+    import backend.db.models  # noqa: F401
+
+    from backend.db import Base
+    from backend.db.models import CollectionList, CollectionListItem, Episode
+    from backend.types.collection_types import CollectionType, EpisodeIdentifier, EpisodeOrder
+
+    engine = create_engine("sqlite+pysqlite:///:memory:")
+    Base.metadata.create_all(engine)
+
+    with Session(engine) as session:
+        collection, season = _ordered_collection(
+            session, slug="links", collection_type=CollectionType.SERIES.value,
+            episode_identifier=EpisodeIdentifier.SEASONAL.value, order=EpisodeOrder.OLDEST_FIRST.value,
+        )
+        for episode in session.query(Episode):
+            episode.source_slug = f"v{episode.index}"
+        # Two links of the season; both list video 1, which stands where it comes first. Video 4 is in neither.
+        for ref, items in (("PLa", {"v3": 1, "v1": 2, "v5": 3}), ("PLb", {"v2": 4, "v1": 5})):
+            link = CollectionList(
+                collection_id=collection.id, ref=ref, url=f"https://example.test/{ref}", title=ref, source_key="ytdlp",
+                site_position=0, enabled=True, season_id=season.id,
+            )
+            session.add(link)
+            session.flush()
+            session.add_all(CollectionListItem(list_id=link.id, source_slug=slug, position=position)
+                            for slug, position in items.items())
+        session.commit()
+
+        assert _all_pages(session, "links", season_id=season.id) == ["3", "1", "5", "2", "4"]
+        collection.episode_order = EpisodeOrder.NEWEST_FIRST.value
+        session.commit()
+        assert _all_pages(session, "links", season_id=season.id) == ["4", "2", "5", "1", "3"]
+
+    engine.dispose()

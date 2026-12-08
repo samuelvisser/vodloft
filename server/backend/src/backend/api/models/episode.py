@@ -4,47 +4,17 @@ from collections.abc import Mapping
 from typing import Any, Optional, Union
 from datetime import datetime
 
-from pydantic import AwareDatetime, computed_field, model_validator
+from pydantic import model_validator
 
-from backend.api.models.base import ResponseBase, RequestBase, response_model_config
+from backend.api.models.base import ResponseBase, response_model_config
 from backend.api.models.pagination import CursorPageRead
 from backend.api.models.source import NamesAPIRead, RetentionResponse, SourcedResponse
 from backend.types.episode_types import EpisodePublishStatus
 from backend.utils.episode import EpisodeIdentifierInfo
 
-from backend.utils.helpers import generate_uuid
 
 
 # ---------- Strict input (create/update) ----------
-class _EpisodeAPIBaseIn(RequestBase):
-    """Fields for requests: validate here if needed."""
-    # Episode lifecycle/context fields
-    publish_status: EpisodePublishStatus
-    went_live_date: Optional[AwareDatetime]
-    published_date: Optional[AwareDatetime]
-
-    # Reusable content metadata
-    title: str
-    description: str
-
-
-class EpisodeAPICreate(_EpisodeAPIBaseIn):
-    """Request body for creating an episode."""
-
-    collection_id: int
-    index: int
-    slug: str
-
-    @computed_field(return_type=str)
-    @property
-    def uuid(self) -> str:
-        return generate_uuid()
-
-
-class EpisodeAPIUpdate(_EpisodeAPIBaseIn):
-    """Request body for updating an episode."""
-    pass
-
 # ---------- Lenient output (read) ----------
 class _EpisodeIdentifierAPIOut(ResponseBase):
     """Shared canonical episode-identifier fields for API response models."""

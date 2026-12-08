@@ -510,7 +510,7 @@ def _after_saving(
 def _check_added(collection: Collection, body: CollectionSeasonsAPIUpdate, adds: bool) -> None:
     if adds and body.link_seasons == LinkSeasons.OFF:
         raise ServiceError(
-            f"Switch the {section_list_names(collection).plural} and links on to add links", field="link_seasons",
+            f"Switch the {section_list_names(collection).plural} and links on to add links", field="linkSeasons",
         )
 
 
@@ -545,13 +545,13 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
     if only and body.link_seasons == LinkSeasons.OFF:
         raise ServiceError(
             f"A collection that holds only what its {lists.plural} have needs its {lists.plural} as "
-            f"{collection_contract(collection.type).words.season.plural}", field="link_seasons",
+            f"{collection_contract(collection.type).words.season.plural}", field="linkSeasons",
         )
     if only and not get_source(collection.source_key).has(Feature.LINK_COLLECTIONS):
-        raise ServiceError(f"This collection can't hold only what its {lists.plural} have", field="outside_videos")
+        raise ServiceError(f"This collection can't hold only what its {lists.plural} have", field="outsideVideos")
     if not only and collection.sharing_url is None:
         raise ServiceError(
-            f"This collection has no link of its own, so it can only hold what its {lists.plural} have", field="outside_videos",
+            f"This collection has no link of its own, so it can only hold what its {lists.plural} have", field="outsideVideos",
         )
     feed_refs = [feed.ref for feed in _feeds(collection)]
     if body.feeds is not None and not set(body.feeds) <= set(feed_refs):
@@ -570,7 +570,7 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
             f"Only a collection of a whole channel, on a site whose {lists.plural} can be "
             f"{collection_contract(collection.type).words.season.plural}, can make them "
             f"{collection_contract(collection.type).words.season.plural}",
-            field="link_seasons",
+            field="linkSeasons",
         )
     # A list or feed can join a season another list or feed has.
     feed_seasons = feed_season_ids(collection)
@@ -990,7 +990,7 @@ def links_lookup(s: Session, collection_slug: str) -> _Lookup:
     """What listing the collection's playlists needs, read before the slow lookup."""
     collection = _collection(s, collection_slug)
     if not lists_playlists(collection):
-        raise ServiceError(f"This collection's link is not a channel with {section_list_names(collection).plural}", field="link_seasons")
+        raise ServiceError(f"This collection's link is not a channel with {section_list_names(collection).plural}", field="linkSeasons")
     return _Lookup(collection.source_key, collection.sharing_url, collection.ytdlp_option_texts)
 
 
