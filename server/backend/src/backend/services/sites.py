@@ -25,7 +25,7 @@ from backend.types.link_season_types import CollectionKind, OutsideVideos
 from backend.types.resource_names import CUSTOM_COLLECTION_NAMES
 from backend.services.errors import ServiceError
 from backend.services.local_media_profile_sites import add_upcoming_site
-from sources import EpisodeTag, Names, Site as SourceSite, collection_on_site, get_source, has_site_contract, site_for, site_of, source_site, sources_for
+from sources import EpisodeTag, Names, Site as SourceSite, collection_on_site, contract_sites, get_source, has_site_contract, site_for, site_of, source_site, sources_for
 
 
 class CollectionAlreadyAddedError(ValueError):
@@ -272,39 +272,53 @@ FIRST_PICKED_SITE = "https://www.youtube.com"
 
 @dataclass(frozen=True)
 class SiteChoice:
-    """A Site the user can pick: a suggested one, or one already added."""
+    """A Site the user can pick: a suggested one, one VODLoft has a contract for, or one already added."""
 
     key: str
     name: str
     pitch: str | None
     added: bool
     suggested: bool
+    listed: bool
+    """VODLoft has a contract of its own for the Site, so it is in the list of every Site the user can pick."""
     picked: bool
     """The Site starts picked, whatever VODLoft knows already."""
 
 
+def _pickable_sites(s: Session) -> dict[str, tuple[SourceSite, bool]]:
+    """The Sites the user can pick without adding them by their address first, by key, each with whether it is
+    suggested: the suggested ones in their order, then every other Site some Source has a contract of its own for.
+    A Site with no domain of its own, such as PeerTube, is on many servers and is only added by a link."""
+    found = {site.key: (site, True) for site in (site_of_link(s, address) for address in SUGGESTED_SITES)}
+    for contract in contract_sites():
+        if contract.domains:
+            site = site_of_link(s, f"https://{contract.domains[0]}")
+            found.setdefault(site.key, (site, False))
+    return found
+
+
 def site_choices(s: Session) -> list[SiteChoice]:
-    """The suggested Sites, then every other Site VODLoft knows, such as one the user added by its address, each
-    with whether it is added."""
+    """The suggested Sites, then every other Site VODLoft has a contract for, then every other Site VODLoft knows,
+    such as one the user added by its address, each with whether it is added."""
     known = {record.key: record.name for record in s.scalars(select(Site).order_by(Site.position, Site.name))}
     first = site_of_link(s, FIRST_PICKED_SITE).key
-    suggested = [site_of_link(s, address) for address in SUGGESTED_SITES]
+    pickable = _pickable_sites(s)
     choices = [
-        SiteChoice(site.key, site.name, site.pitch, site.key in known, True, site.key == first) for site in suggested
+        SiteChoice(key, site.name, site.pitch, key in known, suggested, True, key == first)
+        for key, (site, suggested) in pickable.items()
     ]
-    taken = {site.key for site in suggested}
     choices += [
-        SiteChoice(key, name, site_of(key).pitch, True, False, False) for key, name in known.items() if key not in taken
+        SiteChoice(key, name, site_of(key).pitch, True, False, False, False)
+        for key, name in known.items() if key not in pickable
     ]
     return choices
 
 
-def add_suggested_sites(s: Session, keys: Iterable[str]) -> None:
-    """Add the suggested Sites with the keys that VODLoft does not know yet."""
+def add_picked_sites(s: Session, keys: Iterable[str]) -> None:
+    """Add the Sites with the keys that the user can pick without an address and VODLoft does not know yet."""
     known = set(s.scalars(select(Site.key)))
-    for address in SUGGESTED_SITES:
-        site = site_of_link(s, address)
-        if site.key in keys and site.key not in known:
+    for key, (site, _) in _pickable_sites(s).items():
+        if key in keys and key not in known:
             add_site(s, site)
 
 

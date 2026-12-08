@@ -56,6 +56,45 @@ The draft starts with an **Upgrading** section: back up `config`, then two comma
 
 The draft also has the release's `.docker/docker-compose.yml` attached as `docker-compose.yml`, so the compose file for any version can be downloaded from `https://github.com/samuelvisser/vodloft/releases/download/vX.Y.Z/docker-compose.yml`.
 
+### Debian packages and the apt repository
+
+The same workflow builds VODLoft's Debian packages (`vodloft_X.Y.Z_amd64.deb` and `_arm64.deb`, see `.debian/`) and attaches them to the draft with their signed apt index (`Packages`, `Release`, `InRelease`, `Release.gpg`) and the public key users install (`vodloft-archive-keyring.gpg`). The packages take their UI from the release's container image, so `publish` must have pushed the image first.
+
+Users' apt reads `https://github.com/samuelvisser/vodloft/releases/latest/download`, which GitHub sends to the newest published release that is not a pre-release. A version therefore reaches `apt upgrade` when you publish its draft, and never while it is a draft or a `v0.*` pre-release; a pre-release's packages can still be installed from its release page.
+
+The packages also carry the public key (`/etc/apt/keyrings/vodloft-archive-keyring.gpg`), and their first install adds `/etc/apt/sources.list.d/vodloft.sources` unless apt already reads VODLoft from somewhere, so a `.deb` installed by hand is updated by `apt upgrade` too. The index is signed with the `APT_SIGNING_KEY` repository secret. Create that key once with `.debian/new-signing-key.sh`, which prints how to store it, and keep a backup: users trust this key, so replacing it means every user has to install the new one by hand.
+
+To build a package yourself: `.debian/build-deb.sh --ui-image ghcr.io/samuelvisser/vodloft:X.Y.Z --arch amd64` (or `--ui-dir ui/dist` for a UI you built), which needs Docker and writes it to `dist/`. `.debian/smoke-test.sh dist/vodloft_X.Y.Z_amd64.deb debian:12 ubuntu:22.04` installs it in clean containers and checks that VODLoft starts. The **Debian package** workflow does both, and runs lintian, on every pull request that changes the package or VODLoft's dependencies.
+
+The package bundles the Python named in `.python-version`. `uv` only knows the Python releases that were out when it was released, so when `.python-version` moves to a newer Python, raise `UV_VERSION` in `.debian/stage.sh` too; the build stops with that advice when they do not match.
+
+## Release candidates
+
+A release candidate, such as `1.0.0rc1`, tests a release before it reaches users: on Docker and through apt.
+
+```bash
+git switch pre-release/1.0.0
+git pull --ff-only
+./release.py prepare --app-version 1.0.0rc1
+# commit the version change and push it to pre-release/1.0.0
+./release.py publish
+```
+
+A release candidate is published from its `pre-release/*` branch, or from `main` once that branch is merged into it, like
+a release. Its version uses Python's spelling (`1.0.0rc1`, tag `v1.0.0rc1`); workspace packages keep their versions and get no tags until the release itself. `publish` pushes only the image tag `ghcr.io/samuelvisser/vodloft:1.0.0rc1`, so `latest` and the other channel tags stay where they are.
+
+The workflow makes it a draft pre-release with Debian packages like any release. apt calls its version `1.0.0~rc1`, which comes before `1.0.0`, so a tester's `apt upgrade` later installs the release. Since a pre-release is never `latest`, testers point apt at the candidate's own release, as its notes show:
+
+```bash
+curl -fsSL https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1 ./" | sudo tee /etc/apt/sources.list.d/vodloft.list
+sudo apt update && sudo apt install vodloft
+```
+
+A release candidate's `.deb` installed by hand adds that same repository, its own release, rather than `latest`.
+
+For the next candidate, change `v1.0.0rc1` in that list to `v1.0.0rc2` and run `sudo apt update && sudo apt upgrade`.
+
 If the tag-triggered workflow ever needs to be retried, open **Actions → Publish GitHub Release → Run workflow**, enter the existing application tag (for example `v1.0.0`), and run it. The manual workflow checks out that exact tag and performs the same version verification and draft-release creation as the automatic flow.
 
 If the container has already been published separately, use:

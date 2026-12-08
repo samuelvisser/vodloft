@@ -110,8 +110,8 @@ def test_task_ledger_filters_orders_and_paginates(monkeypatch):
             meta={
                 "inputs": {},
                 TASK_RUN_WAIT_STATE_META_KEY: {
-                    "reason": "daily_wire_request_cooldown",
-                    "message": "Waiting for The Daily Wire request cooldown",
+                    "reason": "request_cooldown",
+                    "message": "Waiting for the request cooldown",
                     "until": base.timestamp() + 600,
                 },
             },
@@ -261,8 +261,8 @@ def test_task_ledger_filters_orders_and_paginates(monkeypatch):
     )
     assert waiting.total == 1
     assert waiting.items[0].wait_state is not None
-    assert waiting.items[0].wait_state.reason == "daily_wire_request_cooldown"
-    assert waiting.items[0].wait_state.message == "Waiting for The Daily Wire request cooldown"
+    assert waiting.items[0].wait_state.reason == "request_cooldown"
+    assert waiting.items[0].wait_state.message == "Waiting for the request cooldown"
 
     all_succeeded = service.list_ledger(
         definition_key=None,

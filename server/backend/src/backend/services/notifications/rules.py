@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.models import NotificationRule
 
-from .events import Event
+from backend.types.happenings import Happening
 
 
 class RuleNotFound(LookupError):
@@ -18,27 +18,24 @@ class RuleNotFound(LookupError):
 @dataclass(frozen=True)
 class DefaultRule:
     key: str
-    event: Event
+    event: Happening
     enabled: bool = True
     delivery: str = "now"
 
 
-# Out of the box: problems, and choices a collection asks for, pushed to administrators, and the daily summary one
-# switch away.
+# Out of the box: every problem, and every choice VODLoft waits for, pushed to administrators, a new VODLoft too,
+# and the daily summary one switch away.
 DEFAULT_RULES: tuple[DefaultRule, ...] = (
-    DefaultRule("download_failed", Event.DOWNLOAD_FAILED),
-    DefaultRule("sign_in_needed", Event.SIGN_IN_NEEDED),
-    DefaultRule("disk_almost_full", Event.DISK_ALMOST_FULL),
-    DefaultRule("task_failing", Event.TASK_FAILING),
-    DefaultRule("update_available", Event.UPDATE_AVAILABLE),
-    DefaultRule("new_lists_found", Event.NEW_LISTS_FOUND),
-    DefaultRule("daily_summary", Event.EVERYTHING, enabled=False, delivery="daily"),
+    DefaultRule("problems", Happening.ANY_PROBLEM),
+    DefaultRule("choices", Happening.ANY_NEEDS_YOU),
+    DefaultRule("update_available", Happening.UPDATE_AVAILABLE),
+    DefaultRule("daily_summary", Happening.EVERYTHING, enabled=False, delivery="daily"),
 )
 
 # A person's own page starts with their Quick downloads on, and the Collections they added off.
-PERSONAL_DEFAULTS: tuple[tuple[str, Event, bool, str], ...] = (
-    ("my_quick_downloads", Event.QUICK_DOWNLOAD_FINISHED, True, "any"),
-    ("my_collections", Event.EPISODE_DOWNLOADED, False, "added"),
+PERSONAL_DEFAULTS: tuple[tuple[str, Happening, bool, str], ...] = (
+    ("my_quick_downloads", Happening.QUICK_DOWNLOAD_FINISHED, True, "any"),
+    ("my_collections", Happening.EPISODE_DOWNLOADED, False, "added"),
 )
 
 
@@ -62,7 +59,7 @@ def restore_default_rules(session: Session) -> int:
         session.add(NotificationRule(
             position=position, personal=False, default_key=default.key, enabled=default.enabled,
             event=default.event.value, collection_scope="any", collection_ids=[], push=True, destination_ids=[],
-            delivery=default.delivery, summary_time="08:00",
+            delivery=default.delivery, summary_time="08:00", remind_daily=False,
         ))
         added += 1
     session.flush()
@@ -85,6 +82,7 @@ def personal_rules(session: Session, user_id: int | None) -> list[NotificationRu
         rule = NotificationRule(
             position=position, user_id=user_id, personal=True, default_key=key, enabled=enabled, event=event.value,
             collection_scope=scope, collection_ids=[], push=True, destination_ids=[], delivery="now", summary_time="08:00",
+            remind_daily=False,
         )
         session.add(rule)
         rules.append(rule)
@@ -104,13 +102,14 @@ def shared_rules(session: Session) -> list[NotificationRule]:
 @dataclass
 class RuleValues:
     enabled: bool
-    event: Event
+    event: Happening
     collection_scope: str
     collection_ids: list[int] = field(default_factory=list)
     push: bool = False
     destination_ids: list[int] = field(default_factory=list)
     delivery: str = "now"
     summary_time: str = "08:00"
+    remind_daily: bool = False
 
 
 def _apply(rule: NotificationRule, values: RuleValues) -> None:
@@ -122,6 +121,7 @@ def _apply(rule: NotificationRule, values: RuleValues) -> None:
     rule.destination_ids = [] if rule.personal else list(dict.fromkeys(values.destination_ids))
     rule.delivery = values.delivery
     rule.summary_time = values.summary_time
+    rule.remind_daily = values.remind_daily
 
 
 def create_rule(session: Session, values: RuleValues, *, personal: bool, user_id: int | None) -> NotificationRule:

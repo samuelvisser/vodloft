@@ -1,10 +1,10 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
-import {useQuery, useQueryClient} from '@tanstack/react-query'
+import {useQueryClient} from '@tanstack/react-query'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import toast from '../../lib/toast'
 
 import {faIcon} from '../../icons/faIcon'
-import PathChangeList, {type PathChange} from '../common/PathChangeList'
+import PathChangeList, {type PathChange} from '../common/ChangePreview/PathChangeList'
 import SimpleSelect from '../common/SimpleSelect'
 import Modal from '../Modal/Modal'
 import DownloadLogDialog from '../MediaDownload/DownloadLogDialog'
@@ -18,9 +18,9 @@ import {
     type LocalMediaProfileMoveEpisode,
     LocalMediaProfileMovePreviewSchema,
 } from '../../types/schemas/local_media_profile_move'
-import {getErrorMessageFromResponse} from '../../utils/helpers'
 import './MoveEpisodesDialog.css'
 import {apiUrl} from '../../lib/api'
+import {previewChanged, usePreview} from '../../lib/usePreview'
 import {collectionWords, Noun} from '../../lib/collectionWords'
 
 type Props = {
@@ -145,10 +145,13 @@ function CollectionCard({collection, choice, setChoice, source, target, disabled
 
             {!collection.inScope && (
                 <p className="move-episodes-note">
-                    {target} is not offered for this Collection: its {
-                        !collection.typeOffered && !collection.siteOffered ? 'type and Site are'
-                            : !collection.typeOffered ? 'type is' : 'Site is'
-                    } not one the profile is for.
+                    {target} is not offered for this Collection: {
+                        collection.typeOffered || collection.siteOffered
+                            ? !collection.typeOffered ? 'its type is not one the profile is for.'
+                                : !collection.siteOffered ? 'its Site is not one the profile is for.'
+                                    : 'it is not one of the creators and collections the profile is for.'
+                            : 'its type and Site are not one the profile is for.'
+                    }
                 </p>
             )}
             {collection.blocked && (
@@ -233,19 +236,16 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
     const [starting, setStarting] = useState(false)
     const [finished, setFinished] = useState(false)
 
-    const preview = useQuery({
-        queryKey: ['localMediaProfileMovePreview', profile.slug, target?.slug] as const,
-        enabled: Boolean(target),
-        queryFn: async ({signal}) => {
-            const params = new URLSearchParams({target: target!.slug})
-            const response = await fetch(
-                `${api()}/local-media-profiles/${encodeURIComponent(profile.slug)}/move-episodes/preview?${params}`,
-                {credentials: 'include', signal},
-            )
-            if (!response.ok) throw new Error((await getErrorMessageFromResponse(response)).error)
-            return LocalMediaProfileMovePreviewSchema.parse(await response.json())
-        },
-        refetchOnMount: 'always',
+    const preview = usePreview({
+        key: ['localMediaProfileMovePreview', profile.slug],
+        draft: target?.slug ?? null,
+        settleMs: 0,
+        request: (targetSlug, signal) => fetch(
+            `${api()}/local-media-profiles/${encodeURIComponent(profile.slug)}/move-episodes/preview?${new URLSearchParams({target: targetSlug})}`,
+            {credentials: 'include', signal},
+        ),
+        schema: LocalMediaProfileMovePreviewSchema,
+        failure: 'VODLoft could not work out what moves.',
     })
     const collections = preview.data?.collections ?? []
 
@@ -280,12 +280,15 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
                         collectionId: collection.collectionId,
                         moveDownloadProfile: collection.canMoveDownloadProfile && choiceOf(collection).moveDownloadProfile,
                     })),
+                    fingerprint: preview.data?.fingerprint,
                 }),
             })
             setFinished(false)
             toast.success(`Moving ${plural(episodes, noun)} to ${target.name}`)
         } catch (error) {
             toast.error(error instanceof OperationStartError || error instanceof Error ? error.message : 'Could not start the move')
+            // What moves changed since the user looked: show it again, to move once more.
+            if (previewChanged(error)) await preview.refetch()
         } finally {
             setStarting(false)
         }
@@ -343,6 +346,7 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
 
                 {target && preview.isLoading && <p className="move-episodes-muted">Working out what moves…</p>}
                 {preview.error && <p role="alert">{preview.error.message}</p>}
+                {target && preview.data?.noRoom && <p className="error" role="alert">{preview.data.noRoom}</p>}
                 {target && preview.data && collections.length === 0 && (
                     <p className="move-episodes-muted">"{profile.name}" has no downloaded {noun.plural} left to move.</p>
                 )}
@@ -370,7 +374,7 @@ export default function MoveEpisodesDialog({profile, sourceEmpty, onDeleteProfil
                 <button
                     type="button"
                     className="btn btn-primary"
-                    disabled={running || episodes === 0}
+                    disabled={running || episodes === 0 || !!preview.data?.noRoom}
                     onClick={() => void move()}
                 >
                     {starting ? 'Starting…' : episodes ? `Move ${plural(episodes, noun)}` : `Move ${noun.plural}`}

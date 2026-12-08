@@ -25,7 +25,7 @@ def test_all_queue_followers_observe_global_cooldown(monkeypatch):
     def run(index):
         def observe(event):
             seen[index].append(event)
-            if event and event.reason == 'daily_wire_request_cooldown':
+            if event and event.reason == 'request_cooldown':
                 waiting[index].set()
         with pacing.request_context(observer=observe):
             pacer.wait()
@@ -147,7 +147,7 @@ def test_interactive_requests_bypass_wait_and_count_toward_background_cooldown(m
     def background():
         def observe(event):
             seen.append(event)
-            if event and event.reason == 'daily_wire_request_cooldown':
+            if event and event.reason == 'request_cooldown':
                 waiting.set()
         with pacing.request_context(observer=observe):
             pacer.wait('background')
@@ -175,7 +175,7 @@ def test_interactive_grace_does_not_extend_active_background_cooldown(monkeypatc
 
     def background():
         def observe(event):
-            if event and event.reason == 'daily_wire_request_cooldown':
+            if event and event.reason == 'request_cooldown':
                 waiting.set()
         with pacing.request_context(observer=observe):
             pacer.wait('background')
@@ -211,7 +211,7 @@ def test_interactive_request_beyond_grace_renews_background_cooldown(monkeypatch
 
     def background():
         def observe(event):
-            if event and event.reason == 'daily_wire_request_cooldown':
+            if event and event.reason == 'request_cooldown':
                 waiting.set()
         with pacing.request_context(observer=observe):
             pacer.wait('background')
@@ -263,7 +263,7 @@ def test_generic_non_download_executor_persists_follower_wait(task_database, mon
         while monotonic() < deadline:
             with task_database() as session:
                 runs = list(session.scalars(select(TaskRun)))
-                observed = len(runs) == 2 and all((run.meta or {}).get(TASK_RUN_WAIT_STATE_META_KEY, {}).get('reason') == 'daily_wire_request_cooldown' for run in runs)
+                observed = len(runs) == 2 and all((run.meta or {}).get(TASK_RUN_WAIT_STATE_META_KEY, {}).get('reason') == 'request_cooldown' for run in runs)
             if observed:
                 break
             start.wait(.02)

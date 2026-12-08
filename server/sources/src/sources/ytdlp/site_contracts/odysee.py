@@ -6,6 +6,7 @@ class Odysee(OtherSites):
     key, name = "lbry", "Odysee"
     initials = "OD"
     domains = ("odysee.com",)
+    pitch = "Channels, playlists and videos"
     icon = "fab:odysee"
     # Odysee's own search finds channels and videos by name; their details take a second request.
     searchable = True

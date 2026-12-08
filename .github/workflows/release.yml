@@ -7,16 +7,20 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing VODLoft release tag (for example v1.0.0)"
+        description: "Existing VODLoft release tag (for example v1.0.0, or v1.0.0rc1 for a release candidate)"
         required: true
         type: string
 
 permissions:
   contents: write
+  # The Debian packages take their UI from the release's container image.
+  packages: read
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
     steps:
       - name: Determine release tag
         id: release
@@ -30,7 +34,7 @@ jobs:
             release_tag="$GITHUB_REF_NAME"
           fi
 
-          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?$ ]]; then
             echo "Invalid VODLoft release tag: $release_tag" >&2
             exit 1
           fi
@@ -72,8 +76,8 @@ jobs:
             gh release upload "$RELEASE_TAG" .docker/docker-compose.yml --clobber
             exit 0
           fi
-          # 0.x versions are betas, so they are marked as pre-releases.
-          if [[ "$RELEASE_TAG" == v0.* ]]; then
+          # 0.x versions are betas and release candidates are tests, so both are marked as pre-releases.
+          if [[ "$RELEASE_TAG" == v0.* || "$RELEASE_TAG" == *rc* ]]; then
             channel=--prerelease
           else
             channel=--latest
@@ -83,6 +87,18 @@ jobs:
           {
             printf '## Upgrading\n\n'
             python release.py upgrade-steps --version "${RELEASE_TAG#v}"
+            # apt's repository is the latest release, which a pre-release never is.
+            if [[ "$channel" == --latest ]]; then
+              printf '\nInstalled with apt on Debian or Ubuntu? `sudo apt update && sudo apt upgrade` installs it.\n'
+            elif [[ "$RELEASE_TAG" == *rc* ]]; then
+              # A release candidate is its own apt repository, at its own release.
+              printf '\nTo test it with apt on Debian or Ubuntu, point apt at this release instead of `latest`:\n\n'
+              repository="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+              printf '```bash\n'
+              printf 'curl -fsSL %s/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null\n' "$repository"
+              printf 'echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] %s ./" | sudo tee /etc/apt/sources.list.d/vodloft.list\n' "$repository"
+              printf 'sudo apt update && sudo apt install vodloft\n```\n'
+            fi
           } > "$RUNNER_TEMP/release-notes.md"
           gh release create "$RELEASE_TAG" \
             --verify-tag \
@@ -92,3 +108,114 @@ jobs:
             "$channel" \
             --title "VODLoft ${RELEASE_TAG#v}" \
             .docker/docker-compose.yml
+
+  # The Debian packages and the apt repository: every release holds its .debs and their signed index, so
+  # apt reads https://github.com/samuelvisser/vodloft/releases/latest/download (see .debian/apt-repo.sh).
+  debian-ui:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Take the UI from the release image
+        env:
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          container="$(docker create "ghcr.io/samuelvisser/vodloft:${RELEASE_TAG#v}")"
+          mkdir -p ui-build/ui
+          docker cp "$container:/usr/share/nginx/html/." ui-build/ui/
+          docker cp "$container:/app/build-id" ui-build/build-id
+          docker rm "$container"
+
+      # The packages carry the repository's public key, so a .deb installed by hand adds the repository.
+      - name: Take the public key of the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "The APT_SIGNING_KEY secret is missing; create it with .debian/new-signing-key.sh." >&2
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          gpg --batch --export > ui-build/vodloft-archive-keyring.gpg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-ui
+          path: ui-build
+          retention-days: 3
+
+  debian-package:
+    needs: [release, debian-ui]
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: debian-ui
+          path: ui-build
+
+      - name: Build the package
+        shell: bash
+        run: |
+          .debian/build-deb.sh --ui-dir ui-build/ui --build-id "$(cat ui-build/build-id)" \
+            --keyring ui-build/vodloft-archive-keyring.gpg --arch "${{ matrix.arch }}" --out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: debian-package-${{ matrix.arch }}
+          path: dist/*.deb
+          retention-days: 3
+
+  debian-repository:
+    needs: [release, debian-package]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.release.outputs.tag }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: debian-package-*
+          merge-multiple: true
+          path: apt
+
+      - name: Sign the apt index
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "The APT_SIGNING_KEY secret is missing; create it with .debian/new-signing-key.sh." >&2
+            exit 1
+          fi
+          command -v apt-ftparchive >/dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq apt-utils; }
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          .debian/apt-repo.sh apt
+
+      - name: Attach the packages and index to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        shell: bash
+        run: |
+          cd apt
+          gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
+            vodloft_*.deb Packages Packages.gz Release InRelease Release.gpg vodloft-archive-keyring.gpg

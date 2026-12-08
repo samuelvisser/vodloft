@@ -8,10 +8,12 @@ from collections.abc import Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from uuid import uuid4
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.db.core import run_write_transaction
+from backend.db.core import get_session, run_write_transaction
 from backend.db.models.media_download import MediaDownloadBase
 from backend.services.media_download_history import record_media_download_history
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
@@ -21,13 +23,40 @@ from config.settings.base import get_config_path
 from downloader import hls_asset_marker, hls_asset_root
 from downloader.storage.empty_folders import remove_emptied_folders
 from downloader.storage.identity import inspect_artifact
-from downloader.storage.relocation import PathMove, RelocationTransaction
+from downloader.storage.relocation import PathMove, RelocationTransaction, recover_relocations
+from downloader.storage.space import InsufficientSpaceError, move_shortage
 
 logger = logging.getLogger(__name__)
 
 
 def _relocation_lock() -> Path:
     return lock_file_path("relocation", "downloads")
+
+
+def _journals() -> Path:
+    """Where each running relocation writes down its plan, beside the relocation lock, out of the library."""
+    return _relocation_lock().parent / "journals"
+
+
+def _relocation_committed(context: object) -> bool:
+    """Whether the database already records the downloads of an interrupted relocation at their new paths.
+
+    The paths are recorded in one transaction, so one download at its destination means all of them are.
+    """
+    destinations = {int(download_id): destination for download_id, destination in context}
+    with get_session() as session:
+        rows = session.execute(
+            select(MediaDownloadBase.id, MediaDownloadBase.file_path).where(MediaDownloadBase.id.in_(destinations))
+        )
+        return any(file_path == destinations[download_id] for download_id, file_path in rows)
+
+
+def recover_interrupted_relocations() -> int:
+    """Finish or undo the renames and moves a crash interrupted. Run it at startup, while no relocation runs."""
+    journals = _journals()
+    if not journals.is_dir():
+        return 0
+    return recover_relocations(journals, _relocation_committed)
 
 
 @contextmanager
@@ -132,6 +161,25 @@ def filter_relocation_conflicts(moves: list[DownloadRelocation]) -> tuple[list[D
     return remaining, skipped
 
 
+def _gigabytes(value: int) -> str:
+    return f"{value / 1024 ** 3:.1f} GB"
+
+
+def move_room_problem(moves: Iterable[tuple[str | Path, str | Path]]) -> str | None:
+    """Why files moving to another disk do not fit there, or None when they do. A file that stays on its disk is only
+    renamed and takes no room; one that goes to another disk needs room there for all of it, and the space VODLoft keeps
+    free, before the old file goes."""
+    keep_free = get_settings().health.min_free_disk_mb * 1024 * 1024
+    shortage = move_shortage(moves, keep_free_bytes=keep_free)
+    if shortage is None:
+        return None
+    return (
+        f"There is not enough room on the disk of {shortage.path}: it has {_gigabytes(shortage.free_bytes)} free, and "
+        f"moving these files there needs {_gigabytes(shortage.needed_bytes)}, with the {_gigabytes(keep_free)} VODLoft "
+        f"keeps free. Make room on that disk first."
+    )
+
+
 def relocate_downloads(
     moves: list[DownloadRelocation], *, progress=None, skip_existing: bool = False,
     reason: str = 'output_template_rename',
@@ -144,7 +192,14 @@ def relocate_downloads(
     if skip_existing:
         moves, skipped = filter_relocation_conflicts(moves)
     paths = tuple(path for move in moves for path in move.paths)
-    transaction = RelocationTransaction(paths, progress if callable(progress) else lambda: False)
+    if (problem := move_room_problem((path.source, path.destination) for path in paths)) is not None:
+        # Refused before a file moves: a copy that runs out of room halfway leaves both disks in a mess.
+        raise InsufficientSpaceError(problem)
+    transaction = RelocationTransaction(
+        paths, progress if callable(progress) else lambda: False,
+        journal=_journals() / f"{uuid4().hex}.json",
+        context=[[move.download_id, str(move.destination)] for move in moves],
+    )
     with file_lock(_relocation_lock(), shared=True):
         try:
             transaction.execute(lambda value: progress.set(value, 'Renaming media and auxiliary files') if progress else None)
@@ -153,6 +208,7 @@ def relocate_downloads(
         except BaseException:
             transaction.rollback()
             raise
+        transaction.finish()
     # Only once the files are at their new place and recorded there, and only where files left in this run.
     remove_folders_left_empty(
         (path.source.parent for path in transaction.moves),

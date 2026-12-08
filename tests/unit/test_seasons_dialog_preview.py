@@ -114,9 +114,7 @@ CHANNEL_CHANGES = {
     "a list's season deleted": lambda v, d: d.update(removed_seasons=[_season_id(v, "One")]),
     "the season of videos in no list deleted": lambda v, d: d.update(removed_seasons=[x.id for x in v.seasons if x.loose]),
     "a video in each of its seasons": lambda v, d: d.update(repeat_videos="each_season"),
-    "the channel season holds everything": lambda v, d: d.update(loose_videos="everything"),
     "lists off and a season per year": lambda v, d: d.update(link_seasons="off", loose_videos="by_year"),
-    "lists off and the whole channel in one season": lambda v, d: d.update(link_seasons="off", loose_videos="everything"),
     "the user's own order": lambda v, d: (d.update(custom_season_order=True), d["seasons"].reverse()),
 }
 
@@ -272,7 +270,7 @@ def test_the_review_of_a_list_switched_on_plans_with_what_the_dialog_listed_and_
     two = _never_listed(session, "PLtwo")
     _index(session, collection, source)
     _give_files(session, "b")
-    assert _seasons(session) == [("Videos", 1, ["b"]), ("One", 2, ["a"])]
+    assert _seasons(session) == [("Not in playlist", 1, ["b"]), ("One", 2, ["a"])]
     assert not next(p for p in service.seasons_view(session, "creator").playlists if p.id == two).listed
     session.rollback()
 
@@ -281,13 +279,13 @@ def test_the_review_of_a_list_switched_on_plans_with_what_the_dialog_listed_and_
     reading = get_session()
     try:
         # Without the listing, VODLoft can't tell what the list moves; with it, the review says.
-        assert service.review_seasons(reading, "creator", body).moves.parts == []
+        assert service.review_seasons(reading, "creator", body).effects.moved == []
         review = service.review_seasons(reading, "creator", body, listed)
     finally:
         reading.close()
-    assert [(part.to_season, part.count, part.files_moved) for part in review.moves.parts] == [("Two", 1, 1)]
-    assert "Two" in review.new_seasons and review.deleted_seasons == ["Videos"]
-    assert _seasons(session) == [("Videos", 1, ["b"]), ("One", 2, ["a"])]
+    assert [(part.to_season, part.count, part.files_moved) for part in review.effects.moved] == [("Two", 1, 1)]
+    assert "Two" in review.effects.new_seasons and review.effects.deleted_seasons == ["Not in playlist"]
+    assert _seasons(session) == [("Not in playlist", 1, ["b"]), ("One", 2, ["a"])]
 
     run_write_transaction(lambda s: service.update_seasons(s, "creator", body, (), listed))
 

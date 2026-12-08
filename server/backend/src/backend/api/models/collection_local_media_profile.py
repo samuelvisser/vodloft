@@ -36,3 +36,7 @@ class CollectionLocalMediaProfileAPIRead(LocalMediaProfileAPIBaseOut):
     episode_title_template: str | None = None
     episode_description_template: str | None = None
     indexing_values: list[IndexingValueDefinitionAPI] = Field(default_factory=list)
+    limited_to_chosen: bool = False
+    """Only offered for the chosen creators and collections."""
+    creator_ids: list[int] = Field(default_factory=list)
+    collection_ids: list[int] = Field(default_factory=list)

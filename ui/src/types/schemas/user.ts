@@ -1,5 +1,6 @@
 import {z} from 'zod'
-import {LEVELS, SourceLimitSchema} from '../../lib/access'
+import {LEVELS} from '../../lib/access'
+import {SiteRulesSchema, type SiteRules} from '../../lib/siteRules'
 
 export const UserReadSchema = z.object({
     id: z.number(),
@@ -9,7 +10,8 @@ export const UserReadSchema = z.object({
     templateKey: z.string().nullable(),
     administrator: z.boolean(),
     levels: z.record(z.string(), z.enum(LEVELS)),
-    sources: z.array(SourceLimitSchema).nullable(),
+    /** The Sites the user may use; null: every Site. */
+    sites: SiteRulesSchema.nullable(),
     membersOnly: z.boolean(),
     deleteFiles: z.boolean(),
     createdBy: z.string().nullable(),
@@ -41,7 +43,7 @@ export type AccessTemplate = AccessOptionsRead['templates'][number]
 export type UserAccessInput = {
     templateKey: string | null
     levels: Record<string, string>
-    sources: Array<{sourceKey: string, domains: string[] | null}> | null
+    sites: SiteRules | null
     membersOnly: boolean
     deleteFiles: boolean
 }

@@ -120,6 +120,19 @@ export function isCollectionLocalMediaProfileAvailableFor(
     return profileScopesFor(collectionType).includes(String(profile.collectionScope ?? 'podcast-and-series'))
 }
 
+/**
+ * Whether a profile's chosen creators and collections let it be offered for a collection: always, unless it is limited
+ * to its chosen ones. A collection that is not added yet only fits by the creator it joins.
+ */
+export function isLocalMediaProfileChosenFor(
+    profile: LocalMediaProfileRead,
+    collection: {id?: number | null, creatorId?: number | null} | null | undefined,
+): boolean {
+    if (profile.type !== 'collection' || !profile.limitedToChosen || !collection) return true
+    return (collection.id != null && profile.collectionIds.includes(collection.id))
+        || (collection.creatorId != null && profile.creatorIds.includes(collection.creatorId))
+}
+
 /** What a new Local Media Profile has to fit: a collection of a type, or a video or movie, on a Site. */
 export type LocalMediaProfileFit = {
     collectionType?: string | null
@@ -207,6 +220,22 @@ export function profileSitesWithSetting(
 export function siteNames({sites, upcoming}: {sites: readonly {name: string}[], upcoming: boolean}): string {
     const names = [...sites.map((site) => site.name), ...(upcoming ? ['upcoming sites'] : [])]
     return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : (names[0] ?? '')
+}
+
+/** Whether the form says which Sites a setting is for. With only one Site a profile of this type can be for, every
+ * setting is for that Site, so notes such as "Applies to YouTube." are left out. */
+export function namesProfileSites(sites: LocalMediaProfileSitesRead | undefined, type: LocalMediaProfileType): boolean {
+    return sitesForLocalMediaProfileType(sites, type).length > 1
+}
+
+/** "Applies to NPO Start, YouTube and upcoming sites.", or nothing when the form names no Sites. */
+export function appliesToSites(
+    sites: LocalMediaProfileSitesRead | undefined,
+    type: LocalMediaProfileType,
+    which: {sites: readonly {name: string}[], upcoming: boolean},
+): string {
+    const names = namesProfileSites(sites, type) ? siteNames(which) : ''
+    return names ? `Applies to ${names}.` : ''
 }
 
 /** Whether a profile of this type can get media from Sites VODLoft has not seen yet. */

@@ -27,14 +27,11 @@ from backend.api.models.media_download import (
     MediaDownloadAPIRead,
     MediaDownloadAPIReadView,
     MediaDownloadKeptAPIRequest,
-    KeepQuestionAPIRead,
     KeepQuestionAnswerAPIRead,
     KeepQuestionAnswerAPIRequest,
-    MediaDownloadAPIUpdate,
     MediaDownloadPageRead,
     MediaDownloadAPICreate,
 )
-from backend.db.model_mapping import update_database_fields
 from backend.db.models import (
     CreatorTier,
     Episode,
@@ -57,12 +54,13 @@ from backend.types.media_download_history_types import MediaDownloadHistoryActio
 from backend.types.episode_types import EpisodePublishStatus
 from backend.services.media_access import media_access, media_locked
 from backend.services.unplayable_formats import blocked_by_drm
+from backend.services.local_media_profile_chosen import profile_chosen_for_collection
 from backend.services.local_media_profile_sites import profile_offered_for_site
-from backend.services.removed_downloads import answer_keep_question, downloads_awaiting_keep_answer
-from backend.services.sites import collection_site, collection_site_key, movie_site_key, video_site_key
+from backend.services.attention_checks import keep_questions
+from backend.services.removed_downloads import answer_keep_question
+from backend.services.sites import collection_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
-from downloader.storage.artifacts import remove_download_artifacts
 from backend.services.episode_download_delay import episode_download_delay_passed
 from backend.services.media_download_collection import (
     latest_download_runs,
@@ -82,6 +80,7 @@ from task_manager.scheduler.db import TaskRun
 from task_manager.tasks.media_download_operations import (
     get_active_media_download_operation,
     prepare_media_download_artifact,
+    remove_attempt_leftovers,
 )
 from task_manager.tasks.workers.file_watcher.service import resolve_media_download_file
 
@@ -627,6 +626,8 @@ def create_episode_download(s: Session, episode_slug: str, body: EpisodeDownload
     _ensure_downloadable(episode)
 
     profile = _get_profile(s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION, collection_site_key(episode.collection))
+    if not profile_chosen_for_collection(profile, episode.collection):
+        raise HTTPException(status_code=422, detail=f"Local Media Profile '{profile.name}' is not available for {episode.collection.title}")
     redownload_when_final = (
         body.redownload_when_final
         and episode.publish_status == EpisodePublishStatus.PUBLISHED_PRELIMINARY.value
@@ -876,18 +877,11 @@ def suppress_media_download_automatic_retry(s: Session, media_download_id: int) 
         raise HTTPException(status_code=404, detail="Media download not found")
     download.automatic_retry_suppressed = True
     if download.artifact_status == MediaDownloadArtifactStatus.ABSENT.value:
-        remove_download_artifacts(download.file_path, sidecar_paths=tuple(asset.path for asset in download.assets))
+        remove_attempt_leftovers(s, download)
     s.flush()
     return download
 
 
-def update_media_download(s: Session, media_download_id: int, body: MediaDownloadAPIUpdate) -> MediaDownloadAPIRead:
-    item: Optional[MediaDownloadBase] = s.query(MediaDownloadBase).filter_by(id=media_download_id).one_or_none()
-    if item is None:
-        raise HTTPException(status_code=404, detail="Media download not found")
-    update_database_fields(item, body)
-    s.flush()
-    return MediaDownloadAPIRead.model_validate(item)
 
 
 def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownloadKeptAPIRequest) -> MediaDownloadAPIRead:
@@ -902,24 +896,9 @@ def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownl
     return MediaDownloadAPIRead.model_validate(item)
 
 
-@dataclass(frozen=True)
-class _KeepQuestion:
-    download: EpisodeMediaDownload
-    site_name: str
-    left_link: Optional[str] = None
-
-
-def get_keep_questions(s: Session) -> list[KeepQuestionAPIRead]:
-    """Downloads whose episode left the Source, waiting for the person to say whether to keep them."""
-    return [
-        KeepQuestionAPIRead.model_validate(_KeepQuestion(
-            download, collection_site(download.media.collection).name,
-            # A video the collection had from a playlist, which the creator took out of it.
-            download.media.season.name if download.media.from_link_season and download.media.season else None,
-        ))
-        for download in downloads_awaiting_keep_answer(s)
-    ]
-
-
 def answer_keep_questions(s: Session, body: KeepQuestionAnswerAPIRequest) -> KeepQuestionAnswerAPIRead:
-    return KeepQuestionAnswerAPIRead(answered=answer_keep_question(s, body.episode_ids, keep=body.keep))
+    answered = answer_keep_question(s, body.episode_ids, keep=body.keep)
+    s.flush()
+    # The question leaves Needs attention with the answer.
+    keep_questions(s, datetime.now(timezone.utc))
+    return KeepQuestionAnswerAPIRead(answered=answered)

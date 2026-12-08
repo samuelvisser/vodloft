@@ -63,7 +63,6 @@ def _running_operation(session, *, progress: int = 30):
         result=None,
         context={},
         error=None,
-        notification_seen_at=None,
         started_at=datetime.now(timezone.utc),
         finished_at=None,
     )
@@ -157,7 +156,6 @@ def test_watchdog_cancels_only_after_progress_stays_unchanged(task_database, mon
         stored_operation = session.get(TaskOperation, operation_id)
         stored_task = session.get(TaskRun, task_id)
         assert stored_operation.status == OperationStatus.CANCELED.value
-        assert stored_operation.notification_seen_at is None
         assert "20 minutes without progress" in stored_operation.message
         assert stored_task.status == TaskStatus.CANCELED
         assert stored_task.meta is not None

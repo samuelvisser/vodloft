@@ -782,6 +782,44 @@ def test_match_existing_files_after_an_import_skips_its_files_and_holds_the_down
     assert session.get(DownloadProfile, held.id).enable_profile
 
 
+def test_whoever_started_an_import_hears_once_when_its_file_scans_are_done(installation, tmp_path):
+    from backend.db.models import Collection, ExistingFileScan, NotificationEvent, User
+    from backend.services import existing_files, imports
+    from task_manager.scheduler.requester import current_requester
+
+    session, _applied = installation
+    extra = tmp_path / "downloads" / "pinchflat" / "YouTube" / "Veritasium" / "Old name [vid-ccccccc].mp4"
+    extra.write_bytes(b"media" * 20)
+    starter = User(username="starter", password_hash="x")
+    session.add(starter)
+    session.commit()
+    token = current_requester.set(starter.id)
+    try:
+        run = _run(session, imports.ImportOptions(match_existing_files=True))
+    finally:
+        current_requester.reset(token)
+    assert run.started_by_id == starter.id
+    collections = {collection.title: collection for collection in session.scalars(select(Collection))}
+    _index(session, collections["Veritasium"], ["vid-aaaaaaa", "vid-bbbbbbb", "vid-ccccccc"])
+    _index(session, collections["Lofi"], ["vid-eeeeeee"])
+    _adopt_waiting(session)
+
+    scans = list(session.scalars(select(ExistingFileScan).order_by(ExistingFileScan.id)))
+    assert len(scans) > 1
+    told = select(NotificationEvent).where(NotificationEvent.event == "import_scans_done")
+    for scan in scans:
+        assert session.scalars(told).all() == []
+        existing_files.run_scan(collection_id=scan.collection_id, local_media_profile_id=scan.local_media_profile_id)
+        session.expire_all()
+    [event] = session.scalars(told).all()
+    assert event.user_id == starter.id and event.url == "/existing-files"
+    assert event.body.startswith("Match existing files found 1 file in 1 collection.")
+
+    # Scanning again from Existing files is not the import's any more.
+    existing_files.run_scan(collection_id=scans[0].collection_id, local_media_profile_id=scans[0].local_media_profile_id)
+    assert len(session.scalars(told).all()) == 1
+
+
 def _renames(session) -> list[int]:
     """The Collections a file rename was queued for."""
     from task_manager.scheduler.db import TaskOperation

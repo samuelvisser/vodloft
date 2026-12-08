@@ -20,21 +20,21 @@ FAKE_YTDLP = textwrap.dedent('''
     track = next(value for value in args[args.index("--print") + 1:] if "[vodloft-track]" in value).removeprefix("after_move:")
     template = args[args.index("--progress-template") + 1].removeprefix("download:")
     # The video has 360p and 720p; the 1080p selector takes the 720p again.
-    formats = {360: ("134", 640, 360, 300), 720: ("136", 1280, 720, 1200), 1080: ("136", 1280, 720, 1200)}
+    formats = {360: ("134", 640, 360), 720: ("136", 1280, 720), 1080: ("136", 1280, 720)}
     for selector in selectors:
         if selector.startswith("bv"):
             height = int(selector.split("<=")[1].split("]")[0])
-            format_id, width, real, tbr = formats[height]
+            format_id, width, real = formats[height]
             path = work / f"track-{format_id}.mp4"
             if not path.exists():
                 subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size={width}x{real}:rate=25",
                                 "-t", "14", "-c:v", "libx264", "-g", "50", "-an", str(path)], check=True)
-            values = dict(format_id=format_id, width=width, height=real, vcodec="avc1.4d401f", acodec="none", tbr=tbr, abr="NA")
+            values = dict(format_id=format_id, width=width, height=real, vcodec="avc1.4d401f", acodec="none")
         else:
             path = work / "track-140.m4a"
             subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=440", "-t", "14",
                             "-c:a", "aac", str(path)], check=True)
-            values = dict(format_id="140", width="NA", height="NA", vcodec="none", acodec="mp4a.40.2", tbr="NA", abr=129)
+            values = dict(format_id="140", width="NA", height="NA", vcodec="none", acodec="mp4a.40.2")
         size = path.stat().st_size
         print(template.replace("%(progress.downloaded_bytes)s", str(size)).replace("%(progress.total_bytes)s", str(size))
               .replace("%(progress.total_bytes_estimate)s", "NA"))
@@ -63,6 +63,7 @@ def fake_ytdlp(tmp_path):
 
 def test_a_youtube_video_downloads_as_an_hls_bundle(fake_ytdlp, tmp_path):
     from downloader import missing_hls_bundle_files
+    from downloader.hls_bundle import playlist_bitrates
     from downloader.ytdlp import download_ytdlp_hls_bundle, resolve_ytdlp_source
 
     source = resolve_ytdlp_source("https://x/video", command=fake_ytdlp, preferred_format="format_hls", audio_only=False)
@@ -76,7 +77,14 @@ def test_a_youtube_video_downloads_as_an_hls_bundle(fake_ytdlp, tmp_path):
     assert '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",DEFAULT=YES,AUTOSELECT=YES,URI="hls/audio-0/playlist.m3u8"' in lines
     # One variant per resolution the video has, from the lowest up.
     assert [line for line in lines if not line.startswith("#")] == ["hls/360p/playlist.m3u8", "hls/720p/playlist.m3u8"]
-    assert '#EXT-X-STREAM-INF:BANDWIDTH=1329000,CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="audio"' in lines
+    # Each resolution says what its busiest part takes with the audio, as Apple's players hold it to.
+    assets = tmp_path / "episode.m3u8.assets"
+    video, audio = playlist_bitrates(assets / "720p" / "playlist.m3u8"), playlist_bitrates(assets / "audio-0" / "playlist.m3u8")
+    assert video.peak > video.average > 0 and audio.peak >= audio.average > 0
+    assert (
+        f'#EXT-X-STREAM-INF:BANDWIDTH={video.peak + audio.peak},AVERAGE-BANDWIDTH={video.average + audio.average},'
+        'CODECS="avc1.4d401f,mp4a.40.2",RESOLUTION=1280x720,AUDIO="audio"'
+    ) in lines
     playlist = (tmp_path / "episode.m3u8.assets" / "720p" / "playlist.m3u8").read_text()
     assert '#EXT-X-MAP:URI="media.mp4",BYTERANGE=' in playlist and "#EXT-X-BYTERANGE:" in playlist
     assert missing_hls_bundle_files(master) == []
@@ -91,6 +99,21 @@ def test_a_youtube_video_downloads_as_an_hls_bundle(fake_ytdlp, tmp_path):
             capture_output=True, text=True,
         )
         assert probe.returncode == 0, probe.stderr
+
+
+def test_a_playlist_takes_the_bitrate_of_its_busiest_part(tmp_path):
+    from downloader.hls_bundle import Bitrates, playlist_bitrates
+
+    playlist = tmp_path / "playlist.m3u8"
+    playlist.write_text(
+        '#EXTM3U\n#EXT-X-TARGETDURATION:12\n#EXT-X-MAP:URI="media.mp4",BYTERANGE="800@0"\n'
+        "#EXTINF:12.000000,\n#EXT-X-BYTERANGE:3000000@800\nmedia.mp4\n"
+        "#EXTINF:8.000000,\n#EXT-X-BYTERANGE:200000@3000800\nmedia.mp4\n"
+        "#EXTINF:4.0,\npart.ts\n#EXT-X-ENDLIST\n"
+    )
+    (tmp_path / "part.ts").write_bytes(b"x" * 100000)
+    # 2 Mbit/s in the first part, while the three parts average 1.1 Mbit/s.
+    assert playlist_bitrates(playlist) == Bitrates(peak=2_000_000, average=1_100_000)
 
 
 def test_an_hls_bundle_misses_a_listed_resolution(tmp_path):

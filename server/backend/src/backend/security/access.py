@@ -4,7 +4,7 @@ VODLoft runs in one of two modes. Without user accounts there is one shared
 password (or none), and whoever is signed in may do everything: ``Access.full()``
 stands in for the missing user, so every check passes and the code paths stay
 those of a single-user install. With user accounts on, each user has one level
-per :class:`Area`, optional limits on the Sources and domains they may use, and
+per :class:`Area`, optional limits on the Sites they may use, and
 two switches that no level covers.
 
 Levels are ordered: ``none`` < ``view`` < ``manage``. Each area only offers the
@@ -18,8 +18,8 @@ from enum import StrEnum
 from types import MappingProxyType
 from typing import Mapping, Optional
 
-from sources import Source, UnknownSourceError, get_source
-from sources.contract import link_host, on_domain
+from backend.types.site_rules import SiteRules
+from sources import Source, UnknownSourceError, get_source, site_for, site_of
 
 
 class Area(StrEnum):
@@ -132,16 +132,8 @@ def is_administrator_levels(levels: Mapping[Area, Level]) -> bool:
     return levels.get(Area.USERS, Level.NONE) is Level.MANAGE
 
 
-@dataclass(frozen=True)
-class SourceLimit:
-    """One Source a limited user may use, and the domains within it (``None``: all of them)."""
-
-    source_key: str
-    domains: Optional[tuple[str, ...]] = None
-
-
 class LinkNotAllowed(PermissionError):
-    """The user may not use this Source or link; the message says what they may use."""
+    """The user may not use this Site or link; the message says what they may use."""
 
 
 @dataclass(frozen=True)
@@ -151,8 +143,8 @@ class Access:
     levels: Mapping[Area, Level]
     user_id: Optional[int] = None
     username: Optional[str] = None
-    # ``None``: every Source. Otherwise only the listed ones.
-    source_limits: Optional[Mapping[str, SourceLimit]] = None
+    # ``None``: every Site. Otherwise the Sites the user may use.
+    site_rules: Optional[SiteRules] = None
     members_only: bool = True
     delete_files: bool = True
     must_change_password: bool = False
@@ -177,7 +169,7 @@ class Access:
         user_id: int,
         username: str,
         levels: Mapping[Area, Level],
-        source_limits: Optional[Mapping[str, SourceLimit]],
+        site_rules: Optional[SiteRules],
         members_only: bool,
         delete_files: bool,
         must_change_password: bool,
@@ -187,14 +179,14 @@ class Access:
         resolved = {area: levels.get(area, Level.NONE) for area in Area}
         if is_administrator_levels(resolved):
             resolved = dict(TEMPLATES[ADMINISTRATOR_TEMPLATE].levels)
-            source_limits = None
+            site_rules = None
             members_only = True
             delete_files = True
         return cls(
             levels=MappingProxyType(resolved),
             user_id=user_id,
             username=username,
-            source_limits=None if source_limits is None else MappingProxyType(dict(source_limits)),
+            site_rules=site_rules,
             members_only=members_only,
             delete_files=delete_files,
             must_change_password=must_change_password,
@@ -216,62 +208,43 @@ class Access:
     def allows(self, area: Area, level: Level = Level.VIEW) -> bool:
         return self.level(area).rank >= level.rank
 
-    def allows_source(self, source_key: str) -> bool:
-        return self.source_limits is None or source_key in self.source_limits
-
-    def allowed_domains(self, source_key: str) -> Optional[tuple[str, ...]]:
-        """Domains this user may use on a Source; ``None`` when the Source has no domain limit."""
-        if self.source_limits is None:
-            return None
-        limit = self.source_limits.get(source_key)
-        return None if limit is None else limit.domains
+    def allows_site(self, site_key: str | None) -> bool:
+        return self.site_rules is None or self.site_rules.allows(site_key)
 
     def allows_link(self, source_key: str, url: str) -> bool:
-        """The user may use this Source, and the link is on one of their domains for it.
+        """The user may use the Site the link is on, as the Source that fetches it tells, whichever Source that is."""
+        return self.site_rules is None or self.site_rules.allows(site_for(url, source_key).key)
 
-        Domains match the way ``Source.handles()`` does: the domain or any subdomain.
-        """
-        if not self.allows_source(source_key):
-            return False
-        domains = self.allowed_domains(source_key)
-        if domains is None:
-            return True
-        host = link_host(url)
-        return any(on_domain(host, domain) for domain in domains)
-
-    def check_source(self, source: Source) -> None:
-        if not self.allows_source(source.id):
-            raise LinkNotAllowed(f"Your account may not use {source.name}. {self.what_you_may_use()}")
+    def check_site(self, site_key: str | None) -> None:
+        if not self.allows_site(site_key):
+            raise LinkNotAllowed(f"Your account may not use {site_of(site_key).name}. {self.what_you_may_use()}")
 
     def check_link_at(self, source_key: str, url: str | None) -> None:
-        """``check_link`` for a Source named by its key; an unknown key is left to the caller to refuse."""
+        """``check_link`` for a Source named by its key. Without a link, the Site a Source is made for is checked,
+        such as The Daily Wire; an unknown key is left to the caller to refuse."""
         try:
             source = get_source(source_key)
         except UnknownSourceError:
             return
         if url:
             self.check_link(source, url)
-        else:
-            self.check_source(source)
+        elif len(source.sites) == 1:
+            self.check_site(source.sites[0].key)
 
     def check_link(self, source: Source, url: str) -> None:
-        self.check_source(source)
-        if not self.allows_link(source.id, url):
-            host = link_host(url) or url
-            raise LinkNotAllowed(
-                f"Your account may not use links on {host} with {source.name}. {self.what_you_may_use()}"
-            )
+        if self.site_rules is None:
+            return
+        site = site_for(url, source.id)
+        if not self.site_rules.allows(site.key):
+            raise LinkNotAllowed(f"Your account may not use {site.name}. {self.what_you_may_use()}")
 
     def what_you_may_use(self) -> str:
-        if self.source_limits is None:
-            return "You may use every Source."
-        if not self.source_limits:
-            return "Your account may not use any Source."
-        parts = []
-        for key, limit in sorted(self.source_limits.items()):
-            try:
-                name = get_source(key).name
-            except UnknownSourceError:
-                continue
-            parts.append(f"{name} ({', '.join(limit.domains)})" if limit.domains else name)
-        return "You may use: " + "; ".join(parts) + "." if parts else "Your account may not use any Source."
+        rules = self.site_rules
+        if rules is None:
+            return "You may use every site."
+        names = [site_of(key).name for key in rules.allowed]
+        if rules.other_sites:
+            names.append("other sites")
+        if not names:
+            return "Your account may not use any site."
+        return f"You may use {', '.join(names[:-1]) + ' and ' if len(names) > 1 else ''}{names[-1]}."

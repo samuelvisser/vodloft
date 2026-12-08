@@ -7,22 +7,22 @@ Use it for a single video you want to keep on a laptop or phone, or for the audi
 ## Downloading a file
 
 1. Open **Quick download** in the sidebar, or press **Quick download** on **Add media** after looking up a link.
-2. Paste the link and press **Look up**. When more than one Source handles the site, choose which one to use.
-3. Pick a row: **Best**, a quality such as **1080p**, or **Audio**. The recommended row follows your defaults. The bars show how big each file is, when the Source reports sizes.
-4. Press **Download**. The file is prepared in the background and shows up under **Ready to download**, with a notice that links to it.
+2. Paste the link and press **Look up**. For a site VODLoft can fetch in more than one way, such as npo.nl, you can choose which one to use.
+3. Pick a row: **Best**, a quality such as **1080p**, or **Audio**. The recommended row follows your defaults. The bars show how big each file is, when the site reports sizes.
+4. Press **Download**. The file is prepared in the background and shows up under **Ready to download**, with a notice that links to it. The notice follows your account: if you closed the tab, it shows the next time you open VODLoft, on any device (see [[What-VODLoft-Tells-You]]).
 5. Press **Download file**. Your browser saves it.
 
-A link that is protected by DRM, or that needs a subscription VODLoft is not signed in to, is not downloaded. The page says why.
+A link that is protected by DRM, or that needs a membership VODLoft is not signed in with, is not downloaded. The page says why.
 
 ## Formats and codecs
 
 The chips on each row choose the format: **MP4** or **MKV** for video, **M4A** or **MP3** for audio. **Format and codec** opens the full set of choices:
 
-- **Video codec**: Auto leaves it to the Source. H.264 plays everywhere; H.265, VP9 and AV1 are smaller but need newer devices. Codecs a video does not offer are greyed out.
+- **Video codec**: Auto leaves it to the site. H.264 plays everywhere; H.265, VP9 and AV1 are smaller but need newer devices. Codecs a video does not offer are greyed out.
 - **MP3 quality**: 320, 192 or 128 kbps. M4A keeps the original audio; MP3 converts it, for older players and car stereos.
 - **Inside the file**: the title, description, author (the channel or uploader) and date, and the cover art.
 
-Format and codec choices are offered for links that list their formats, such as yt-dlp links. Other Sources, such as The Daily Wire, offer each quality their stream has, with a size measured from a few segments, as MP4 video, or M4A audio. A link whose stream has one quality downloads as Best MP4 video or M4A audio.
+Format and codec choices are offered for links that list their formats, such as YouTube links and those of most other sites. A few sites, such as The Daily Wire, offer each quality their stream has instead, with a size measured from a few segments, as MP4 video, or M4A audio. A link whose stream has one quality downloads as Best MP4 video or M4A audio.
 
 Tick **Use these as my defaults next time** to keep your choices for the next link. The defaults are also under **Settings › Quick download**.
 
@@ -50,10 +50,11 @@ The **History** list shows finished quick downloads: what was downloaded, from w
 | --- | --- |
 | Highest quality | Higher rows are greyed out with the reason, and Best is held to this height. |
 | Codec | Only video in this codec, for links that list their codecs. A video without it does not start. |
-| Largest file | Checked before starting when the Source reports a size, and again while yt-dlp fetches the file. |
-| Longest video | Checked when the Source reports how long a video is. |
+| Largest file | Checked before starting when the site reports a size, and again while the file downloads. |
+| Longest video | Checked when the site reports how long a video is. |
 | Allow MP4, MKV, M4A, MP3 | A format that is not allowed shows a lock. |
-| Allow each Source | Quick download from a Source that is turned off does not start. |
+| Allow YouTube, Allow The Daily Wire, … | One switch per site you added to VODLoft. Quick download from a site that is turned off does not start. |
+| Allow other sites | Links to sites that have no switch of their own above, including sites you add later until you set their own switch. |
 | Lock choices to the defaults | The page shows only the link box and the defaults. |
 
 VODLoft checks the rules itself when a quick download starts, so a choice the rules do not allow never starts, even when someone sends the request without the page.
@@ -80,5 +81,7 @@ VODLoft checks the rules itself when a quick download starts, so a choice the ru
 | `quickDownload.fixedCodec` | `VL_QUICK_DOWNLOAD__FIXED_CODEC` | `auto` | Rule: only video in this codec; `auto` is no rule. |
 | `quickDownload.maxFileGigabytes` | `VL_QUICK_DOWNLOAD__MAX_FILE_GIGABYTES` | `0` | Rule: the largest file; 0 is no limit. |
 | `quickDownload.maxDurationMinutes` | `VL_QUICK_DOWNLOAD__MAX_DURATION_MINUTES` | `0` | Rule: the longest video; 0 is no limit. |
-| `quickDownload.allowedSources` | `VL_QUICK_DOWNLOAD__ALLOWED_SOURCES` | empty | Rule: comma-separated Source ids, such as `ytdlp,dailywire`; empty allows all. |
+| `quickDownload.allowedSites` | `VL_QUICK_DOWNLOAD__ALLOWED_SITES` | empty | Rule: comma-separated keys of the sites that are switched on, such as `youtube,dailywire`. |
+| `quickDownload.blockedSites` | `VL_QUICK_DOWNLOAD__BLOCKED_SITES` | empty | Rule: comma-separated keys of the sites that are switched off. |
+| `quickDownload.otherSites` | `VL_QUICK_DOWNLOAD__OTHER_SITES` | `true` | Rule: whether sites in neither list may be used. |
 | `quickDownload.lockToDefaults` | `VL_QUICK_DOWNLOAD__LOCK_TO_DEFAULTS` | `false` | Rule: only the defaults can be downloaded. |

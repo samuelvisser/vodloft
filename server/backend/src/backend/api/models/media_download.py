@@ -34,12 +34,6 @@ class MediaDownloadAPICreate(RequestBase):
     local_media_profile_id: int
 
 
-class MediaDownloadAPIUpdate(RequestBase):
-    """Update persistent artifact metadata only."""
-
-    file_path: str
-
-
 class MediaDownloadKeptAPIRequest(RequestBase):
     """Keep an episode's download from retention, or let retention delete it again."""
 
@@ -194,26 +188,6 @@ class DownloadedLocalMediaProfileAPIRead(ResponseBase):
     id: int
     name: str
     preferred_format: Optional[str] = None
-
-
-class KeepQuestionAPIRead(ResponseBase):
-    """A download whose episode its Source no longer has, waiting for the person to say whether to keep it.
-
-    Retention leaves it alone until they answer.
-    """
-
-    id: int = Field(validation_alias=AliasPath("download", "id"))
-    episode_id: int = Field(validation_alias=AliasPath("download", "media_item_id"))
-    episode_title: str = Field(validation_alias=AliasPath("download", "media", "title"))
-    episode_slug: str = Field(validation_alias=AliasPath("download", "media", "slug"))
-    collection_title: str = Field(validation_alias=AliasPath("download", "media", "collection", "title"))
-    collection_slug: str = Field(validation_alias=AliasPath("download", "media", "collection", "slug"))
-    local_media_profile_name: str = Field(validation_alias=AliasPath("download", "local_media_profile", "name"))
-    downloaded_at: Optional[datetime] = Field(validation_alias=AliasPath("download", "downloaded_at"))
-    site_name: str
-    left_link: Optional[str] = None
-    """For a video the collection only had from one of its playlists: the season of the playlist the creator took it
-    out of. Don't keep removes it from the collection."""
 
 
 class KeepQuestionAnswerAPIRead(ResponseBase):

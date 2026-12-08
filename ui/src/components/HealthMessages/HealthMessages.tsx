@@ -2,68 +2,64 @@ import {useState} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {useQueryClient} from '@tanstack/react-query'
 import {Link, useNavigate} from 'react-router-dom'
+import {z} from 'zod'
 
 import {faIcon} from '../../icons/faIcon'
 import {can} from '../../lib/access'
-import {wordsOf} from '../../lib/collectionWords'
-import {answerCreatorSuggestion, groupCreatorSuggestion, setHealthCheck} from '../../lib/queries'
+import {groupCreatorSuggestion, putOffAttention, setHealthCheck} from '../../lib/queries'
 import {toast} from '../../lib/toast'
-import type {CreatorSuggestion, HealthIssue, HealthLevel, UnhealthyCollection} from '../../types/schemas/collection_health'
+import type {AttentionRead, Severity} from '../../types/schemas/attention'
 
-/** The class of a message on Home of the level: an error, a warning, or info. */
-export function alertClass(level: HealthLevel) {
+type AlertLevel = 'error' | 'info'
+
+/** The class of a message on Home of the level: an error, or info. */
+export function alertClass(level: AlertLevel) {
     return `operation-alert operation-alert--${level}`
 }
 
-/** What one health issue of a collection needs from the user, as a message on Home. */
-export function HealthIssueAlert({collection, issue}: {collection: UnhealthyCollection, issue: HealthIssue}) {
-    switch (issue.kind) {
-        case 'moves': {
-            // Why its downloads wait, in its own words: what its seasons settings make its seasons now.
-            const {season, count} = wordsOf(collection.words)
-            return (
-                <Link className={alertClass(issue.level)} to={`/collection/${collection.slug}?move=1`}>
-                    <FontAwesomeIcon icon={faIcon('fass', 'arrow-right-arrow-left')}/>
-                    <span>
-                        <strong>{collection.title}</strong>
-                        <small>
-                            {`${count(issue.count)} ${issue.count === 1 ? 'belongs' : 'belong'} in another ${season.singular} now. `}
-                            {issue.seasonsPlan}
-                        </small>
-                    </span>
-                    <span>Move</span>
-                </Link>
-            )
-        }
-        case 'new_lists': {
-            const one = issue.count === 1
-            return (
-                <Link className={alertClass(issue.level)} to={`/edit-collection/${encodeURIComponent(collection.slug)}?seasons=1`}>
-                    <FontAwesomeIcon icon={faIcon('fass', 'list')}/>
-                    <span>
-                        <strong>{collection.title}</strong>
-                        <small>
-                            {`${one ? issue.names.a.replace(/^\S+\s/, 'A new ') : `${issue.count} new ${issue.names.plural}`} `}
-                            {`${one ? 'waits' : 'wait'} for you to choose whether ${one ? 'it is' : 'they are'} added.`}
-                        </small>
-                    </span>
-                    <span>Choose</span>
-                </Link>
-            )
-        }
+// Only a Problem looks like one: a choice VODLoft waits for is blue, as the keep question is, since nothing went wrong.
+const SEVERITY_LEVELS: Record<Severity, AlertLevel> = {problem: 'error', needs_you: 'info', tip: 'info', news: 'info'}
+
+/** What a state's card links to, by kind, where that says more than Fix or View. */
+function linkFor(state: AttentionRead) {
+    switch (state.kind) {
+        case 'moves_waiting':
+            return {icon: faIcon('fass', 'arrow-right-arrow-left'), action: 'Move'}
+        case 'new_lists_found':
+            return {icon: faIcon('fass', 'list'), action: 'Choose'}
+        case 'no_local_media_profile':
+            return {icon: faIcon('fass', 'folder-plus'), action: 'Fix'}
+        default:
+            return state.severity === 'problem'
+                ? {icon: faIcon('fass', 'triangle-exclamation'), action: 'Fix'}
+                : {icon: faIcon('fass', 'circle-info'), action: 'View'}
     }
 }
 
+/** One open state on Home, such as a destination that keeps failing, styled by how much it asks of the user. */
+export function AttentionAlert({state}: {state: AttentionRead}) {
+    const level = SEVERITY_LEVELS[state.severity]
+    const {icon, action} = linkFor(state)
+    const content = (
+        <>
+            <FontAwesomeIcon icon={icon}/>
+            <span><strong>{state.title}</strong>{state.body && <small>{state.body}</small>}</span>
+        </>
+    )
+    if (!state.url) return <div className={alertClass(level)}>{content}</div>
+    return <Link className={alertClass(level)} to={state.url}>{content}<span>{action}</span></Link>
+}
+
+const CreatorSuggestionData = z.object({siteKey: z.string(), ref: z.string(), creator: z.string()})
+
 /** Suggests grouping several collections of one creator under the creator, to keep the Library tidy. */
-export function CreatorSuggestionCard({suggestion}: {suggestion: CreatorSuggestion}) {
+export function CreatorSuggestionCard({state}: {state: AttentionRead}) {
     const queryClient = useQueryClient()
     const navigate = useNavigate()
     const [busy, setBusy] = useState<string | null>(null)
     const [error, setError] = useState<string | null>(null)
     const mayAnswer = can('library', 'manage')
-    const creator = suggestion.creatorNames.singular
-    const titles = suggestion.collections.map((collection) => collection.title)
-    const listed = titles.length > 3 ? `${titles.slice(0, 3).join(', ')} and ${titles.length - 3} more` : titles.join(', ')
+    const suggestion = CreatorSuggestionData.parse(state.data)
 
     const run = async (action: string, work: () => Promise<unknown>, after?: () => void) => {
         setBusy(action)
@@ -71,7 +67,8 @@ export function CreatorSuggestionCard({suggestion}: {suggestion: CreatorSuggesti
         try {
             await work()
             await Promise.all([
-                queryClient.invalidateQueries({queryKey: ['collectionHealth']}),
+                queryClient.invalidateQueries({queryKey: ['attention']}),
+                queryClient.invalidateQueries({queryKey: ['collectionHealth', 'checks']}),
                 queryClient.invalidateQueries({queryKey: ['collections']}),
                 queryClient.invalidateQueries({queryKey: ['creators']}),
             ])
@@ -85,22 +82,16 @@ export function CreatorSuggestionCard({suggestion}: {suggestion: CreatorSuggesti
 
     const group = () => run('group', async () => {
         const slug = await groupCreatorSuggestion(suggestion.siteKey, suggestion.ref)
-        toast(`${suggestion.title}'s collections are grouped now`)
+        toast(`${suggestion.creator}'s collections are grouped now`)
         navigate(`/creator/${encodeURIComponent(slug)}`)
     })
 
     return (
-        <div className={`${alertClass(suggestion.level)} health-suggestion`}>
+        <div className={`${alertClass('info')} health-suggestion`}>
             <FontAwesomeIcon icon={faIcon('fass', 'users')}/>
             <span>
-                <strong>Group {suggestion.title}'s collections</strong>
-                <small className="health-suggestion-detail">
-                    {`${suggestion.collections.length} of your collections are by ${suggestion.title} on ${suggestion.siteName}, `}
-                    {`and in no ${creator} yet: ${listed}. `}
-                    {suggestion.creatorSlug
-                        ? `Add them to ${suggestion.creatorTitle} to keep your Library tidy.`
-                        : `Group them under ${suggestion.title} to keep your Library tidy.`}
-                </small>
+                <strong>{state.title}</strong>
+                <small className="health-suggestion-detail">{state.body}</small>
                 {error && <small className="form-error" role="alert">{error}</small>}
                 {mayAnswer && (
                     <span className="health-suggestion-actions">
@@ -108,11 +99,11 @@ export function CreatorSuggestionCard({suggestion}: {suggestion: CreatorSuggesti
                             {busy === 'group' ? 'Grouping…' : 'Group'}
                         </button>
                         <button type="button" className="btn btn-secondary" disabled={busy !== null}
-                            onClick={() => run('later', () => answerCreatorSuggestion(suggestion.siteKey, suggestion.ref, 'later'))}>
+                            onClick={() => run('later', () => putOffAttention(state.id, 'later'))}>
                             Later
                         </button>
                         <button type="button" className="btn btn-secondary" disabled={busy !== null}
-                            onClick={() => run('dismiss', () => answerCreatorSuggestion(suggestion.siteKey, suggestion.ref, 'dismiss'))}>
+                            onClick={() => run('dismiss', () => putOffAttention(state.id, 'dismiss'))}>
                             Dismiss
                         </button>
                         <button type="button" className="health-suggestion-never" disabled={busy !== null}

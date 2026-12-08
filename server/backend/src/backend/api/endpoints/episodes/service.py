@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional, Sequence
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
 from backend.services.link_seasons import numbered_in_list_order
 from backend.services.metadata_refresh import refreshes_metadata
@@ -14,7 +14,7 @@ from backend.db.model_mapping import create_database_fields, update_database_fie
 from backend.api.models.episode import *
 from backend.api.models.source import NamesAPIRead
 from backend.api.pagination import InvalidCursorError, decode_cursor, encode_cursor, keyset_after, KeysetField
-from backend.db.models import Collection, CollectionList, CollectionListItem, CreatorTier
+from backend.db.models import Collection, CollectionList, CollectionListItem, CreatorTier, Season
 from backend.db.models.media_item import Episode
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.types.collection_contracts import collection_contract
@@ -86,7 +86,7 @@ def _episode_view_order(s: Session, collection_slug: str, season_id: int | None)
     if row is None:
         return EpisodeOrder.NEWEST_FIRST
     # A seasonal collection orders the episodes of each season. Its list of every episode stays newest
-    # first: the browser keeps its start as a preview, and the page opens on the latest season.
+    # first: the browser keeps its start as a preview.
     if season_id is None and row.episode_identifier == EpisodeIdentifier.SEASONAL.value:
         return EpisodeOrder.NEWEST_FIRST
     return EpisodeOrder(row.episode_order)
@@ -117,6 +117,7 @@ def episode_view_columns():
         Episode.title.label("title"),
         Episode.duration.label("duration"),
         Episode.slug.label("slug"),
+        Episode.source_slug.label("source_slug"),
         Episode.thumbnail_landscape_path.label("thumbnail_landscape_path"),
         Episode.thumbnail_portrait_path.label("thumbnail_portrait_path"),
         Episode.thumbnail_square_path.label("thumbnail_square_path"),
@@ -129,6 +130,69 @@ def _in_list_order(s: Session, collection_slug: str) -> bool:
     from one list, whose episodes are added in the list's order."""
     collection = s.scalar(select(Collection).where(Collection.slug == collection_slug))
     return collection is not None and numbered_in_list_order(collection)
+
+
+def _once_per_video():
+    """Whether the episode is the one that shows for its video in a list of every season's episodes: a video in
+    several seasons, such as one in two playlists, has an episode in each, and the list shows it once, by its first
+    episode, with the others beside it (``same_video``). None of them comes first for what it holds: each has
+    downloads of its own. Each part of a video split by chapter is a video of its own here."""
+    other = aliased(Episode)
+    first = (
+        select(other.id)
+        .where(
+            other.collection_id == Episode.collection_id,
+            other.source_slug == Episode.source_slug,
+            other.part_of.is_(None),
+        )
+        .order_by(other.id)
+        .limit(1)
+        .correlate(Episode)
+        .scalar_subquery()
+    )
+    return or_(Episode.part_of.is_not(None), Episode.id == first)
+
+
+def _same_video_stmt():
+    """The columns of ``SameVideoEpisodeAPIRead``, with the video's slug, for a select of episodes."""
+    return (
+        select(
+            Episode.id, Episode.slug, Episode.season_id, Season.name.label("season_name"),
+            Episode.episode_identifier, Episode.collection_id, Episode.source_slug,
+        )
+        .join(Season, Season.id == Episode.season_id)
+        .order_by(Season.index, Episode.id)
+    )
+
+
+def _same_video(s: Session, rows) -> dict[int, list[SameVideoEpisodeAPIRead]]:
+    """The other episodes of the video of each row, by the row's episode id."""
+    shown = {row["id"] for row in rows}
+    wanted = {(row["collection_id"], row["source_slug"]) for row in rows}
+    if not wanted:
+        return {}
+    others: dict[tuple[int, str], list[SameVideoEpisodeAPIRead]] = {}
+    stmt = _same_video_stmt().where(
+        Episode.collection_id.in_({collection_id for collection_id, _ in wanted}),
+        Episode.source_slug.in_({slug for _, slug in wanted}),
+    )
+    for other in s.execute(stmt).mappings():
+        if other["id"] not in shown:
+            others.setdefault((other["collection_id"], other["source_slug"]), []).append(
+                SameVideoEpisodeAPIRead.model_validate(other))
+    return {row["id"]: others.get((row["collection_id"], row["source_slug"]), []) for row in rows}
+
+
+def same_video_episodes(s: Session, episode_slug: str) -> list[SameVideoEpisodeAPIRead]:
+    """Every episode of the episode's video in its collection, itself too, in season order: a video in several
+    seasons, such as one in two playlists, has an episode in each, with downloads of its own."""
+    episode = s.scalar(select(Episode).where(Episode.slug == episode_slug))
+    if episode is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    stmt = _same_video_stmt().where(
+        Episode.collection_id == episode.collection_id, Episode.source_slug == episode.source_slug,
+    )
+    return [SameVideoEpisodeAPIRead.model_validate(row) for row in s.execute(stmt).mappings()]
 
 
 def _episode_view_stmt(
@@ -165,6 +229,7 @@ def _episode_view_stmt(
         if newest_first:
             return stmt.order_by(position.desc().nulls_first(), Episode.index.desc(), Episode.id.desc())
         return stmt.order_by(position.asc().nulls_last(), Episode.index.asc(), Episode.id.asc())
+    stmt = stmt.where(_once_per_video())
     if in_list_order:
         if newest_first:
             return stmt.order_by(Episode.index.desc(), Episode.id.desc())
@@ -217,9 +282,10 @@ def get_episode_views_by_collection_page(
     )
     collection_total = int(s.scalar(collection_count_stmt) or 0)
     locked_total = int(s.scalar(collection_count_stmt.where(without_access_clause(Episode))) or 0)
-    view_count_stmt = collection_count_stmt
     if season_id is not None:
-        view_count_stmt = view_count_stmt.where(Episode.season_id == season_id)
+        view_count_stmt = collection_count_stmt.where(Episode.season_id == season_id)
+    else:
+        view_count_stmt = collection_count_stmt.where(_once_per_video())
     if episode_types:
         view_count_stmt = view_count_stmt.where(
             episode_identifier_type_predicate(Episode.episode_identifier, set(episode_types))
@@ -317,7 +383,11 @@ def get_episode_views_by_collection_page(
     rows = s.execute(stmt.limit(limit + 1)).mappings().all()
     has_more = len(rows) > limit
     rows = rows[:limit]
-    items = [EpisodeAPIReadView.model_validate(row) for row in rows]
+    # Every season's episodes together show a video once, with where else it is.
+    same_video = _same_video(s, rows) if season_id is None else {}
+    items = [
+        EpisodeAPIReadView.model_validate({**row, "same_video": same_video.get(row["id"], [])}) for row in rows
+    ]
 
     next_cursor = None
     if has_more and rows:

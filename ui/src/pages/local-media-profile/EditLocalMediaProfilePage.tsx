@@ -3,6 +3,7 @@ import {useNavigate, useParams, useSearchParams} from 'react-router-dom'
 import LocalMediaProfileForm, {profileMode} from '../../components/LocalMediaProfile/LocalMediaProfileForm'
 import IndexingValuesEditorButton from '../../components/LocalMediaProfile/IndexingValuesEditorButton'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
+import FileRenamePreview from '../../components/common/ChangePreview/FileRenamePreview'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {useForm, UseFormReturn} from 'react-hook-form'
 import {zodResolver} from '@hookform/resolvers/zod'
@@ -285,6 +286,13 @@ export default function EditLocalMediaProfilePage() {
                 <p>
                     The output path rules changed. VODLoft will reconcile Episode indexes before renaming existing files that use this Local Media Profile.
                 </p>
+                <FileRenamePreview
+                    profileSlug={profile.slug}
+                    draft={renameTemplateConfirm ? {
+                        outputTemplate: form.getValues('outputTemplate'),
+                        filenameRestrictionMode: form.getValues('filenameRestrictionMode'),
+                    } : null}
+                />
                 <p>
                     Close this dialog to keep editing, or save without moving existing files and run File Rename later from a collection's Actions menu.
                 </p>

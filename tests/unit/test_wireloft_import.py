@@ -332,5 +332,23 @@ def test_an_imported_season_keeps_its_slug_when_another_collection_uses_it_too(i
     assert [season.slug for season in imported.seasons] == ["morning-show-season-1"]
 
 
-def test_dw_episode_number_becomes_source_number():
-    assert rename_template_variables("{{ dw_episode_number }} dw_episode_number") == "{{ source_number }} dw_episode_number"
+def test_dw_episode_number_becomes_site_number():
+    assert rename_template_variables("{{ dw_episode_number }} dw_episode_number") == "{{ site_number }} dw_episode_number"
+
+
+def test_the_wireloft_import_is_offered_only_while_the_daily_wire_is_added():
+    from backend.db.models import Site
+    from backend.services.imports import ImportServiceError, get_offered_importer, offered_importers
+
+    with _session() as s:
+        s.add(Site(key="youtube", name="YouTube", domains=[]))
+        s.flush()
+        assert wireloft.IMPORTER not in offered_importers(s)
+        assert get_offered_importer(s, "pinchflat").key == "pinchflat"
+        with pytest.raises(ImportServiceError):
+            get_offered_importer(s, wireloft.IMPORTER.key)
+
+        s.add(Site(key="dailywire", name="The Daily Wire", domains=[]))
+        s.flush()
+        assert wireloft.IMPORTER in offered_importers(s)
+        assert get_offered_importer(s, wireloft.IMPORTER.key) is wireloft.IMPORTER

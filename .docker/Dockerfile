@@ -3,7 +3,9 @@
 ########################################
 # 1) Build the React UI (Vite + TS)
 ########################################
-FROM node:22-alpine AS ui-build
+# The UI is plain files, the same on every platform: build it once, natively, on the
+# machine that runs the build, also when the image is built for other platforms.
+FROM --platform=$BUILDPLATFORM node:26-alpine AS ui-build
 
 WORKDIR /ui
 
@@ -57,7 +59,7 @@ RUN date -u +%Y%m%d%H%M%S%N > /build-id \
 ########################################
 # 2) Backend + runtime image
 ########################################
-FROM python:3.13-slim AS runtime
+FROM python:3.15-slim AS runtime
 
 # ffmpeg -> remuxing downloaded video into .mp4
 # nginx  -> serves the built UI and reverse-proxies /api/* to the backend
@@ -75,7 +77,7 @@ RUN pip install --no-cache-dir --root-user-action=ignore uv
 
 WORKDIR /app
 
-# Use the Python interpreter already supplied by python:3.13-slim.
+# Use the Python interpreter already supplied by python:3.15-slim.
 ENV UV_PYTHON_PREFERENCE=only-system \
     UV_PROJECT_ENVIRONMENT=/app/.venv \
     UV_LINK_MODE=copy
@@ -127,6 +129,8 @@ ARG VODLOFT_VERSION=development
 ARG VODLOFT_REVISION=unknown
 
 LABEL org.opencontainers.image.title="VODLoft" \
+      org.opencontainers.image.url="https://vodloft.com" \
+      org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/samuelvisser/vodloft" \
       org.opencontainers.image.version="${VODLOFT_VERSION}" \
       org.opencontainers.image.revision="${VODLOFT_REVISION}"

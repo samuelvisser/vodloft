@@ -5,12 +5,14 @@ from uuid import uuid4
 
 import logging
 
+from pydantic.alias_generators import to_camel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.db.models import (
-    Collection, CollectionLocalMediaProfile, CustomIndexState, LocalMediaProfileBase, MediaDownloadBase, VideoLocalMediaProfile,
+    Collection, CollectionLocalMediaProfile, Creator, CustomIndexState, LocalMediaProfileBase, MediaDownloadBase,
+    VideoLocalMediaProfile,
 )
 from backend.services.collection_assets import request_profile_collection_assets
 from backend.services.custom_indexes import (
@@ -161,12 +163,28 @@ def _profile_by_slug(s: Session, model: type[LocalMediaProfileBase], slug: str, 
     return profile
 
 
+def _set_chosen(s: Session, item: CollectionLocalMediaProfile, fields: CollectionLocalMediaProfileInput) -> None:
+    """Gives the profile the creators and collections it is offered for while it is limited to its chosen ones."""
+    for field, model, attribute, what in (
+        ("creator_ids", Creator, "chosen_creators", "creator"),
+        ("collection_ids", Collection, "chosen_collections", "collection"),
+    ):
+        if field in fields.fields_kept_on_update():
+            continue
+        ids = getattr(fields, field)
+        found = {record.id: record for record in s.scalars(select(model).where(model.id.in_(ids)))} if ids else {}
+        if len(found) != len(ids):
+            raise ServiceError(f"A chosen {what} is no longer in the Library. Choose again.", field=to_camel(field))
+        setattr(item, attribute, [found[record_id] for record_id in sorted(ids)])
+
+
 def create_collection_local_media_profile(
     s: Session,
     fields: NewCollectionLocalMediaProfile,
 ) -> CollectionLocalMediaProfile:
     ensure_unique_profile_settings(s, CollectionLocalMediaProfile, fields)
     item = create_database_fields(CollectionLocalMediaProfile, fields)
+    _set_chosen(s, item, fields)
     s.add(item)
     s.flush()
     replace_indexing_value_definitions(item, fields.indexing_values)
@@ -197,8 +215,9 @@ def update_collection_local_media_profile(
     # Missing values on updates are not creation defaults; retain the
     # persisted selection, even if collection_scope was changed.
     _refuse_tracks_switch_with_downloads(s, item, fields)
-    excluded_fields = {"type", "indexing_values", *fields.fields_kept_on_update()}
+    excluded_fields = {"type", "indexing_values", "creator_ids", "collection_ids", *fields.fields_kept_on_update()}
     update_database_fields(item, fields, exclude_fields=excluded_fields)
+    _set_chosen(s, item, fields)
     replace_indexing_value_definitions(item, fields.indexing_values)
     s.flush()
 

@@ -62,8 +62,8 @@ class WireLoftDatabaseError(DatabaseMigrationError):
     def __init__(self, database: Path | str) -> None:
         super().__init__(
             f"Database '{database}' belongs to WireLoft. VODLoft no longer upgrades a WireLoft "
-            "database in place. Start VODLoft with an empty config folder, then import the "
-            "WireLoft config folder from Settings > Import > WireLoft. The WireLoft folder is "
+            "database in place. Start VODLoft with an empty config folder, add The Daily Wire as a "
+            "site, then import the WireLoft config folder from Settings > Import > WireLoft. The WireLoft folder is "
             "only read, never changed."
         )
 
@@ -221,10 +221,15 @@ def _create_current_schema() -> None:
     new installation needs come from the initial seed, never from a migration.
     """
     load_database_models()
-    engine = get_engine()
+    from .models import Settings
+
     tables = [table for table in Base.metadata.sorted_tables if table.name not in _UNMANAGED_TABLES]
-    Base.metadata.create_all(engine, tables=tables)
-    command.stamp(get_alembic_config(), "head")
+    # One transaction, so a failure leaves the database empty and the next start
+    # tries again. The Settings row doubles as Alembic's version store; inserting
+    # it here rather than with ``command.stamp`` fills its other columns' defaults.
+    with get_engine().begin() as connection:
+        Base.metadata.create_all(connection, tables=tables)
+        connection.execute(Settings.__table__.insert().values(alembic_version_num=get_head_revision()))
 
 
 def _is_relative_downgrade(revision: str) -> bool:

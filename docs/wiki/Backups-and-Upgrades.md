@@ -11,10 +11,12 @@ Back up the entire `/config` directory. It contains the state needed to restore 
 - the SQLite database (unless you use PostgreSQL, see below);
 - `config.yml`;
 - the application secret key;
-- Daily Wire authentication state;
+- each site's sign-in, cookies file and API key;
 - other persistent application data stored alongside the configuration.
 
 Backing up the complete directory is safer than maintaining a hand-picked file list as VODLoft evolves.
+
+Installed VODLoft with apt on Debian or Ubuntu? Then this folder is `/var/lib/vodloft`. Stop VODLoft (`sudo systemctl stop vodloft`) while you copy it.
 
 ### `/downloads` — optional, depending on your storage policy
 
@@ -22,7 +24,7 @@ Backing up the complete directory is safer than maintaining a hand-picked file l
 
 Back it up when those files are important or expensive to recreate. You may choose not to back it up when downloads are treated as replaceable media and you are comfortable fetching them again.
 
-Remember that VODLoft cannot guarantee The Daily Wire will continue to make every old file available forever, especially member-exclusive media.
+Remember that sites do not keep every video available forever: creators delete videos, and members-only media can disappear behind a paywall.
 
 ## Make a consistent database backup
 
@@ -112,6 +114,16 @@ These steps are for the standard Docker Compose setup from [[Installation]], who
 
 Keep the `config-before-0.7.0` folder until you are sure everything works. After that you can delete it with `sudo rm -rf config-before-0.7.0`.
 
+### Installed with apt
+
+On Debian or Ubuntu, VODLoft upgrades with the rest of your system:
+
+```bash
+sudo apt update && sudo apt upgrade
+```
+
+apt stops VODLoft, installs the new version and starts it again; the first start can take a minute while VODLoft upgrades its database. To back up first, stop VODLoft and copy its folder: `sudo systemctl stop vodloft && sudo cp -a /var/lib/vodloft /var/lib/vodloft-before-upgrade`. apt only offers the newest published version.
+
 ### If a command does not work
 
 - `docker compose` gives "unknown command" or "is not a docker command": your Docker is older. Type `docker-compose` (with a dash) instead of `docker compose`.
@@ -153,7 +165,7 @@ A typical restore is:
 4. Confirm the container has permission to read and write the restored directories.
 5. Start VODLoft.
 6. Check Home and Library.
-7. Verify the Daily Wire connection under Settings.
+7. Check that your sites are still signed in under **Settings → Sites → Authentication**.
 8. Open a known completed download and confirm the file is available.
 9. Test any private RSS feeds you rely on.
 

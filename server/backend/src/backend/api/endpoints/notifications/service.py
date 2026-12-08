@@ -24,7 +24,8 @@ from backend.db.models import (
     NotificationRule,
     PushSubscription,
 )
-from backend.services.notifications import DEFINITIONS, Event
+from backend.security.access import Access
+from backend.types.happenings import DEFINITIONS, Happening
 from backend.services.notifications.apprise_services import InvalidDestination, build_url, service_catalog
 from backend.services.notifications.destinations import (
     DestinationNotFound,
@@ -184,7 +185,7 @@ def remove_destination(s: Session, destination_id: int) -> None:
 def _sample(s: Session) -> NotificationEvent | None:
     """The newest download, so a script or webhook test gets real values."""
     return s.scalar(
-        select(NotificationEvent).where(NotificationEvent.event == Event.EPISODE_DOWNLOADED.value)
+        select(NotificationEvent).where(NotificationEvent.event == Happening.EPISODE_DOWNLOADED.value)
         .order_by(NotificationEvent.id.desc()).limit(1)
     )
 
@@ -229,7 +230,7 @@ def services() -> list:
 
 def webhook_example(s: Session) -> dict[str, Any]:
     sample = _sample(s) or NotificationEvent(
-        event=Event.EPISODE_DOWNLOADED.value, title="Episode downloaded: An example episode",
+        event=Happening.EPISODE_DOWNLOADED.value, title="Episode downloaded: An example episode",
         body="The Example Show", occurred_at=datetime.now(timezone.utc), url="/collection/example/episode/example",
         data={"collection": "The Example Show", "episode": "An example episode",
               "filePath": "/downloads/The Example Show/An example episode.mp4", "folder": "/downloads/The Example Show"},
@@ -238,10 +239,12 @@ def webhook_example(s: Session) -> dict[str, Any]:
 
 
 # ---------- Rules ----------
-def _values(s: Session, body: RuleInput, *, personal: bool) -> RuleValues:
-    definition = DEFINITIONS[Event(body.event)]
-    if personal and not definition.personal:
+def _values(s: Session, body: RuleInput, *, personal: bool, access: Access | None = None) -> RuleValues:
+    definition = DEFINITIONS[Happening(body.event)]
+    if personal and (access is None or not definition.may_be_chosen_by(access)):
         raise ServiceError("You cannot choose this on your own page", field="event")
+    if body.remind_daily and not definition.can_remind:
+        raise ServiceError("Only what stays open on Home can be sent again every day", field="remindDaily")
     if body.collection_scope == "added" and not personal:
         raise ServiceError("Collections you added only works on your own page", field="collectionScope")
     if not definition.collections and body.collection_scope != "any":
@@ -258,9 +261,9 @@ def _values(s: Session, body: RuleInput, *, personal: bool) -> RuleValues:
     if not body.push and not destination_ids and body.enabled:
         raise ServiceError("Choose where it goes", field="destinationIds" if not personal else "push")
     return RuleValues(
-        enabled=body.enabled, event=Event(body.event), collection_scope=body.collection_scope,
+        enabled=body.enabled, event=Happening(body.event), collection_scope=body.collection_scope,
         collection_ids=body.collection_ids, push=body.push if not personal else True, destination_ids=destination_ids,
-        delivery=body.delivery, summary_time=body.summary_time,
+        delivery=body.delivery, summary_time=body.summary_time, remind_daily=body.remind_daily,
     )
 
 
@@ -268,15 +271,18 @@ def rules(s: Session) -> list[NotificationRule]:
     return shared_rules(s)
 
 
-def add_rule(s: Session, body: RuleInput, *, personal: bool = False, user_id: int | None = None) -> NotificationRule:
-    return create_rule(s, _values(s, body, personal=personal), personal=personal, user_id=user_id)
+def add_rule(
+    s: Session, body: RuleInput, *, personal: bool = False, user_id: int | None = None, access: Access | None = None,
+) -> NotificationRule:
+    return create_rule(s, _values(s, body, personal=personal, access=access), personal=personal, user_id=user_id)
 
 
 def change_rule(
     s: Session, rule_id: int, body: RuleInput, *, personal: bool = False, user_id: int | None = None,
+    access: Access | None = None,
 ) -> NotificationRule:
     rule = _found(lambda: get_rule(s, rule_id, personal=personal, user_id=user_id))
-    update_rule(s, rule, _values(s, body, personal=personal))
+    update_rule(s, rule, _values(s, body, personal=personal, access=access))
     return rule
 
 

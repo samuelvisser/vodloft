@@ -268,7 +268,7 @@ def test_reserved_work_takes_its_turn_before_it_reads_and_runs_once(wal_database
     assert len(runs) == 1
 
 
-def test_finished_automated_work_leaves_the_pull_by_itself(task_database):
+def test_finished_work_leaves_the_pull_by_itself(task_database):
     from datetime import datetime, timedelta, timezone
 
     from task_manager.scheduler.db import TaskOperation
@@ -288,6 +288,6 @@ def test_finished_automated_work_leaves_the_pull_by_itself(task_database):
             ))
         session.commit()
 
-    # A notification for what a person started waits for a browser; automated
-    # work only stays while browsers that are open could still see it finish.
-    assert {snapshot.id for snapshot in list_operations(relevant=True)} == {"ui-old", "system-new"}
+    # Finished work only stays while pages that are open could still see it finish. How what a person
+    # started ended waits for them as a toast of theirs, not in the pull.
+    assert {snapshot.id for snapshot in list_operations(relevant=True)} == {"system-new"}

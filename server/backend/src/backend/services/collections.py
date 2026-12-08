@@ -13,11 +13,10 @@ from backend.services.errors import ServiceError
 from backend.services.sites import collection_kind, place_collection
 from backend.types import work_weights
 from backend.types.collection_types import CollectionType, EpisodeIdentifier
-from backend.types.dailywire_user_info import DwMembershipLevel
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
-from backend.types.link_season_types import ChannelSeason, CollectionKind, LinkSeasons, LooseVideos, OutsideVideos, RepeatVideos
+from backend.types.link_season_types import CollectionKind, LinkSeasons, OutsideVideos, RepeatVideos
 from backend.utils.helpers import generate_uuid, slugify
-from sources import Feature, SectionKind, UnknownSourceError, all_sources, get_source, source_site
+from sources import FREE_LEVEL, HIGHEST_LEVEL, Feature, SectionKind, UnknownSourceError, all_sources, get_source, source_site
 from task_manager.events.transactional import queue_event
 from task_manager.scheduler.operation_factory import create_operation
 from task_manager.scheduler.operations import queue_operation_target_dispatch
@@ -47,11 +46,13 @@ def add_collection(s: Session, collection: Collection, *, added_by_id: int | Non
         raise ServiceError(f"{source.name} has no shows")
     collection.added_by_id = added_by_id
     set_kind(collection)
-    if source.has(Feature.EPISODE_LISTS):
-        # Indexing puts the episodes in the Source's own seasons, or in a season per
-        # upload year. Seasons given here are the Source's, picked for a Download
-        # Profile; indexing matches them by slug and numbers them.
-        collection.membership_level = DwMembershipLevel.FREE.value
+    if not source.has(Feature.MEMBERSHIP_LEVELS):
+        # Only a Source with membership levels lists a collection for one.
+        collection.membership_level = FREE_LEVEL
+    elif collection.membership_level not in {HIGHEST_LEVEL, *(level.key for level in source.membership_levels)}:
+        raise ServiceError(
+            f"{source.name} has no membership level {collection.membership_level}", field="membershipLevel",
+        )
     place_collection(s, collection)
     s.add(collection)
 
@@ -59,9 +60,9 @@ def add_collection(s: Session, collection: Collection, *, added_by_id: int | Non
 def set_kind(collection: Collection) -> None:
     """Tell a new collection what its link is, and give a channel collection its Site's defaults where the request
     left them: its lists are on, each new list of the channel is added as its kind says, the videos
-    they have that the channel's feeds don't are added too, a video in several lists is in each where the Site says
-    so, and the channel season holds what its Site's channels hold. A type that takes only albums, such as Music,
-    starts with only the kinds of list that are albums, where its Site tells them apart."""
+    they have that the channel's feeds don't are added too, and a video in several lists is in each where the Site says
+    so. A type that takes only albums, such as Music, starts with only the kinds of list that are albums, where its
+    Site tells them apart."""
     collection.kind = collection_kind(collection.sharing_url, collection.source_key).value
     if collection.kind != CollectionKind.CHANNEL.value:
         _check_list_type(collection)
@@ -71,10 +72,6 @@ def set_kind(collection: Collection) -> None:
     # The defaults are about the channel's lists, which only a Site whose lists can be seasons has.
     if not site.link_seasons:
         return
-    if collection.loose_videos is None:
-        # The channel season holds what its Site's channels hold: the whole channel, or what is in no list.
-        whole = site.channel_season == ChannelSeason.EVERYTHING
-        collection.loose_videos = (LooseVideos.EVERYTHING if whole else LooseVideos.ONE_SEASON).value
     if collection.link_seasons is None:
         collection.link_seasons = LinkSeasons.ON.value
         if collection.outside_videos is None:
@@ -131,7 +128,7 @@ def add_links_only_collection(
         slug, suffix = f"{base}-{suffix}", suffix + 1
     collection = Collection(
         uuid=generate_uuid(), slug=slug, source_key=source.id, title=title.strip(), sharing_url=None,
-        membership_level=DwMembershipLevel.FREE.value, type=collection_type.value,
+        membership_level=FREE_LEVEL, type=collection_type.value,
         episode_identifier=episode_identifier.value, author_name="", author_slug="",
         link_seasons=LinkSeasons.ON.value, outside_videos=OutsideVideos.ONLY.value,
     )
@@ -147,7 +144,10 @@ def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, t
     episodes = select(Episode.id).where(Episode.collection_id == collection.id).scalar_subquery()
     downloads = s.scalars(select(MediaDownloadBase).where(
         MediaDownloadBase.media_item_id.in_(episodes),
-        MediaDownloadBase.artifact_status != MediaDownloadArtifactStatus.ABSENT.value,
+        # An absent or missing download has no file of its own: another download may have its path now.
+        MediaDownloadBase.artifact_status.not_in((
+            MediaDownloadArtifactStatus.ABSENT.value, MediaDownloadArtifactStatus.MISSING.value,
+        )),
     )).all()
     own = s.scalars(select(CollectionLocalAsset.file_path).where(CollectionLocalAsset.collection_id == collection.id))
     return [

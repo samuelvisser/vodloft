@@ -7,6 +7,7 @@ class Niconico(OtherSites):
     name = "Niconico"
     initials = "NC"
     domains = ("nicovideo.jp",)
+    pitch = "Channels, mylists and videos"
     # Niconico's official search API finds videos by name, the most watched first. It has no search of channels or
     # users.
     searchable = True

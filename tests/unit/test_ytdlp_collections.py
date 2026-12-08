@@ -32,7 +32,7 @@ class ListedSource(Source):
     id = "listed"
     name = "Listed"
     domains = ("listed.example",)
-    features = frozenset({Feature.COLLECTIONS, Feature.EPISODE_LISTS})
+    features = frozenset({Feature.COLLECTIONS, Feature.EPISODE_LISTS, Feature.COLLECTION_DETAILS, Feature.PAGE_STREAMS})
 
     def __init__(self):
         self.videos: list[VideoDetails] = []
@@ -50,8 +50,12 @@ class ListedSource(Source):
     def collection_details(self, url):
         return CollectionDetails(slug="PL1", url=url, title="A playlist", author_name="A Channel")
 
-    def list_episodes(self, url, *, known, feeds=None):
+    def list_episodes(self, url, *, known, feeds=None, listed=None):
         self.known_seen.append(known)
+        if listed is not None:
+            for count in range(1, len(self.videos) + 1):
+                listed(count, None)
+            listed(len(self.videos), len(self.videos))
         return iter([video for video in self.videos if video.slug not in known])
 
     def video_playback(self, *, slug, url):
@@ -185,7 +189,7 @@ def test_the_same_video_in_two_collections_is_two_episodes(listed, session):
     assert listed.known_seen[-1] == frozenset({"x"})
 
 
-def test_a_scan_of_a_listed_collection_skips_the_daily_wire(listed, session, monkeypatch):
+def test_a_scan_of_a_listed_collection_adds_its_new_videos(listed, session):
     import asyncio
 
     from backend.db.models import Episode
@@ -193,15 +197,6 @@ def test_a_scan_of_a_listed_collection_skips_the_daily_wire(listed, session, mon
 
     collection = _collection(session)
     listed.videos = [_video("a", 2024)]
-
-    async def no_daily_wire(*_args, **_kwargs):
-        pytest.fail("A listed collection must not be fetched from The Daily Wire")
-
-    def no_token(_self):
-        pytest.fail("A scan of listed collections must not sign in to The Daily Wire")
-
-    monkeypatch.setattr(service, "_fetch_collection", no_daily_wire)
-    monkeypatch.setattr(service.DeviceAuthClient, "get_token", no_token)
     result = asyncio.run(service.run_fetch_new_episodes(session, collection_id=collection.id))
     assert result.collections[0].episodes_found == 1
     assert session.query(Episode).count() == 1
@@ -249,6 +244,42 @@ def test_listing_reports_each_new_episode(listed, session):
         "Saving 2 new episodes of 'A playlist'",
     ]
     assert progress.found == [1, 2]
+
+
+def test_the_listing_step_counts_the_listed_videos_until_it_finds_a_new_one(listed, session):
+    from progress_plan import PlanTracker
+    from task_manager.tasks.helpers.listed_collections import index_listed_collection, listing_steps
+
+    collection = _collection(session)
+    listed.videos = [_video("a", 2024), _video("b", 2024, 2)]
+    counts = []
+    plan = PlanTracker(listing_steps(session, collection), sink=lambda snapshot: counts.extend(
+        (stage.done, stage.unit) for stage in snapshot.stages if stage.id == "videos" and stage.done is not None
+    ))
+    index_listed_collection(session, collection_id=collection.id, source=listed, plan=plan)
+
+    # Reports come at most once a second, except the whole count; the listing is over before the first new video.
+    assert counts[0] == (1, "videos listed")
+    assert (2, "videos listed") in counts
+    assert counts[-1] == (2, "new videos")
+    assert counts.index((2, "videos listed")) < counts.index((1, "new videos"))
+
+
+def test_ytdlp_counts_what_its_listing_lists(lookups):
+    answers, _calls = lookups
+    channel = "https://www.youtube.com/@channel"
+    source = YtDlpSource()
+    tabs = source._implementation(channel).listing_urls(channel, None)
+    for tab, slugs in zip(tabs, (("v1", "v2"), ("s1",))):
+        answers[("--flat-playlist", "--extractor-args", "youtubetab:approximate_date", tab)] = {"_type": "playlist", "entries": [
+            {"id": slug, "ie_key": "Youtube", "url": f"https://www.youtube.com/watch?v={slug}"} for slug in slugs
+        ]}
+    counts = []
+    unseen = source._unseen_entries(channel, frozenset({"v1"}), None, lambda done, total: counts.append((done, total)))
+
+    assert list(unseen) == ["v2", "s1"]
+    # Each tab counts on from the ones before it, and the last report says how many there were in all.
+    assert counts == [(1, None), (2, None), (3, None), (3, 3)]
 
 
 def test_a_canceled_scan_stops_between_lookups_and_saves_nothing(lookups, session):
@@ -361,6 +392,33 @@ def test_a_listed_collection_bundle_is_seasonal_and_streams_only_downloads(liste
         create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate({"collection": {**collection, "slug": "x", "sourceKey": "nope"}, "seasons": []}))
 
 
+def test_a_collection_takes_only_a_membership_level_its_source_has(listed, session, monkeypatch):
+    from sources import MembershipLevel
+
+    from backend.api.endpoints.collections.as_bundle.service import create_collection_bundle
+    from backend.api.models.collection_as_bundle import CollectionAPICreateBundle
+    from backend.services.errors import ServiceError
+
+    monkeypatch.setattr(ListedSource, "features", ListedSource.features | {Feature.MEMBERSHIP_LEVELS})
+    monkeypatch.setattr(ListedSource, "membership_levels", (MembershipLevel("FREE", "Free", ""), MembershipLevel("GOLD", "Gold", "")), raising=False)
+    collection = {
+        "slug": "PL1", "sourceKey": "listed", "title": "A playlist", "sharingUrl": "https://listed.example/PL1",
+        "type": "series", "episodeIdentifier": "numbered", "authorName": "A Channel", "authorSlug": "a-channel",
+    }
+
+    with pytest.raises(ServiceError, match="no membership level PLATINUM") as refused:
+        create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate(
+            {"collection": {**collection, "membershipLevel": "PLATINUM"}, "seasons": []},
+        ))
+    assert refused.value.field == "membershipLevel"
+    session.rollback()
+
+    created = create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate(
+        {"collection": {**collection, "membershipLevel": "GOLD"}, "seasons": []},
+    ))
+    assert created.membership_level == "GOLD"
+
+
 @pytest.fixture
 def lookups(monkeypatch):
     answers: dict[tuple[str, ...], dict] = {}
@@ -422,13 +480,13 @@ def test_the_collection_lookup_endpoint(listed):
     from backend.api.endpoints.sources import router as source_router_module
 
     app = FastAPI()
-    app.include_router(source_router_module.router, prefix="/api")
+    app.include_router(source_router_module.router, prefix="/api/v1")
     with TestClient(app) as client:
-        body = client.get("/api/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
+        body = client.get("/api/v1/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
         assert body["slug"] == "PL1"
         assert (body["authorName"], body["authorSlug"], body["sourceKey"]) == ("A Channel", "a-channel", "listed")
         assert body["probableCollectionType"] == "series"
-        assert client.get("/api/sources/dailywire/show", params={"url": "https://x"}).status_code == 404
+        assert client.get("/api/v1/sources/dailywire/show", params={"url": "https://x"}).status_code == 404
 
 
 def test_the_collection_lookup_suggests_a_podcast_from_its_name(listed, monkeypatch):
@@ -439,9 +497,9 @@ def test_the_collection_lookup_suggests_a_podcast_from_its_name(listed, monkeypa
 
     monkeypatch.setattr(ListedSource, "collection_details", lambda self, url: CollectionDetails(slug="UC1", url=url, title="PBD Podcasts"))
     app = FastAPI()
-    app.include_router(source_router_module.router, prefix="/api")
+    app.include_router(source_router_module.router, prefix="/api/v1")
     with TestClient(app) as client:
-        body = client.get("/api/sources/listed/collection", params={"url": "https://listed.example/UC1"}).json()
+        body = client.get("/api/v1/sources/listed/collection", params={"url": "https://listed.example/UC1"}).json()
     assert body["probableCollectionType"] == "podcast"
 
 
@@ -453,9 +511,9 @@ def test_the_collection_lookup_suggests_music_when_the_source_takes_it_for_music
 
     monkeypatch.setattr(ListedSource, "music_reason", lambda self, url, details: "Its channel has releases", raising=False)
     app = FastAPI()
-    app.include_router(source_router_module.router, prefix="/api")
+    app.include_router(source_router_module.router, prefix="/api/v1")
     with TestClient(app) as client:
-        body = client.get("/api/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
+        body = client.get("/api/v1/sources/listed/collection", params={"url": "https://listed.example/PL1"}).json()
     assert (body["probableCollectionType"], body["musicReason"]) == ("music", "Its channel has releases")
 
 

@@ -3,126 +3,39 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from types import SimpleNamespace
 
-
-def _write(session, work):
-    """``run_write_transaction`` on the fake session: the work, then a commit."""
-    result = work(session)
-    session.commit()
-    return result
+from sources import ItemRef, VideoDetails
 
 
-def _final_episode(*, episode_id: int = 71):
-    from backend.types.dailywire_user_info import DwMembershipLevel
-    from backend.types.episode_types import EpisodePublishStatus
+def test_no_transaction_stays_open_while_a_source_looks_items_up_and_the_item_is_read_again_after(monkeypatch):
+    from backend.db.models import Episode
+    from task_manager.tasks.workers.refresh_metadata import service
 
-    return SimpleNamespace(
-        id=episode_id,
-        source_key="dailywire",
-        collection_id=5,
-        slug="test-episode",
-        metadata_is_final=False,
-        publish_status=EpisodePublishStatus.PUBLISHED_FINAL.value,
-        safe_published_final=None,
-        last_known_pending=None,
-        published_date=datetime(2026, 9, 8, tzinfo=timezone.utc),
-        collection=SimpleNamespace(membership_level=DwMembershipLevel.FREE.value, site=None),
-    )
-
-
-def test_metadata_refresh_releases_read_transaction_before_dailywire_request(monkeypatch):
-    from task_manager.tasks.workers.refresh_episode_metadata import service
-
-    episode = _final_episode()
+    calls: list[str] = []
+    rows = [SimpleNamespace(metadata_is_final=True)]
 
     class FakeSession:
-        def __init__(self):
-            self.get_calls = 0
-            self.rollbacks = 0
-            self.commits = 0
-            self.transaction_open = False
-
-        def get(self, _model, episode_id):
-            assert episode_id == episode.id
-            self.get_calls += 1
-            self.transaction_open = True
-            return episode
-
         def rollback(self):
-            self.rollbacks += 1
-            self.transaction_open = False
+            calls.append("rollback")
 
-        def commit(self):
-            self.commits += 1
-            self.transaction_open = False
+        def get(self, model, item_id):
+            calls.append("get")
+            return rows[-1]
 
-    session = FakeSession()
-    detail = object()
-    applied = []
+    def look_up(source_key, refs):
+        calls.append("look up")
+        return service._Answers(details={ref.slug: VideoDetails(slug=ref.slug, url=ref.url, title="New") for ref in refs})
 
-    def fake_fetch(*, episode_slug, require_member_exclusive):
-        assert episode_slug == episode.slug
-        assert require_member_exclusive is False
-        assert session.transaction_open is False
-        return detail
-
-    monkeypatch.setattr(service, "_fetch_episode_from_dailywire", fake_fetch)
-    monkeypatch.setattr(
-        service,
-        "_refresh_episode_from_dailywire",
-        lambda _session, refreshed_episode, fetched_detail, **_kwargs: (
-            applied.append((refreshed_episode, fetched_detail)) or True
-        ),
-    )
-    monkeypatch.setattr(service, "request_collection_custom_index_reconciliation", lambda *_args: None)
-    monkeypatch.setattr(service, "run_write_transaction", lambda work, **_kwargs: _write(session, work))
-
-    did_refresh = service.refresh_dailywire_episode(session, episode.id)
-
-    assert did_refresh is True
-    assert session.rollbacks == 1
-    assert session.get_calls == 2
-    assert session.commits == 1
-    assert applied == [(episode, detail)]
-
-
-def test_metadata_refresh_revalidates_episode_after_dailywire_request(monkeypatch):
-    from backend.types.episode_types import EpisodePublishStatus
-    from task_manager.tasks.workers.refresh_episode_metadata import service
-
-    initial = _final_episode(episode_id=72)
-    changed = SimpleNamespace(
-        **{
-            **initial.__dict__,
-            "publish_status": EpisodePublishStatus.LIVE.value,
-        }
+    monkeypatch.setattr(service, "_look_up", look_up)
+    monkeypatch.setattr(service, "unknown_tiers", lambda *_args: [])
+    monkeypatch.setattr(service, "run_write_transaction", lambda work, **_kwargs: work(FakeSession()))
+    monkeypatch.setattr(service, "_failed", {})
+    item = service._Watched(
+        Episode, 71, "dailywire", "The Daily Wire", ItemRef("episode", "https://www.dailywire.com/episode/episode"),
+        datetime(2026, 9, 8, tzinfo=timezone.utc), (3600,), None,
     )
 
-    class FakeSession:
-        def __init__(self):
-            self.get_calls = 0
-            self.rollbacks = 0
+    service._refresh(FakeSession(), [item], datetime(2026, 9, 9, tzinfo=timezone.utc))
 
-        def get(self, _model, episode_id):
-            assert episode_id == initial.id
-            self.get_calls += 1
-            return initial if self.get_calls == 1 else changed
-
-        def rollback(self):
-            self.rollbacks += 1
-
-    session = FakeSession()
-    applied = []
-    monkeypatch.setattr(service, "_fetch_episode_from_dailywire", lambda **_kwargs: object())
-    monkeypatch.setattr(
-        service,
-        "_refresh_episode_from_dailywire",
-        lambda *_args, **_kwargs: applied.append(True) or True,
-    )
-    monkeypatch.setattr(service, "run_write_transaction", lambda work, **_kwargs: work(session))
-
-    did_refresh = service.refresh_dailywire_episode(session, initial.id)
-
-    assert did_refresh is None
-    assert session.rollbacks == 1
-    assert session.get_calls == 2
-    assert applied == []
+    assert calls[:2] == ["rollback", "look up"]
+    # The item became final while it was looked up, so what the Source said is not stored.
+    assert calls[2:] == ["get"]

@@ -194,10 +194,12 @@ class DownloadFilesystemRecovery:
     stream_cache_files: int
     quick_downloads: int = 0
     replacements: int = 0
+    relocations: int = 0
 
 
 def recover_download_filesystem(download_settings) -> DownloadFilesystemRecovery:
     """Clean up what an unclean shutdown left in the download folders. Run it while no download runs."""
+    from backend.services.download_relocation import recover_interrupted_relocations
     from backend.services.video_cache import cleanup_expired_stream_cache
     from backend.services.quick_downloads import sweep_quick_downloads
 
@@ -207,8 +209,11 @@ def recover_download_filesystem(download_settings) -> DownloadFilesystemRecovery
     # Finish or roll back interrupted re-download swaps before cleaning any
     # workspace, so a replacement that was mid-publish is not thrown away.
     replacements = recover_abandoned_download_replacements(download_settings.download_root)
+    # Likewise put the files of an interrupted rename or move back where the database records them.
+    relocations = recover_interrupted_relocations()
     return DownloadFilesystemRecovery(
         replacements=replacements,
+        relocations=relocations,
         reservations=storage.cleanup_abandoned_download_path_reservations(download_settings.download_root),
         temporary_workspaces=cleanup_abandoned_temporary_downloads(
             download_settings.temporary_download_root,

@@ -42,3 +42,14 @@ def test_proxy_preserves_outer_forwarded_https_scheme():
             "proxy_set_header X-Forwarded-Proto "
             "$vodloft_forwarded_proto;"
         ) in block
+
+
+def test_proxy_passes_on_the_address_with_its_port():
+    """Links in feeds, playlists and guides are built from the Host; $host would drop its port."""
+    config = NGINX_CONFIG.read_text()
+
+    assert "map $http_host $vodloft_host {" in config
+    for path in ("/api/", *_PUBLIC_PATHS):
+        block = _location_block(config, path)
+        assert "proxy_set_header Host $vodloft_host;" in block
+        assert "proxy_set_header Host $host;" not in block

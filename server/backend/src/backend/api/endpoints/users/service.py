@@ -5,7 +5,7 @@ from typing import Optional
 from fastapi import HTTPException, Response, status
 from sqlalchemy.orm import Session
 
-from backend.api.models.auth import SourceLimitRead
+from backend.api.models.auth import SiteRulesRead
 from backend.api.models.user import (
     AccessAreaRead,
     AccessOptionsRead,
@@ -22,6 +22,7 @@ from backend.security.access import AREA_LEVELS, TEMPLATES, Access, Area, Level
 from backend.security.auth import clear_session_cookie, set_session_cookie
 from backend.services import users
 from backend.services.users import AccessList, UserError
+from backend.types.site_rules import SiteRules
 from config import get_settings
 
 
@@ -33,10 +34,7 @@ def _access_list(body: UserAccessInput) -> AccessList:
     return AccessList(
         levels=levels,
         template_key=body.template_key,
-        sources=None if body.sources is None else {
-            limit.source_key: None if limit.domains is None else tuple(limit.domains)
-            for limit in body.sources
-        },
+        sites=None if body.sites is None else SiteRules.of(body.sites.sites, body.sites.other_sites),
         members_only=body.members_only,
         delete_files=body.delete_files,
     )
@@ -44,7 +42,7 @@ def _access_list(body: UserAccessInput) -> AccessList:
 
 def user_read(user: User) -> UserRead:
     access = users.access_of(user)
-    limits = users.source_limits_of(user)
+    rules = users.site_rules_of(user)
     return UserRead(
         id=user.id,
         username=user.username,
@@ -53,10 +51,7 @@ def user_read(user: User) -> UserRead:
         template_key=user.template_key,
         administrator=access.is_administrator,
         levels={area.value: level.value for area, level in users.levels_of(user).items()},
-        sources=None if limits is None else [
-            SourceLimitRead(source_key=limit.source_key, domains=None if limit.domains is None else list(limit.domains))
-            for limit in limits.values()
-        ],
+        sites=None if rules is None else SiteRulesRead.model_validate(rules, from_attributes=True),
         members_only=user.members_only,
         delete_files=user.delete_files,
         created_by=user.created_by.username if user.created_by else None,

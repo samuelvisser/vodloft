@@ -9,7 +9,7 @@ from pydantic import AliasChoices, AliasPath, Field
 
 from backend.api.models.base import RequestBase, ResponseBase
 from backend.api.models.collection_contract import CollectionWordsAPIRead
-from backend.api.models.reconcile import MoveCauseAPIRead, MovePreviewAPIRead
+from backend.api.models.change_preview import ChangePreviewAPIRead
 from backend.api.models.source import ListKindAPIRead, NamesAPIRead, SectionTypeAPIRead
 from backend.services.list_previews import ListingState
 from backend.types.link_season_types import (
@@ -90,6 +90,17 @@ class CollectionNewListAPIRead(ListKindAPIRead):
     action: NewLinkSeasonAction
 
 
+class ChannelSeasonNamesAPIRead(ResponseBase):
+    """What a channel collection's channel season is called, by what it holds."""
+
+    whole_channel: str
+    """While no list is a season of its own and it holds the whole channel, such as Channel."""
+    rest: str
+    """While it holds what is in none of the lists that are a season, such as Not in playlist."""
+    mixed: str
+    """While lists that are part of the collection add their videos to it too, such as Videos."""
+
+
 class CollectionSeasonsAPIRead(ResponseBase):
     seasons: list[CollectionSeasonAPIRead]
     custom_season_order: bool
@@ -111,9 +122,8 @@ class CollectionSeasonsAPIRead(ResponseBase):
     """For a channel collection: the feeds of its channel, and whether it takes each."""
     channel_season_offered: bool
     """The videos of the collection's feeds can be in one season of their own rather than a season per year."""
-    channel_season_names: dict[str, str]
-    """What that season is called by how the collection groups its videos (``loose_videos``), such as Channel while
-    it holds everything and Videos while it holds what is in no list."""
+    channel_season_names: ChannelSeasonNamesAPIRead
+    """What that season is called, by what it holds."""
     channel_names: NamesAPIRead
     """What the collection's Site calls a channel, such as channel, or account on SoundCloud."""
     link_seasons: LinkSeasons
@@ -242,6 +252,8 @@ class CollectionSeasonsAPIUpdate(RequestBase):
     saving takes along."""
     renumber: bool = True
     """Saving: whether the collection numbers its episodes again after the downloads moved."""
+    fingerprint: Optional[str] = Field(default=None, max_length=64)
+    """Saving: the review the user agreed to; the save is refused when it would now do something else."""
 
 
 class CollectionListAddAPIIn(RequestBase):
@@ -282,47 +294,18 @@ class SeasonsListingsAPIRead(ResponseBase):
     listings: list[SeasonsListingAPIRead]
 
 
-class ReviewVideosAPIRead(ResponseBase):
-    count: int = 0
-    examples: list[str] = Field(default_factory=list)
-    """Their titles, newest first, up to a few dozen."""
+class SeasonsReviewAPIRead(ChangePreviewAPIRead):
+    """What saving the Seasons dialog does, for its review: nothing is saved until the user agrees to it. Its effects
+    are the seasons it makes and removes, what moves where and the numbering after it, the videos that join and
+    leave, and the downloaded files deleted with them; its causes the settings saving changes that decide where videos
+    go."""
 
-
-class ReviewFilesAPIRead(ReviewVideosAPIRead):
-    profiles: list[str] = Field(default_factory=list)
-    """The Local Media Profiles their files are in."""
-
-
-class SeasonsReviewAPIRead(ResponseBase):
-    """What saving the Seasons dialog does, for its review: nothing is saved until the user agrees to it."""
-
-    busy: Optional[str] = None
-    """What the review waits for, such as a list VODLoft is still listing; the rest is empty meanwhile."""
-    busy_operation: Optional[str] = None
-    """The id of the task the review waits for, when it waits for one, so the dialog can show its steps."""
-    replaces: list[str] = Field(default_factory=list)
-    """The ids of the work on the collection that saving stops, such as numbering again for an earlier change, and
-    starts again with what the new settings need."""
     seasons: list[CollectionSeasonAPIRead] = Field(default_factory=list)
     waiting: list[WaitingSeasonAPIRead] = Field(default_factory=list)
-    causes: list[MoveCauseAPIRead] = Field(default_factory=list)
-    """The settings saving changes that decide where videos go, each as it was and as it becomes."""
-    new_seasons: list[str] = Field(default_factory=list)
-    deleted_seasons: list[str] = Field(default_factory=list)
-    moves: Optional[MovePreviewAPIRead] = None
-    """What moves where, and the numbering after it, as the Move dialog says it."""
-    already_waiting: ReviewVideosAPIRead = Field(default_factory=ReviewVideosAPIRead)
-    """The downloads among those that move that already waited to move before the dialog's changes, such as after a
-    creator moved a video to another list."""
-    leaving: ReviewVideosAPIRead = Field(default_factory=ReviewVideosAPIRead)
-    """The videos that leave the collection."""
-    extra: ReviewVideosAPIRead = Field(default_factory=ReviewVideosAPIRead)
-    """The episodes that go while their video stays in another season, such as when a list stops being a season of
-    its own in a collection that holds every video in one season too."""
-    deleted_files: ReviewFilesAPIRead = Field(default_factory=ReviewFilesAPIRead)
-    """The downloaded files of the episodes that go, which are deleted."""
-    joining: int = 0
-    """New videos that join the collection from its lists, which its Download Profiles then download as they say."""
+    renumber_offered: bool = False
+    """Whether the collection can number its episodes again after the move: not when it numbers them by date."""
+    files_follow: bool = False
+    """Files move, so they are renamed and their metadata rewritten also when the collection keeps its numbers."""
 
 
 class CollectionBulkReviewItemRead(ResponseBase):

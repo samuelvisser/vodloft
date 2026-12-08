@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from conftest import use_database
 
 
-def test_monitor_reconciles_identifier_while_episode_stays_pending(monkeypatch):
+def test_a_pending_check_takes_the_daily_wires_number_while_the_episode_stays_live(monkeypatch):
     import backend.db.models  # noqa: F401
     from backend.db import Base
     from backend.db.models import Episode, Season, Collection
@@ -19,7 +19,8 @@ def test_monitor_reconciles_identifier_while_episode_stays_pending(monkeypatch):
     from backend.utils.helpers import generate_uuid
     from sources.dailywire.api.records import DwEpisodeDetailRecord
     from task_manager.tasks.helpers.episodes import events as episode_events
-    from task_manager.tasks.workers.monitor_pending_episode import service
+    from sources.dailywire import source
+    from task_manager.tasks.workers.monitor_pending_episode import pending_checks
 
     engine = create_engine("sqlite+pysqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False})
     Base.metadata.create_all(engine)
@@ -32,7 +33,7 @@ def test_monitor_reconciles_identifier_while_episode_stays_pending(monkeypatch):
         slug="the-ben-shapiro-show",
         title="The Ben Shapiro Show",
         description=None,
-        sharing_url="https://example.test/collection",
+        sharing_url="https://www.dailywire.com/show/the-ben-shapiro-show",
         membership_level="FREE",
         type=CollectionType.PODCAST.value,
         episode_identifier=EpisodeIdentifier.NUMBERED.value,
@@ -53,6 +54,7 @@ def test_monitor_reconciles_identifier_while_episode_stays_pending(monkeypatch):
         index=2500,
         episode_identifier=old_identifier,
         slug="the-ben-shapiro-show-2500",
+        source_slug="the-ben-shapiro-show-2500",
         title="BREAKING: Judge Threatens Mistrial",
         duration=3600,
         publish_status=EpisodePublishStatus.LIVE.value,
@@ -96,12 +98,13 @@ def test_monitor_reconciles_identifier_while_episode_stays_pending(monkeypatch):
             assert require_member_exclusive is False
             return detail
 
-    monkeypatch.setattr(service, "MiddlewareClient", FakeClient)
+    monkeypatch.setattr(source, "MiddlewareClient", FakeClient)
     monkeypatch.setattr(episode_events, "queue_event", Mock())
+    monkeypatch.setattr(pending_checks, "_last_checked", {})
 
-    result = service.run_monitor_pending_episode(session, episode_id=episode.id)
+    result = pending_checks.run_pending_checks(session)
 
-    assert result is EpisodePublishStatus.LIVE
+    assert (result.checked, result.failed, result.published) == (1, 0, 0)
     session.expire_all()
     stored = session.get(Episode, episode.id)
     assert stored is not None

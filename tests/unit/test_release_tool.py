@@ -58,7 +58,7 @@ def test_release_container_version_tags():
 def test_publish_delegates_container_tagging_to_deploy(monkeypatch):
     calls: list[tuple[str, ...]] = []
 
-    monkeypatch.setattr(release_tool, "verify_publish_state", lambda: None)
+    monkeypatch.setattr(release_tool, "verify_publish_state", lambda _version: None)
     monkeypatch.setattr(release_tool, "tags_to_publish", lambda: ([], "v2.3.4"))
     monkeypatch.setattr(release_tool, "push_release_tags", lambda *_args: None)
 
@@ -72,6 +72,46 @@ def test_publish_delegates_container_tagging_to_deploy(monkeypatch):
     assert [call for call in calls if call[0] == "./deploy.sh"] == [
         ("./deploy.sh", "--tag-level", "main", "2.3.4", "2.3", "2")
     ]
+
+
+def test_release_candidates_sort_before_their_release():
+    versions = ["1.0.0", "1.0.0rc2", "0.10.1", "1.0.0rc1", "1.0.1rc1"]
+
+    assert sorted(versions, key=release_tool.parse_app_version) == [
+        "0.10.1", "1.0.0rc1", "1.0.0rc2", "1.0.0", "1.0.1rc1",
+    ]
+    assert release_tool.release_of("1.0.0rc2") == "1.0.0"
+
+
+def test_only_vodloft_itself_has_release_candidates():
+    import pytest
+
+    for version in ("1.0.0-rc.1", "1.0.0rc0", "1.0.0rc"):
+        with pytest.raises(release_tool.ReleaseError):
+            release_tool.parse_app_version(version)
+    with pytest.raises(release_tool.ReleaseError):
+        release_tool.parse_semver("1.0.0rc1")
+    assert 'version = "1.0.0rc1"' in release_tool.replace_project_version('[project]\nversion = "0.10.1"\n', "1.0.0rc1")
+
+
+def test_a_release_candidate_moves_no_channel_tag(monkeypatch):
+    calls: list[tuple[str, ...]] = []
+    monkeypatch.setattr(release_tool, "verify_publish_state", lambda _version: None)
+    monkeypatch.setattr(release_tool, "tags_to_publish", lambda: ([], "v1.0.0rc1"))
+    monkeypatch.setattr(release_tool, "push_release_tags", lambda *_args: None)
+    monkeypatch.setattr(release_tool, "run", lambda *args, **_kwargs: calls.append(args))
+
+    release_tool.publish_release(argparse.Namespace(skip_container=False, yes=True))
+
+    assert [call for call in calls if call[0] == "./deploy.sh"] == [("./deploy.sh", "1.0.0rc1")]
+
+
+def test_a_release_candidate_is_published_from_main_or_its_pre_release_branch():
+    assert release_tool.publish_branch_allowed("pre-release/1.0.0", "1.0.0rc1")
+    assert release_tool.publish_branch_allowed("main", "1.0.0rc1")
+    assert not release_tool.publish_branch_allowed("develop", "1.0.0rc1")
+    assert release_tool.publish_branch_allowed("main", "1.0.0")
+    assert not release_tool.publish_branch_allowed("pre-release/1.0.0", "1.0.0")
 
 
 def test_application_release_tag_is_pushed_separately(monkeypatch):

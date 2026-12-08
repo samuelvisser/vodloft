@@ -13,7 +13,7 @@ export function sourceControls(item: SourcedItem) {
         membershipLevels: has(SourceFeature.MEMBERSHIP_LEVELS),
         movieExtras: has(SourceFeature.MOVIE_EXTRAS),
         // Whether VODLoft looks the Source's items up again: in batches, or one by one as for The Daily Wire.
-        metadataRefresh: has(SourceFeature.METADATA_REFRESH) || has(SourceFeature.EPISODE_LOOKUPS),
+        metadataRefresh: has(SourceFeature.METADATA_REFRESH),
     }
 }
 

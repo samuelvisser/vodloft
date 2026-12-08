@@ -1,4 +1,4 @@
-import {useEffect, useState} from 'react'
+import {useEffect, useId, useState} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {useQueryClient} from '@tanstack/react-query'
 
@@ -21,10 +21,15 @@ type Props = {
     onContinue: () => void
 }
 
+/** yt-dlp's list of the sites it supports. */
+const YTDLP_SITES = 'https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md'
+
 /** Every list that shows the Sites VODLoft knows, which picking them changes. */
 const SITE_QUERIES = [
     'siteChoices', 'siteAuthentication', 'sitesSettings', 'sourceSites', 'localMediaProfileSites',
     'localMediaProfilesView', 'sources',
+    // An importer for a program made for one Site, such as WireLoft, is offered only while that Site is added.
+    'importers',
 ] as const
 
 function SiteTile({site, picked, onToggle}: {site: SiteChoiceRead; picked: boolean; onToggle: () => void}) {
@@ -45,12 +50,13 @@ function SiteTile({site, picked, onToggle}: {site: SiteChoiceRead; picked: boole
     )
 }
 
-/** Onboarding's Sites step: the user picks the Sites they use from the popular ones, or adds any other by its
- *  address. At least one is needed to continue. Continuing makes the picked Sites the ones VODLoft knows. */
+/** Onboarding's Sites step: the user picks the Sites they use from the popular ones, or from every Site VODLoft has
+ *  a contract for under "Show more sites", or adds any other by its address. At least one is needed to continue. Continuing makes the picked Sites the ones VODLoft knows. */
 export default function OnboardingSitesStep({picks, onPicks, onBack, onContinue}: Props) {
     const queryClient = useQueryClient()
     const {data: choices, error: loadError} = useSiteChoices()
     const [saving, setSaving] = useState(false)
+    const listId = useId()
     const [error, setError] = useState<string | null>(null)
 
     // Only the Site VODLoft picks first starts picked, whatever an older VODLoft added before.
@@ -61,14 +67,20 @@ export default function OnboardingSitesStep({picks, onPicks, onBack, onContinue}
     // Until the flow keeps the picks, show the first ones straight away instead of a moment without.
     const chosen = new Set(picks?.picked ?? (choices ?? []).filter((site) => site.picked).map((site) => site.key))
     const others = picks?.others ?? []
-    const shown = (choices ?? []).filter((site) => site.suggested || others.includes(site.key))
+    const [showAll, setShowAll] = useState(false)
+    // At first the popular Sites, with any other the user picked or added here. Shown all, every Site VODLoft
+    // has a contract for, from A to Z.
+    const shown = showAll
+        ? (choices ?? []).filter((site) => site.listed || others.includes(site.key))
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}))
+        : (choices ?? []).filter((site) => site.suggested || others.includes(site.key) || chosen.has(site.key))
     const toggle = (key: string) => {
         const next = new Set(chosen)
         if (next.has(key)) next.delete(key)
         else next.add(key)
         onPicks({picked: [...next], others})
     }
-    const pickedNames = shown.filter((site) => chosen.has(site.key)).map((site) => site.name)
+    const pickedNames = (choices ?? []).filter((site) => chosen.has(site.key)).map((site) => site.name)
 
     const save = async () => {
         setSaving(true)
@@ -106,11 +118,33 @@ export default function OnboardingSitesStep({picks, onPicks, onBack, onContinue}
             </div>
             {loadError && <div className="form-error-card" role="alert">Could not load the sites: {loadError.message}</div>}
             {choices && (
-                <div className="onboarding-sites" role="group" aria-label="Sites you use">
-                    {shown.map((site) => (
-                        <SiteTile key={site.key} site={site} picked={chosen.has(site.key)} onToggle={() => toggle(site.key)}/>
-                    ))}
-                </div>
+                <>
+                    <div id={listId} className="onboarding-sites" role="group" aria-label="Sites you use">
+                        {shown.map((site) => (
+                            <SiteTile key={site.key} site={site} picked={chosen.has(site.key)} onToggle={() => toggle(site.key)}/>
+                        ))}
+                    </div>
+                    {showAll && (
+                        <p className="onboarding-sites-more-note">
+                            <FontAwesomeIcon icon={faIcon('fass', 'circle-info')}/>
+                            <span>
+                                VODLoft supports many more sites
+                                through <a href={YTDLP_SITES} target="_blank" rel="noreferrer">yt-dlp</a>, and still
+                                tries to download from a site without support of its own. Add its link below if you
+                                don't see the site you want.
+                            </span>
+                        </p>
+                    )}
+                    <div className="onboarding-sites-toggle">
+                        <button
+                            className="btn btn-small" type="button" aria-expanded={showAll} aria-controls={listId}
+                            onClick={() => setShowAll(!showAll)}
+                        >
+                            {showAll ? 'Show less' : 'Show more sites'}
+                            <FontAwesomeIcon icon={faIcon('fass', showAll ? 'chevron-up' : 'chevron-down')} aria-hidden="true"/>
+                        </button>
+                    </div>
+                </>
             )}
             <div className="onboarding-sites-other">
                 <AddSiteByLink

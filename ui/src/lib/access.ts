@@ -7,6 +7,7 @@
  */
 import { z } from 'zod'
 import {apiUrl} from './api'
+import {SiteRulesSchema, siteAllowed} from './siteRules'
 
 export const AREAS = [
   'library',
@@ -29,12 +30,6 @@ export type Level = (typeof LEVELS)[number]
 
 const LEVEL_RANK: Record<Level, number> = { none: 0, view: 1, manage: 2 }
 
-export const SourceLimitSchema = z.object({
-  sourceKey: z.string(),
-  domains: z.array(z.string()).nullable(),
-})
-export type SourceLimit = z.infer<typeof SourceLimitSchema>
-
 export const AuthMeSchema = z.object({
   accountsEnabled: z.boolean(),
   recovery: z.boolean(),
@@ -48,7 +43,8 @@ export const AuthMeSchema = z.object({
     .nullable(),
   levels: z.record(z.string(), z.enum(LEVELS)),
   administrator: z.boolean(),
-  sources: z.array(SourceLimitSchema).nullable(),
+  /** The Sites this person may use; null: every Site. */
+  sites: SiteRulesSchema.nullable(),
   membersOnly: z.boolean(),
   deleteFiles: z.boolean(),
 })
@@ -101,8 +97,9 @@ export function can(area: Area, level: Level = 'view'): boolean {
   return allows(current, area, level)
 }
 
-export function canUseSource(sourceKey: string): boolean {
-  return current?.sources == null || current.sources.some((limit) => limit.sourceKey === sourceKey)
+/** Whether the signed-in person may use the Site; the API checks every link again. */
+export function canUseSite(siteKey: string | null | undefined): boolean {
+  return current?.sites == null || !siteKey || siteAllowed(current.sites, siteKey)
 }
 
 /** The Settings page; its Sources and Users tabs also need their own areas. */
@@ -133,7 +130,7 @@ export function useAccess() {
   return {
     access,
     can: (area: Area, level: Level = 'view') => allows(access, area, level),
-    canUseSource,
+    canUseSite,
     signedInUser: access?.user ?? null,
   }
 }

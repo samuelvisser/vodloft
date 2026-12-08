@@ -47,7 +47,6 @@ class TaskOperation(Base):
         comment="The user whose request created this operation; null for VODLoft's own work or without user accounts",
     )
 
-    notification_seen_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), index=True)
     prioritized_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime(), index=True)
     started_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime())
     finished_at: Mapped[Optional[datetime]] = mapped_column(UTCDateTime())

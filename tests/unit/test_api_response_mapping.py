@@ -199,8 +199,8 @@ def test_task_models_follow_relationship_aliases():
         status="RUNNING",
         progress=35,
         wait_state={
-            "reason": "daily_wire_request_queue",
-            "message": "Waiting for a turn to request The Daily Wire",
+            "reason": "request_queue",
+            "message": "Waiting for a turn to make a request",
             "until": None,
         },
         message="Done",
@@ -223,6 +223,6 @@ def test_task_models_follow_relationship_aliases():
     assert item.definition_title == "Worker"
     assert item.progress == 35
     assert item.wait_state is not None
-    assert item.wait_state.reason == "daily_wire_request_queue"
-    assert item.wait_state.message == "Waiting for a turn to request The Daily Wire"
+    assert item.wait_state.reason == "request_queue"
+    assert item.wait_state.message == "Waiting for a turn to make a request"
     assert item.inputs == {"refresh": True}

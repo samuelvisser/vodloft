@@ -55,7 +55,7 @@ def test_a_series_keeps_a_video_in_the_first_season_only(source, session):
     _index(session, collection, source)
 
     assert _seasons(session) == [
-        ("Videos", 1, ["s"]), ("First Album", 2, ["a", "b"]), ("Best Of", 3, ["c"]),
+        ("Not in playlist", 1, ["s"]), ("First Album", 2, ["a", "b"]), ("Best Of", 3, ["c"]),
     ]
 
 
@@ -171,17 +171,17 @@ def test_the_seasons_dialog_sets_it_in_the_collections_words(source, session):
     _index(session, collection, source)
 
     app = FastAPI()
-    app.include_router(router.router, prefix="/api")
+    app.include_router(router.router, prefix="/api/v1")
     client = TestClient(app)
 
-    view = client.get(f"/api/collections/{collection.slug}/season-settings").json()
+    view = client.get(f"/api/v1/collections/{collection.slug}/season-settings").json()
     assert (view["repeatVideos"], view["repeatedCount"], view["words"]["inSeason"]) == ("each_season", 1, "on")
 
     body = {
         "seasons": [{"id": season["id"], "name": season["name"]} for season in view["seasons"]],
         "customSeasonOrder": False, "linkSeasons": "on", "repeatVideos": "one_season",
     }
-    saved = client.put(f"/api/collections/{collection.slug}/season-settings", json=body)
+    saved = client.put(f"/api/v1/collections/{collection.slug}/season-settings", json=body)
     assert saved.status_code == 200, saved.text
     assert (saved.json()["repeatVideos"], saved.json()["repeatedCount"]) == ("one_season", 0)
     assert [episode.season.name for episode in _episodes(session, "b")] == ["First Album"]
@@ -204,3 +204,30 @@ def _give_files_to(session, episode_id):
         **available_artifact(),
     ))
     session.commit()
+
+
+def test_every_season_together_shows_a_video_once_with_its_other_episodes(source, session):
+    from backend.api.endpoints.episodes.service import get_episode_views_by_collection_page, same_video_episodes
+
+    _albums(source)
+    collection = _collection(session, music=True)
+    _index(session, collection, source)
+    first, best = _episodes(session, "b")
+
+    def every_season():
+        page = get_episode_views_by_collection_page(session, "creator", cursor=None, limit=50)
+        session.rollback()
+        shown = [episode for episode in page.items if episode.slug in (first.slug, best.slug)]
+        return page.total, [(episode.id, [other.id for other in episode.same_video]) for episode in shown]
+
+    # The video shows once, with its episode in the other season beside it.
+    assert every_season() == (4, [(first.id, [best.id])])
+    _give_files_to(session, best.id)
+    session.commit()
+    # A download changes nothing: each episode can have downloads of its own.
+    assert every_season() == (4, [(first.id, [best.id])])
+    assert [episode.season_name for episode in same_video_episodes(session, best.slug)] == ["First Album", "Best Of"]
+    session.rollback()
+    # A season still has its own episode of the video.
+    page = get_episode_views_by_collection_page(session, "creator", cursor=None, limit=50, season_id=best.season_id)
+    assert best.id in [episode.id for episode in page.items]

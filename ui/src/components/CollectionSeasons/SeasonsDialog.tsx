@@ -7,6 +7,7 @@ import Switch from 'react-switch'
 import toast from '../../lib/toast'
 
 import {apiUrl} from '../../lib/api'
+import {postDraft, previewChanged, previewFailure, usePreview} from '../../lib/usePreview'
 import {faIcon} from '../../icons/faIcon'
 import {removeEpisodePreviewFromStorage, removeSeasonsFromStorage} from '../../lib/cache'
 import {episodeQueryKeys} from '../../lib/collectionQueryOptions'
@@ -19,7 +20,7 @@ import ChoiceBar from '../common/ChoiceBar'
 import {useDismissOnEscape} from '../Modal/useDismissOnEscape'
 import SegmentedOptions from '../SegmentedOptions/SegmentedOptions'
 import {
-    AddedLinkReadSchema, type AddedLinkRead, CollectionSeasonsFormSchema, LinkSeasonAddFormSchema, SeasonsPreviewReadSchema, seasonsFormValues, type SeasonsPreviewRead,
+    AddedLinkReadSchema, type AddedLinkRead, CollectionSeasonsFormSchema, LinkSeasonAddFormSchema, SeasonsPreviewReadSchema, seasonsFormValues,
     type CollectionListRead, type CollectionSeasonsFormIn, type CollectionSeasonsFormOut, type CollectionSeasonsRead,
     type LinkSeasonAddFormIn, type LinkSeasonAddFormOut, type NewLinkSeason, type CollectionSeasonRead,
     SeasonsListingsReadSchema, SeasonsReviewReadSchema,
@@ -29,7 +30,7 @@ import {dialogWords, namesOf, newToken, readSeasons, registries, type SourceRole
 import SeasonsReview, {SavingProgress} from './SeasonsReview'
 import {useSavingSteps} from './savingProgress'
 import type {ProgressStep} from '../../types/progress'
-import type {CauseRow} from '../ReconcileDialog/MoveCauses'
+import type {CauseRow} from '../common/ChangePreview/MoveCauses'
 import {collectionWords, CollectionWords, wordsOf} from '../../lib/collectionWords'
 import {nameInText} from '../../lib/nameInText'
 import type {Names} from '../../types/schemas/source'
@@ -47,12 +48,6 @@ type Props = {
     words?: CollectionWords
 }
 
-
-async function failure(response: Response, fallback: string): Promise<Error> {
-    const body = await response.json().catch(() => null)
-    const detail = body?.detail
-    return new Error(typeof detail === 'string' ? detail : Array.isArray(detail) && detail[0]?.msg ? String(detail[0].msg) : fallback)
-}
 
 const counted = (count: number, singular: string, plural: string) => `${count} ${count === 1 ? singular : plural}`
 
@@ -182,9 +177,13 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     const channelSeasonOffered = !!view && view.kind === 'channel' && view.listsPlaylists && view.hasOwnLink
         && !only && feeds.length > 0
     const byYear = looseVideos === 'by_year'
-    // With no list a season of its own, the channel season holds the whole channel, whichever way it was set.
-    const holdsWholeChannel = channelSeasonOffered && !byYear && (looseVideos === 'everything' || !anyListSeason)
-    const looseSeason = view ? view.channelSeasonNames[holdsWholeChannel ? 'everything' : 'one_season'] : undefined
+    // With no list a season of its own, the channel season holds the whole channel.
+    const holdsWholeChannel = channelSeasonOffered && !byYear && !anyListSeason
+    // Lists that are part of the collection add their videos to it, so it holds more than what is in no list.
+    const anyListPart = playlistChoices.some((choice) => roleOfList(choice) === 'part')
+    const looseSeason = view
+        ? view.channelSeasonNames[holdsWholeChannel ? 'wholeChannel' : anyListPart ? 'mixed' : 'rest']
+        : undefined
     const names = useMemo(() => view ? namesOf(view, looseSeason!) : undefined, [view, looseSeason])
     // The channel season is named after what it holds, such as Channel or Videos: what changes that renames it, unless
     // the user gave it a name of their own.
@@ -199,11 +198,9 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     }, [looseSeason, view]) // eslint-disable-line react-hooks/exhaustive-deps
     const words = dialogWords(collectionWordsGiven ?? (view ? wordsOf(view.words) : collectionWords(null)), view)
     const {season} = words
-    const regs = useMemo(() => view && names ? registries(names, words, view) : null, [view, names, words])
+    const regs = useMemo(() => view && names ? registries(names, words) : null, [view, names, words])
     // Where what is part of the collection goes, which a collection made from one list always chooses.
     const showRest = !!view && (view.madeFromList || ((channelSeasonOffered || only) && anyPart))
-    // Whether the channel season also holds what has a season of its own, which only lists can have besides it.
-    const showAlsoHolds = channelSeasonOffered && !byYear && anyListSeason && anyPart
     // Only lists that are a season of their own put a video in several seasons.
     const showRepeat = listsOn && anyListSeason
 
@@ -257,7 +254,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                 signal, method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'},
                 body: JSON.stringify({token, listIds: asked.lists, links: asked.links}),
             })
-            if (!response.ok) throw await failure(response, 'Could not list them')
+            if (!response.ok) throw await previewFailure(response, 'Could not list them')
             return SeasonsListingsReadSchema.parse(await response.json())
         },
         refetchInterval: (query) => query.state.data?.listings.some((listing) => listing.state === 'listing') ? 2000 : false,
@@ -274,27 +271,18 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         return parsed.success ? JSON.stringify(requestBody(parsed.data)) : null
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, isDirty, JSON.stringify(formNow)])
-    const [ahead, setAhead] = useState<string | null>(null)
-    useEffect(() => {
-        const timer = setTimeout(() => setAhead(aheadOf), 500)
-        return () => clearTimeout(timer)
-    }, [aheadOf])
-    const reviewBody = reviewing ? JSON.stringify(requestBody(reviewing)) : ahead
-    const {data: review, error: reviewError} = useQuery({
-        queryKey: [...queryKey, 'review', reviewBody],
-        enabled: open && !!reviewBody,
-        gcTime: 0,
-        queryFn: async ({signal}) => {
-            const response = await fetch(`${endpoint}/review`, {
-                signal, method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: reviewBody!,
-            })
-            if (!response.ok) throw await failure(response, 'VODLoft could not look up what saving does.')
-            return SeasonsReviewReadSchema.parse(await response.json())
-        },
-        refetchInterval: (query) => query.state.data?.busy ? 2000 : false,
+    // On the review step the review is of what it shows, at once; on the first step it waits until the user pauses.
+    const {data: review, error: reviewError, refetch: refetchReview} = usePreview({
+        key: [...queryKey, 'review'],
+        draft: open ? reviewing ? JSON.stringify(requestBody(reviewing)) : aheadOf : null,
+        settleMs: reviewing ? 0 : 500,
+        request: postDraft(`${endpoint}/review`),
+        schema: SeasonsReviewReadSchema,
+        failure: 'VODLoft could not look up what saving does.',
+        busy: (found) => !!found.busy,
     })
     const reviewReady = !!review && !review.busy
-    const moves = reviewReady && (review.moves?.parts.length ?? 0) > 0
+    const moves = reviewReady && review.effects.moved.length > 0
 
     // The seasons saving the dialog would leave, as the server works them out, so the list below shows a change
     // as soon as it is made. The names play no part in it, so typing one asks nothing.
@@ -311,29 +299,29 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         }))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, JSON.stringify(formValues)])
-    const [askedPreview, setAskedPreview] = useState<string | null>(null)
-    useEffect(() => {
-        const timer = setTimeout(() => setAskedPreview(previewBody), 300)
-        return () => clearTimeout(timer)
-    }, [previewBody])
-    const {data: previewed} = useQuery<SeasonsPreviewRead | null>({
-        queryKey: [...queryKey, 'preview', askedPreview],
-        enabled: open && !!askedPreview,
+    const {data: previewed} = usePreview({
+        key: [...queryKey, 'preview'],
+        draft: open ? previewBody : null,
+        request: postDraft(`${endpoint}/preview`),
+        schema: SeasonsPreviewReadSchema,
+        failure: `VODLoft could not work out the ${season.plural}.`,
+        keepPrevious: true,
         staleTime: Infinity,
-        gcTime: 0,
-        placeholderData: keepPreviousData,
-        queryFn: ({signal}) => fetch(`${endpoint}/preview`, {
-            signal, method: 'POST', credentials: 'include', headers: {'Content-Type': 'application/json'}, body: askedPreview!,
-        }).then(async (response) => response.ok ? SeasonsPreviewReadSchema.parse(await response.json()) : null),
     })
     const after: CollectionSeasonRead[] | null = previewBody && previewed ? previewed.seasons : null
 
-    const save = buildServerAwareSubmit<CollectionSeasonsFormIn, CollectionSeasonsFormOut, CollectionSeasonsRead>(form, (data) => fetch(endpoint, {
-        method: 'PUT',
-        credentials: 'include',
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({...requestBody(data), renumber}),
-    }), {
+    // Saving does what the review showed: when it would now do something else that matters, the save is refused with
+    // why, on top of the review, and the review shows what saving does now.
+    const save = buildServerAwareSubmit<CollectionSeasonsFormIn, CollectionSeasonsFormOut, CollectionSeasonsRead>(form, async (data) => {
+        const response = await fetch(endpoint, {
+            method: 'PUT',
+            credentials: 'include',
+            headers: {'Content-Type': 'application/json'},
+            body: JSON.stringify({...requestBody(data), renumber, fingerprint: review?.fingerprint}),
+        })
+        if (previewChanged(response)) void refetchReview()
+        return response
+    }, {
         parseSuccess: readSeasons,
         fallbackField: 'seasons',
         fieldAlias: {linkSeasons: 'linkSeasonsOn', removedLinks: 'playlists'},
@@ -351,7 +339,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
             toast.success(moves ? `${season.Plural} saved, moving the downloads` : `${season.Plural} saved`)
             await Promise.all([
                 queryClient.invalidateQueries({queryKey: ['collection', collectionSlug, 'movedEpisodes']}),
-                queryClient.invalidateQueries({queryKey: ['collectionHealth']}),
+                queryClient.invalidateQueries({queryKey: ['attention']}),
                 queryClient.invalidateQueries({queryKey: ['collections']}),
             ])
             onDismiss()
@@ -1075,9 +1063,8 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                 </button>
                                             )}
                                         </div>
-                                        {(showRest || showAlsoHolds || showRepeat) && settingsFold('seasons', `${season.Singular} settings`, [
+                                        {(showRest || showRepeat) && settingsFold('seasons', `${season.Singular} settings`, [
                                             showRest ? regs.rest.getLabel(byYear ? 'by_year' : 'one_season') : '',
-                                            showAlsoHolds && looseVideos === 'everything' ? `${view.channelSeasonNames.everything} holds everything` : '',
                                             showRepeat ? regs.repeat.getLabel(repeatVideos) : '',
                                         ], (
                                             <div className="seasons-dialog-season-settings">
@@ -1088,24 +1075,11 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                     name="seasons-rest" ariaLabelledBy="seasons-rest-label" className="seasons-dialog-rest"
                                                     value={byYear ? 'by_year' : 'one_season'}
                                                     options={regs.rest.options.map((option) => ({value: option.value, label: option.label}))}
-                                                    onChange={(value) => setValue('looseVideos', value === 'by_year' ? 'by_year'
-                                                        : view.looseVideos === 'everything' ? 'everything' : 'one_season', {shouldDirty: true})}
+                                                    onChange={(value) => setValue('looseVideos', value === 'by_year' ? 'by_year' : 'one_season', {shouldDirty: true})}
                                                 />
                                                 {byYear && <div className="help">{regs.rest.getHelp('by_year')}</div>}
                                                 {errors.looseVideos && <div className="error" role="alert">{errors.looseVideos.message}</div>}
                                             </div>
-                                        )}
-                                        {showAlsoHolds && (
-                                            <label className="seasons-dialog-check">
-                                                <input
-                                                    type="checkbox" checked={looseVideos === 'everything'}
-                                                    onChange={(event) => setValue('looseVideos', event.target.checked ? 'everything' : 'one_season', {shouldDirty: true})}
-                                                />
-                                                <span>
-                                                    {/* Named the same whichever way it is set: ticked, the season is called Channel. */}
-                                                    {view.channelSeasonNames.everything} also holds the {words.videos} that have {season.a} of their own
-                                                </span>
-                                            </label>
                                         )}
                                         {regs && showRepeat && (
                                             <div className="form-row">
@@ -1330,7 +1304,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                             )}
                             <button type="button" className="btn" onClick={onDismiss} disabled={isSubmitting}>Cancel</button>
                             {reviewing ? (
-                                <button type="submit" className="btn btn-primary" disabled={!reviewReady || isSubmitting}>
+                                <button type="submit" className="btn btn-primary" disabled={!reviewReady || isSubmitting || !!review?.noRoom}>
                                     {isSubmitting ? 'Saving…' : moves ? 'Save and move' : `Save ${season.plural}`}
                                 </button>
                             ) : (

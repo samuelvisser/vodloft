@@ -2,7 +2,8 @@ import {type ReactNode, useCallback, useRef} from 'react'
 import {type FieldValues, UseFormReturn} from 'react-hook-form'
 
 import {LocalMediaProfileServerErrors} from '../../types/schemas/local_media_profile'
-import type {LocalMediaProfileType} from '../../types/local_media_profile'
+import {namesProfileSites, type LocalMediaProfileType} from '../../types/local_media_profile'
+import {useLocalMediaProfileSites} from '../../lib/queries'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import LocalMediaProfileCommonFields from './LocalMediaProfileCommonFields'
 import LocalMediaProfileSection, {RevealFieldsProvider, useRevealFields} from './LocalMediaProfileSection'
@@ -34,7 +35,7 @@ export function profileMode(type: LocalMediaProfileType): LocalMediaProfileMode 
 }
 
 // The form fields in each section, so a section with an error opens.
-const PROFILE_FIELDS = ['name', 'slug', 'collectionScope', 'videoScope', 'siteKeys', 'includeUpcomingSites'] as const
+const PROFILE_FIELDS = ['name', 'slug', 'collectionScope', 'videoScope', 'siteKeys', 'includeUpcomingSites', 'limitedToChosen', 'creatorIds', 'collectionIds'] as const
 const QUALITY_FIELDS = ['preferredFormat', 'qualityGoal', 'videoCodecs', 'codecFallback', 'container', 'audioCodec', 'audioFormat', 'audioLanguage'] as const
 const FILES_FIELDS = ['thumbnailMode', 'metadataMode', 'kodiSafeNfo', 'showNfo', 'episodeNfo', 'downloadCollectionAssets', 'fileDateFromPublishDate', 'saveInfoJson', 'episodeTitleTemplate', 'episodeDescriptionTemplate', 'downloadMode'] as const
 const SUBTITLE_FIELDS = ['subtitleMode', 'subtitleLanguageMode', 'subtitleLanguages', 'autoSubtitles'] as const
@@ -84,6 +85,7 @@ function RevealRequestedFields({children}: {children: ReactNode}) {
 export default function LocalMediaProfileForm({form, mode, isCreating, onCollectionRoot}: Props) {
     const {register, formState: {errors}} = form
     const {onSubtitleModeChange, onScopeChange} = useSubtitleModeDefaults(form, mode, isCreating)
+    const {data: sites} = useLocalMediaProfileSites()
     const summaries = useLocalMediaProfileSummaries(form, mode)
     const offersSubtitles = useOffersSubtitles(form, mode)
     const offersSponsorBlock = useOffersSponsorBlock(form, mode)
@@ -105,7 +107,7 @@ export default function LocalMediaProfileForm({form, mode, isCreating, onCollect
                 <input type="hidden" {...register('type')} />
 
                 <LocalMediaProfileSection
-                    form={form} title="Profile" description="Name, where it is offered and for which Sites"
+                    form={form} title="Profile" description={namesProfileSites(sites, mode) ? 'Name, where it is offered and for which Sites' : 'Name and where it is offered'}
                     summary={summaries.profile} fields={PROFILE_FIELDS} defaultOpen
                 >
                     <LocalMediaProfileCommonFields form={form} mode={mode} isCreating={isCreating} onScopeChange={onScopeChange}/>

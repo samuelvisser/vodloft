@@ -80,7 +80,9 @@ Each importer has its own card:
    untick collections you don't want, edit a profile's template and see whether existing files keep their paths, and
    tick the settings to bring over. Download Profiles stay off unless you turn on **Turn on Download Profiles**.
 3. **Import.** The card follows the run per collection. **Download report** saves what was created, linked, kept and
-   refused as a text file. Earlier imports stay listed with their reports.
+   refused as a text file. Earlier imports stay listed with their reports. When the import also matches existing
+   files, VODLoft tells whoever started it once every scan is done, with a **Review matches** button, also when the
+   page was closed meanwhile (see [[What-VODLoft-Tells-You]]).
 
 **Upload again** replaces the upload with a newer one, for example to run the import again later.
 
@@ -206,8 +208,11 @@ Stop ytdl-sub's cron job before you turn on the imported Download Profiles, or b
 
 ## Importing from WireLoft
 
-VODLoft grew out of WireLoft, and imports a WireLoft installation of any release from 1.0 on. Start VODLoft with
-its own, empty config folder and upload WireLoft's config folder from **Settings → Import**. VODLoft keeps only
+VODLoft grew out of WireLoft, and imports a WireLoft installation of any release from 1.0 on. Few people still need
+this, so VODLoft only offers it while The Daily Wire is one of your sites. Start VODLoft with its own, empty config
+folder, pick The Daily Wire as a site in first-run setup (or add it later under **Settings → Sites**), and upload
+WireLoft's config folder from **Settings → Import** (or choose **Move over from WireLoft** in first-run setup).
+VODLoft keeps only
 `wireloft.db` and `config.yml`, plus WireLoft's keyring file if you choose to bring your Daily Wire sign-in. WireLoft's
 folder is only read; VODLoft works on its own copy.
 
