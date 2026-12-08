@@ -20,14 +20,15 @@ if [ "$1" = configure ]; then
     chmod 0640 /etc/vodloft/vodloft.env
 
     # A first install from a downloaded .deb adds VODLoft's apt repository, so `apt upgrade` updates it like an
-    # install from the repository. Only once: an admin who removes the file keeps it removed. Nothing is added when
-    # apt already reads VODLoft from anywhere, such as the repository set up by hand or a release candidate's.
+    # install from the repository. A release candidate adds its own release's repository instead, as the latest
+    # release is never a release candidate. Only once: an admin who removes the file keeps it removed. Nothing is
+    # added when apt already reads VODLoft from anywhere, such as the repository set up by hand.
     if [ -z "$2" ] && [ -f /etc/apt/keyrings/vodloft-archive-keyring.gpg ] \
         && ! grep -qrs "github.com/samuelvisser/vodloft/releases" /etc/apt/sources.list /etc/apt/sources.list.d; then
         cat > /etc/apt/sources.list.d/vodloft.sources <<'SOURCES'
 # Added by the vodloft package, so apt keeps VODLoft up to date. Remove this file to stop that.
 Types: deb
-URIs: https://github.com/samuelvisser/vodloft/releases/latest/download/
+URIs: @APT_REPOSITORY@
 Suites: ./
 Signed-By: /etc/apt/keyrings/vodloft-archive-keyring.gpg
 SOURCES
