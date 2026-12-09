@@ -145,6 +145,8 @@ When a completed file is no longer at its recorded path, VODLoft can recognize s
 
 It does not treat your entire media library as a general filesystem index. If you manually move a file to another directory, VODLoft may mark the original download as missing.
 
+A Download Profile downloads a missing file again when the folder it was in is still there, such as after you deleted the file. When the folder is gone too, as when the disk with your downloads is not mounted, VODLoft leaves it missing instead of downloading everything again onto another disk. It finds the files once the disk is back. To download such a file again on purpose, use **Retry** on the download.
+
 For reorganizing VODLoft-managed media, change the Local Media Profile output template and use VODLoft's own workflow rather than moving files around externally whenever possible.
 
 ### File-size verification
