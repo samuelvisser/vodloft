@@ -30,6 +30,9 @@ const UserEditorSchema = z.object({
     deleteFiles: z.boolean(),
 })
 type UserEditorValues = z.infer<typeof UserEditorSchema>
+// The first password is one-time: the server makes them choose their own at sign-in. The server only gets its hash,
+// so its length is checked here.
+const NewUserSchema = UserEditorSchema.extend({password: z.string().min(7, 'Use at least 7 characters')})
 
 type Props = {
     user: UserRead | null
@@ -57,7 +60,7 @@ export default function UserEditor({user, options, onDone}: Props) {
     const downloader = options.templates.find((template) => template.key === 'downloader') ?? options.templates[0]
 
     const form = useForm<UserEditorValues>({
-        resolver: zodResolver(UserEditorSchema),
+        resolver: zodResolver(creating ? NewUserSchema : UserEditorSchema),
         values: {
             username: user?.username ?? '',
             password: '',
@@ -125,11 +128,6 @@ export default function UserEditor({user, options, onDone}: Props) {
             },
         },
     )
-
-    if (creating) {
-        // The first password is one-time: the server makes them choose their own at sign-in.
-        register('password', {validate: (value) => value.length >= 7 || 'Use at least 7 characters'})
-    }
 
     const summary = describeAccess(toAccessInput(watched), sites, watched.username?.trim() || 'This user')
     const shownKeys = sites.map((site) => site.key)
