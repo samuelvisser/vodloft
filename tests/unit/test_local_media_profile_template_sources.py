@@ -3,6 +3,7 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
+from conftest import add_sites
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -339,6 +340,7 @@ def test_video_profile_examples_hold_movies_and_videos_on_its_sites(db_session):
     from backend.db.models import Movie, Video
     from backend.types.local_media_profile_types import LocalMediaProfileType
 
+    add_sites(db_session, "youtube")
     db_session.add_all([
         Movie(source_key="dailywire", uuid="m", type="movie", slug="beta-movie", title="Beta Movie", duration=60),
         Video(
@@ -625,6 +627,7 @@ def test_collection_examples_follow_the_profiles_sites(db_session):
 
     on_youtube = _make_collection(db_session, slug="alpha-youtube", collection_type=CollectionType.SERIES.value)
     on_dailywire = _make_collection(db_session, slug="beta-dailywire", collection_type=CollectionType.SERIES.value)
+    add_sites(db_session, "youtube", "dailywire")
     on_youtube.site_key = "youtube"
     on_dailywire.site_key = "dailywire"
     for collection in (on_youtube, on_dailywire):

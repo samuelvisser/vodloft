@@ -11,6 +11,8 @@ def test_frontend_pull_includes_application_version(monkeypatch):
         lambda: SimpleNamespace(app_version="9.8.7", build_id="20261119112400"),
     )
     monkeypatch.setattr(service, "list_operations", lambda _access, **_kwargs: [])
+    # Without a database of its own, the test reads none.
+    monkeypatch.setattr(service, "unseen_toasts", lambda _session, _access: [])
 
     response = service.get_frontend_pull(Access.full())
 

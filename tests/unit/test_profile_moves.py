@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import add_sites
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -131,6 +132,7 @@ def test_the_preview_says_whether_the_collections_type_and_site_are_ones_the_tar
     from backend.services.profile_moves import plan_profile_move
 
     session, collection, source, target, *_ = library
+    add_sites(session, "youtube")
     collection.site_key = "youtube"
     target.collection_scope = scope
     target.include_upcoming_sites = False

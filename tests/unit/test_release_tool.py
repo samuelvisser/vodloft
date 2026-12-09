@@ -67,7 +67,7 @@ def test_publish_delegates_container_tagging_to_deploy(monkeypatch):
 
     monkeypatch.setattr(release_tool, "run", fake_run)
 
-    release_tool.publish_release(argparse.Namespace(skip_container=False, yes=True))
+    release_tool.publish_release(argparse.Namespace(skip_container=False, yes=True, skip_tests_check=True))
 
     assert [call for call in calls if call[0] == "./deploy.sh"] == [
         ("./deploy.sh", "--tag-level", "main", "2.3.4", "2.3", "2")
@@ -123,3 +123,33 @@ def test_upgrade_steps_tag_the_release_as_the_image_compose_starts():
 
     assert "docker tag ghcr.io/samuelvisser/vodloft:2.3.4 ghcr.io/samuelvisser/vodloft:latest" in steps
     assert "image: ghcr.io/samuelvisser/vodloft:latest\n" in compose
+
+
+def _ci_runs(monkeypatch, runs):
+    import json
+
+    monkeypatch.setattr(release_tool.shutil, "which", lambda _name: "gh")
+    monkeypatch.setattr(
+        release_tool, "run", lambda *_args, **_kwargs: argparse.Namespace(stdout=json.dumps(runs)),
+    )
+
+
+def test_publishing_waits_until_the_tests_of_the_commit_passed(monkeypatch):
+    import pytest
+
+    passed = {"status": "completed", "conclusion": "success", "url": "https://ci/1"}
+    failed = {"status": "completed", "conclusion": "failure", "url": "https://ci/2"}
+    running = {"status": "in_progress", "conclusion": "", "url": "https://ci/3"}
+
+    # A run that passed is enough, also after one that failed was started again.
+    _ci_runs(monkeypatch, [failed, passed])
+    release_tool.verify_tests_passed("a" * 40)
+
+    for runs, says in (([running, failed], "still running"), ([failed], "did not pass"), ([], "No run of ci.yml")):
+        _ci_runs(monkeypatch, runs)
+        with pytest.raises(release_tool.ReleaseError, match=says):
+            release_tool.verify_tests_passed("a" * 40)
+
+    monkeypatch.setattr(release_tool.shutil, "which", lambda _name: None)
+    with pytest.raises(release_tool.ReleaseError, match="--skip-tests-check"):
+        release_tool.verify_tests_passed("a" * 40)

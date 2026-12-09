@@ -455,7 +455,8 @@ def test_missing_download_does_not_claim_another_file_at_its_path(tmp_path):
     session, engine, _collection, _episode, download = _db_with_download(tmp_path)
     path = tmp_path / "episode.m4a"
     path.unlink()
-    path.write_bytes(b"other video")
+    # A different size: a file of the same size can get the old file's inode back, and pass for it.
+    path.write_bytes(b"another video")
     download.artifact_status = MediaDownloadArtifactStatus.MISSING.value
     download.artifact_error = "File not found"
     session.commit()
