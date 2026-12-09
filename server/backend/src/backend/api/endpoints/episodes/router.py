@@ -5,7 +5,7 @@ from ...models.episode import *
 from ...models.reconcile import MovePreviewAPIRead, ReconcileAPIIn, ReconcileAPIRead
 from ..reconcile import episode_scope, move_as_shown, preview_move
 from ...models.media_download import EpisodeDownloadAPICreate
-from ...models.operations import EpisodeMetadataOperationAccepted, MediaDownloadOperationAccepted, TaskOperationAccepted
+from ...models.operations import EpisodeMetadataOperationAccepted, MediaDownloadOperationAccepted
 from ..media_downloads.service import create_episode_download
 from backend.app import db_session
 from backend.db.models import Episode
@@ -60,20 +60,6 @@ def episode_download_create(episode_slug: str, body: EpisodeDownloadAPICreate):
     return run_write_transaction(work)
 
 
-@router.get("/by-collection-slug/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[EpisodeAPIRead])
-def episodes_by_collection_list(collection_slug: str, limit: int | None = None):
-    """List complete episode records for callers that need episode detail fields."""
-    with db_session() as s:
-        return get_episodes_by_collection_list(s, collection_slug, limit)
-
-
-@router.get("/as-view/by-collection-slug/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[EpisodeAPIReadView])
-def episode_views_by_collection_list(collection_slug: str, limit: int | None = None):
-    """List compact episode fields."""
-    with db_session() as s:
-        return get_episode_views_by_collection_list(s, collection_slug, limit)
-
-
 @router.get("/as-view/by-collection-slug/{collection_slug}/page", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=EpisodeAPIReadViewPage)
 def episode_views_by_collection_page(
         collection_slug: str,
@@ -107,20 +93,6 @@ def recently_indexed_episode_views(
     """Return the most recently indexed episodes for activity surfaces."""
     with db_session() as s:
         return get_recently_indexed_episodes(s, limit=limit)
-
-
-@router.post("", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=EpisodeAPIRead, status_code=status.HTTP_201_CREATED)
-def episode_create(body: EpisodeAPICreate):
-    """
-    Create a new episode for a collection.
-
-    Creates a new episode with the provided metadata and associates it with a collection.
-    Returns the created episode with a generated slug identifier.
-    """
-    def work(s):
-        return create_episode(s, body)
-
-    return run_write_transaction(work)
 
 
 @router.post(
@@ -187,17 +159,3 @@ def episode_detail(episode_slug: str):
         return get_episode(s, episode_slug)
 
 
-@router.patch("/{episode_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=EpisodeAPIRead)
-def episode_update(episode_slug: str, body: EpisodeAPIUpdate):
-    def work(s):
-        return update_episode(s, episode_slug, body)
-
-    return run_write_transaction(work)
-
-
-@router.delete("/{episode_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=EpisodeAPIRead)
-def episode_delete(episode_slug: str):
-    def work(s):
-        return delete_episode(s, episode_slug)
-
-    return run_write_transaction(work)

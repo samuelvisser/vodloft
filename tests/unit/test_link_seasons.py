@@ -523,7 +523,7 @@ def test_only_a_whole_creator_can_turn_link_seasons_on(source, session):
 
     with pytest.raises(ServiceError) as refused:
         run_write_transaction(lambda s: update_seasons(s, "creator", body))
-    assert refused.value.field == "link_seasons"
+    assert refused.value.field == "linkSeasons"
 
 
 def test_renaming_files_with_season_folders_moves_downloaded_videos_to_their_playlist(source, session):
@@ -1272,7 +1272,7 @@ def test_a_collection_without_a_link_can_only_hold_its_playlists(links_source, s
     run_write_transaction(lambda s: add_links_only_collection(s, title="Mix", collection_type=CollectionType.MUSIC))
     with pytest.raises(ServiceError) as refused:
         _update(session, "mix", outside_videos="add")
-    assert refused.value.field == "outside_videos"
+    assert refused.value.field == "outsideVideos"
 
 
 class CreatorLinksSource(LinksSource):
@@ -1344,7 +1344,7 @@ def test_a_custom_collection_given_a_link_becomes_a_channel_or_a_list_collection
     )])
     with pytest.raises(ServiceError) as refused:
         _give_link(session, "mix", "https://seasons.example/playlist?list=PLother")
-    assert refused.value.field == "sharing_url"
+    assert refused.value.field == "sharingUrl"
     session.rollback()
     assert collection("mix").kind == "custom"
     session.rollback()

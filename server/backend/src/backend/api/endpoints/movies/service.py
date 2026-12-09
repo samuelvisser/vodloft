@@ -194,7 +194,7 @@ def create_movie(s: Session, body: MovieAPICreate) -> MovieAPIRead:
             None,
         )
         if official_trailer is None:
-            raise ValueError("The official trailer must be included in movie_extras")
+            raise ServiceError("The official trailer must be one of the movie's extras", field="officialTrailerSlug")
         item.official_trailer = official_trailer
         s.flush()
 

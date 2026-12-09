@@ -479,7 +479,7 @@ def combine_creator(s: Session, slug: str, body: CreatorCombineAPIIn) -> Creator
     creator = _creator(s, slug)
     other = s.scalar(select(Creator).where(Creator.slug == body.other_slug))
     if other is None:
-        raise ServiceError("This creator is not in the Library", field="other_slug")
+        raise ServiceError("This creator is not in the Library", field="otherSlug")
     creators.combine_creators(s, creator, other)
     s.expire_all()
     return creator_page(s, slug)
@@ -595,7 +595,7 @@ def add_collection_to_creator(s: Session, collection_slug: str, creator_slug: st
     collection = _collection(s, collection_slug)
     creator = s.scalar(select(Creator).where(Creator.slug == creator_slug))
     if creator is None:
-        raise ServiceError("This creator is not in the Library", field="creator_slug")
+        raise ServiceError("This creator is not in the Library", field="creatorSlug")
     creators.join_creator(s, collection, creator)
     s.refresh(collection)
     return CollectionAPIRead.model_validate(collection)
