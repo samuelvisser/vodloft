@@ -105,6 +105,7 @@ SAME_PATH = [
     "%(upload_date>%Y)s/%(upload_date>%m-%d)s %(title)s.%(ext)s",
     "%(playlist_index)s - %(title)s.%(ext)s",
     "%(playlist_index)03d - %(title)s.%(ext)s",
+    "%(playlist_index)S - %(title)s.%(ext)s",
     "%(artist,uploader|Unknown)s/%(title)s.%(ext)s",
     "%(series|No series)s/%(title)s.%(ext)s",
     "%(duration)d seconds/%(title)s.%(ext)s",
@@ -255,3 +256,25 @@ def test_importer_does_not_depend_on_the_application():
             )
             violations += [f"{path.name}: {name}" for name in names if name.split(".")[0] in forbidden]
     assert violations == []
+
+
+def test_playlist_padding_that_depends_on_the_playlists_size_is_reported():
+    [part] = [part for part in convert_ytdlp("%(playlist_index)s - %(title)s.%(ext)s").parts
+              if part.source == "%(playlist_index)s"]
+    assert part.support == "close" and "as many digits as the playlist's size" in part.reason
+    [part] = [part for part in convert_ytdlp("%(playlist_index)03d - %(title)s.%(ext)s").parts
+              if part.source == "%(playlist_index)03d"]
+    assert "digits" not in part.reason
+
+
+def test_ytdl_subs_playlist_index_is_not_padded_and_its_padded_one_has_two_digits():
+    from importer.ytdlp_templates.ytdl_sub import convert_ytdl_sub, expand
+
+    def converted(template):
+        report = convert_ytdl_sub(expand(template, {}), template)
+        return report.output_template, [index.key for index in report.custom_indexes]
+
+    assert converted("{playlist_index} - {title}.{ext}") == (
+        "/downloads/{{ 'playlist' | custom_index }} - {{ title }}.ext", ["playlist"])
+    assert converted("{playlist_index_padded} - {title}.{ext}") == (
+        "/downloads/{{ '%02d' | format('playlist' | custom_index) }} - {{ title }}.ext", ["playlist"])

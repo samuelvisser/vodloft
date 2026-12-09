@@ -1078,7 +1078,82 @@ def _settle_field_keys(session: Session, plan: ImportPlan, links, library: Mappi
     return replace(plan, profiles=profiles, collections=tuple(collections))
 
 
-def _create_collection(session: Session, plan: CollectionPlan, creators: dict[str, Creator]) -> Collection:
+class _SiteLookups:
+    """What an import looks up at a Site: a new Collection's details and the creator behind its link.
+
+    A lookup takes seconds, so the import makes them before its write transaction, which every other write waits
+    for. A lookup the transaction needs that was not made before, such as for a Collection removed meanwhile, is made
+    when it is needed. A failed lookup fails again the same way, without asking the Site twice.
+    """
+
+    def __init__(self) -> None:
+        self._collections: dict[str, object] = {}
+        self._creators: dict[tuple[str, str], object] = {}
+
+    def collection_details(self, source, url: str):
+        if url not in self._collections:
+            self._collections[url] = _attempt(lambda: source.collection_details(url))
+        return _found(self._collections[url])
+
+    def creator_details(self, source, url: str):
+        """The details of the creator behind ``url``, or None when it has none."""
+        def look_up():
+            ref = source.creator_of(url)
+            return None if ref is None else source.creator_details(ref)
+
+        if (source.id, url) not in self._creators:
+            self._creators[(source.id, url)] = _attempt(look_up)
+        return _found(self._creators[(source.id, url)])
+
+
+def _attempt(look_up):
+    try:
+        return look_up()
+    except Exception as exc:  # noqa: BLE001  (kept, and raised where the transaction asks for it)
+        return exc
+
+
+def _found(result):
+    if isinstance(result, Exception):
+        raise result
+    return result
+
+
+def _look_up_before_writing(plan: ImportPlan, options: ImportOptions, importer_key: str) -> _SiteLookups:
+    """Look up the Collections the run adds, and their creators, before its write transaction."""
+    from sources import Feature, get_source
+
+    lookups = _SiteLookups()
+    with get_session() as session:
+        links = _links(session, importer_key)
+        linked = {key for key, link in links.items() if link.entity_id
+                  and key[0] == "collection" and session.get(Collection, link.entity_id) is not None}
+        library = set(_library_collections(session))
+    source = get_source("ytdlp")
+    grouped: set[str] = set()
+    for collection_plan in _selected_collections(plan, options):
+        if ("collection", collection_plan.external_id) in linked or _normalise_url(collection_plan.url) in library:
+            continue
+        url = collection_plan.url
+        if not collection_plan.links_only:
+            try:
+                url = lookups.collection_details(source, collection_plan.url).url or url
+            except Exception:  # noqa: BLE001  (the transaction reports it)
+                continue
+        # A group's later collections join the creator its first one found.
+        if not source.has(Feature.CREATORS) or collection_plan.creator and collection_plan.creator in grouped:
+            continue
+        try:
+            if lookups.creator_details(source, url) is not None and collection_plan.creator:
+                grouped.add(collection_plan.creator)
+        except Exception:  # noqa: BLE001  (a collection whose creator can't be looked up stays on its own)
+            pass
+    return lookups
+
+
+def _create_collection(
+    session: Session, plan: CollectionPlan, creators: dict[str, Creator], lookups: _SiteLookups,
+) -> Collection:
     """A new yt-dlp Collection for the plan, looked up the way Add Collection does. ``creators`` are the creators this
     import has already put another collection of a group in, by the name the other program gives the group, such as
     an artist's."""
@@ -1092,9 +1167,9 @@ def _create_collection(session: Session, plan: CollectionPlan, creators: dict[st
     if plan.links_only:
         collection = _create_links_only_collection(session, plan)
         if plan.creator:
-            _join_group(session, collection, plan, creators)
+            _join_group(session, collection, plan, creators, lookups)
         return collection
-    details = source.collection_details(plan.url)
+    details = lookups.collection_details(source, plan.url)
     # Music is by the artist the other program names, whoever uploaded it.
     author = plan.artist or details.author_name or details.title
     collection = Collection(
@@ -1119,12 +1194,14 @@ def _create_collection(session: Session, plan: CollectionPlan, creators: dict[st
     add_collection(session, collection)
     _add_link_seasons(session, collection, plan)
     if plan.creator:
-        _join_group(session, collection, plan, creators)
+        _join_group(session, collection, plan, creators, lookups)
     index_new_collection(session, collection)
     return collection
 
 
-def _join_group(session: Session, collection: Collection, plan: CollectionPlan, creators: dict[str, Creator]) -> None:
+def _join_group(
+    session: Session, collection: Collection, plan: CollectionPlan, creators: dict[str, Creator], lookups: _SiteLookups,
+) -> None:
     """Group a new Collection with the other collections of its group, such as an artist's albums and music videos,
     or a subscription's links on another Site. It joins the creator the import already put another one of them in,
     also from another Site. Otherwise it joins the creator behind its link, the channel that made a playlist, or for a
@@ -1137,7 +1214,7 @@ def _join_group(session: Session, collection: Collection, plan: CollectionPlan, 
     if creator is not None:
         join_creator(session, collection, creator)
         return
-    creator, made = _join_creator(session, collection, collection.sharing_url or plan.url)
+    creator, made = _join_creator(session, collection, collection.sharing_url or plan.url, lookups)
     if creator is not None and made and plan.creator and creator.title != plan.creator:
         rename_creator(creator, plan.creator)
 
@@ -1159,7 +1236,9 @@ def _create_links_only_collection(session: Session, plan: CollectionPlan) -> Col
     return collection
 
 
-def _join_creator(session: Session, collection: Collection, url: str) -> tuple[Creator | None, bool]:
+def _join_creator(
+    session: Session, collection: Collection, url: str, lookups: _SiteLookups,
+) -> tuple[Creator | None, bool]:
     """Group a new Collection under the creator behind ``url``, as Add to creator does, when it has one. Returns the
     creator, and whether it was added to the library for it."""
     from backend.services.creators import account_of, join_creator, new_creator
@@ -1169,10 +1248,9 @@ def _join_creator(session: Session, collection: Collection, url: str) -> tuple[C
     if not source.has(Feature.CREATORS):
         return None, False
     try:
-        ref = source.creator_of(url)
-        if ref is None:
+        details = lookups.creator_details(source, url)
+        if details is None:
             return None, False
-        details = source.creator_details(ref)
         with session.begin_nested():
             account = account_of(session, source.id, details)
             creator = account.creator if account is not None else new_creator(session, source.id, details, added_by_id=None)
@@ -1255,7 +1333,7 @@ def _add_link_seasons(session: Session, collection: Collection, plan: Collection
 
 def _upsert_collection(
     session: Session, plan: CollectionPlan, library, links, run: ImportRun, report: _Report,
-    creators: dict[str, Creator],
+    creators: dict[str, Creator], lookups: _SiteLookups,
 ) -> tuple[Collection | None, bool]:
     """The Collection, and whether it was just created (and so is being indexed)."""
     link = links.get(("collection", plan.external_id))
@@ -1269,7 +1347,7 @@ def _upsert_collection(
     if existing is None:
         try:
             with session.begin_nested():
-                existing = _create_collection(session, plan, creators)
+                existing = _create_collection(session, plan, creators, lookups)
         except CollectionAlreadyAddedError as exc:
             # The same collection, through another Source or under another link.
             existing = exc.existing
@@ -1399,6 +1477,8 @@ def apply_run(run_id: int) -> dict[str, int]:
 
 
 def _apply_run(run_id: int) -> dict[str, int]:
+    from .import_records import RecordFiles
+
     with get_session() as session:
         run = session.get(ImportRun, run_id)
         if run is None:
@@ -1406,10 +1486,13 @@ def _apply_run(run_id: int) -> dict[str, int]:
         importer = get_importer(run.importer)
         options = ImportOptions.from_dict(run.options or {})
     loaded = load_plan(importer, options)
+    lookups = _look_up_before_writing(loaded.plan, options, importer.key)
+    files = RecordFiles.read(loaded.plan)
     # Applying a setting writes the settings file, and a second run would report it as already there.
     counts, cookies_imported = run_write_transaction(
-        lambda session: _apply_loaded_plan(session, run_id, options, loaded), reserve=True,
+        lambda session: _apply_loaded_plan(session, run_id, options, loaded, lookups, files), reserve=True,
     )
+    files.rename_markers()
     if cookies_imported:
         remove_secrets(importer)
     _picture_links(run_id)
@@ -1451,7 +1534,7 @@ def _picture_links(run_id: int) -> None:
 
 
 def _apply_loaded_plan(
-    session: Session, run_id: int, options: ImportOptions, loaded: LoadedPlan,
+    session: Session, run_id: int, options: ImportOptions, loaded: LoadedPlan, lookups: _SiteLookups, files,
 ) -> tuple[dict[str, int], bool]:
     run = session.get(ImportRun, run_id)
     if run is None or run.status != RUNNING:
@@ -1468,7 +1551,7 @@ def _apply_loaded_plan(
     _apply_settings(session, plan, options, links, run, report)
     session.flush()
     if plan.records:
-        _apply_record_plan(session, plan, options, links, run, report)
+        _apply_record_plan(session, plan, options, links, run, report, files)
 
     selected = _selected_collections(plan, options)
     profile_plans = {profile.external_id: profile for profile in plan.profiles}
@@ -1497,7 +1580,7 @@ def _apply_loaded_plan(
         if profile is None:
             continue
         collection, created = _upsert_collection(
-            session, collection_plan, library, links, run, report, creators,
+            session, collection_plan, library, links, run, report, creators, lookups,
         )
         if collection is None:
             continue
@@ -1567,7 +1650,9 @@ def _upsert_movie_profile(session: Session, plan: ProfilePlan, links, run: Impor
     return profile
 
 
-def _apply_record_plan(session: Session, plan: ImportPlan, options: ImportOptions, links, run: ImportRun, report: _Report) -> None:
+def _apply_record_plan(
+    session: Session, plan: ImportPlan, options: ImportOptions, links, run: ImportRun, report: _Report, files,
+) -> None:
     """Records (WireLoft's): every profile, then the records in order, then the Download Profiles."""
     from .import_records import apply_records
 
@@ -1582,7 +1667,7 @@ def _apply_record_plan(session: Session, plan: ImportPlan, options: ImportOption
     skip = {record.external_id for record in plan.records
             if record.kind == "collection" and chosen is not None and record.external_id not in chosen}
     result = apply_records(session, plan, profiles, links, run, skip_collections=skip,
-                           feed_base_url=options.feed_base_url)
+                           feed_base_url=options.feed_base_url, files=files)
     report.entries.extend(result.entries)
     report.counts.update(result.counts)
     # Every download is adopted now, so a Download Profile that should be on can be.

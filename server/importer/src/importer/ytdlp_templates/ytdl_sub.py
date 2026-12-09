@@ -51,8 +51,9 @@ ENTRY_VARIABLES: dict[str, tuple[str, str | None]] = {
     "ie_key": ("extractor_key", None),
     "playlist_title": ("playlist_title", None),
     "playlist_uid": ("playlist_id", None),
-    "playlist_index": ("playlist_index", None),
-    "playlist_index_padded": ("playlist_index", None),
+    # ytdl-sub's own numbers of a playlist: as it is, and padded to two digits.
+    "playlist_index": (f"{PSEUDO_FIELD_PREFIX}playlist_index", None),
+    "playlist_index_padded": (f"{PSEUDO_FIELD_PREFIX}playlist_index_padded", None),
     "source_title": ("channel", None),
     "source_uid": ("channel_id", None),
     "height": ("height", None),
@@ -112,6 +113,12 @@ YTDL_SUB_FIELDS: dict[str, FieldValue] = {
     ),
     f"{PSEUDO_FIELD_PREFIX}download_index_padded6": FieldValue(
         "'%06d' | format('autonumber' | custom_index)", always=True, support="close", reason=_INDEX_REASON,
+    ),
+    f"{PSEUDO_FIELD_PREFIX}playlist_index": FieldValue(
+        "'playlist' | custom_index", "index", always=True, support="close", reason=_INDEX_REASON,
+    ),
+    f"{PSEUDO_FIELD_PREFIX}playlist_index_padded": FieldValue(
+        "'%02d' | format('playlist' | custom_index)", always=True, support="close", reason=_INDEX_REASON,
     ),
     f"{PSEUDO_FIELD_PREFIX}playlist_index_padded6": FieldValue(
         "'%06d' | format('playlist' | custom_index)", always=True, support="close", reason=_INDEX_REASON,

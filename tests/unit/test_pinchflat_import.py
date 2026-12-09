@@ -479,6 +479,33 @@ def test_an_import_adopts_every_file_and_a_second_run_changes_nothing(installati
     assert session.scalar(select(ImportStep).where(ImportStep.status == "waiting")) is None
 
 
+def test_an_import_looks_its_collections_up_before_its_write_transaction(installation, monkeypatch):
+    from backend.services import imports
+    from sources import registry
+
+    session, _applied = installation
+    writing = []
+    run_write_transaction = imports.run_write_transaction
+
+    def watched(work, **kwargs):
+        writing.append(True)
+        try:
+            return run_write_transaction(work, **kwargs)
+        finally:
+            writing.pop()
+
+    looked_up = []
+    source = registry._sources["ytdlp"]
+    details = source.collection_details
+    monkeypatch.setattr(imports, "run_write_transaction", watched)
+    monkeypatch.setattr(source, "collection_details", lambda url: looked_up.append(bool(writing)) or details(url))
+
+    run = _run(session, imports.ImportOptions())
+    assert run.status == "waiting", run.report
+    # Each new collection is looked up once, while no other write has to wait for it.
+    assert looked_up == [False, False]
+
+
 def test_a_change_made_in_vodloft_is_kept_and_a_newly_mapped_setting_comes_over(installation, monkeypatch):
     from backend.db.models import CollectionLocalMediaProfile
     from backend.services import imports
