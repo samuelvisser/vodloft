@@ -973,6 +973,29 @@ def test_ensure_episode_download_rearms_unhealthy_artifact(db_session, artifact_
     assert existing.downloaded_bytes is None
 
 
+def test_a_missing_file_whose_folder_is_gone_too_is_not_downloaded_again(db_session):
+    from backend.types.download_profile_types import MediaDownloadArtifactStatus
+    from task_manager.tasks.workers.download_profile_worker._helpers import ensure_episode_download
+
+    collection = _make_collection(db_session)
+    season = _make_season(db_session, collection)
+    lmp = _make_local_media_profile(db_session)
+    episode = _make_episode(db_session, collection, season, slug="ep", ep_id="ep.1", status="published_final", published_at=_now(), index=1)
+    profile = _make_podcast_profile(db_session, collection, lmp)
+    existing = _completed_download(db_session, episode, lmp, profile)
+    Path(existing.file_path).unlink()
+    # As when the disk with the downloads is not mounted: the show's folder is gone with the file.
+    existing.file_path = str(Path(existing.file_path).parent / "The Show" / "ep.m4a")
+    existing.artifact_status = MediaDownloadArtifactStatus.MISSING.value
+    db_session.commit()
+
+    action = ensure_episode_download(db_session, profile, episode)
+
+    assert action.needs_operation is False
+    assert existing.artifact_status == MediaDownloadArtifactStatus.MISSING.value
+    assert existing.file_path.endswith("ep.m4a")
+
+
 # ---------- cleanup ----------
 
 def test_cleanup_older_episodes_deletes_download_record_and_file(db_session, tmp_path):
