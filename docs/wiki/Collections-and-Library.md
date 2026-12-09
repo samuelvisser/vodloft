@@ -124,7 +124,7 @@ Saving takes two steps. **Review what changes** first lists everything saving do
 
 A season can be **Specials**: season 0, where media servers such as Jellyfin and Plex list a show's specials. Open a season in the Seasons window and switch **Specials (season 0)** on or off. Its episodes are then numbered among the collection's other specials, such as YouTube Shorts and trailers, so no two share a number, and saving renames their downloaded files and rewrites their metadata. In VODLoft's own order, specials come last.
 
-A new season named exactly **Extra** or **Extras** starts as Specials on every site, and some sites add names of their own: on The Daily Wire, every season with *Extras* in its name. You can switch any of them back. Music collections have no specials.
+A new season named exactly **Extra**, **Extras**, **Special** or **Specials** starts as Specials on every site, and some sites add names of their own: on The Daily Wire, every season with *Extras* in its name. You can switch any of them back. Music collections have no specials.
 
 Renaming a season or giving it another number doesn't rename files you already downloaded. To give them their new names, use **Rename all episode files** in the collection's **Actions** menu. Turn on **Rename season folders too** there to move files into the folder of the season they are in now, with its new number. In a collection with playlist seasons, downloaded videos then also move to the playlist season they belong in now.
 

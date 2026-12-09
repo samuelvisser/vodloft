@@ -13,8 +13,8 @@ class SeasonWithNameAndSlug(Protocol):
 
 SeasonT = TypeVar("SeasonT", bound=SeasonWithNameAndSlug)
 
-_SPECIALS_NAME = re.compile(r"extras?", re.IGNORECASE)
-"""The name of a season that starts as specials on every Site: Extra or Extras, and nothing else."""
+_SPECIALS_NAME = re.compile(r"extras?|specials?", re.IGNORECASE)
+"""The name of a season that starts as specials on every Site: Extra, Extras, Special or Specials, and nothing else."""
 _YEAR_SEASON_PATTERNS = (
     re.compile(r"(?:^|-)season-((?:19|20)\d{2})(?:-|$)", re.IGNORECASE),
     re.compile(r"(?:^|-)((?:19|20)\d{2})-season(?:-|$)", re.IGNORECASE),
@@ -26,7 +26,7 @@ _NUMBERED_SEASON_PATTERN = re.compile(
 
 
 def season_type_from_name(name: str, *, specials_names: Sequence[str] | None) -> SeasonType:
-    """The type a new season starts with, from its name: specials when it is named Extra or Extras, or its name
+    """The type a new season starts with, from its name: specials when it is named Extra, Extras, Special or Specials, or its name
     matches one of ``specials_names``, its Site's own (``Site.specials_names``). ``specials_names`` is None in a
     collection whose type has no specials, such as Music."""
     name = (name or "").strip()

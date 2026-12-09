@@ -1315,8 +1315,8 @@ class Site:
     specials_names: tuple[str, ...] = ()
     """More names of seasons that start as specials on the Site, as regular expressions searched in a season's name,
     ignoring case, such as The Daily Wire's Extras seasons. VODLoft numbers a specials season 0, the season media
-    servers show as Specials. On every Site a season named exactly Extra or Extras starts as specials, and the user can
-    switch any season to specials, or back, in its Seasons dialog."""
+    servers show as Specials. On every Site a season named exactly Extra, Extras, Special or Specials starts as
+    specials, and the user can switch any season to specials, or back, in its Seasons dialog."""
     renames_pending: bool = False
     """The Site gives an upcoming or live episode another slug once it is out, as The Daily Wire does. When a collection
     follows one such episode, a new episode that has its number, or comes out when it was due, is that one."""

@@ -2,7 +2,7 @@
 
 A season became specials, numbered 0 with its episodes as specials, whenever its name had the word Extra or Extras in
 it, on every Site: a YouTube playlist called "Extra History" turned into specials. Now a season starts as specials only
-when it is named exactly Extra or Extras, or its name matches its Site's own ``specials_names``, such as The Daily
+when it is named exactly Extra, Extras, Special or Specials, or its name matches its Site's own ``specials_names``, such as The Daily
 Wire's, and never in a collection whose type has no specials, such as Music. Each other specials season becomes a
 normal season with the next free number, keeping its name and place. Its collection then numbers its
 episodes again and renames their files and rewrites their metadata, as after episodes moved within it, so the files

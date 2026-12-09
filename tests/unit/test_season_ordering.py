@@ -117,6 +117,9 @@ def test_a_season_named_extra_or_extras_starts_as_specials_on_every_site():
     youtube = site_for("https://www.youtube.com/@veritasium", "ytdlp").specials_names
     assert season_type_from_name("Extras", specials_names=youtube).value == "extra"
     assert season_type_from_name(" extra ", specials_names=youtube).value == "extra"
+    assert season_type_from_name("Specials", specials_names=youtube).value == "extra"
+    assert season_type_from_name("special", specials_names=youtube).value == "extra"
+    assert season_type_from_name("Christmas Specials", specials_names=youtube).value == "normal"
     # Only the whole name: a playlist called Extra History is a season like the rest.
     assert season_type_from_name("Extra History", specials_names=youtube).value == "normal"
     # A collection type without specials, such as Music, has none at all.
