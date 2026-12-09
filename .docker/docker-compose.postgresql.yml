@@ -3,9 +3,10 @@
 # Usage:
 #   mkdir vodloft && cd vodloft
 #   curl -o docker-compose.yml https://raw.githubusercontent.com/samuelvisser/vodloft/main/.docker/docker-compose.postgresql.yml
-#   (change POSTGRES_PASSWORD and the password in VL_DATABASE_URL to the same new value)
+#   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
 #   docker compose up -d
-# Then open http://localhost:5274.
+# Then open http://localhost:5274. The database password is the one in .env: Docker Compose
+# refuses to start without it. Keep .env with your backups.
 #
 # Moving an existing VODLoft here: keep your ./config folder. On its first start
 # with an empty PostgreSQL database, VODLoft copies ./config/vodloft.db into it
@@ -28,7 +29,7 @@ services:
       - ./downloads:/downloads
     environment:
       - TZ=UTC
-      - VL_DATABASE_URL=postgresql+psycopg://vodloft:change-me@postgres/vodloft
+      - VL_DATABASE_URL=postgresql+psycopg://vodloft:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres/vodloft
       # Uncomment to run as your own user, so downloads belong to it (`id` shows the numbers),
       # and to choose the permissions of new files (002 lets the group change them too):
       # - PUID=1000
@@ -46,7 +47,7 @@ services:
       - ./postgres:/var/lib/postgresql/data
     environment:
       - POSTGRES_USER=vodloft
-      - POSTGRES_PASSWORD=change-me
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       - POSTGRES_DB=vodloft
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U vodloft -d vodloft"]
