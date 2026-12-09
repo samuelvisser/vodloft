@@ -229,6 +229,10 @@ def publish_replacement(
                 raise DownloadError("Replacement sidecar destination collision")
             destinations.add(path)
             previous_identity = old_assets.get(path)
+            if previous_identity is None and (path.exists() or path.is_symlink()):
+                # A file this download did not write already has the sidecar's name, such as an NFO a media server
+                # saved. It stays, and the sidecar is left out; the caller tells which.
+                continue
             _validate_target(path, previous_identity)
             staged, identity = _stage_completed_file(
                 sidecar.source, path, should_cancel=should_cancel, progress=None,

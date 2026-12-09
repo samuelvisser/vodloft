@@ -14,6 +14,8 @@ import json
 import logging
 import os
 import shutil
+import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -62,6 +64,27 @@ def _write_journal(path: Path, record: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _folded(path: Path) -> str:
+    return unicodedata.normalize("NFC", str(path)).casefold()
+
+
+def taken_by_another(destination: Path, sources: Collection[Path]) -> bool:
+    """Whether a file that is not one of these sources is at ``destination``. On a disk that ignores letter case, such
+    as a Windows or SMB share or a Mac, a destination that differs from a source only in letter case (or in how an
+    accented letter is written) is that source itself, which moves out of the way first."""
+    if destination in sources or not destination.exists():
+        return False
+    folded = _folded(destination)
+    for source in sources:
+        if _folded(source) == folded:
+            try:
+                if os.path.samefile(source, destination):
+                    return False
+            except OSError:
+                pass
+    return True
+
+
 def _move(source: Path, destination: Path, should_cancel: Callable[[], bool]) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if should_cancel():
@@ -107,7 +130,8 @@ class RelocationTransaction:
         journal: Path | None = None,
         context: object = None,
     ):
-        self.moves = tuple(move for move in moves if move.source != move.destination)
+        # By their text: Windows paths compare without letter case, and a rename may only change that.
+        self.moves = tuple(move for move in moves if str(move.source) != str(move.destination))
         self.should_cancel = should_cancel
         self.staged: list[_Staged] = []
         self.journal = journal
@@ -139,7 +163,7 @@ class RelocationTransaction:
         for move in self.moves:
             if move.source.is_symlink() or move.destination.is_symlink():
                 raise ValueError('Managed artifacts cannot be symbolic links')
-            if move.destination.exists() and move.destination not in sources:
+            if taken_by_another(move.destination, sources):
                 raise FileExistsError(f'Destination already exists: {move.destination}')
         if not self.moves:
             return

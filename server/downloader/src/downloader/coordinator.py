@@ -81,6 +81,11 @@ class DownloadExecution:
             self.workspace.cleanup()
 
 
+def _name_taken(kind: str, name: str) -> str:
+    """The warning for a sidecar left out because another file already has its name."""
+    return f"Optional {kind} was not published: another file is already called '{name}'"
+
+
 @contextmanager
 def _local_activity(tracker: DownloadTracker, resources: DownloadResources, activity: str) -> Iterator[None]:
     with tracker.activity(activity):
@@ -340,6 +345,10 @@ def execute_download_plan(
                     PublishedSidecar(sidecar.asset_key, sidecar.kind, str(path), identity)
                     for sidecar, path, identity in replacement_assets
                 )
+                written = {sidecar.suffix for sidecar, _path, _identity in replacement_assets}
+                for asset in acquired:
+                    if asset.spec.publish and asset.target_suffix not in written:
+                        tracker.warn(_name_taken(asset.spec.kind, destination.stem + asset.target_suffix))
             else:
                 if plan.download_mode == "temporary":
                     media_size = media_path.stat().st_size
@@ -384,6 +393,9 @@ def execute_download_plan(
                             asset.path, asset.target_suffix, should_cancel=tracker.is_canceled,
                             progress=lambda value, activity=activity: tracker.progress(activity, value),
                         )
+                        if path is None:
+                            tracker.warn(_name_taken(asset.spec.kind, destination.stem + asset.target_suffix))
+                            continue
                         published.append(PublishedSidecar(asset.spec.id, asset.spec.kind, str(path), inspect_artifact(path)))
         if plan.file_date is not None:
             _set_file_date(plan.file_date, destination, *(sidecar.path for sidecar in published))
