@@ -23,7 +23,7 @@ from config.settings.base import get_config_path
 from downloader import hls_asset_marker, hls_asset_root
 from downloader.storage.empty_folders import remove_emptied_folders
 from downloader.storage.identity import inspect_artifact
-from downloader.storage.relocation import PathMove, RelocationTransaction, recover_relocations
+from downloader.storage.relocation import PathMove, RelocationTransaction, recover_relocations, taken_by_another
 from downloader.storage.space import InsufficientSpaceError, move_shortage
 
 logger = logging.getLogger(__name__)
@@ -104,6 +104,26 @@ def plan_download_relocation(download: MediaDownloadBase, source: Path, destinat
     return DownloadRelocation(download.id, source, destination, tuple(paths), tuple(assets), recovered)
 
 
+def recovered_relocation(download: MediaDownloadBase, destination: Path) -> DownloadRelocation | None:
+    """The move of a download whose file is gone from where it was recorded but is already at its destination, as
+    after a rename that stopped halfway, so its record follows the file. None when the file is not there, or is not
+    provably the download's own."""
+    if not download.file_path:
+        return None
+    source = Path(download.file_path)
+    if source.exists() or str(source) == str(destination) or not destination.is_file():
+        return None
+    try:
+        return plan_download_relocation(download, source, destination)
+    except (OSError, ValueError):
+        return None
+
+
+def missing_files_note(missing: int) -> str:
+    """What a rename says about the downloads it left alone because their files are gone."""
+    return f"; left {missing} download(s) whose file is missing" if missing else ""
+
+
 def number_shared_destinations(planned: Sequence[tuple[Path, Path]]) -> list[Path]:
     """The destination of each ``(source, destination)`` pair, numbered where several files share one.
 
@@ -151,7 +171,7 @@ def filter_relocation_conflicts(moves: list[DownloadRelocation]) -> tuple[list[D
     remaining, skipped = list(moves), []
     while remaining:
         sources = {path.source for move in remaining for path in move.paths}
-        blocked = [move for move in remaining if any(path.destination.exists() and path.destination not in sources for path in move.paths)]
+        blocked = [move for move in remaining if any(taken_by_another(path.destination, sources) for path in move.paths)]
         if not blocked:
             break
         remaining = [move for move in remaining if move not in blocked]

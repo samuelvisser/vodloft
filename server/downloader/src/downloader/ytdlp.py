@@ -423,9 +423,16 @@ def error_message(output: str | list[str]) -> str:
     return lines[-1] if lines else "yt-dlp failed without a message"
 
 
+# What comes before yt-dlp's own words in an error line: "ERROR: [youtube] <video id>: ".
+_ERROR_PREFIX = re.compile(r"^\s*(?:ERROR:\s*)?(?:\[[^\]]*\]\s*)?(?:[^\s:]+:\s+)?")
+# yt-dlp's words for DRM: "This video is DRM protected", "... is known to use DRM protection".
+_DRM_WORD = re.compile(r"\bDRM\b")
+
+
 def is_drm_message(message: str) -> bool:
-    """yt-dlp refused the media because it is protected by DRM."""
-    return "drm" in message.lower()
+    """yt-dlp refused the media because it is protected by DRM. Only yt-dlp's own words count, not the video id or
+    link before them, which may have the letters d, r and m in them."""
+    return any(_DRM_WORD.search(_ERROR_PREFIX.sub("", line, count=1)) for line in message.splitlines() or [""])
 
 
 def is_unsupported_url_message(message: str) -> bool:

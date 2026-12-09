@@ -801,3 +801,17 @@ def test_a_link_that_is_no_page_of_its_site_is_not_looked_up(lookups):
     assert source.resolve("https://www.youtube.com/watch?v=") is None
     assert source.resolve("https://youtu.be/") is None
     assert not asked
+
+
+@pytest.mark.parametrize(("message", "drm"), [
+    ("ERROR: [youtube] aB3dRm_x9Qk: Sign in to confirm you're not a bot", False),
+    ("ERROR: [youtube] x-DRM-y9Qk: HTTP Error 429: Too Many Requests", False),
+    ("ERROR: [generic] Unable to download webpage: https://drm.example/video", False),
+    ("ERROR: [site] 1: This video is DRM protected", True),
+    ("ERROR: [youtube] aB3dRm_x9Qk: This video is DRM protected", True),
+    ("ERROR: The requested site is known to use DRM protection. It will NOT be supported.", True),
+])
+def test_only_ytdlps_own_words_say_a_video_has_drm(message, drm):
+    from downloader.ytdlp import is_drm_message
+
+    assert is_drm_message(message) is drm
