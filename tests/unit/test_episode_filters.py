@@ -481,7 +481,6 @@ def test_a_new_season_joins_seasons_lines_that_include_upcoming_seasons(db_sessi
 
     collection, first = _collection(db_session)
     collection.episode_identifier = "seasonal"
-    from task_manager.scheduler.db import TaskOperation
 
     upcoming = _profile(db_session, collection, only_seasons("which-s1", upcoming=True))
     fixed = _profile(db_session, collection, only_seasons("which-s1"))
@@ -493,10 +492,7 @@ def test_a_new_season_joins_seasons_lines_that_include_upcoming_seasons(db_sessi
     )
     assert upcoming.filters[0].season_slugs == ["which-s1"]
 
-    db_session.add(TaskOperation(
-        id="first-index", kind="collection.index", source="ui", resource_type="collection",
-        resource_id=collection.id, title="Index", status="SUCCEEDED",
-    ))
+    collection.first_indexed_at = NOW  # The first search for its episodes finished.
     db_session.flush()
     create_season_record(
         db_session, collection_id=collection.id, index=3, slug="which-s3", name="Three", origin=SeasonOrigin.SITE,
@@ -612,3 +608,36 @@ def test_only_downloads_on_disk_are_asked_about(db_session):
     db_session.flush()
 
     assert [row.media_item_id for row in downloads_awaiting_keep_answer(db_session)] == [on_disk.id]
+
+
+def test_a_collection_counts_as_indexed_once_any_search_for_its_episodes_finished(tmp_path, monkeypatch):
+    """Also when its first index failed: the next check that lists it is its first search."""
+    import backend.db.models  # noqa: F401
+    from conftest import use_database
+    from sqlalchemy.pool import StaticPool
+
+    from backend.db import Base
+    from backend.services.seasons import collection_indexed
+    from task_manager.scheduler.db import TaskOperation
+    from task_manager.tasks.workers.fetch_new_episodes.service import finish_index
+
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:", poolclass=StaticPool, connect_args={"check_same_thread": False},
+    )
+    Base.metadata.create_all(engine)
+    use_database(engine)
+    session = Session(engine)
+    collection, _first = _collection(session)
+    session.add(TaskOperation(
+        id="first-index", kind="collection.index", source="ui", resource_type="collection",
+        resource_id=collection.id, title="Index", status="FAILED",
+    ))
+    session.commit()
+    assert not collection_indexed(session, collection.id)
+
+    finish_index(collection_id=collection.id, found=0, newest=0)
+
+    session.expire_all()
+    assert collection_indexed(session, collection.id)
+    session.close()
+    engine.dispose()

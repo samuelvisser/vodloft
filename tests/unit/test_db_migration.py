@@ -37,7 +37,8 @@ VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
-HEAD_REVISION = "53ccf2a15914"
+VODLOFT_1_0_0_REVISION = "53ccf2a15914"
+HEAD_REVISION = "7ede3eb9f624"
 
 
 @pytest.fixture
@@ -2180,3 +2181,42 @@ def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migratio
         3: [],
     }
     assert not any(row.show_seasons for row in rows)
+
+
+def test_collections_listed_before_remember_that_their_first_search_finished(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
+    with engine.begin() as connection:
+        # 1 has episodes; 2 has a first index that succeeded; 3 has none yet, its first index failed.
+        for collection_id in (1, 2, 3):
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+                "author_name, author_slug, source_key, episode_order) VALUES (:id, :slug, :slug, 'Show', "
+                "'https://example.test/' || :slug, 'free', 'series', 'numbered', 'Host', 'host', 'ytdlp', 'newest_first')"
+            ), {"id": collection_id, "slug": f"c{collection_id}"})
+        connection.execute(text(
+            "INSERT INTO seasons (id, collection_id, \"index\", slug, name, season_type, season_number) "
+            "VALUES (1, 1, 1, 's1', 'One', 'normal', 1)"
+        ))
+        connection.execute(text("INSERT INTO media_items (id, uuid, type, source_key) VALUES (10, 'e10', 'episode', 'ytdlp')"))
+        connection.execute(text(
+            "INSERT INTO media_items_episode (id, collection_id, season_id, \"index\", episode_identifier, slug, "
+            "publish_status, sharing_url, source_slug) VALUES (10, 1, 1, 1, 'ep.1', 'e10', 'published_final', "
+            "'https://example.test', 'e10')"
+        ))
+        for operation_id, collection_id, status in (("index-2", 2, "SUCCEEDED"), ("index-3", 3, "FAILED")):
+            connection.execute(text(
+                "INSERT INTO task_operations (id, kind, source, resource_type, resource_id, title, status) "
+                "VALUES (:id, 'collection.index', 'ui', 'collection', :collection, 'Index', :status)"
+            ), {"id": operation_id, "collection": collection_id, "status": status})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        indexed = dict(connection.execute(text(
+            "SELECT id, first_indexed_at IS NOT NULL FROM collections ORDER BY id"
+        )).all())
+    assert indexed == {1: 1, 2: 1, 3: 0}
