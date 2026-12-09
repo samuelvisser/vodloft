@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import os
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -60,6 +59,7 @@ def _now() -> int:
 
 def set_session_cookie(
     resp: Response,
+    request: Request,
     ttl_seconds: Optional[int] = None,
     *,
     user_id: Optional[int] = None,
@@ -70,8 +70,10 @@ def set_session_cookie(
     now = _now()
     sess = Session(exp=now + ttl_seconds, iat=now, uid=user_id, ver=session_version, rec=recovery)
     token = sess.to_token().decode("utf-8")
-    # Cookies: secure False by default (local dev). If BEHIND_HTTPS is set, mark secure.
-    secure = os.environ.get("BEHIND_HTTPS", "0").lower() in ("1", "true", "yes")
+    # Secure whenever the browser reached VODLoft over HTTPS, also through a reverse proxy: VODLoft's nginx passes
+    # its X-Forwarded-Proto on, and uvicorn trusts it from nginx. Over plain HTTP, such as on the local network,
+    # a Secure cookie would never be sent back.
+    secure = request.url.scheme == "https"
     resp.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=token,

@@ -160,7 +160,8 @@ class _RequestWith:
             ["/api/v1/quick-downloads", "/api/v1/quick-downloads/history", "/api/v1/quick-downloads/settings", "/api/v1/auth/me", "/api/v1/pull", "/api/v1/sources"],
             ["/api/v1/collections", "/api/v1/movies", "/api/v1/videos", "/api/v1/library/counts", "/api/v1/media-downloads", "/api/v1/settings",
              "/api/v1/download-profiles", "/api/v1/local-media-profiles", "/api/v1/rss-stream-profiles",
-             "/api/v1/tasks/runs", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems", "/api/v1/settings/library-defaults"],
+             "/api/v1/tasks/runs", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems", "/api/v1/settings/library-defaults",
+             "/api/v1/dailywire/user-info"],
         ),
         (
             "viewer",
@@ -173,7 +174,7 @@ class _RequestWith:
             "library_manager",
             ["/api/v1/collections", "/api/v1/media-downloads", "/api/v1/download-profiles", "/api/v1/local-media-profiles",
              "/api/v1/tasks/runs", "/api/v1/quick-downloads"],
-            ["/api/v1/settings", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems"],
+            ["/api/v1/settings", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems", "/api/v1/dailywire/user-info"],
         ),
         (
             "administrator",
