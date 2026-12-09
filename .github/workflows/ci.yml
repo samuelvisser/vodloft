@@ -26,35 +26,37 @@ jobs:
       fail-fast: false
       matrix:
         database: [sqlite, postgresql]
+    # The base of VODLoft's own image, so the tests run with the Python and the ffmpeg it ships with.
+    container: python:3.15-slim
     services:
       postgres:
         image: postgres:17
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: vodloft_test
-        ports: ["5432:5432"]
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-python@v6
-        with:
-          python-version-file: .python-version
-
       - name: Install ffmpeg and uv
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q ffmpeg
-          python -m pip install -q uv
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends ffmpeg
+          python -m pip install -q --root-user-action=ignore uv
 
       - name: Install dependencies
         run: uv sync --group dev
 
+      - name: Find the database
+        if: matrix.database == 'postgresql'
+        # By its address: pytest-socket refuses the name lookup psycopg makes for a host name.
+        run: |
+          address=$(getent hosts postgres | cut -d' ' -f1)
+          echo "VL_TEST_POSTGRESQL_URL=postgresql+psycopg://postgres:test@$address:5432/vodloft_test" >> "$GITHUB_ENV"
+
       - name: Run the tests
-        env:
-          # Empty runs them on SQLite. An IP address, not localhost: pytest-socket refuses the name lookup.
-          VL_TEST_POSTGRESQL_URL: ${{ matrix.database == 'postgresql' && 'postgresql+psycopg://postgres:test@127.0.0.1:5432/vodloft_test' || '' }}
+        # Without VL_TEST_POSTGRESQL_URL they run on SQLite.
         run: uv run pytest -q -rf
 
   ui:
