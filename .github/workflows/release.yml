@@ -76,8 +76,9 @@ jobs:
             gh release upload "$RELEASE_TAG" .docker/docker-compose.yml --clobber
             exit 0
           fi
-          # 0.x versions are betas, so they are marked as pre-releases.
-          if [[ "$RELEASE_TAG" == v0.* ]]; then
+          # 0.x versions are betas, and a release candidate such as v1.0.0rc1 is not the release yet,
+          # so both are marked as pre-releases.
+          if [[ "$RELEASE_TAG" == v0.* || "$RELEASE_TAG" =~ (a|b|rc)[0-9]+$ ]]; then
             channel=--prerelease
           else
             channel=--latest

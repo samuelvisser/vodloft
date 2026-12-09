@@ -1150,7 +1150,7 @@ def test_a_collection_of_links_is_named_for_its_links_and_shows_the_first_ones_p
 
 
 def test_an_import_looks_up_the_pictures_of_a_collection_of_links_after_its_write(installation, monkeypatch):
-    from backend.db.models import ImportRun, ImportStep
+    from backend.db.models import ImportRun, ImportStep, LocalMediaProfile
     from backend.services import imports
     from sources import registry
     from sources.contract import CollectionDetails
@@ -1162,9 +1162,11 @@ def test_an_import_looks_up_the_pictures_of_a_collection_of_links_after_its_writ
         ("https://www.youtube.com/watch?v=concert", "youtube", None),
     )
     run = ImportRun(importer=ytdl_sub.IMPORTER.key, status=imports.WAITING, options={}, report=[], counts={})
-    session.add(run)
+    profile = LocalMediaProfile(slug="videos", name="Videos", preferred_format="format_1080p",
+                                output_template="/downloads/{{ title }}.ext")
+    session.add_all([run, profile])
     session.flush()
-    session.add(ImportStep(run_id=run.id, collection_id=collection.id, local_media_profile_id=1,
+    session.add(ImportStep(run_id=run.id, collection_id=collection.id, local_media_profile_id=profile.id,
                            status="waiting", files=[], result={}))
     session.commit()
 

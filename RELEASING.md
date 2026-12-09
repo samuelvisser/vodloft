@@ -39,7 +39,7 @@ git pull --ff-only
 ./release.py publish
 ```
 
-`publish` refuses to run unless the worktree is clean and local `main` exactly matches `origin/main`. It then:
+`publish` refuses to run unless the worktree is clean, local `main` exactly matches `origin/main`, and the CI workflow (`.github/workflows/ci.yml`: the backend tests on SQLite and PostgreSQL, and the UI's tests, type check and build) passed on that commit. It asks GitHub with the GitHub CLI (`gh`); `--skip-tests-check` publishes without asking. It then:
 
 1. determines which Python packages need a tag;
 2. passes `MAJOR.MINOR.PATCH`, `MAJOR.MINOR`, and `MAJOR` explicitly to `./deploy.sh --tag-level main`; the main level contributes the channel aliases `latest`, `pre-release`, `develop`, and `test`;
@@ -50,7 +50,7 @@ git pull --ff-only
 
 `deploy.sh` accepts `--tag-level main|pre-release|develop|test`. Levels cascade through their sibling channel tags: `main` publishes `latest`, `pre-release`, `develop`, and `test`; `pre-release` publishes `pre-release`, `develop`, and `test`; `develop` publishes `develop` and `test`; and `test` publishes only `test`. Positional tags are added to that set. When neither a tag level nor positional tags are supplied, the level is inferred from the current branch. Version-derived tags remain the release tool's responsibility.
 
-The separate application tag push triggers `.github/workflows/release.yml`. The workflow verifies that the tag matches the version in the root `pyproject.toml` and creates a draft GitHub Release with generated notes. While VODLoft is in beta, every `v0.*` release is marked as a pre-release; from 1.0.0 on, releases are marked as the latest release. Review and edit those notes in GitHub, then publish the Release manually when it is ready.
+The separate application tag push triggers `.github/workflows/release.yml`. The workflow verifies that the tag matches the version in the root `pyproject.toml` and creates a draft GitHub Release with generated notes. A `v0.*` release and a release candidate such as `v1.0.0rc1` are marked as a pre-release; any other release is marked as the latest release. Review and edit those notes in GitHub, then publish the Release manually when it is ready.
 
 The draft starts with an **Upgrading** section: back up `config`, then two commands that pull `ghcr.io/samuelvisser/vodloft:MAJOR.MINOR.PATCH`, tag it as `latest` (the tag the shipped `docker-compose.yml` uses) and start it, with a link to the step-by-step guide in the wiki (Backups and Upgrades). Users keep `latest` in their compose file, and the commands on an older release page still install that release. The text lives in `.github/release-notes/upgrade-steps.md`; `./release.py upgrade-steps --version X.Y.Z` prints it for any release. Put upgrade notes that only apply to this release above those lines and keep them short; longer explanations belong in the wiki.
 
