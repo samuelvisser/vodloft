@@ -393,7 +393,7 @@ def _apply_episodes(s: Session, state: SeasonsState, real: dict[int, int], was: 
     from sqlalchemy import inspect
 
     from backend.services.link_seasons import held_back
-    from backend.services.removed_downloads import delete_episode, remove_left_episodes
+    from backend.services.removed_downloads import delete_episodes, remove_left_episodes
     from backend.utils.helpers import generate_uuid
     from task_manager.events.transactional import queue_event
 
@@ -407,9 +407,7 @@ def _apply_episodes(s: Session, state: SeasonsState, real: dict[int, int], was: 
         + [episode.copy_of for episode in state.episodes.values() if episode.copy_of is not None]
     )))} if changed or state.gone or state.leaving or any(e.copy_of for e in state.episodes.values()) else {}
     # The episodes that leave give up their identifiers first.
-    for episode_id in sorted(state.gone):
-        delete_episode(s, rows[episode_id])
-    s.flush()
+    delete_episodes(s, [rows[episode_id] for episode_id in sorted(state.gone)])
     renumbered = [episode for episode in changed if episode.episode_identifier != was[episode.id][1]]
     # Identifiers are unique in a collection: out of the way first.
     for episode in renumbered:

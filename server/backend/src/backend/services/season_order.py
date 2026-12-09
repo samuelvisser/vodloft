@@ -175,17 +175,19 @@ def season_lists(s: Session, collection: Collection, season_id: int) -> list[Col
     return _in_list_order(links, firsts)
 
 
-def number_lists(state: SeasonsState) -> None:
+def number_lists(state: SeasonsState, *, files_keep_numbers: bool = True) -> None:
     """Number the episodes of each season of lists in the order its Site lists them, as a playlist or an album's
     tracks are, so S03E01 is the playlist's first video. A season of several lists has the videos of its first list
-    first, then those of the next. An episode with files keeps its number, and the others go around it."""
+    first, then those of the next. An episode with files keeps its number, and the others go around it, unless
+    ``files_keep_numbers`` is off: numbering every episode again renames the files too."""
     if state.collection.episode_identifier != EpisodeIdentifier.SEASONAL.value:
         return
     link_season_ids = {link.season_id for link in state.lists if link.season_id is not None}
     # The identifiers that stay: of episodes with files, and of episodes in no link season.
     taken = {
         episode.episode_identifier for episode in state.episodes.values()
-        if episode.has_files or episode.season_id not in link_season_ids or episode.part_of is not None
+        if (episode.has_files and files_keep_numbers) or episode.season_id not in link_season_ids
+        or episode.part_of is not None
     }
     for season_id, links in lists_by_season(state).items():
         season = state.seasons.get(season_id)
@@ -202,7 +204,7 @@ def number_lists(state: SeasonsState) -> None:
         )
         number = 0
         for episode in rows:
-            if episode.has_files or not _SEASONAL.match(episode.episode_identifier or ""):
+            if (episode.has_files and files_keep_numbers) or not _SEASONAL.match(episode.episode_identifier or ""):
                 continue
             number += 1
             while (identifier := f"ep.S{season.season_number:02d}E{number:02d}") in taken:

@@ -269,6 +269,7 @@ class DailyWireSource(Source):
         creators=True,
         movies=True,
         show_numbers=True,
+        extras_season=True,
         renames_pending=True,
         pitch="Shows and movies, with your membership",
         creator_names=HOST,

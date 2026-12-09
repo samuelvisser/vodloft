@@ -1830,3 +1830,82 @@ def test_a_season_of_what_is_in_no_list_still_called_videos_is_named_after_what_
 
     session.expire_all()
     assert session.get(Season, loose.id).name == view.channel_season_names.rest == "Not in playlist"
+
+
+def test_an_extras_season_on_a_site_without_one_becomes_a_normal_season_again(source, session, monkeypatch):
+    from importlib import import_module
+    from types import SimpleNamespace
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Season
+    from task_manager.scheduler.db import TaskOperation
+
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    source.lists = [_list("PLone", "One"), _list("PLextra", "Extra History")]
+    source.items = {"PLone": ("a",), "PLextra": ("b",)}
+    collection = _collection(session, mode="on")
+    _index(session, collection, source)
+    extra = session.scalars(select(Season).where(Season.name == "Extra History")).one()
+
+    def as_before(s):
+        # How a season with Extra in its name was saved on every Site.
+        season = s.get(Season, extra.id)
+        season.season_type, season.season_number = "extra", 0
+
+    run_write_transaction(as_before)
+    migration = import_module("backend.db.background_migrations.versions.089e4be60b28_extras_seasons_only_on_their_sites")
+
+    # On a Site that has an Extras season, such as The Daily Wire, it stays one.
+    monkeypatch.setattr(migration, "collection_site", lambda collection: SimpleNamespace(extras_season=True))
+    assert run_write_transaction(migration._fix) == []
+    monkeypatch.undo()
+
+    assert run_write_transaction(migration._fix) == [collection.id]
+    session.expire_all()
+    season = session.get(Season, extra.id)
+    others = [row.season_number for row in session.scalars(select(Season).where(Season.id != extra.id))]
+    assert (season.season_type, season.name, season.season_number) == ("normal", "Extra History", max(others) + 1)
+    (operation,) = session.scalars(select(TaskOperation).where(TaskOperation.kind == "collection.renumber")).all()
+    assert operation.resource_id == collection.id
+    # Nothing is left to do the next time.
+    assert run_write_transaction(migration._fix) == []
+
+
+def test_numbering_again_after_the_extras_season_went_takes_its_episodes_out_of_the_specials(session, monkeypatch):
+    from importlib import import_module
+    from types import SimpleNamespace
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Episode, Season
+    from backend.services import sites
+    from backend.services.episode_identification import change_identification
+    from backend.types.collection_types import EpisodeIdentifier
+    from sources import registry
+
+    class ExtrasSource(CreatorSource):
+        # Indexed as a Site with an Extras season, as every Site was.
+        sites = (Site("seasons", "Seasons", ("seasons.example",), link_seasons=True, extras_season=True),)
+
+    monkeypatch.setattr(registry, "_sources", dict(registry._sources))
+    sites._site_of.cache_clear()
+    source = registry.register(ExtrasSource())
+    source.videos = [_video("a", 2024), _video("b", 2025), _video("c", 2025)]
+    source.lists = [_list("PLone", "One"), _list("PLextra", "Extras")]
+    source.items = {"PLone": ("a",), "PLextra": ("b", "c")}
+    collection = _collection(session, mode="on")
+    _index(session, collection, source)
+    extra = session.scalars(select(Season).where(Season.name == "Extras")).one()
+    assert (extra.season_type, extra.season_number) == ("extra", 0)
+
+    migration = import_module("backend.db.background_migrations.versions.089e4be60b28_extras_seasons_only_on_their_sites")
+    monkeypatch.setattr(migration, "collection_site", lambda collection: SimpleNamespace(extras_season=False))
+    run_write_transaction(migration._fix)
+    run_write_transaction(lambda s: change_identification(
+        s, collection.id, EpisodeIdentifier.SEASONAL, episode_order=None,
+    ))
+    sites._site_of.cache_clear()
+
+    session.expire_all()
+    number = session.get(Season, extra.id).season_number
+    assert number > 0
+    assert sorted(session.scalars(select(Episode.episode_identifier).where(Episode.season_id == extra.id))) == [
+        f"ep.S{number:02d}E01", f"ep.S{number:02d}E02",
+    ]

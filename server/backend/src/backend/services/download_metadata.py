@@ -5,8 +5,10 @@ from pathlib import Path
 from typing import Iterable
 
 from backend.db.models.media_item import Episode
+from backend.services.extra_indexes import is_extra
 from backend.services.thumbnails import own_thumbnail_file
 from backend.types.collection_types import EpisodeIdentifier
+from backend.types.download_profile_types import EpIdType
 from backend.types.local_media_profile_types import EpisodeNfo
 from backend.utils.metadata_template import episode_metadata_text
 from downloader.metadata import MediaServerMetadata
@@ -20,6 +22,16 @@ def _studios(source_key: str) -> tuple[str, ...]:
         return ()
     return (source.name,) if source.has(Feature.OWN_STUDIO) else ()
 
+
+
+def is_special(episode: Episode) -> bool:
+    """Whether the episode is a special: an extra, as the Media Server output templates tell, other than a
+    trailer or an episode extra, which are listed in folders of their own."""
+    season = episode.season
+    return (
+        is_extra(season.season_type if season else None, episode.episode_identifier)
+        and episode.episode_type not in (EpIdType.TRAILER, EpIdType.EP_EXTRA)
+    )
 
 
 def build_episode_metadata(episode: Episode, collection, profile=None) -> MediaServerMetadata:
@@ -38,6 +50,10 @@ def build_episode_metadata(episode: Episode, collection, profile=None) -> MediaS
         raw_episode = getattr(episode, "episode_number", None)
         if raw_episode is not None and str(raw_episode).isdigit():
             episode_number = int(raw_episode)
+        if is_special(episode):
+            # Specials are season 0, numbered by their extra index, as the Media Server templates name them: their own
+            # number, such as a short's 7, is also a main episode's.
+            season_number, episode_number = 0, episode.extra_index
 
     return MediaServerMetadata(
         kind="episode",

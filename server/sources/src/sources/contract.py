@@ -1312,6 +1312,9 @@ class Site:
     show_numbers: bool = False
     """The Site numbers a show's episodes across all its seasons, such as The Daily Wire's 2460, so a Numbered
     collection takes the Site's number as its own rather than counting its episodes."""
+    extras_season: bool = False
+    """The Site keeps a show's extras in a season it calls Extras, as The Daily Wire does. VODLoft numbers such a season
+    0, the season media servers show as Specials. On any other Site, a season called Extras is a season like the rest."""
     renames_pending: bool = False
     """The Site gives an upcoming or live episode another slug once it is out, as The Daily Wire does. When a collection
     follows one such episode, a new episode that has its number, or comes out when it was due, is that one."""

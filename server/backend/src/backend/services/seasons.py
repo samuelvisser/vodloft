@@ -39,7 +39,11 @@ def create_season_record(
 
     Without ``season_number`` a normal season is numbered after the collection's last one.
     """
-    season_type = season_type_from_name(name)
+    from backend.db.models import Collection
+    from backend.services.sites import collection_site
+
+    collection = s.get(Collection, collection_id)
+    season_type = season_type_from_name(name, extras_season=collection is not None and collection_site(collection).extras_season)
     if season_type is SeasonType.EXTRA:
         season_number = 0
     elif season_number is None:
