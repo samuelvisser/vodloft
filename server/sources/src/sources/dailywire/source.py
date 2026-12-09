@@ -269,7 +269,8 @@ class DailyWireSource(Source):
         creators=True,
         movies=True,
         show_numbers=True,
-        extras_season=True,
+        # Its shows keep their extras in a season with Extras in its name, such as Extras or Bonus Extras.
+        specials_names=(r"\bextras?\b",),
         renames_pending=True,
         pitch="Shows and movies, with your membership",
         creator_names=HOST,

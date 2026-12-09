@@ -313,7 +313,7 @@ For example, to keep only the part of a title before ` | `, and leave the title 
 | `season_name` | Season name, or empty when unavailable |
 | `season_index` | VODLoft's internal persistent season index |
 | `season_type` | `normal` or `extra` |
-| `season_number` | Stable media-library season number; Extras seasons use `0` |
+| `season_number` | Stable media-library season number; Specials seasons use `0` |
 | `episode` | Episode slug |
 | `episode_title` | Episode title |
 | `title` | Episode title |

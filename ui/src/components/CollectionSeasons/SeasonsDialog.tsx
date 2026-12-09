@@ -19,6 +19,7 @@ import {capitalized} from '../../types/creator'
 import ChoiceBar from '../common/ChoiceBar'
 import {useDismissOnEscape} from '../Modal/useDismissOnEscape'
 import SegmentedOptions from '../SegmentedOptions/SegmentedOptions'
+import DialogSwitch from '../common/DialogSwitch'
 import {
     AddedLinkReadSchema, type AddedLinkRead, CollectionSeasonsFormSchema, LinkSeasonAddFormSchema, SeasonsPreviewReadSchema, seasonsFormValues,
     type CollectionListRead, type CollectionSeasonsFormIn, type CollectionSeasonsFormOut, type CollectionSeasonsRead,
@@ -36,7 +37,7 @@ import {nameInText} from '../../lib/nameInText'
 import type {Names} from '../../types/schemas/source'
 
 /** A badge of a season: what it is made of, such as what is part of the collection, a kind of list or a feed. */
-type BadgeTone = 'collection' | 'list' | 'feed'
+type BadgeTone = 'collection' | 'list' | 'feed' | 'specials'
 type Badge = {key: string, label: string, tone: BadgeTone}
 
 type Props = {
@@ -295,7 +296,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         if (!parsed.success) return null
         const named = new Map(view.seasons.map((x) => [x.id, x.name]))
         return JSON.stringify(requestBody({
-            ...parsed.data, seasons: parsed.data.seasons.map((x) => ({id: x.id, name: named.get(x.id) ?? x.name})),
+            ...parsed.data, seasons: parsed.data.seasons.map((x) => ({id: x.id, name: named.get(x.id) ?? x.name, specials: x.specials})),
         }))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, JSON.stringify(formValues)])
@@ -528,9 +529,15 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
 
     /** The kinds of source a season holds, each once: what is part of the collection, and the kinds of list and feed
      * it is made of, such as Playlist, or Playlists for more than one. */
-    const badgesOf = (id: number): Badge[] => {
+    const badgesOf = (id: number, specials: boolean): Badge[] => {
         const x = seasonsById.get(id)
-        if (!view || !x || x.seasonType === 'extra') return []
+        if (!view || !x) return []
+        // A season of specials says so first.
+        const special: Badge[] = specials && words.specials ? [{key: 'specials', label: words.specials.Plural, tone: 'specials'}] : []
+        return [...special, ...sourceBadges(x)]
+    }
+    const sourceBadges = (x: CollectionSeasonRead): Badge[] => {
+        if (!view) return []
         const collection: Badge = {key: 'collection', label: capitalized(view.collectionNames.singular), tone: 'collection'}
         const kinds = (sources: {kind: Names, tone: BadgeTone}[]): Badge[] => {
             const tally = new Map<string, {kind: Names, tone: BadgeTone, count: number}>()
@@ -550,7 +557,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
             const own = view.kind !== 'channel' || channelFeeds.some((feed) => roleOfFeed(feed.ref) === 'part')
             return [...(own ? [collection] : []), ...kinds(parts.map((choice) => ({kind: listKind(playlistsById.get(choice.id)), tone: 'list' as const})))]
         }
-        return kinds(sourcesIn(id))
+        return kinds(sourcesIn(x.id))
     }
 
     const toggleSeason = (id: number) => setOpenSeasons((current) => {
@@ -603,6 +610,10 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                 <b>{x.name}</b>
                 <span className="seasons-dialog-season-about">
                     <span className="seasons-dialog-badge">New</span>
+                    {/* A new season starts as specials by its name; once saved, the user can switch it back. */}
+                    {x.seasonType === 'extra' && words.specials && (
+                        <span className="seasons-dialog-kind-badge is-specials">{words.specials.Plural}</span>
+                    )}
                     <span>{counted(x.episodeCount, words.video, words.videos)} when you save</span>
                 </span>
             </span>
@@ -684,6 +695,13 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         for (const x of values.seasons) {
             const was = seasonsById.get(x.id)
             if (was && was.name !== x.name.trim()) rows.push({key: `name-${x.id}`, setting: `${season.Singular} ${was.seasonNumber}`, before: was.name, after: x.name.trim()})
+            if (was && words.specials && x.specials !== (was.seasonType === 'extra')) {
+                const special = words.specials.plural
+                rows.push({
+                    key: `specials-${x.id}`, setting: x.name.trim(),
+                    before: x.specials ? `${season.singular} ${was.seasonNumber}` : special, after: x.specials ? special : season.singular,
+                })
+            }
         }
         const reordered = values.seasons.some((x, index) => view.seasons[index]?.id !== x.id)
         if (values.customSeasonOrder !== view.customSeasonOrder || (values.customSeasonOrder && reordered)) {
@@ -1127,7 +1145,8 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                         <ol className="seasons-dialog-seasons">
                                             {fields.map((field, index) => {
                                                 const season = seasonsById.get(field.id)
-                                                const extra = season?.seasonType === 'extra'
+                                                // Specials as the form has it, which the user can switch.
+                                                const extra = !!formValues.seasons?.[index]?.specials
                                                 // What saving does to the season: a list's season that no list is a season of any more goes, as
                                                 // one you delete does, and so does one the settings leave empty.
                                                 const next = after ? afterSave(field.id) : undefined
@@ -1135,7 +1154,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                 // A season that goes is listed below the others instead, where it can't be moved.
                                                 if (leavesOnSave(field.id)) return (added.get(field.id) ?? []).length
                                                     ? <Fragment key={field.key}>{(added.get(field.id) ?? []).map(addedRow)}</Fragment> : null
-                                                shown += 1
+                                                if (!extra) shown += 1
                                                 const up = staying.lastIndexOf(true, index - 1)
                                                 const down = staying.indexOf(true, index + 1)
                                                 const counts = season?.episodeCount ?? 0
@@ -1146,7 +1165,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                 const nameNow = form.getValues(`seasons.${index}.name`) || season?.name || words.season.singular
                                                 const about = (
                                                     <span className="seasons-dialog-season-about">
-                                                        {badgesOf(field.id).map((badge) => (
+                                                        {badgesOf(field.id, next ? next.seasonType === 'extra' : extra).map((badge) => (
                                                             <span key={badge.key} className={`seasons-dialog-kind-badge is-${badge.tone}`}>{badge.label}</span>
                                                         ))}
                                                         <span>
@@ -1207,6 +1226,14 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                                         season={field.id} words={words} sources={sourcesIn(field.id)}
                                                                         joinRegistry={joinRegistry(field.id)}
                                                                         onJoin={(to) => joinSeason(field.id, to)} joinsName={joinsName(field.id)}
+                                                                    />
+                                                                )}
+                                                                {words.specials && !deleted && (
+                                                                    <DialogSwitch
+                                                                        checked={extra}
+                                                                        onChange={(on) => setValue(`seasons.${index}.specials`, on, {shouldDirty: true})}
+                                                                        label={`${words.specials.Plural} (${words.season.singular} 0)`}
+                                                                        help={`Media servers list its ${words.episode.plural} as ${words.specials.plural}.`}
                                                                     />
                                                                 )}
                                                                 {season?.removable && (

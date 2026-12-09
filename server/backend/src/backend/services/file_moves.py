@@ -128,6 +128,7 @@ class FileMoves:
             "episode_identifier": identifier or "", "episode_type": info.type or "",
             "episode_extra_type": info.extra_type or "", "episode_number": info.episode_number or "",
             "episode_sub_number": info.sub_episode_number or "", "episode_label": info.label,
+            "extra_index": str(episode.extra_index) if episode.extra_index is not None else "",
         }
         season_changed = was_season != season.id
         return [move for download in downloads if (move := self._move(download, was, now, season_changed)) is not None]

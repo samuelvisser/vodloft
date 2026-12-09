@@ -145,6 +145,8 @@ export const CollectionSeasonsFormSchema = z.object({
     seasons: z.array(z.object({
         id: z.number(),
         name: z.string().trim().min(1, 'Give the season a name').max(200),
+        /** The season is specials, numbered 0 with its episodes as specials. */
+        specials: z.boolean().default(false),
     })).default([]),
     customSeasonOrder: z.boolean().default(false),
     /** For a channel collection: the refs of the feeds it takes. */
@@ -212,7 +214,7 @@ export type CollectionSeasonsFormOut = z.output<typeof CollectionSeasonsFormSche
 
 export function seasonsFormValues(view: CollectionSeasonsRead): CollectionSeasonsFormOut {
     return {
-        seasons: view.seasons.map((season) => ({id: season.id, name: season.name})),
+        seasons: view.seasons.map((season) => ({id: season.id, name: season.name, specials: season.seasonType === 'extra'})),
         customSeasonOrder: view.customSeasonOrder,
         feeds: view.feeds.filter((feed) => feed.on).map((feed) => feed.ref),
         feedSeasons: Object.fromEntries(view.feeds.filter((feed) => feed.asSeason).map((feed) => [feed.ref, feed.seasonId])),

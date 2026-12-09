@@ -468,10 +468,12 @@
 .seasons-dialog-kind-badge.is-collection { border-color: rgba(16, 185, 129, 0.5); background: rgba(16, 185, 129, 0.12); color: #059669; }
 .seasons-dialog-kind-badge.is-list { border-color: rgba(59, 130, 246, 0.5); background: rgba(59, 130, 246, 0.12); color: #2563eb; }
 .seasons-dialog-kind-badge.is-feed { border-color: rgba(139, 92, 246, 0.5); background: rgba(139, 92, 246, 0.12); color: #7c3aed; }
+.seasons-dialog-kind-badge.is-specials { border-color: rgba(245, 158, 11, 0.55); background: rgba(245, 158, 11, 0.14); color: #b45309; }
 @media (prefers-color-scheme: dark) {
     .seasons-dialog-kind-badge.is-collection { color: #6ee7b7; }
     .seasons-dialog-kind-badge.is-list { color: #93c5fd; }
     .seasons-dialog-kind-badge.is-feed { color: #c4b5fd; }
+    .seasons-dialog-kind-badge.is-specials { color: #fcd34d; }
 }
 .seasons-dialog-made-of { display: grid; gap: .3rem; margin-top: .35rem; }
 .seasons-dialog-made-of-title { font-size: .75rem; font-weight: 600; opacity: .8; }

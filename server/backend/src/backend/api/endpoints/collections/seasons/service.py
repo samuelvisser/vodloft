@@ -20,6 +20,7 @@ from backend.db.models import Collection, CollectionList, CollectionListItem, Ep
 from backend.services.collections import reindex_collection
 from backend.services.change_preview import Busy, ChangePreview, FilesDeleted, Videos
 from backend.services.errors import ServiceError
+from backend.services.extra_indexes import plan_extras
 from backend.services.file_moves import files_stamp
 from backend.services.new_lists import checked_new_link_seasons
 from backend.services.collection_health import note_collection_health
@@ -44,7 +45,7 @@ from backend.services.season_order import (
 )
 from backend.services.source_requests import asking_source
 from config.network import is_no_internet_error
-from backend.types.collection_contracts import collection_contract
+from backend.types.collection_contracts import DEFAULT_WORDS, collection_contract
 from backend.types.work_weights import DEFAULT
 from backend.types.collection_types import EpisodeIdentifier
 from backend.types.season_types import SeasonType
@@ -378,6 +379,9 @@ class _Planned:
     relisting: bool
     """The lists are listed again, which may add and remove videos."""
     was_only: bool
+    specials_files: bool = False
+    """A season with downloaded episodes became specials, or stopped being specials: its files get their new names
+    and metadata."""
 
 
 @dataclass(frozen=True)
@@ -483,9 +487,9 @@ def _after_saving(
 ) -> CollectionSeasonsAPIRead:
     """What saving the dialog sets going once its seasons and episodes are written."""
     again = EpisodeIdentifier(collection.episode_identifier) is not EpisodeIdentifier.DATE_BASED and body.renumber
-    if done.renamed:
+    if done.renamed or planned.specials_files:
         # Numbers the episodes again, unless the user said not to, then moves each downloaded file to its season's
-        # folder and its name.
+        # folder and its name, such as a special's into season 0.
         queue_renumber(s, collection, renumber=again)
     elif replaced.renumber is not None:
         # The save stopped numbering again for an earlier change before it was done: it starts over, the way it was.
@@ -524,6 +528,30 @@ def _check_seasons(collection: Collection, body: CollectionSeasonsAPIUpdate) -> 
     if sorted(change.id for change in body.seasons) != sorted(season.id for season in collection.seasons):
         season = collection_contract(collection.type).words.season
         raise ServiceError(f"The {season.plural} must name each {season.singular} of the collection exactly once", field="seasons")
+
+
+def _set_specials(collection, seasons: dict, body: CollectionSeasonsAPIUpdate) -> set[int]:
+    """Make the seasons the user switched to specials, or back, what they chose: a specials season is numbered 0, and
+    one that stops being specials gets a number after the others until the seasons are numbered again. Returns the
+    ids of the seasons that changed."""
+    words = collection_contract(collection.type).words
+    changed: set[int] = set()
+    for change in body.seasons:
+        if change.specials is None:
+            continue
+        season = seasons[change.id]
+        kind = SeasonType.EXTRA.value if change.specials else SeasonType.NORMAL.value
+        if season.season_type == kind:
+            continue
+        if words.specials is None:
+            # Only a type without specials, such as Music, has no word for them.
+            raise ServiceError(f"{name_in_text(collection.title)} has no {DEFAULT_WORDS.specials.plural}", field="seasons")
+        season.season_type = kind
+        season.season_number = 0 if change.specials else max(
+            (other.season_number for other in seasons.values() if other.season_type != SeasonType.EXTRA.value), default=0,
+        ) + 1
+        changed.add(season.id)
+    return changed
 
 
 def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -> _Planned:
@@ -615,6 +643,8 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
         )
     for change in body.seasons:
         seasons[change.id].name = change.name.strip()
+    kinds = _set_specials(collection, seasons, body)
+    specials_files = any(episode.has_files and episode.season_id in kinds for episode in state.episodes.values())
     # Every season a list has, also one of a list that is not a season now, such as one the old creators left while
     # the collection's playlists were off: a season that no list holds after saving empties.
     was_seasons = {link.season_id for link in playlists.values() if link.season_id is not None} | set(feed_seasons.values())
@@ -671,12 +701,19 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
     current = [season.id for season in state.ordered_seasons()]
     wanted = [change.id for change in body.seasons]
     if body.custom_season_order:
-        if wanted != current or not collection.custom_season_order:
+        if wanted != current or not collection.custom_season_order or kinds:
             collection.custom_season_order = True
             renumber_seasons(state, [seasons[season_id] for season_id in wanted])
     elif collection.custom_season_order:
         collection.custom_season_order = False
         arrange(state)
+    elif kinds:
+        # In VODLoft's order specials go last, and the other seasons close up around them.
+        ordered = state.ordered_seasons()
+        renumber_seasons(state, [
+            *(season for season in ordered if season.season_type != SeasonType.EXTRA.value),
+            *(season for season in ordered if season.season_type == SeasonType.EXTRA.value),
+        ])
     # The downloaded videos of a playlist that stopped being a season go where they would go if they were new, files
     # and all; the ones that leave the collection are removed with their files.
     lost = (was_seasons - {link.season_id for link in active_lists(state)} - set(feed_season_ids(collection).values())) | regrouped | removed
@@ -696,7 +733,13 @@ def plan_seasons_dialog(state: SeasonsState, body: CollectionSeasonsAPIUpdate) -
         rehome_removed(state, removed_slugs)
     if moving:
         match_downloaded(state, moving)
-    return _Planned(moving=moving, relisting=relist and body.link_seasons != LinkSeasons.OFF, was_only=was_only)
+    if kinds:
+        # The episodes of a season that became specials, or stopped being specials, take or give up their numbers.
+        plan_extras(state)
+    return _Planned(
+        moving=moving, relisting=relist and body.link_seasons != LinkSeasons.OFF, was_only=was_only,
+        specials_files=specials_files,
+    )
 
 
 @dataclass

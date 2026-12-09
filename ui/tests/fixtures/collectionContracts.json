@@ -11,7 +11,12 @@
       "a": "an episode"
     },
     "inSeason": "in",
-    "numberedInSeason": false
+    "numberedInSeason": false,
+    "specials": {
+      "singular": "special",
+      "plural": "specials",
+      "a": "a special"
+    }
   },
   "types": [
     {
@@ -28,7 +33,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "audioWords": {
         "season": {
@@ -42,7 +52,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "creatorNames": null,
       "looseSeason": null,
@@ -67,7 +82,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "audioWords": {
         "season": {
@@ -81,7 +101,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "creatorNames": null,
       "looseSeason": null,
@@ -106,7 +131,8 @@
           "a": "a music video"
         },
         "inSeason": "on",
-        "numberedInSeason": true
+        "numberedInSeason": true,
+        "specials": null
       },
       "audioWords": {
         "season": {
@@ -120,7 +146,8 @@
           "a": "a track"
         },
         "inSeason": "on",
-        "numberedInSeason": true
+        "numberedInSeason": true,
+        "specials": null
       },
       "creatorNames": {
         "singular": "artist",
