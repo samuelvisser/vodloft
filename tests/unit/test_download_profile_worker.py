@@ -973,6 +973,61 @@ def test_ensure_episode_download_rearms_unhealthy_artifact(db_session, artifact_
     assert existing.downloaded_bytes is None
 
 
+def test_a_download_that_keeps_failing_waits_longer_before_each_try(db_session):
+    from backend.services.media_download_history import automatic_retry_at, record_media_download_history
+    from backend.types.download_profile_types import MediaDownloadArtifactStatus
+    from backend.types.media_download_history_types import MediaDownloadHistoryAction
+    from task_manager.tasks.workers.download_profile_worker._helpers import ensure_episode_download
+
+    collection = _make_collection(db_session)
+    season = _make_season(db_session, collection)
+    lmp = _make_local_media_profile(db_session)
+    episode = _make_episode(db_session, collection, season, slug="ep", ep_id="ep.1", status="published_final", published_at=_now(), index=1)
+    profile = _make_podcast_profile(db_session, collection, lmp)
+    existing = _completed_download(db_session, episode, lmp, profile)
+    Path(existing.file_path).unlink()
+    existing.artifact_status = MediaDownloadArtifactStatus.ABSENT.value
+    start = _now() - timedelta(days=3)
+
+    def failed_try(at):
+        # One try is up to three attempts.
+        for seconds in range(3):
+            record_media_download_history(
+                db_session, existing.id, MediaDownloadHistoryAction.FAILED, occurred_at=at + timedelta(seconds=seconds),
+            )
+        db_session.commit()
+        return at + timedelta(seconds=2)
+
+    assert automatic_retry_at(db_session, existing.id) is None
+    last = failed_try(start)
+    assert automatic_retry_at(db_session, existing.id, now=last) == last + timedelta(hours=1)
+    last = failed_try(last + timedelta(hours=1))
+    assert automatic_retry_at(db_session, existing.id, now=last) == last + timedelta(hours=6)
+    last = failed_try(last + timedelta(hours=6))
+    assert automatic_retry_at(db_session, existing.id, now=last) == last + timedelta(days=1)
+    assert automatic_retry_at(db_session, existing.id, now=last + timedelta(days=1)) is None
+
+    # A Download Profile run leaves it alone while it waits.
+    failed_try(_now() - timedelta(minutes=5))
+    assert ensure_episode_download(db_session, profile, episode).needs_operation is False
+    db_session.rollback()
+    # Retry starts afresh.
+    record_media_download_history(db_session, existing.id, MediaDownloadHistoryAction.RETRY_REQUESTED)
+    db_session.commit()
+    assert automatic_retry_at(db_session, existing.id) is None
+    assert ensure_episode_download(db_session, profile, episode).needs_operation is True
+    db_session.rollback()
+
+    # A download that failed every time for a week is no longer tried by itself, and its log says why.
+    existing.history.clear()
+    db_session.commit()
+    for days_ago in (8, 5, 2):
+        failed_try(_now() - timedelta(days=days_ago))
+    assert ensure_episode_download(db_session, profile, episode).needs_operation is False
+    assert existing.automatic_retry_suppressed is True
+    assert MediaDownloadHistoryAction.RETRIES_STOPPED.value in {row.action for row in existing.history}
+
+
 # ---------- cleanup ----------
 
 def test_cleanup_older_episodes_deletes_download_record_and_file(db_session, tmp_path):
