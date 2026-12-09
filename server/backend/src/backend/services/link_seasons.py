@@ -40,7 +40,7 @@ from backend.services.season_state import (
     EpisodeDraft, Leaving, ListDraft, SeasonDraft, SeasonsState, apply_state, load_state,
 )
 from backend.services.new_lists import ListKind, NewListSetting, list_kinds, new_link_seasons_settings
-from backend.services.sites import collection_creator_names, collection_names, collection_site, collection_words
+from backend.services.sites import collection_creator_names, collection_names, collection_site, collection_specials_names, collection_words
 from backend.types.collection_contracts import collection_contract
 from backend.types.collection_types import EpisodeIdentifier, SeasonsShownBy
 from backend.types.season_types import SeasonOrigin, SeasonType
@@ -588,7 +588,7 @@ class SeasonFinder:
         if collection.custom_season_order:
             # The user's order stays: a new season goes last.
             number = max((x.season_number for x in collection.seasons if x.season_type == SeasonType.NORMAL.value), default=0) + 1
-        season_type = season_type_from_name(name, extras_season=collection_site(collection).extras_season)
+        season_type = season_type_from_name(name, specials_names=collection_specials_names(collection))
         return dict(
             slug=slug, name=name, number=0 if season_type is SeasonType.EXTRA else number, origin=origin.value,
             season_type=season_type.value,

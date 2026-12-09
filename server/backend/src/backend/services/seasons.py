@@ -34,16 +34,21 @@ def create_season_record(
     origin: SeasonOrigin,
     update_collection_profiles: bool = False,
     season_number: int | None = None,
+    season_type: SeasonType | None = None,
 ) -> Season:
     """Create one persistent season without depending on an API request model.
 
-    Without ``season_number`` a normal season is numbered after the collection's last one.
+    Without ``season_type`` its name decides whether it is specials (``season_type_from_name``). Without
+    ``season_number`` a normal season is numbered after the collection's last one; specials are numbered 0.
     """
     from backend.db.models import Collection
-    from backend.services.sites import collection_site
+    from backend.services.sites import collection_specials_names
 
     collection = s.get(Collection, collection_id)
-    season_type = season_type_from_name(name, extras_season=collection is not None and collection_site(collection).extras_season)
+    if season_type is None:
+        season_type = season_type_from_name(
+            name, specials_names=collection_specials_names(collection) if collection is not None else None,
+        )
     if season_type is SeasonType.EXTRA:
         season_number = 0
     elif season_number is None:

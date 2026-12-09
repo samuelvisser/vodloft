@@ -8,13 +8,17 @@ import type {CollectionWords, Noun} from '../../lib/collectionWords'
 /** The words and select options of a collection's Seasons dialog, which the Move dialog also names its changes in. */
 
 /** A creator's videos, or an artist's tracks or music videos, and what the collection calls its seasons. */
-export type Words = {creator: string, channel: string, video: string, videos: string, creators: string, season: Noun, episode: Noun, inSeason: string}
+export type Words = {
+    creator: string, channel: string, video: string, videos: string, creators: string, season: Noun, episode: Noun, inSeason: string,
+    /** What the collection calls a season of specials; null for a type that has none, such as Music. */
+    specials: Noun | null,
+}
 export const dialogWords = (collection: CollectionWords, view: CollectionSeasonsRead | undefined): Words => ({
     // What the collection calls its creator and what its lists hold, such as an artist's music videos.
     // Shown once the view is there, which brings the words.
     creator: view?.creatorNames.singular ?? '', creators: view?.creatorNames.plural ?? '', channel: view?.channelNames.singular ?? '',
     video: view?.mediaNames.singular ?? '', videos: view?.mediaNames.plural ?? '',
-    season: collection.season, episode: collection.episode, inSeason: collection.inSeason,
+    season: collection.season, episode: collection.episode, inSeason: collection.inSeason, specials: collection.specials,
 })
 
 /** What the collection's Site calls its lists, all its types of list together, such as "albums and playlists" on

@@ -5,6 +5,8 @@ export const CollectionWordsSchema = z.object({
     season: NamesSchema, episode: NamesSchema, inSeason: z.string(),
     /** An episode is named by its number in its season alone, as an album's tracks are: Track 3, not S01E03. */
     numberedInSeason: z.boolean().default(false),
+    /** What it calls a season of specials, season 0 in media servers; null for a type that has none, such as Music. */
+    specials: NamesSchema.nullable().default(null),
 })
 
 /** One collection type's words, for episodes of video and for episodes of sound only. */

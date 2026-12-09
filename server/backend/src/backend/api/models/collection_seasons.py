@@ -192,6 +192,8 @@ class MovedEpisodesAPIRead(ResponseBase):
 class SeasonChangeAPIIn(RequestBase):
     id: int
     name: str = Field(min_length=1, max_length=200)
+    specials: Optional[bool] = None
+    """Whether the season is specials, numbered 0 with its episodes as specials; None keeps what it is."""
 
 
 class CollectionListChangeAPIIn(RequestBase):

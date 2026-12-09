@@ -33,8 +33,8 @@ logger = logging.getLogger(__name__)
 
 # Episode numbers .01 to .19 belong to an episode; .20 and up are the show's own extra content.
 _SHOW_EXTRA_SEGMENT = 20
-# A show's season of extra content, such as "Extras".
-_EXTRAS_SEASON = re.compile(r"\bextras?\b", re.IGNORECASE)
+# A show's season of extra content, such as "Extras", which VODLoft makes specials (``Site.specials_names``).
+_EXTRAS_SEASON = re.compile(r"(?i)\bextras?\b")
 _TRAILER_TITLE = re.compile(r"\btrailer\b", re.IGNORECASE)
 _PAGE_SIZE = 50
 # A collection's membership level that is whatever the signed-in account has.
@@ -269,7 +269,8 @@ class DailyWireSource(Source):
         creators=True,
         movies=True,
         show_numbers=True,
-        extras_season=True,
+        # Its shows keep their extras in a season with Extras in its name, such as Extras or Bonus Extras.
+        specials_names=(_EXTRAS_SEASON.pattern,),
         renames_pending=True,
         pitch="Shows and movies, with your membership",
         creator_names=HOST,
