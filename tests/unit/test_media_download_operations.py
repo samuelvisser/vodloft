@@ -1752,3 +1752,25 @@ def test_queued_downloads_wait_while_the_disk_is_almost_full_and_start_once_ther
     finally:
         session.close()
         engine.dispose()
+
+
+def test_downloads_and_episodes_are_listed_only_for_a_scope_or_a_page():
+    import pytest
+    from fastapi import HTTPException
+    from backend.api.endpoints.episodes import router as episodes_router
+    from backend.api.endpoints.media_downloads import router as media_downloads_router
+
+    with pytest.raises(HTTPException) as refused:
+        media_downloads_router.media_downloads_view(
+            episode_slug=None, movie_slug=None, collection_slug=None, video_id=None, media_type=None,
+            episode_id=None, status_filter=None, limit=None,
+        )
+    assert refused.value.status_code == 422
+    downloads = {(route.path, method) for route in media_downloads_router.router.routes for method in route.methods}
+    episodes = {(route.path, method) for route in episodes_router.router.routes for method in route.methods}
+    # The whole table and whole collections are only on the paged lists.
+    assert ("/media-downloads", "GET") not in downloads
+    assert ("/media-downloads/as-view/page", "GET") in downloads
+    assert not {"/episodes/by-collection-slug/{collection_slug}", "/episodes/as-view/by-collection-slug/{collection_slug}"} & {
+        path for path, _method in episodes
+    }

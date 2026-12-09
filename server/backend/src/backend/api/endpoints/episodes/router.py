@@ -60,20 +60,6 @@ def episode_download_create(episode_slug: str, body: EpisodeDownloadAPICreate):
     return run_write_transaction(work)
 
 
-@router.get("/by-collection-slug/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[EpisodeAPIRead])
-def episodes_by_collection_list(collection_slug: str, limit: int | None = None):
-    """List complete episode records for callers that need episode detail fields."""
-    with db_session() as s:
-        return get_episodes_by_collection_list(s, collection_slug, limit)
-
-
-@router.get("/as-view/by-collection-slug/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[EpisodeAPIReadView])
-def episode_views_by_collection_list(collection_slug: str, limit: int | None = None):
-    """List compact episode fields."""
-    with db_session() as s:
-        return get_episode_views_by_collection_list(s, collection_slug, limit)
-
-
 @router.get("/as-view/by-collection-slug/{collection_slug}/page", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=EpisodeAPIReadViewPage)
 def episode_views_by_collection_page(
         collection_slug: str,

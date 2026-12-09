@@ -48,27 +48,6 @@ def _episode_api_read(episode: Episode) -> EpisodeAPIRead:
     ))
 
 
-def _episodes_for_collection_stmt(collection_slug: str):
-    return (
-        select(Episode)
-        .join(Collection, Episode.collection_id == Collection.id)
-        .where(Collection.slug == collection_slug)
-        .order_by(Episode.published_date.desc())
-    )
-
-
-def get_episodes_by_collection_list(s: Session, collection_slug: str, limit: int | None = None) -> list[EpisodeAPIRead]:
-    # Join directly through the indexed collection slug rather than using Episode.collection.has(), which
-    # produces a correlated EXISTS predicate. This keeps the full-list query simple while
-    # preserving the existing endpoint contract for callers that need complete episode records.
-    stmt = _episodes_for_collection_stmt(collection_slug)
-    if limit is not None:
-        stmt = stmt.limit(limit)
-    episodes: Sequence[Episode] = s.scalars(stmt).all()
-
-    return [_episode_api_read(episode) for episode in episodes]
-
-
 def _episode_view_order(s: Session, collection_slug: str, season_id: int | None) -> EpisodeOrder:
     """The order of a collection's episode list, or of one of its seasons."""
     row = s.execute(
@@ -259,24 +238,6 @@ def _episode_view_stmt(
     if newest_first:
         return stmt.order_by(Episode.published_date.desc().nulls_last(), Episode.id.desc())
     return stmt.order_by(Episode.published_date.asc().nulls_last(), Episode.id.asc())
-
-
-def get_episode_views_by_collection_list(
-        s: Session,
-        collection_slug: str,
-        limit: int | None = None,
-) -> list[EpisodeAPIReadView]:
-    """Return compact rows for internal callers that still need a simple list."""
-    stmt = _episode_view_stmt(
-        collection_slug, order=_episode_view_order(s, collection_slug, None), in_list_order=_in_list_order(s, collection_slug),
-    )
-    if limit is not None:
-        stmt = stmt.limit(limit)
-
-    return [
-        EpisodeAPIReadView.model_validate(row)
-        for row in s.execute(stmt).mappings().all()
-    ]
 
 
 def get_episode_views_by_collection_page(
