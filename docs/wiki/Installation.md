@@ -117,9 +117,9 @@ The timezone affects scheduled jobs and how VODLoft displays and interprets time
 
 ## Run as your own user
 
-By default VODLoft runs as `root` inside the container, so the files it downloads belong to root. To have them belong
-to the same user as the rest of your media, set `PUID` and `PGID` to that user's and group's numbers. `id` on the
-host shows them:
+VODLoft runs as the user and group that `PUID` and `PGID` name, so the files it downloads belong to them. The Compose
+files set both to `1000`, the first user on most Linux systems. Set them to the numbers of the user that owns the rest
+of your media; `id` on the host shows them:
 
 ```yaml
 environment:
@@ -128,8 +128,16 @@ environment:
   - UMASK=002
 ```
 
-On start, VODLoft gives that user everything in `/config`, and the `/downloads` folder itself. Files already in
-`/downloads` keep their owner, so make sure that user may write in the folders VODLoft saves to.
+Without `PUID` and `PGID`, VODLoft runs as its own user in the image, `vodloft`, which is also 1000. `PUID=0` runs it
+as `root`.
+
+On start, VODLoft gives that user everything in `/config`, and the `/downloads` folder itself. The rest of
+`/downloads` keeps its owner, so make sure that user may write in the folders VODLoft saves to.
+
+When you change `PUID`, or upgrade from a version that ran as `root`, VODLoft gives the files it wrote itself to the new
+user, once: its downloads with their artwork, NFO and subtitle files, and the collection artwork it saved. Files an
+import adopted keep their owner, and so does everything else. A folder only changes owner when everything in it is
+VODLoft's; the container log names a folder that keeps its owner because it holds other files too.
 
 `UMASK` sets the permissions of the files and folders VODLoft creates. `022` (the default) lets only the owner change
 them; `002` lets the group change them too, which helps when other programs, such as a media server, share the
