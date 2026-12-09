@@ -1,14 +1,55 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from collections.abc import Iterable
 from typing import Any, Mapping
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.db.models.media_download import MediaDownloadBase, MediaDownloadHistory
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
+
+
+# How long a download that keeps failing waits before a Download Profile tries it again by itself, by the attempts that
+# failed since it last worked or the user asked to try it again: from 3 an hour, from 6 six hours, from 9 a day. With
+# the default of three attempts per try, that is an hour after the first failed try, six after the second, then daily.
+_RETRY_WAITS = ((6, timedelta(hours=1)), (9, timedelta(hours=6)))
+_LONGEST_RETRY_WAIT = timedelta(days=1)
+_FRESH_START = (
+    MediaDownloadHistoryAction.CREATED.value,
+    MediaDownloadHistoryAction.COMPLETED.value,
+    MediaDownloadHistoryAction.RETRY_REQUESTED.value,
+    MediaDownloadHistoryAction.ACCESS_CHECK_REQUESTED.value,
+)
+
+
+def _aware(moment: datetime) -> datetime:
+    return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+
+
+def automatic_retry_at(session: Session, media_download_id: int, *, now: datetime | None = None) -> datetime | None:
+    """When a Download Profile may try a download that keeps failing again by itself, or None when it may now. So a
+    video that fails every time, such as one blocked in the user's country, is not asked for dozens of times a day.
+    Retry and the other ways the user asks for it again do not wait."""
+    since = session.scalar(
+        select(func.max(MediaDownloadHistory.occurred_at)).where(
+            MediaDownloadHistory.media_download_id == media_download_id,
+            MediaDownloadHistory.action.in_(_FRESH_START),
+        )
+    )
+    failed = select(func.count(), func.max(MediaDownloadHistory.occurred_at)).where(
+        MediaDownloadHistory.media_download_id == media_download_id,
+        MediaDownloadHistory.action == MediaDownloadHistoryAction.FAILED.value,
+    )
+    if since is not None:
+        failed = failed.where(MediaDownloadHistory.occurred_at > since)
+    count, last = session.execute(failed).one()
+    if count < 3 or last is None:
+        return None
+    wait = next((wait for below, wait in _RETRY_WAITS if count < below), _LONGEST_RETRY_WAIT)
+    retry_at = _aware(last) + wait
+    return retry_at if retry_at > (now or datetime.now(timezone.utc)) else None
 
 
 def record_media_download_history(

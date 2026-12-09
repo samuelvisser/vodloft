@@ -63,6 +63,8 @@ The system-wide defaults are:
 
 These are configured under **Settings → Downloads**.
 
+A download that keeps failing, such as a video blocked in your country, waits longer before a Download Profile tries it again by itself: an hour after 3 failed attempts, six hours after 6, and a day after 9 or more. **Retry** on the download tries it right away and starts the count again.
+
 The concurrency limit applies to primary-media transfers. A completed transfer releases its slot while local processing continues; auxiliary downloads and expensive local work have separate bounded capacity.
 
 Higher concurrency is not always faster. Your internet connection, the site, CPU, FFmpeg work, and storage can all become bottlenecks.
