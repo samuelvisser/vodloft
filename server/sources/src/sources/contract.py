@@ -1314,7 +1314,7 @@ class Site:
     collection takes the Site's number as its own rather than counting its episodes."""
     specials_names: tuple[str, ...] = ()
     """More names of seasons that start as specials on the Site, as regular expressions searched in a season's name,
-    ignoring case, such as The Daily Wire's Extras seasons. VODLoft numbers a specials season 0, the season media
+    such as The Daily Wire's Extras seasons. A pattern that ignores case says so itself, with ``(?i)``. VODLoft numbers a specials season 0, the season media
     servers show as Specials. On every Site a season named exactly Extra, Extras, Special or Specials starts as
     specials, and the user can switch any season to specials, or back, in its Seasons dialog."""
     renames_pending: bool = False

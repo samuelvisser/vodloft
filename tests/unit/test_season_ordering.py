@@ -106,8 +106,8 @@ def test_jordan_peterson_keeps_internal_order_but_classifies_extras_by_name():
         "Extras 1",
         "2025",
     ]
-    assert season_type_from_name("Extras 1", specials_names=(r"\bextras?\b",)).value == "extra"
-    assert season_type_from_name("2025", specials_names=(r"\bextras?\b",)).value == "normal"
+    assert season_type_from_name("Extras 1", specials_names=(r"(?i)\bextras?\b",)).value == "extra"
+    assert season_type_from_name("2025", specials_names=(r"(?i)\bextras?\b",)).value == "normal"
 
 
 def test_a_season_named_extra_or_extras_starts_as_specials_on_every_site():
@@ -137,6 +137,9 @@ def test_the_daily_wire_keeps_its_extras_seasons_as_specials_by_its_contract():
     assert season_type_from_name("Bonus Extras", specials_names=daily_wire).value == "extra"
     assert season_type_from_name("Extra History", specials_names=daily_wire).value == "extra"
     assert season_type_from_name("Season 3", specials_names=daily_wire).value == "normal"
+    # A Site's own pattern minds case unless it says otherwise.
+    assert season_type_from_name("Bonus Extras", specials_names=(r"\bExtras\b",)).value == "extra"
+    assert season_type_from_name("bonus extras", specials_names=(r"\bExtras\b",)).value == "normal"
 
 
 def test_music_has_no_specials():

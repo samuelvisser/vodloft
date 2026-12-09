@@ -32,7 +32,7 @@ def season_type_from_name(name: str, *, specials_names: Sequence[str] | None) ->
     name = (name or "").strip()
     if specials_names is None:
         return SeasonType.NORMAL
-    if _SPECIALS_NAME.fullmatch(name) or any(re.search(pattern, name, re.IGNORECASE) for pattern in specials_names):
+    if _SPECIALS_NAME.fullmatch(name) or any(re.search(pattern, name) for pattern in specials_names):
         return SeasonType.EXTRA
     return SeasonType.NORMAL
 

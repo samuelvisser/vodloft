@@ -1855,7 +1855,7 @@ def test_a_season_that_is_no_specials_by_its_name_becomes_a_normal_season_again(
     migration = import_module("backend.db.background_migrations.versions.089e4be60b28_extras_seasons_only_on_their_sites")
 
     # On a Site whose contract makes such a name specials, such as The Daily Wire, it stays specials.
-    monkeypatch.setattr(migration, "collection_specials_names", lambda collection: (r"\bextras?\b",))
+    monkeypatch.setattr(migration, "collection_specials_names", lambda collection: (r"(?i)\bextras?\b",))
     assert run_write_transaction(migration._fix) == []
     monkeypatch.undo()
 
@@ -1882,7 +1882,7 @@ def test_numbering_again_after_the_extras_season_went_takes_its_episodes_out_of_
 
     class ExtrasSource(CreatorSource):
         # Indexed as a Site that makes every season with Extras in its name specials, as every Site did.
-        sites = (Site("seasons", "Seasons", ("seasons.example",), link_seasons=True, specials_names=(r"\bextras?\b",)),)
+        sites = (Site("seasons", "Seasons", ("seasons.example",), link_seasons=True, specials_names=(r"(?i)\bextras?\b",)),)
 
     monkeypatch.setattr(registry, "_sources", dict(registry._sources))
     sites._site_of.cache_clear()
