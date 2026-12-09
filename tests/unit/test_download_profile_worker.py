@@ -1016,6 +1016,16 @@ def test_a_download_that_keeps_failing_waits_longer_before_each_try(db_session):
     db_session.commit()
     assert automatic_retry_at(db_session, existing.id) is None
     assert ensure_episode_download(db_session, profile, episode).needs_operation is True
+    db_session.rollback()
+
+    # A download that failed every time for a week is no longer tried by itself, and its log says why.
+    existing.history.clear()
+    db_session.commit()
+    for days_ago in (8, 5, 2):
+        failed_try(_now() - timedelta(days=days_ago))
+    assert ensure_episode_download(db_session, profile, episode).needs_operation is False
+    assert existing.automatic_retry_suppressed is True
+    assert MediaDownloadHistoryAction.RETRIES_STOPPED.value in {row.action for row in existing.history}
 
 
 # ---------- cleanup ----------
