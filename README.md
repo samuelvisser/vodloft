@@ -87,9 +87,8 @@ VODLoft does not play media itself; it downloads, organizes and streams it for y
 self-hosted media server such as Plex or Jellyfin for video, or Audiobookshelf for podcasts and audio. For RSS, add the
 VODLoft feed to your favorite podcast app.
 
-This project was inspired by [Pinchflat](https://github.com/kieraneglin/pinchflat), an awesome project that
-automatically downloads videos from YouTube channels and playlists. VODLoft takes that idea further, to many more
-sites, and can import an existing Pinchflat installation for you.
+VODLoft is very much based on [Pinchflat](https://github.com/kieraneglin/pinchflat). It takes Pinchflat's idea further,
+to many more sites, and can import an existing Pinchflat installation for you.
 
 
 ## Features
@@ -108,14 +107,8 @@ sites, and can import an existing Pinchflat installation for you.
 - Grab a single file from a link with Quick download, without adding anything to your library.
 - Share VODLoft with your household through user accounts.
 - Keeps yt-dlp up to date on its own, because sites change often.
-
-### Built-in support for The Daily Wire and NPO Start
-
-On top of yt-dlp, VODLoft has its own built-in support for [The Daily Wire](https://www.dailywire.com) and
-[NPO Start](https://npo.nl/start), for extra stability on those sites. For The Daily Wire this includes member content
-through your own subscription, movies with their extras, smart handling of live episodes, and RSS feeds that stream
-episodes without downloading them first. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
-each site can do.
+- Built-in support for The Daily Wire and NPO Start on top of yt-dlp. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+  each site can do.
 
 ### Good to know
 
@@ -186,12 +179,14 @@ The [wiki](https://github.com/samuelvisser/vodloft/wiki) covers everything else,
 
 ## Special thanks
 
+VODLoft is very much based on [Pinchflat](https://github.com/kieraneglin/pinchflat), an awesome project that
+automatically downloads videos from YouTube channels and playlists. Definitely check it out!
+
 Everything VODLoft downloads from YouTube and most other sites goes through [yt-dlp](https://github.com/yt-dlp/yt-dlp),
 which does the hard work of keeping up with all those sites.
 
-VODLoft grew out of [WireLoft](https://github.com/samuelvisser/wireloft), an earlier project of mine for The Daily Wire,
-and can import a WireLoft installation. The open-source [DailyWirePodcastProxy](https://github.com/fpnewton/DailyWirePodcastProxy)
-project has helped tremendously in figuring out how The Daily Wire API works. Definitely check it out if you're interested!
+VODLoft grew out of [WireLoft](https://github.com/samuelvisser/wireloft), an earlier project of mine, and can import a
+WireLoft installation.
 
 
 ## License
@@ -204,6 +199,6 @@ network, the AGPL asks you to offer them its source code too.
 
 
 ## Disclaimer
-This project is not affiliated with or endorsed by YouTube, The Daily Wire, NPO or any other site it can download from.
+This project is not affiliated with or endorsed by YouTube, Twitch, SoundCloud or any other site it can download from.
 Only download media you are allowed to, only connect accounts you are authorized to use, and comply with all
 applicable terms and laws.
