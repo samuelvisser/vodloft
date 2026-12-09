@@ -92,7 +92,7 @@ def test_first_frame_downloads_the_first_seconds_and_keeps_a_frame(monkeypatch):
     assert thumbnails.first_frame("https://www.youtube.com/watch?v=dQw4w9WgXcQ") == b"jpeg"
     download, frame = calls
     assert download[download.index("--download-sections") + 1] == "*0-4"
-    assert download[-1] == "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+    assert download[-2:] == ["--", "https://www.youtube.com/watch?v=dQw4w9WgXcQ"]
     assert frame[0] == "/usr/bin/ffmpeg" and frame[-1] == "pipe:1"
 
 
@@ -215,3 +215,21 @@ def test_a_picture_whose_link_expires_is_kept(monkeypatch):
     # Other sites' pictures stay where they are.
     monkeypatch.setattr(thumbnails, "still_missing", lambda url: False)
     assert YtDlpSource().own_picture("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://i.ytimg.com/vi/x/hq.jpg") is None
+
+
+def test_a_picture_is_read_over_the_web_only(monkeypatch):
+    monkeypatch.setattr(thumbnails.shutil, "which", lambda name: f"/usr/bin/{name}")
+    calls = []
+
+    def run(command, **_kwargs):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 0, stdout=b"jpeg", stderr=b"")
+
+    monkeypatch.setattr(thumbnails.subprocess, "run", run)
+    assert thumbnails.as_jpeg("file:///config/settings.yml") is None
+    assert thumbnails.as_jpeg("-i") is None
+    assert calls == []
+    assert thumbnails.as_jpeg("https://example.com/poster.webp") == b"jpeg"
+    [command] = calls
+    assert command[command.index("-protocol_whitelist") + 1] == "http,https,tcp,tls"
+    assert command.index("-protocol_whitelist") < command.index("-i")
