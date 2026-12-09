@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing VODLoft release tag (for example v1.0.0)"
+        description: "Existing VODLoft release tag (for example v1.0.0, or v1.0.0rc1 for a release candidate)"
         required: true
         type: string
 
@@ -34,7 +34,7 @@ jobs:
             release_tag="$GITHUB_REF_NAME"
           fi
 
-          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?$ ]]; then
             echo "Invalid VODLoft release tag: $release_tag" >&2
             exit 1
           fi
@@ -76,8 +76,8 @@ jobs:
             gh release upload "$RELEASE_TAG" .docker/docker-compose.yml --clobber
             exit 0
           fi
-          # 0.x versions are betas, so they are marked as pre-releases.
-          if [[ "$RELEASE_TAG" == v0.* ]]; then
+          # 0.x versions are betas and release candidates are tests, so both are marked as pre-releases.
+          if [[ "$RELEASE_TAG" == v0.* || "$RELEASE_TAG" == *rc* ]]; then
             channel=--prerelease
           else
             channel=--latest
@@ -90,6 +90,14 @@ jobs:
             # apt's repository is the latest release, which a pre-release never is.
             if [[ "$channel" == --latest ]]; then
               printf '\nInstalled with apt on Debian or Ubuntu? `sudo apt update && sudo apt upgrade` installs it.\n'
+            elif [[ "$RELEASE_TAG" == *rc* ]]; then
+              # A release candidate is its own apt repository, at its own release.
+              printf '\nTo test it with apt on Debian or Ubuntu, point apt at this release instead of `latest`:\n\n'
+              repository="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+              printf '```bash\n'
+              printf 'curl -fsSL %s/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null\n' "$repository"
+              printf 'echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] %s ./" | sudo tee /etc/apt/sources.list.d/vodloft.list\n' "$repository"
+              printf 'sudo apt update && sudo apt install vodloft\n```\n'
             fi
           } > "$RUNNER_TEMP/release-notes.md"
           gh release create "$RELEASE_TAG" \
@@ -119,6 +127,21 @@ jobs:
           docker cp "$container:/usr/share/nginx/html/." ui-build/ui/
           docker cp "$container:/app/build-id" ui-build/build-id
           docker rm "$container"
+
+      # The packages carry the repository's public key, so a .deb installed by hand adds the repository.
+      - name: Take the public key of the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "The APT_SIGNING_KEY secret is missing; create it with .debian/new-signing-key.sh." >&2
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          gpg --batch --export > ui-build/vodloft-archive-keyring.gpg
 
       - uses: actions/upload-artifact@v4
         with:
@@ -150,7 +173,7 @@ jobs:
         shell: bash
         run: |
           .debian/build-deb.sh --ui-dir ui-build/ui --build-id "$(cat ui-build/build-id)" \
-            --arch "${{ matrix.arch }}" --out dist
+            --keyring ui-build/vodloft-archive-keyring.gpg --arch "${{ matrix.arch }}" --out dist
 
       - uses: actions/upload-artifact@v4
         with:
