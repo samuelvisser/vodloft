@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from fastapi import HTTPException, Response, status
+from fastapi import HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from backend.api.models.auth import SiteRulesRead
@@ -125,7 +125,7 @@ def accounts_settings(session: Session) -> UserAccountsSettingsRead:
 
 
 def update_accounts_settings(
-    session: Session, body: UserAccountsSettingsUpdate, acting: Access, response: Response,
+    session: Session, body: UserAccountsSettingsUpdate, acting: Access, request: Request, response: Response,
 ) -> UserAccountsSettingsRead:
     first: Optional[tuple[str, str]] = None
     if body.first_administrator is not None:
@@ -138,7 +138,7 @@ def update_accounts_settings(
         # A shared-password session ends with accounts on. Keep the person signed
         # in as the administrator they just created; otherwise they sign in as one.
         if created is not None:
-            set_session_cookie(response, user_id=created.id, session_version=created.session_version)
+            set_session_cookie(response, request, user_id=created.id, session_version=created.session_version)
         else:
             clear_session_cookie(response)
     elif not body.enabled and was_enabled:
