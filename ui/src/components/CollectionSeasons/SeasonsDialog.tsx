@@ -17,6 +17,7 @@ import SimpleSelect from '../common/SimpleSelect'
 import NewListSettings from '../common/NewListSettings'
 import {capitalized} from '../../types/creator'
 import ChoiceBar from '../common/ChoiceBar'
+import {useDialogFocus, useOverlayClick} from '../Modal/useDialogFocus'
 import {useDismissOnEscape} from '../Modal/useDismissOnEscape'
 import SegmentedOptions from '../SegmentedOptions/SegmentedOptions'
 import {
@@ -428,6 +429,12 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
 
     // Escape does what Cancel does, also with unsaved changes, and nothing while saving, when Cancel is off too.
     useDismissOnEscape(onDismiss, !isSubmitting, open)
+    const dialog = useRef<HTMLDivElement>(null)
+    const onDialogKeyDown = useDialogFocus(dialog, open)
+    // A click beside the dialog closes it only while there is nothing to lose; Cancel and Escape always do.
+    const overlay = useOverlayClick(() => {
+        if (!isSubmitting && !isDirty) onDismiss()
+    })
 
     // What saving is doing, while it saves.
     const savingSteps = useSavingSteps(collectionSlug, token, isSubmitting && !!reviewing)
@@ -784,9 +791,9 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
 
     return (
         <>
-            <div className="modal-overlay" role="presentation" onClick={() => !isSubmitting && onDismiss()}>
+            <div className="modal-overlay" role="presentation" {...overlay}>
                 <div className={`modal seasons-dialog${narrow ? ' is-sheet' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}
-                     onClick={(event) => event.stopPropagation()}>
+                     ref={dialog} tabIndex={-1} onKeyDown={onDialogKeyDown} onClick={(event) => event.stopPropagation()}>
                     <div className="modal-header seasons-dialog-header">
                         <h2 id={titleId} className="modal-title">{season.Plural} of {nameInText(collectionTitle)}</h2>
                         <ol className="seasons-dialog-steps" aria-label="Steps">

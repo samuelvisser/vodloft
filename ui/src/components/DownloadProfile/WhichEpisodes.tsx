@@ -185,7 +185,13 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         }).map((field) => [field, field === 'seasons' ? {label: season.singular} : EpisodeFilterFieldReg.spec[field]]),
     ))
 
-    const openLine = (id: string, index: number) => {
+    // The line that is open is finished before another opens: one left incomplete would close with its error unseen.
+    const openLineIsDone = async () => {
+        const openIndex = openId ? fields.findIndex((field) => field.id === openId) : -1
+        return openIndex < 0 || await trigger([`filters.${openIndex}`, 'filters'])
+    }
+    const openLine = async (id: string, index: number) => {
+        if (!(await openLineIsDone())) return
         // A copy: the form changes the line's own object in place while it is edited.
         snapshot.current = {
             filter: structuredClone(getValues(`filters.${index}`)),
@@ -212,7 +218,8 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         if (await trigger([`filters.${index}`, 'filters'])) closeLine()
     }
 
-    const addFilter = () => {
+    const addFilter = async () => {
+        if (!(await openLineIsDone())) return
         const filter = newEpisodeFilter('title')
         const index = insertIndex(filters, filter.field)
         insert(index, filter)
@@ -520,7 +527,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         <div className="form-row which-episodes">
             <div className="which-episodes-header">
                 <label>Which episodes</label>
-                <button type="button" className="btn btn-link" onClick={addFilter}>
+                <button type="button" className="btn btn-link" onClick={() => void addFilter()}>
                     <FontAwesomeIcon icon={faIcon('fass', 'plus')}/> Add filter
                 </button>
             </div>
@@ -536,7 +543,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                     const filter: EpisodeFilter = filters[index] ?? newEpisodeFilter()
                     const isOpen = openId === item.id
                     const parts = sentenceOf(filter)
-                    const toggle = () => isOpen ? closeLine() : openLine(item.id, index)
+                    const toggle = () => isOpen ? closeLine() : void openLine(item.id, index)
                     const fieldReg = fieldRegFor(index)
                     return (
                         <li
@@ -603,6 +610,8 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                                     <FontAwesomeIcon icon={faIcon('fass', 'trash')}/>
                                 </button>
                             </div>
+                            {/* A closed line still shows what is wrong with it, such as an error the server gave. */}
+                            {!isOpen && <FilterError form={form} index={index}/>}
                             {isOpen && (
                                 <div className="which-episodes-editor">
                                     {editor(filter, index)}

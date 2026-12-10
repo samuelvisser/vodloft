@@ -1293,6 +1293,8 @@ a.icon-btn { display: inline-block; text-decoration: none; }
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* A dialog takes keyboard focus itself when it has no field to focus; it needs no ring for that. */
+[role="dialog"]:focus { outline: none; }
 /* A dialog that grows past the screen instead (Modal's scrollable={false}). */
 .modal.modal-unbounded {
   max-height: none;
