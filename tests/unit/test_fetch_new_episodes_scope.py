@@ -100,3 +100,52 @@ def test_global_scan_processes_every_collection(monkeypatch, collections):
         {"collection_id": 1, "collection_slug": "first-collection", "collection_title": "First Show", "episodes_found": 2},
         {"collection_id": 17, "collection_slug": "second-collection", "collection_title": "Second Show", "episodes_found": 1},
     ]
+
+
+def _scan_with(monkeypatch, collections, index):
+    service = import_module("task_manager.tasks.workers.fetch_new_episodes.service")
+    session = Mock(spec=Session)
+    session.scalars.return_value.all.return_value = collections
+    by_id = {collection.id: collection for collection in collections}
+    session.get.side_effect = lambda _model, identity: by_id.get(identity)
+    monkeypatch.setattr(service, "index_listed_collection", index)
+    monkeypatch.setattr(service, "finish_index", Mock())
+    monkeypatch.setattr(service, "newest_media_item_id", lambda _session: 0)
+    scanned = Mock()
+    monkeypatch.setattr(service, "full_scan_done", scanned)
+    monkeypatch.setattr(service, "full_scan_due", lambda _collection: True)
+    return service, session, scanned
+
+
+def test_a_collection_that_cannot_be_listed_does_not_stop_the_scan_of_the_others(monkeypatch, collections):
+    third = SimpleNamespace(id=30, slug="third", title="Third Show", source_key="dailywire", check_frequency="default")
+    index = Mock(side_effect=[2, RuntimeError("This channel does not exist"), 4])
+    service, session, scanned = _scan_with(monkeypatch, [*collections, third], index)
+
+    result = asyncio.run(service.run_fetch_new_episodes(session))
+
+    assert index.call_count == 3
+    assert [collection.collection_id for collection in result.collections] == [1, 30]
+    assert result.failed == ("Second Show",)
+    assert result.summary().endswith("could not scan Second Show")
+    # The one that failed is not counted as scanned, so a collection checked less often is tried again soon.
+    assert [call.args[0] for call in scanned.call_args_list] == [1, 30]
+
+
+def test_a_scan_of_one_collection_still_fails(monkeypatch, collections):
+    service, session, _scanned = _scan_with(monkeypatch, collections, Mock())
+
+    async def gone(*_args, **_kwargs):
+        raise RuntimeError("gone")
+
+    monkeypatch.setattr(service, "_index_collection", gone)
+    with pytest.raises(RuntimeError):
+        asyncio.run(service.run_fetch_new_episodes(session, collection_id=1))
+
+
+def test_a_scan_of_all_collections_without_internet_still_fails(monkeypatch, collections):
+    from config.network import NoInternetConnectionError
+
+    service, session, _scanned = _scan_with(monkeypatch, collections, Mock(side_effect=NoInternetConnectionError()))
+    with pytest.raises(NoInternetConnectionError):
+        asyncio.run(service.run_fetch_new_episodes(session))

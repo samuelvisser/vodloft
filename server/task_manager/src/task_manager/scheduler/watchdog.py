@@ -21,6 +21,7 @@ from task_manager.scheduler.types import OperationStatus, TaskStatus
 
 logger = logging.getLogger(__name__)
 WATCHDOG_JOB_ID = "vodloft-stalled-task-watchdog"
+CRITICAL_WATCHDOG_JOB_ID = "vodloft-critical-work-watchdog"
 
 # A queued operation may legitimately wait behind a constrained resource queue,
 # while WAITING means a running worker is intentionally blocked on an external
@@ -51,6 +52,7 @@ class _ProgressObservation:
 _state_lock = Lock()
 _operation_progress: dict[str, _ProgressObservation] = {}
 _task_progress: dict[int, _ProgressObservation] = {}
+_critical_progress: dict[int, _ProgressObservation] = {}
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -95,6 +97,7 @@ def reset_watchdog_state() -> None:
     with _state_lock:
         _operation_progress.clear()
         _task_progress.clear()
+        _critical_progress.clear()
 
 
 def download_execution_stalled(snapshot: dict, *, now: float, timeout_seconds: float) -> bool:
@@ -302,9 +305,65 @@ def monitor_stalled_work(
     )
 
 
+def watch_critical_work(*, now: datetime | None = None, timeout_minutes: int | None = None) -> list[str]:
+    """Tell the user when work that pauses all other scheduled work, such as background migrations, stops making
+    progress. Returns the titles of the runs that did.
+
+    Such work is not canceled: a worker thread cannot be stopped, and other work resuming while it may still change
+    things is worse than waiting. While it shows no progress, Home says so and that a restart ends it.
+    """
+    from backend.db.core import write_when_changed
+    from backend.services.attention import open_state, resolve_others
+    from backend.types.happenings import Happening
+    from task_manager.scheduler.db import TaskDefinition
+    from task_manager.scheduler.registry import all_definitions
+
+    current_time = _as_utc(now or datetime.now(timezone.utc))
+    minutes = int(timeout_minutes if timeout_minutes is not None else get_settings().scheduler.stalled_task_timeout_minutes)
+    critical = [meta.key for meta in all_definitions() if meta.pauses_scheduled_work]
+    session = get_session()
+    try:
+        running = {
+            int(run_id): (_percent(progress), title)
+            for run_id, progress, title in session.execute(
+                select(TaskRun.id, TaskRun.progress, TaskDefinition.title)
+                .join(TaskDefinition, TaskDefinition.id == TaskRun.definition_id)
+                .where(TaskRun.status == TaskStatus.RUNNING, TaskDefinition.key.in_(critical))
+            )
+        }
+    finally:
+        session.close()
+    with _state_lock:
+        stuck = _stalled_ids(
+            _critical_progress, {run_id: progress for run_id, (progress, _title) in running.items()},
+            now=current_time, timeout=timedelta(minutes=minutes),
+        )
+
+    def record(s) -> None:
+        for run_id in stuck:
+            title = running[run_id][1]
+            open_state(
+                s, Happening.TASK_STUCK, f"run:{run_id}", title=f"No progress for {minutes} minutes: {title}",
+                body=(
+                    "Downloads, scans and other scheduled work wait until it finishes. "
+                    "If it stays like this, restart VODLoft."
+                ),
+                url="/tasks", now=current_time,
+            )
+        resolve_others(s, Happening.TASK_STUCK, {f"run:{run_id}" for run_id in stuck}, now=current_time)
+
+    write_when_changed(record)
+    if stuck:
+        logger.warning(
+            "%s made no progress for %s minute(s); scheduled work waits for it",
+            ", ".join(running[run_id][1] for run_id in stuck), minutes,
+        )
+    return [running[run_id][1] for run_id in stuck]
+
+
 def install_stalled_work_watchdog() -> None:
     """Install the lightweight scheduler housekeeping job once per process."""
-    from task_manager.scheduler.scheduler import WATCHDOG_EXECUTOR_ALIAS, start_scheduler
+    from task_manager.scheduler.scheduler import WATCHDOG_EXECUTOR_ALIAS, critical_scheduler, start_scheduler
 
     reset_watchdog_state()
     scheduler = start_scheduler()
@@ -316,5 +375,14 @@ def install_stalled_work_watchdog() -> None:
         coalesce=True,
         max_instances=1,
         misfire_grace_time=None,
+        executor=WATCHDOG_EXECUTOR_ALIAS,
+    )
+    # The watchdog above pauses with all other scheduled work; this one keeps watching the work that paused it.
+    critical_scheduler().add_job(
+        watch_critical_work,
+        trigger=IntervalTrigger(minutes=1),
+        id=CRITICAL_WATCHDOG_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
         executor=WATCHDOG_EXECUTOR_ALIAS,
     )
