@@ -202,6 +202,11 @@ def get_trigger(name: str, args: dict):
     raise ValueError(f"Unknown trigger: {name}")
 
 
+# APScheduler skips a run that starts more than misfire_grace_time (1 second by default) after it was due, which a run
+# waiting for a busy worker pool easily is. A run that is late still runs, and runs that piled up run once.
+_JOB_DEFAULTS = {"misfire_grace_time": None, "coalesce": True}
+
+
 def _new_scheduler(loop: asyncio.AbstractEventLoop | None = None) -> AsyncIOScheduler:
     settings = get_settings()
 
@@ -216,6 +221,7 @@ def _new_scheduler(loop: asyncio.AbstractEventLoop | None = None) -> AsyncIOSche
             TaskLane.INTERACTIVE: ThreadPoolExecutor(max_workers=INTERACTIVE_WORKERS),
             TaskLane.WATCHDOG: ThreadPoolExecutor(max_workers=WATCHDOG_WORKERS),
         },
+        "job_defaults": _JOB_DEFAULTS,
     }
     if loop is not None:
         kwargs["event_loop"] = loop
@@ -233,6 +239,7 @@ def _new_critical_scheduler(
         "executors": {
             "default": ThreadPoolExecutor(max_workers=1),
         },
+        "job_defaults": _JOB_DEFAULTS,
     }
     if loop is not None:
         kwargs["event_loop"] = loop

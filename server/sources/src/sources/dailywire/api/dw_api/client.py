@@ -78,6 +78,16 @@ class MiddlewareAPIError(Exception):
         self.status_code = status_code
 
 
+# Client errors that do not mean the season is empty: the sign-in was refused, the request took too long, or too many
+# requests were made.
+_NOT_AN_EMPTY_SEASON = frozenset({401, 403, 408, 429})
+
+
+def _answers_an_empty_season(error: MiddlewareAPIError) -> bool:
+    code = error.status_code
+    return code is not None and 400 <= code < 500 and code not in _NOT_AN_EMPTY_SEASON
+
+
 class MiddlewareClient:
     """
     HTTP client for DailyWire Middleware API.
@@ -373,12 +383,11 @@ class MiddlewareClient:
 
         try:
             payload = self._get(endpoint, params)
-        except MiddlewareAPIError:
-            # A season without (further) episodes tends to answer with an error rather
-            # than an empty page, so a failing *initial* season request means "no
-            # episodes". A failing continuation request however would silently truncate
-            # the season, so those are propagated to the caller.
-            if isinstance(selector, ByNextPage):
+        except MiddlewareAPIError as error:
+            # A season without episodes tends to answer its first request with a client error rather than an empty
+            # page, so that answer means "no episodes". Anything else is a failure the caller must see: a refused
+            # sign-in, a limit, a server or network error, or a continuation request, which would cut the season short.
+            if isinstance(selector, ByNextPage) or not _answers_an_empty_season(error):
                 raise
             return EpisodesPaginatedResult([], None, False)
 
