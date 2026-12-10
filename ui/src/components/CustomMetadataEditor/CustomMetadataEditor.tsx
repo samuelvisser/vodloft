@@ -172,8 +172,9 @@ export default function CustomMetadataEditor({
         <>
             <Modal
                 onDismiss={() => !isSubmitting && onDismiss()}
-                // Escape cancels, so it only closes while there are no edits to lose.
+                // Escape and a click beside it cancel, so they only close it while there are no edits to lose.
                 dismissOnEscape={!isDirty && pendingRemovedFields.size === 0}
+                dismissOnOverlayClick={!isDirty && pendingRemovedFields.size === 0}
                 className="modal custom-metadata-modal"
                 labelledBy={titleId}
                 describedBy={descriptionId}

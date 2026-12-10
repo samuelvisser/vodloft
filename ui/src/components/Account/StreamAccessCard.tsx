@@ -4,6 +4,7 @@ import {z} from 'zod'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import StreamAddressField from '../StreamProfile/StreamAddressField'
 import {apiJson, publicAddress} from '../../lib/api'
+import {toast} from '../../lib/toast'
 import {faIcon} from '../../icons/faIcon'
 import './Account.css'
 
@@ -15,7 +16,7 @@ const QUERY_KEY = ['streamAccess']
 /** The addresses with all of the user's IPTV channels and WebDAV shows, for apps that list them together. */
 export default function StreamAccessCard() {
     const qc = useQueryClient()
-    const {data} = useQuery({
+    const {data, error} = useQuery({
         queryKey: QUERY_KEY,
         queryFn: () => apiJson('/stream-profiles/stream-access', StreamAccessSchema.parse),
     })
@@ -28,6 +29,8 @@ export default function StreamAccessCard() {
         try {
             const updated = await apiJson('/stream-profiles/stream-access/regenerate', StreamAccessSchema.parse, {method: 'POST'})
             qc.setQueryData(QUERY_KEY, updated)
+        } catch (exc) {
+            toast.error(`Your addresses were not regenerated: ${exc instanceof Error ? exc.message : String(exc)}`)
         } finally {
             setRegenerating(false)
         }
@@ -41,6 +44,11 @@ export default function StreamAccessCard() {
                 channels with their guide, or the share to a media player such as Infuse, to watch all your WebDAV
                 shows. Create them with IPTV and WebDAV Stream Profiles.
             </p>
+            {error && (
+                <p className="error" role="alert">
+                    Your addresses could not be loaded: {error instanceof Error ? error.message : String(error)}
+                </p>
+            )}
             <div className="form">
                 <StreamAddressField
                     id="account-playlist-url"

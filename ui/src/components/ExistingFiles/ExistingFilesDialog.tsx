@@ -74,17 +74,18 @@ export default function ExistingFilesDialog({collectionSlug, collectionTitle, pr
     const [shown, setShown] = useState(SHOWN)
     const [setupChanged, setSetupChanged] = useState(false)
 
-    useEffect(() => {
-        if (!scan) return
-        setSetup((current) => current ?? {folder: scan.folder ?? scan.defaultFolder, template: ''})
-        if (scan.status === 'none') setEditing(true)
-    }, [scan])
+    // Another profile starts over first, and then takes its setup from its scan, which may already be known.
     useEffect(() => {
         setSetup(null)
         setEditing(false)
         setPicks({})
         setSetupChanged(false)
     }, [profileId])
+    useEffect(() => {
+        if (!scan) return
+        setSetup((current) => current ?? {folder: scan.folder ?? scan.defaultFolder, template: ''})
+        if (scan.status === 'none') setEditing(true)
+    }, [scan, profileId])
 
     const profileRegistry = useMemo(() => createSelectRegistry(
         'ExistingFilesProfile',

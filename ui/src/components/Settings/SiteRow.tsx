@@ -19,50 +19,51 @@ export function SiteRows({className, children}: {className?: string; children: R
     return <div className={['site-settings-sites', className].filter(Boolean).join(' ')}>{children}</div>
 }
 
-/** The trash button of an opened Site that has nothing in VODLoft, which removes the Site after asking. */
-function RemoveSiteButton({siteKey, name}: {siteKey: string; name: string}) {
-    const removeSite = useRemoveSite()
-    const [asking, setAsking] = useState(false)
+/** The trash button of an opened Site that has nothing in VODLoft. It sits in the row's header, which opens and
+ *  closes the row on a click, so it only asks; the row shows the question beside itself. */
+function RemoveSiteButton({name, onAsk}: {name: string; onAsk: () => void}) {
     const ask = (event: MouseEvent) => {
-        // The button sits in the row's header, which opens and closes the row on a click.
         event.preventDefault()
         event.stopPropagation()
-        setAsking(true)
+        onAsk()
     }
+    return (
+        <button
+            type="button" className="btn btn-secondary site-settings-site__remove" aria-label={`Remove ${name}`}
+            title={`Remove ${name}`} onClick={ask}
+        >
+            <FontAwesomeIcon icon={faIcon('fass', 'trash')} aria-hidden="true"/>
+        </button>
+    )
+}
+
+/** Asks whether to remove a Site, and removes it. */
+function RemoveSiteDialog({siteKey, name, onDone}: {siteKey: string; name: string; onDone: () => void}) {
+    const removeSite = useRemoveSite()
     const remove = async () => {
         try {
             await removeSite(siteKey)
             toast.success(`${name} removed`)
-            setAsking(false)
+            onDone()
         } catch (error) {
             toast.error((error as Error).message)
         }
     }
     return (
-        <>
-            <button
-                type="button" className="btn btn-secondary site-settings-site__remove" aria-label={`Remove ${name}`}
-                title={`Remove ${name}`} onClick={ask}
-            >
-                <FontAwesomeIcon icon={faIcon('fass', 'trash')} aria-hidden="true"/>
-            </button>
-            {asking ? (
-                <ConfirmDialog
-                    open
-                    title={`Remove ${name}?`}
-                    icon={faIcon('fass', 'trash')}
-                    iconTone="danger"
-                    onDismiss={() => setAsking(false)}
-                    confirmButton={{label: 'Remove', className: 'btn btn-danger', onClick: remove}}
-                >
-                    <p>
-                        VODLoft has nothing from {name}, so it leaves every list of sites, with its cookies file.
-                        Add it again, or add something from it, to bring it back with everything VODLoft offers
-                        there and the settings it had.
-                    </p>
-                </ConfirmDialog>
-            ) : null}
-        </>
+        <ConfirmDialog
+            open
+            title={`Remove ${name}?`}
+            icon={faIcon('fass', 'trash')}
+            iconTone="danger"
+            onDismiss={onDone}
+            confirmButton={{label: 'Remove', className: 'btn btn-danger', onClick: remove}}
+        >
+            <p>
+                VODLoft has nothing from {name}, so it leaves every list of sites, with its cookies file.
+                Add it again, or add something from it, to bring it back with everything VODLoft offers
+                there and the settings it had.
+            </p>
+        </ConfirmDialog>
     )
 }
 
@@ -82,8 +83,11 @@ export default function SiteRow({siteKey, name, domains, badges, removable = fal
     children: ReactNode
 }) {
     const [open, setOpen] = useState(false)
+    // Outside the row: a click in a dialog inside its header would open or close the row.
+    const [removing, setRemoving] = useState(false)
     const shown = open || forceOpen || alone
     return (
+        <>
         <details
             className={[
                 'site-settings-site', shown && removable ? 'site-settings-site--removable' : null,
@@ -96,9 +100,11 @@ export default function SiteRow({siteKey, name, domains, badges, removable = fal
                     {domains.length ? <span>{domains.join(', ')}</span> : null}
                 </span>
                 <span className="site-settings-site__badges">{badges}</span>
-                {shown && removable ? <RemoveSiteButton siteKey={siteKey} name={name}/> : null}
+                {shown && removable ? <RemoveSiteButton name={name} onAsk={() => setRemoving(true)}/> : null}
             </summary>
             <div className={['site-settings-site__body', bodyClassName].filter(Boolean).join(' ')}>{children}</div>
         </details>
+        {removing ? <RemoveSiteDialog siteKey={siteKey} name={name} onDone={() => setRemoving(false)}/> : null}
+        </>
     )
 }
