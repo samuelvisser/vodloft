@@ -342,6 +342,7 @@ def create_app() -> FastAPI:
         account_notification_router,
         push_router,
         api_versions_router,
+        browser_extension_router,
     )
     from backend.api.endpoints.auth.router import router as auth_router
 
@@ -391,6 +392,7 @@ def create_app() -> FastAPI:
     app.include_router(notification_router, prefix=CURRENT_API_PREFIX)
     app.include_router(account_notification_router, prefix=CURRENT_API_PREFIX)
     app.include_router(push_router, prefix=CURRENT_API_PREFIX)
+    app.include_router(browser_extension_router, prefix=CURRENT_API_PREFIX)
 
     # Last, so its catch-all for paths outside every API version comes after every real route.
     app.include_router(api_versions_router)

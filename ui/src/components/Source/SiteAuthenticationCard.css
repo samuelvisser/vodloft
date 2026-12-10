@@ -77,6 +77,11 @@
     white-space: pre;
 }
 
+/* The steps for sending cookies with the browser extension, set apart from the cookies file's explanation. */
+.site-cookies-extension {
+    margin-top: 12px;
+}
+
 /* The sign-in card of a Site where VODLoft signs in with the user's own account, the same on every such Site:
    the Site's icon and name on top, then what signing in gives and its buttons. */
 .site-sign-in {

@@ -6,6 +6,7 @@ import {zodResolver} from '@hookform/resolvers/zod'
 
 import {saveSiteCookies, useSiteAuthentication, useSourceApi} from '../../lib/queries'
 import {apiFetch} from '../../lib/api'
+import BrowserExtensionSteps from '../BrowserExtension/BrowserExtensionSteps'
 import {SiteAuthenticationReadSchema, type SiteAuthenticationRead} from '../../types/schemas/source'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import SourceSection from './SourceSection'
@@ -41,6 +42,20 @@ function CookiesFileButton({label, ariaLabel, disabled, onFile}: {
                 {label}
             </button>
         </>
+    )
+}
+
+/** How to send a site's cookies with VODLoft's browser extension. */
+function CookieExtensionSteps({site}: {site: SiteAuthenticationRead}) {
+    return (
+        <BrowserExtensionSteps summary="Optional: Send cookies from your browser" className="site-cookies-extension">
+            <li>
+                <span>
+                    Open a page of {site.name} while you are signed in there, click the VODLoft icon, open Actions and
+                    choose Send cookies to VODLoft. Your browser asks you once to let the extension read sites&apos; cookies.
+                </span>
+            </li>
+        </BrowserExtensionSteps>
     )
 }
 
@@ -187,13 +202,15 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
                     it for every lookup and download on {site.name}.
                 </p>
                 <p>
-                    You can also paste the cookies instead of choosing a file.
+                    You can also paste the cookies, or send them from your browser in one click with VODLoft&apos;s
+                    browser extension.
                 </p>
                 {site.hasCookies && <p>The cookies file has {cookieCount(site.cookieCount)} for {site.name}.</p>}
                 {site.cookiesStatus?.detail && (
                     <p className={site.cookiesStatus.ok ? 'youtube-api-ok' : 'source-setting-error'}>{site.cookiesStatus.detail}</p>
                 )}
                 {error && <p className="source-setting-error" role="alert">{error}</p>}
+                <CookieExtensionSteps site={site}/>
                 {pasting && <PasteCookiesForm site={site} onSaved={onSaved} onClose={() => setPasting(false)}/>}
                 <CookiesGuide site={site}/>
             </div>

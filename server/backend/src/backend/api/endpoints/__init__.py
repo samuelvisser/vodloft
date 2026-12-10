@@ -36,4 +36,5 @@ from .attention import attention_router
 from .regex import regex_router
 from .notifications import account_router as account_notification_router, notification_router, push_router
 from .api_versions import api_versions_router
+from .browser_extension import browser_extension_router
 
