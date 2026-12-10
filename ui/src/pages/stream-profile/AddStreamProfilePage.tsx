@@ -22,11 +22,13 @@ import {
     loadStreamProfileDraft,
     saveStreamProfileDraft,
 } from '../../components/StreamProfile/streamProfileDraft'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 // Settings whose defaults differ per type, so they start from the new type's default when the type changes.
 const OWN_FIELDS = {useDownloads: true, useSourceStream: true, streamLiveEpisodes: true}
 
 export default function AddStreamProfilePage() {
+    useDocumentTitle('Add Stream Profile')
     // Discarding a restored draft mounts a fresh form, so every field starts from its default again.
     const [generation, setGeneration] = useState(0)
     return (

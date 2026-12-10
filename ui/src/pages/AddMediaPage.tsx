@@ -20,6 +20,7 @@ import LookupSteps from './creator/LookupSteps'
 import type {ProgressStep} from '../types/progress'
 import type {LinkFirstLookRead} from '../types/schemas/source'
 import './creator/CreatorPages.css'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 type AddMediaPageProps = {
     onboarding?: boolean
@@ -36,6 +37,7 @@ type AddMediaPageProps = {
 }
 
 export default function AddMediaPage({onboarding = false, onCollection, onMovie, onVideo, onBrowse, onBack, onSkip, initialUrl}: AddMediaPageProps = {}) {
+    useDocumentTitle(onboarding ? 'Add your first media' : 'Add media')
     const navigate = useNavigate()
     const [params] = useSearchParams()
     const {data: sources} = useSources()

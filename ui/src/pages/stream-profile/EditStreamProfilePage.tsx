@@ -21,11 +21,13 @@ import {
     loadStreamProfileDraft,
     saveStreamProfileDraft,
 } from '../../components/StreamProfile/streamProfileDraft'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 
 type RouteParams = { type?: string; id?: string }
 
 export default function EditStreamProfilePage() {
+    useDocumentTitle('Edit stream profile')
     const navigate = useNavigate()
     const {type, id} = useParams<RouteParams>()
     const qc = useQueryClient()

@@ -29,10 +29,12 @@ import {
 } from '../../components/DownloadProfile/OutOfScopeDownloadsDialog'
 import type {OutOfScopePreview} from '../../types/schemas/download_profile'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 type RouteParams = { id?: string }
 
 export default function EditDownloadProfilePage() {
+    useDocumentTitle('Edit Download Profile')
     const navigate = useNavigate()
     const {id} = useParams<RouteParams>()
     const qc = useQueryClient()

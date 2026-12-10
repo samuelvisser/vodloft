@@ -11,6 +11,7 @@ import {MovieUpdateSchema} from '../../types/schemas/movie'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import {apiUrl} from '../../lib/api'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const MovieEditSchema = z.object({
     title: z.string().trim().min(1, 'Movie name is required'),
@@ -28,6 +29,7 @@ export default function EditMoviePage() {
         () => movies?.find((item) => item.slug === slug),
         [movies, slug],
     )
+        useDocumentTitle(movie ? `Edit ${movie.title}` : 'Edit movie')
     const initializedSlug = useRef<string | undefined>(undefined)
     const [metadataOpen, setMetadataOpen] = useState(false)
     const form = useForm<MovieEditValues>({

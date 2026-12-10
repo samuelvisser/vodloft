@@ -18,6 +18,7 @@ import {TaskDefinitionReadSchema, type TaskLedgerEntryRead, type TaskLedgerPageR
 import {createSelectRegistry} from '../utils/selectRegistry'
 import './TasksPage.css'
 import {apiUrl} from '../lib/api'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 type TaskStatusFilter = {
     value: string
@@ -138,6 +139,7 @@ function setsEqual(left: Set<string>, right: Set<string>): boolean {
 }
 
 export default function TasksPage() {
+    useDocumentTitle('Tasks')
     const [definitionKey, setDefinitionKey] = useState('')
     const [statuses, setStatuses] = useState<Set<string>>(() => new Set(DEFAULT_STATUSES))
     const [hideEmpty, setHideEmpty] = useLedgerHideEmpty()

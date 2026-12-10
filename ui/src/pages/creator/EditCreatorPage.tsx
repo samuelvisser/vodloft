@@ -21,12 +21,14 @@ import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import {nameInText} from '../../lib/nameInText'
 import OptionsEditor from '../../components/common/OptionsEditor/OptionsEditor'
 import ReadMore from '../../utils/ReadMore'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 export default function EditCreatorPage() {
     const {slug} = useParams()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const {data: creator, error} = useCreator(slug)
+    useDocumentTitle(creator ? `Edit ${creator.title}` : 'Edit creator')
     const [deleting, setDeleting] = useState(false)
     // Deleting the creator keeps its collections, unless this says to delete those too.
     const [withCollections, setWithCollections] = useState(false)

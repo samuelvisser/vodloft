@@ -11,9 +11,11 @@ import Rules from '../components/Notifications/Rules'
 import {useBrowserPush} from '../components/Notifications/useBrowserPush'
 import {faIcon} from '../icons/faIcon'
 import {notificationKeys, removeDevice, useNotificationEvents, usePersonalNotifications} from '../lib/notifications'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 /** Account › Notifications: your devices for push, what to push you about, and what was sent to you. */
 export default function AccountNotificationsPage() {
+    useDocumentTitle('Notifications')
     const queryClient = useQueryClient()
     const personal = usePersonalNotifications()
     const events = useNotificationEvents(true)

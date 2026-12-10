@@ -23,6 +23,7 @@ import type {DownloadProfileRead} from '../../types/schemas/download_profile'
 import {PreferredFormatReg} from '../../types/local_media_profile'
 import {formatBytes} from '../../utils/formatting'
 import '../local-media-profile/LocalMediaProfilePage.css'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const OPERATION_KIND = 'download_profile.delete_out_of_scope'
 
@@ -32,6 +33,7 @@ export default function DownloadProfilePage() {
     const profileId = id ? Number(id) : undefined
     const navigate = useNavigate()
     const {data: profile, isLoading, error} = useDownloadProfileView(profileId)
+    useDocumentTitle(profile ? `Download Profile · ${profile.collectionTitle}` : 'Download Profile')
     const {data: statistics, error: statisticsError, refetch: refetchStatistics, isFetching: counting} = useDownloadProfileStatistics(profileId)
     const {data: localMediaProfiles} = useLocalMediaProfiles()
     const {data: seasons} = useCollectionSeasons(profile?.collectionSlug)
