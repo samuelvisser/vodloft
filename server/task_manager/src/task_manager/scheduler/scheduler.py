@@ -228,6 +228,14 @@ def _new_scheduler(loop: asyncio.AbstractEventLoop | None = None) -> AsyncIOSche
     return AsyncIOScheduler(**kwargs)
 
 
+def critical_scheduler() -> AsyncIOScheduler:
+    """The scheduler of work that pauses all other scheduled work. It is never paused itself."""
+    start_scheduler()
+    if _critical_scheduler is None:
+        raise RuntimeError("Critical scheduler was not initialized")
+    return _critical_scheduler
+
+
 def _new_critical_scheduler(
         loop: asyncio.AbstractEventLoop | None = None,
 ) -> AsyncIOScheduler:
@@ -238,6 +246,8 @@ def _new_critical_scheduler(
         # that normal scheduled work must remain paused while it is incomplete.
         "executors": {
             "default": ThreadPoolExecutor(max_workers=1),
+            # The watch on that work, which keeps running while the work it watches holds the default worker.
+            TaskLane.WATCHDOG: ThreadPoolExecutor(max_workers=1),
         },
         "job_defaults": _JOB_DEFAULTS,
     }

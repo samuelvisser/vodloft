@@ -93,14 +93,22 @@ def test_watchdog_uses_reserved_executor(monkeypatch):
     captured: dict = {}
 
     class FakeScheduler:
-        def add_job(self, *args, **kwargs):
-            captured.update(kwargs)
+        def __init__(self, name):
+            self.name = name
 
-    monkeypatch.setattr(scheduler_module, "start_scheduler", lambda: FakeScheduler())
+        def add_job(self, *args, **kwargs):
+            captured[self.name] = kwargs
+
+    monkeypatch.setattr(scheduler_module, "start_scheduler", lambda: FakeScheduler("normal"))
+    monkeypatch.setattr(scheduler_module, "critical_scheduler", lambda: FakeScheduler("critical"))
     install_stalled_work_watchdog()
 
-    assert captured["executor"] == scheduler_module.WATCHDOG_EXECUTOR_ALIAS
-    assert captured["max_instances"] == 1
+    for jobs in ("normal", "critical"):
+        assert captured[jobs]["executor"] == scheduler_module.WATCHDOG_EXECUTOR_ALIAS
+        assert captured[jobs]["max_instances"] == 1
+    # The work that pauses all other scheduled work is watched on the scheduler that does not pause.
+    critical = scheduler_module._new_critical_scheduler()
+    assert critical._executors[scheduler_module.WATCHDOG_EXECUTOR_ALIAS]._pool._max_workers == 1
 
 
 def test_watchdog_cancels_only_after_progress_stays_unchanged(task_database, monkeypatch):
@@ -342,5 +350,46 @@ def test_active_operation_owns_watchdog_for_its_task_run(task_database, monkeypa
     try:
         assert session.get(TaskOperation, operation_id).status == OperationStatus.RUNNING.value
         assert session.get(TaskRun, run_id).status == TaskStatus.RUNNING
+    finally:
+        session.close()
+
+
+def test_work_that_pauses_all_other_work_is_reported_not_canceled_when_it_stops_making_progress(task_database, monkeypatch):
+    import task_manager.scheduler.registry as registry_module
+    from backend.db.models import AttentionState
+    from backend.types.happenings import Happening
+    from task_manager.scheduler.db import TaskRun
+    from task_manager.scheduler.types import TaskStatus
+    from task_manager.scheduler.watchdog import reset_watchdog_state, watch_critical_work
+
+    monkeypatch.setattr(registry_module, "all_definitions", lambda: [
+        SimpleNamespace(key="watchdog_worker", pauses_scheduled_work=True),
+    ])
+    reset_watchdog_state()
+    session = task_database()
+    run_id = _running_task(session, _definition(session)).id
+    session.commit()
+    session.close()
+
+    started = datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc)
+    assert watch_critical_work(now=started, timeout_minutes=20) == []
+    assert watch_critical_work(now=started + timedelta(minutes=20), timeout_minutes=20) == ["Watchdog worker"]
+
+    session = task_database()
+    try:
+        state = session.query(AttentionState).one()
+        assert state.kind == Happening.TASK_STUCK.value and state.resolved_at is None
+        assert state.title == "No progress for 20 minutes: Watchdog worker"
+        assert session.get(TaskRun, run_id).status == TaskStatus.RUNNING
+        session.get(TaskRun, run_id).progress = 40
+        session.commit()
+    finally:
+        session.close()
+
+    # Progress again closes it.
+    assert watch_critical_work(now=started + timedelta(minutes=21), timeout_minutes=20) == []
+    session = task_database()
+    try:
+        assert session.query(AttentionState).one().resolved_at is not None
     finally:
         session.close()
