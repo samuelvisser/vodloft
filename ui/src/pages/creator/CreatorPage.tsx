@@ -26,6 +26,7 @@ import CreatorOfferings from './CreatorOfferings'
 import './CreatorPages.css'
 import {CollectionWords, wordsOf} from '../../lib/collectionWords'
 import {nameInText} from '../../lib/nameInText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 /** How a creator's links to their Sites show: by name, as their Sites' icons, or in the Actions menu. */
 type LinkFit = 'names' | 'icons' | 'menu'
@@ -108,6 +109,7 @@ export default function CreatorPage() {
     const {slug} = useParams()
     const queryClient = useQueryClient()
     const {data: creator, error} = useCreator(slug)
+    useDocumentTitle(creator?.title)
     // Count each visit once, so the Library can list the most used creators first.
     const countedVisit = useRef<string | null>(null)
     useEffect(() => {

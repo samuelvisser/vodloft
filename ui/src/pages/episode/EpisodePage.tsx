@@ -42,6 +42,7 @@ import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import LinkedText from '../../components/common/LinkedText'
 import {KeepQuestionNotice} from '../../components/KeepQuestions/KeepQuestions'
 import {nameInText} from '../../lib/nameInText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 
 const OPERATION_STARTING_MESSAGE = 'This task is starting...'
@@ -171,6 +172,7 @@ export default function EpisodePage() {
         isPending: isEpisodePending,
         isFetching: isEpisodeFetching,
     } = useEpisode(episodeId)
+    useDocumentTitle(episode?.title)
     const {data: profiles, error: profilesError} = useLocalMediaProfiles()
     // A Music collection's files are tracks while only profiles for Music that download audio only are offered for it.
     const fileWords = fileWordsFor(collection, profiles

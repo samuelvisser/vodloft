@@ -1,9 +1,11 @@
 import ChangePasswordForm from '../components/Account/ChangePasswordForm'
 import { getAccess } from '../lib/access'
 import { signOut } from '../components/Account/signOut'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 /** Shown instead of VODLoft until a user given a one-time password picks their own. */
 export default function ForcedPasswordChangePage() {
+  useDocumentTitle('Choose your own password')
   const username = getAccess()?.user?.username
 
   return (

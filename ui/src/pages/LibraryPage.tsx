@@ -31,6 +31,7 @@ import {useSelection} from '../components/ProfileBulkEdit/useBulkSelection'
 import {BulkEditToggle, BulkTileCheck, SelectAll} from '../components/ProfileBulkEdit/BulkEditControls'
 import LibraryBulkEdit, {bulkKey, type BulkKey} from './library/LibraryBulkEdit'
 import CreatorTileArt from './library/CreatorTileArt'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 const LIBRARY_COLLECTION_TYPE_FILTER_STORAGE_KEY = 'libraryCollectionTypeFilter'
 const LIBRARY_SITE_FILTER_STORAGE_KEY = 'librarySiteFilter'
@@ -147,6 +148,7 @@ function LibraryTypeLoading({what, error}: {what: string, error: Error | null}) 
 }
 
 export default function LibraryPage() {
+    useDocumentTitle('Library')
     const [params, setParams] = useSearchParams()
     const [collectionTypeFilter, setCollectionTypeFilter] = useState(() => loadLibraryChipFilter(LIBRARY_COLLECTION_TYPE_FILTER_STORAGE_KEY))
     const [siteFilter, setSiteFilter] = useState(() => loadLibraryChipFilter(LIBRARY_SITE_FILTER_STORAGE_KEY))

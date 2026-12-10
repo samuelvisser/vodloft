@@ -8,6 +8,7 @@ import ExistingFilesDialog from '../components/ExistingFiles/ExistingFilesDialog
 import {adoptFiles, finishScan, readScan, useOpenExistingFilesScans} from '../components/ExistingFiles/api'
 import type {ExistingFilesOpenScan} from '../types/schemas/existing_files'
 import '../components/ExistingFiles/ExistingFiles.css'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 const STATUS_LABELS: Record<ExistingFilesOpenScan['status'], string> = {
     waiting: 'Waiting for indexing',
@@ -22,6 +23,7 @@ const sure = (scan: ExistingFilesOpenScan) => scan.counts.certain + scan.counts.
 
 /** Every Collection's Match existing files results that still need a person, in one place. */
 export default function ExistingFilesPage() {
+    useDocumentTitle('Match existing files')
     const qc = useQueryClient()
     const {data: scans, isLoading, error} = useOpenExistingFilesScans()
     const [open, setOpen] = useState<ExistingFilesOpenScan | null>(null)

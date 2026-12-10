@@ -41,6 +41,7 @@ import {keepsTracks, localMediaProfileEndpoint, sitesForLocalMediaProfileType, t
 import './LocalMediaProfilePage.css'
 import {apiUrl} from '../../lib/api'
 import {collectionWords} from '../../lib/collectionWords'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const OPERATION_WAITING_MESSAGE = 'Operation is waiting, it should resume soon.'
 
@@ -63,6 +64,7 @@ export default function LocalMediaProfilePage() {
     const [moveOpen, setMoveOpen] = useState(false)
 
     const profile = data?.profile
+    useDocumentTitle(profile?.name)
     const statistics = data?.statistics
     const {data: openScans} = useOpenExistingFilesScans()
     const reviews = (openScans ?? []).filter((scan) => scan.localMediaProfileId === profile?.id)
