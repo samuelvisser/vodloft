@@ -119,7 +119,7 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
     )
     from backend.services.disk_space import DiskForecast, disk_forecasts
     from backend.types.collection_types import CollectionType, EpisodeIdentifier
-    from profile_filters import filter_rows, latest, published_days
+    from profile_filters import filter_rows, latest, published_days, published_since
 
     now = datetime.now(timezone.utc)
     session, engine = _new_session()
@@ -129,7 +129,7 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
                 slug=slug, name=slug, preferred_format="format_1080p",
                 output_template=f"/downloads/{slug}/{{{{ episode_title }}}}.ext",
             )
-            for slug in ("all", "rolling", "kept", "rolling-with-manual", "latest")
+            for slug in ("all", "rolling", "kept", "rolling-with-manual", "latest", "since", "skip-recent")
         ]
         collection = Collection(
             source_key="ytdlp", uuid="show", slug="show", title="Show", description=None, membership_level="FREE",
@@ -155,6 +155,8 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
         stays_on_disk = profile(locals_[2], published_days(7), delete_older_episodes=False)
         with_manual = profile(locals_[3], published_days(7), delete_older_episodes=True, manual=True)
         latest_few = profile(locals_[4], latest(5), delete_older_episodes=True)
+        since_a_day = profile(locals_[5], published_since((now - timedelta(days=90)).date()), delete_older_episodes=True)
+        skips_recent = profile(locals_[6], published_days(2, action="skip"), delete_older_episodes=True)
 
         indexes = itertools.count()
 
@@ -190,6 +192,9 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
         episode("first", 60, 5 * TIB, keeps_all, downloaded_days_ago=60)
         episode("by-hand", 20, TIB // 10, rolling, manual=True)
         episode("kept", 25, TIB // 10, stays_on_disk)
+        # A "published since" line and a Skip line never delete, so their profiles keep growing too.
+        episode("since", 15, TIB // 10, since_a_day)
+        episode("skip-recent", 10, TIB // 10, skips_recent)
         # The back catalogue downloaded this month, and the episodes a last-N-days or latest-N line deletes again, do not count.
         episode("back-catalogue", 400, 3 * TIB, keeps_all)
         episode("rolling", 3, TIB, rolling)
@@ -197,11 +202,11 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
         episode("latest", 2, TIB, latest_few)
         session.commit()
 
-        # 0.3 TiB in 30 days fills the 2 TiB left in 200 days.
+        # 0.5 TiB in 30 days fills the 2 TiB left in 120 days.
         forecast, nas = disk_forecasts(session)
         assert nas == DiskForecast(path="/downloads/nas", days_until_full=None, level="ok")
         assert forecast == DiskForecast(path="/downloads", days_until_full=forecast.days_until_full, level="ok")
-        assert 199 <= forecast.days_until_full <= 200
+        assert 119 <= forecast.days_until_full <= 120
     finally:
         session.close()
         engine.dispose()
