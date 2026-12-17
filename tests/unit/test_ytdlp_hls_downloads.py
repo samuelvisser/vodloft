@@ -142,3 +142,27 @@ def test_an_hls_bundle_only_marks_sponsorblock_segments():
     )
     assert "--sponsorblock-remove" not in source.ytdlp_command
     assert source.ytdlp_command[source.ytdlp_command.index("--sponsorblock-mark") + 1] == "intro,sponsor"
+
+
+def test_a_track_with_chapters_keeps_only_its_picture_in_the_hls_parts(tmp_path):
+    """yt-dlp writes chapters into each track for SponsorBlock marks; ffmpeg would copy them into every part as
+    data no player uses."""
+    from downloader.ffmpeg import segment_as_hls
+
+    video = tmp_path / "video.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25", "-t", "14",
+                    "-c:v", "libx264", "-g", "50", str(video)], check=True)
+    chapters = tmp_path / "chapters.txt"
+    chapters.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=7000\ntitle=Sponsor\n"
+                        "[CHAPTER]\nTIMEBASE=1/1000\nSTART=7000\nEND=14000\ntitle=Video\n")
+    with_chapters = tmp_path / "with-chapters.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-i", str(video), "-i", str(chapters), "-map", "0",
+                    "-map_chapters", "1", "-c", "copy", str(with_chapters)], check=True)
+    directory = tmp_path / "720p"
+    directory.mkdir()
+
+    segment_as_hls(str(with_chapters), directory)
+
+    streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
+                              str(directory / "media.mp4")], check=True, capture_output=True, text=True).stdout.split()
+    assert streams == ["video"]

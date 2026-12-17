@@ -239,11 +239,14 @@ def segment_as_hls(
 
     The parts carry no edit list. A video whose first frame does not start at 0, as YouTube's do,
     would otherwise get one that begins with an empty edit, and Apple's players then show no picture
-    while the sound plays."""
+    while the sound plays.
+
+    Only the picture and the sound are kept. A file yt-dlp wrote chapters into, such as for SponsorBlock marks, also
+    has a chapter track, which ffmpeg would copy into every part as data that no player can use."""
     if not ffmpeg_available(ffmpeg_path):
         raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH; ffmpeg is required for HLS downloads")
     command = [
-        ffmpeg_path, "-y", "-i", src_path, "-map", "0", "-c", "copy",
+        ffmpeg_path, "-y", "-i", src_path, "-map", "0", "-map", "-0:d", "-map", "-0:s", "-map", "-0:t", "-c", "copy",
         "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod",
         "-hls_segment_type", "fmp4", "-hls_flags", "single_file", "-hls_segment_options", "use_editlist=0",
         "-hls_segment_filename", str(directory / "media.mp4"), str(directory / "playlist.m3u8"),
