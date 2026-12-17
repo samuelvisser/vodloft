@@ -77,7 +77,7 @@ export type Effects = z.infer<typeof EffectsSchema>
 
 /** One setting change that causes the change, as it was and is now, by where it is changed. */
 export const MoveCauseSchema = z.object({
-    origin: z.enum(['seasons']),
+    origin: z.enum(['seasons', 'collection', 'movie']),
     setting: z.string(),
     before: z.union([z.string(), z.array(z.string())]).nullable(),
     after: z.union([z.string(), z.array(z.string())]).nullable(),

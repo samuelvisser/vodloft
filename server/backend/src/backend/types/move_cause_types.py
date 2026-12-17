@@ -9,17 +9,21 @@ MoveCauseValue = Union[str, list[str], None]
 
 
 class MoveCauseOrigin(StrEnum):
-    """Where the settings that put a collection's downloads in another season are changed. Each origin reads its own
-    settings (``backend.services.move_causes.READERS``) and the UI shows them in its own words."""
+    """Where the settings that move a collection's downloads are changed. Each origin reads its own settings
+    (``backend.services.move_causes.READERS``) and the UI shows them in its own words."""
 
     SEASONS = "seasons"
-    """The collection's Seasons dialog."""
+    """The collection's Seasons dialog, whose settings put downloads in another season."""
+    COLLECTION = "collection"
+    """The collection's Edit page, whose settings, such as its name, can be part of its files' paths."""
+    MOVIE = "movie"
+    """A movie's Edit page, whose settings, such as its title, can be part of its files' paths."""
 
 
 @dataclass(frozen=True)
 class MoveCause:
-    """One setting change that put downloads of a collection in another season, which wait for its Move action: the
-    setting as it was before the first change and as it is now."""
+    """One setting change that moves downloads of a collection, such as to another season, where they wait for its
+    Move action: the setting as it was before the first change and as it is now."""
 
     origin: MoveCauseOrigin
     setting: str

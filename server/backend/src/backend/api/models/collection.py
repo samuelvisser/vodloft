@@ -99,6 +99,9 @@ class CollectionAPIUpdate(_CollectionAPIBaseIn):
     check_frequency: Optional[CheckFrequency] = None
     check_cron: Optional[str] = Field(default=None, validate_default=True)
     """The Collection's own schedule, with ``check_frequency`` own."""
+    fingerprint: Optional[str] = None
+    """The fingerprint of the preview of the save the user agreed to, such as of the files a new name moves; the save
+    is refused when it would now do something else. Left out, it is not checked."""
 
     @field_validator("ytdlp_options")
     @classmethod

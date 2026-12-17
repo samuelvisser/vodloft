@@ -17,6 +17,7 @@ from ..dailywire.movies.service import (
 )
 from ..media_downloads.service import create_movie_download, create_movie_extra_download
 from backend.app import db_session
+from backend.api.models.change_preview import ChangePreviewAPIRead
 from task_manager.scheduler.types import OperationSource
 from task_manager.tasks.media_download_operations import (
     create_media_download_operation,
@@ -198,8 +199,27 @@ def movie_detail(movie_slug: str):
         return get_movie(s, movie_slug)
 
 
+@router.post("/{movie_slug}/preview", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=ChangePreviewAPIRead)
+def movie_update_preview(movie_slug: str, body: MovieAPIUpdate):
+    """What saving these settings does to the downloaded files of the movie and its extras, such as moving those a
+    new title renames, and which settings cause it. Changes nothing."""
+    with db_session() as s:
+        try:
+            return ChangePreviewAPIRead.model_validate(preview_movie_update(s, movie_slug, body))
+        finally:
+            s.rollback()
+
+
 @router.patch("/{movie_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=MovieAPIRead)
 def movie_update(movie_slug: str, body: MovieAPIUpdate):
+    """Change the movie. The downloaded files that a new title, for one, renames move to their new paths right away."""
+    if body.fingerprint is not None:
+        with db_session() as s:
+            try:
+                check_movie_update(s, movie_slug, body)
+            finally:
+                s.rollback()
+
     def work(s):
         return update_movie(s, movie_slug, body)
 
