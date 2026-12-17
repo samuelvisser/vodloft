@@ -1074,3 +1074,36 @@ def test_the_channel_picture_passes_over_thumbnails_vodloft_made(db_session):
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
     assert _channel_image(xml) == "https://example.test/logo.png"
+
+
+def test_a_downloaded_episode_s_chapters_reach_podcast_apps(db_session, tmp_path):
+    from backend.api.endpoints.feeds.service import podcast_chapters, render_rss_feed
+    from backend.services.stream_episodes import get_local_download_for_episode
+
+    collection = _make_collection(db_session)
+    season = _make_season(db_session, collection)
+    with_chapters = _make_episode(db_session, collection, season, index=1)
+    without = _make_episode(db_session, collection, season, index=2)
+    audio = _make_local_media_profile(db_session, slug="audio", preferred_format="format_audio_only")
+    download = _make_available_download(db_session, with_chapters, audio, tmp_path / "one.m4a")
+    download.chapters = [{"title": "Intro", "start": 0.0, "end": 15.5}, {"title": "Q&A", "start": 15.5, "end": 600.0}]
+    _make_available_download(db_session, without, audio, tmp_path / "two.m4a").chapters = []
+    db_session.flush()
+    profile = _make_rss_profile(db_session, collection, mode="audio_mp4", preferred_format="format_audio_only")
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    # Only the episode whose file holds chapters names them, at an address of that file.
+    assert xml.count("<podcast:chapters ") == 1
+    assert (
+        f'<podcast:chapters url="https://vodloft.test/feeds/rss/token/episodes/{with_chapters.slug}/chapters.json'
+        f'?v={download.id}-{download.artifact_size_bytes or 0}" type="application/json+chapters" />'
+    ) in xml
+    played = get_local_download_for_episode(db_session, profile, with_chapters, kind="audio")
+    assert podcast_chapters(played).model_dump(by_alias=True) == {
+        "version": "1.2.0",
+        "chapters": [
+            {"startTime": 0.0, "endTime": 15.5, "title": "Intro"},
+            {"startTime": 15.5, "endTime": 600.0, "title": "Q&A"},
+        ],
+    }

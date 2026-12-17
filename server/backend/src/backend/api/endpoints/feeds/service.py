@@ -7,6 +7,7 @@ from typing import Optional
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from fastapi import Request
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.services.sites import collection_site, episode_site, main_tag_of_type
@@ -41,6 +42,7 @@ _ITUNES_NS = "http://www.itunes.com/dtds/podcast-1.0.dtd"
 _PODCAST_NS = "https://podcastindex.org/namespace/1.0"
 _ATOM_NS = "http://www.w3.org/2005/Atom"
 _HLS_MIME_TYPE = "application/x-mpegURL"
+_CHAPTERS_MIME_TYPE = "application/json+chapters"
 _BARE_HTML_AMPERSAND_RE = re.compile(
     r"&(?!(?:#\d+|#x[0-9A-Fa-f]+|[A-Za-z][A-Za-z0-9]+);)"
 )
@@ -187,6 +189,37 @@ def _append_alternate_enclosure(
     SubElement(alternate, "podcast:source", {"uri": media_url})
 
 
+class PodcastChapter(BaseModel):
+    """One chapter as the Podcasting 2.0 chapters format has it, from a chapter a download holds."""
+
+    start_time: float = Field(validation_alias="start", serialization_alias="startTime")
+    end_time: float = Field(validation_alias="end", serialization_alias="endTime")
+    title: str
+
+
+class PodcastChapters(BaseModel):
+    """The JSON a feed item's ``podcast:chapters`` points to."""
+    version: str = "1.2.0"
+    chapters: list[PodcastChapter]
+
+
+def enclosure_kind(profile: RssStreamProfile) -> StreamMediaKind:
+    """What a feed's items play: their sound, or their MP4 video."""
+    if (
+        profile.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
+        or profile.video_output_mode in RSS_AUDIO_PRIMARY_OUTPUT_MODES
+    ):
+        return "audio"
+    return "mp4"
+
+
+def podcast_chapters(download: Optional[EpisodeMediaDownload]) -> Optional[PodcastChapters]:
+    """The chapters of the download a feed item plays, for podcast apps; None when it holds none."""
+    if download is None or not download.chapters:
+        return None
+    return PodcastChapters(chapters=[PodcastChapter.model_validate(chapter) for chapter in download.chapters])
+
+
 def _mp4_size(
         episode: Episode,
         download: Optional[EpisodeMediaDownload],
@@ -241,10 +274,8 @@ def _append_item(
     mp4_url = f"{media_url}/video.mp4?v={media_version(local.get('mp4'))}"
     hls_url = f"{media_url}/video.m3u8"
 
-    if profile.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value:
-        enclosure_url = audio_url
-        enclosure_type = "audio/mp4"
-    elif profile.video_output_mode in RSS_AUDIO_PRIMARY_OUTPUT_MODES:
+    kind = enclosure_kind(profile)
+    if kind == "audio":
         enclosure_url = audio_url
         enclosure_type = "audio/mp4"
     else:
@@ -281,6 +312,13 @@ def _append_item(
         episode,
         identifier_type=profile.collection.episode_identifier,
     )
+
+    # The chapters of the file the enclosure plays; the Site's stream comes without any.
+    played = local.get(kind)
+    if played is not None and played.chapters:
+        SubElement(item, "podcast:chapters", {
+            "url": f"{media_url}/chapters.json?v={media_version(played)}", "type": _CHAPTERS_MIME_TYPE,
+        })
 
     if profile.preferred_format != PreferredFormat.FORMAT_AUDIO_ONLY.value:
         mode = profile.video_output_mode

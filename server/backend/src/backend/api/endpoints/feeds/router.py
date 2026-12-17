@@ -29,7 +29,7 @@ from .source_tracks import (
     track_playlist_response,
     track_redirect_response,
 )
-from .service import render_rss_feed
+from .service import enclosure_kind, podcast_chapters, render_rss_feed
 from backend.services.stream_episodes import (
     can_stream_from_source,
     get_local_download_for_episode,
@@ -201,6 +201,23 @@ def rss_feed(token: str, collection_slug: str, request: Request):
         xml = render_rss_feed(s, request, profile)
         _save_feed_state(s)
     return _rss_response(xml, head_only=request.method == "HEAD")
+
+
+@router.api_route("/rss/{token}/episodes/{episode_slug}/chapters.json", methods=["GET", "HEAD"])
+def episode_chapters(token: str, episode_slug: str, request: Request):
+    """The chapters of the file a feed item plays, as podcast apps read them (Podcasting 2.0 chapters)."""
+    with db_session() as s:
+        profile = get_stream_profile_by_token(s, token, StreamProfileType.RSS)
+        episode = get_stream_episode(s, profile, episode_slug)
+        chapters = podcast_chapters(get_local_download_for_episode(s, profile, episode, kind=enclosure_kind(profile)))
+        _save_feed_state(s)
+    if chapters is None:
+        raise HTTPException(status_code=404, detail="This episode has no chapters")
+    if request.method == "HEAD":
+        return Response(media_type="application/json+chapters", headers=_NO_CACHE_HEADERS)
+    return Response(
+        chapters.model_dump_json(by_alias=True), media_type="application/json+chapters", headers=_NO_CACHE_HEADERS,
+    )
 
 
 @router.api_route("/{profile_type}/{token}/episodes/{episode_slug}", methods=["GET", "HEAD"])

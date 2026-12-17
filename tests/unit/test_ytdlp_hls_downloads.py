@@ -19,6 +19,8 @@ FAKE_YTDLP = textwrap.dedent('''
     selectors = args[args.index("-f") + 1].split(",")
     track = next(value for value in args[args.index("--print") + 1:] if "[vodloft-track]" in value).removeprefix("after_move:")
     template = args[args.index("--progress-template") + 1].removeprefix("download:")
+    kept = next((value for value in args if "[vodloft-kept-chapters]" in value), None)
+    CHAPTERS = '[{"start_time": 0.0, "end_time": 6.5, "title": "Intro"}, {"start_time": 6.5, "end_time": 14.0, "title": "Q&A"}]'
     # The video has 360p and 720p; the 1080p selector takes the 720p again.
     formats = {360: ("134", 640, 360), 720: ("136", 1280, 720), 1080: ("136", 1280, 720)}
     for selector in selectors:
@@ -42,6 +44,8 @@ FAKE_YTDLP = textwrap.dedent('''
         for key, value in {**values, "filepath": str(path)}.items():
             line = line.replace(f"%({key})s", str(value))
         print(line)
+        if kept:
+            print(kept.removeprefix("after_move:").replace("%(chapters)j", CHAPTERS))
 ''')
 
 
@@ -166,3 +170,35 @@ def test_a_track_with_chapters_keeps_only_its_picture_in_the_hls_parts(tmp_path)
     streams = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type", "-of", "csv=p=0",
                               str(directory / "media.mp4")], check=True, capture_output=True, text=True).stdout.split()
     assert streams == ["video"]
+
+
+def test_an_hls_bundle_keeps_its_chapters_in_its_master_playlist(fake_ytdlp, tmp_path):
+    """Its tracks stay as the site has them, so the chapters go into the master as Apple's HLS chapter data."""
+    import json
+
+    from downloader import missing_hls_bundle_files
+    from downloader.models import Chapter
+    from downloader.plan import YtdlpChapters
+    from downloader.ytdlp import download_ytdlp_hls_bundle, resolve_ytdlp_source
+
+    chapters = YtdlpChapters(keep=True)
+    source = resolve_ytdlp_source(
+        "https://x/video", command=fake_ytdlp, preferred_format="format_hls", audio_only=False, chapters=chapters,
+    )
+    assert "--no-embed-chapters" in source.ytdlp_command and "--embed-chapters" not in source.ytdlp_command
+    master = tmp_path / "episode.m3u8"
+    result = download_ytdlp_hls_bundle("https://x/video", str(master), command=source.ytdlp_command, chapters=chapters)
+
+    assert result.chapters == (Chapter("Intro", 0.0, 6.5), Chapter("Q&A", 6.5, 14.0))
+    assert '#EXT-X-SESSION-DATA:DATA-ID="com.apple.hls.chapters",URI="hls/chapters.json"' in master.read_text().splitlines()
+    assert json.loads((tmp_path / "episode.m3u8.assets" / "chapters.json").read_text()) == [
+        {"chapter": 1, "start-time": 0.0, "duration": 6.5, "titles": [{"language": "und", "title": "Intro"}]},
+        {"chapter": 2, "start-time": 6.5, "duration": 7.5, "titles": [{"language": "und", "title": "Q&A"}]},
+    ]
+    assert missing_hls_bundle_files(master) == []
+
+    # Without chapters asked for, the master names none.
+    plain = tmp_path / "plain.m3u8"
+    assert download_ytdlp_hls_bundle("https://x/video", str(plain), command=source.ytdlp_command).chapters is None
+    assert "SESSION-DATA" not in plain.read_text()
+    assert not (tmp_path / "plain.m3u8.assets" / "chapters.json").exists()
