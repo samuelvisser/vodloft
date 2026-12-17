@@ -37,6 +37,7 @@ from backend.services.stream_episodes import (
     get_source_stream_url,
     get_stream_episode,
     get_stream_profile_by_token,
+    keeps_site_stream,
     remember_live_episode_handoff,
 )
 from backend.app import db_session
@@ -185,6 +186,14 @@ def _resolved_download_path(s, download) -> Path | None:
     )
 
 
+def _local_file(s, profile, episode, *, kind: StreamMediaKind, version: str | None) -> Path | None:
+    """The downloaded file a media address serves, if any. An address that played the episode from its Site keeps
+    doing so after the episode is downloaded, as the app playing it knows that file and not the download."""
+    if keeps_site_stream(profile, episode, version):
+        return None
+    return _resolved_download_path(s, get_local_download_for_episode(s, profile, episode, kind=kind))
+
+
 @router.api_route("/rss/{token}/{collection_slug}.xml", methods=["GET", "HEAD"])
 def rss_feed(token: str, collection_slug: str, request: Request):
     with db_session() as s:
@@ -215,19 +224,13 @@ def episode_media(profile_type: str, token: str, episode_slug: str, request: Req
     "/{profile_type}/{token}/episodes/{episode_slug}/audio.m4a",
     methods=["GET", "HEAD"],
 )
-def episode_audio(profile_type: str, token: str, episode_slug: str, request: Request):
+def episode_audio(profile_type: str, token: str, episode_slug: str, request: Request, v: str | None = None):
     with db_session() as s:
         profile = _stream_profile(s, profile_type, token)
         episode = get_stream_episode(s, profile, episode_slug)
         _save_feed_state(s)
 
-        download = get_local_download_for_episode(
-            s,
-            profile,
-            episode,
-            kind="audio",
-        )
-        file_path = _resolved_download_path(s, download)
+        file_path = _local_file(s, profile, episode, kind="audio", version=v)
         if file_path is not None:
             return FileResponse(
                 file_path,
@@ -263,7 +266,7 @@ def episode_audio(profile_type: str, token: str, episode_slug: str, request: Req
     "/{profile_type}/{token}/episodes/{episode_slug}/video.mp4",
     methods=["GET", "HEAD"],
 )
-def episode_video_mp4(profile_type: str, token: str, episode_slug: str, request: Request):
+def episode_video_mp4(profile_type: str, token: str, episode_slug: str, request: Request, v: str | None = None):
     with db_session() as s:
         profile = _stream_profile(s, profile_type, token)
         _require_media(profile, "mp4", "MP4 video")
@@ -275,13 +278,7 @@ def episode_video_mp4(profile_type: str, token: str, episode_slug: str, request:
                 status_code=404,
                 detail="Live video is available through the HLS enclosure only",
             )
-        download = get_local_download_for_episode(
-            s,
-            profile,
-            episode,
-            kind="mp4",
-        )
-        file_path = _resolved_download_path(s, download)
+        file_path = _local_file(s, profile, episode, kind="mp4", version=v)
         if file_path is not None and file_path.suffix.lower() == ".mp4":
             return FileResponse(
                 file_path,

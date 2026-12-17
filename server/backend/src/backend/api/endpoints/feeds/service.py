@@ -15,7 +15,7 @@ from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
 from backend.db.datetime_types import utc_datetime
 from backend.db.models import Episode, RssStreamProfile
 from backend.db.models.media_download import EpisodeMediaDownload
-from backend.services.stream_episodes import download_kind, get_stream_items
+from backend.services.stream_episodes import StreamEntry, download_kind, get_stream_entries, media_version
 from backend.types.download_profile_types import EpIdType
 from backend.types.episode_types import EpisodeExtraType, EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
@@ -25,6 +25,7 @@ from backend.types.stream_profile_types import (
     RSS_HLS_OUTPUT_MODES,
     RSS_MP4_OUTPUT_MODES,
     RssVideoOutputMode,
+    StreamMediaKind,
 )
 from backend.utils.feed_urls import request_base_url
 from backend.services.video_cache import get_cached_mp4_size, joined_key, joins_mp4, stream_height
@@ -208,6 +209,7 @@ def _append_item(
         episode: Episode,
         profile: RssStreamProfile,
         download: Optional[EpisodeMediaDownload] = None,
+        local: Optional[dict[StreamMediaKind, Optional[EpisodeMediaDownload]]] = None,
         joined_height: Optional[int] = None,
         video_height: Optional[int] = None,
 ) -> None:
@@ -233,8 +235,10 @@ def _append_item(
         _sub_text(item, "pubDate", format_datetime(utc_datetime(pub_date)))
 
     media_url = f"{media_base_url}/episodes/{episode.slug}"
-    audio_url = f"{media_url}/audio.m4a"
-    mp4_url = f"{media_url}/video.mp4"
+    # Each file's address names what it serves, so an app never gets another file at an address it plays.
+    local = local or {}
+    audio_url = f"{media_url}/audio.m4a?v={media_version(local.get('audio'))}"
+    mp4_url = f"{media_url}/video.mp4?v={media_version(local.get('mp4'))}"
     hls_url = f"{media_url}/video.m3u8"
 
     if profile.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value:
@@ -327,7 +331,7 @@ def _joined_mp4_height(profile: RssStreamProfile) -> Optional[int]:
 
 
 def _join_newest_ahead(
-        profile: RssStreamProfile, items: list[tuple[Episode, Optional[EpisodeMediaDownload]]], height: int,
+        profile: RssStreamProfile, items: list[StreamEntry], height: int,
 ) -> None:
     """Start joining the MP4 files of the feed's newest episodes that are not downloaded as MP4, so
     they are ready before anyone plays them."""
@@ -339,9 +343,9 @@ def _join_newest_ahead(
         return
     use_cookies = uses_cookies(profile.collection)
     waiting = [
-        episode for episode, download in items
-        if (download is None or download_kind(download) != "mp4")
-        and episode.publish_status != EpisodePublishStatus.LIVE.value
+        entry.episode for entry in items
+        if (entry.download is None or download_kind(entry.download) != "mp4")
+        and entry.episode.publish_status != EpisodePublishStatus.LIVE.value
     ]
     for episode in waiting[:NEWEST_EPISODES_JOINED_AHEAD]:
         join_in_background(source, EpisodeRef(episode.uuid, episode.sharing_url, use_cookies, profile.collection.ytdlp_option_texts), height)
@@ -354,7 +358,7 @@ def render_rss_feed(
 ) -> bytes:
     collection = profile.collection
     effective_title = RssStreamProfileAPIRead.model_validate(profile).effective_title
-    items = get_stream_items(s, profile)
+    items = get_stream_entries(s, profile)
 
     media_base_url = f"{request_base_url(request)}/feeds/rss/{profile.token}"
 
@@ -436,13 +440,14 @@ def render_rss_feed(
     video_height = stream_height(collection_site(collection), preferred_height) or preferred_height
     if joined_height is not None:
         _join_newest_ahead(profile, items, joined_height)
-    for episode, download in items:
+    for entry in items:
         _append_item(
             channel,
             media_base_url=media_base_url,
-            episode=episode,
+            episode=entry.episode,
             profile=profile,
-            download=download,
+            download=entry.download,
+            local=entry.local,
             joined_height=joined_height,
             video_height=video_height,
         )

@@ -267,7 +267,7 @@ def test_dailywire_enabled_feed_keeps_undownloaded_episode_with_stable_url(
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
     assert (
-        "https://vodloft.test/feeds/rss/token/episodes/episode-1/audio.m4a"
+        "https://vodloft.test/feeds/rss/token/episodes/episode-1/audio.m4a?v=site"
         in xml
     )
     assert (
@@ -279,22 +279,26 @@ def test_dailywire_enabled_feed_keeps_undownloaded_episode_with_stable_url(
 
 
 @pytest.mark.parametrize(
-    ("mode", "local_kind", "stable_suffixes"),
+    ("mode", "local_kind", "stable_suffixes", "changed_suffix"),
     [
-        ("audio_hls", "hls", ("audio.m4a", "video.m3u8")),
-        ("audio_mp4", "mp4", ("audio.m4a", "video.mp4")),
-        ("mp4", "mp4", ("video.mp4",)),
-        ("mp4_hls", "hls", ("video.mp4", "video.m3u8")),
+        ("audio_hls", "hls", ("audio.m4a?v=site", "video.m3u8"), None),
+        ("audio_mp4", "mp4", ("audio.m4a?v=site",), "video.mp4"),
+        ("mp4", "mp4", (), "video.mp4"),
+        ("mp4_hls", "hls", ("video.mp4?v=site", "video.m3u8"), None),
     ],
 )
-def test_rss_media_urls_do_not_change_when_download_appears(
+def test_rss_media_urls_change_only_where_a_download_appears(
         db_session,
         tmp_path,
         mode,
         local_kind,
         stable_suffixes,
+        changed_suffix,
 ):
+    """A file's address names what it serves: a download that lands changes only its own kind's address, so an app
+    that is playing the Site's file at the old one keeps it. The episode stays the same episode."""
     from backend.api.endpoints.feeds.service import render_rss_feed
+    from backend.db.models.media_download import EpisodeMediaDownload
     from downloader.storage.identity import inspect_artifact
     from downloader import hls_asset_marker, hls_asset_root
 
@@ -372,9 +376,14 @@ def test_rss_media_urls_do_not_change_when_download_appears(
 
     base = "https://vodloft.test/feeds/rss/token/episodes/episode-1/"
     for suffix in stable_suffixes:
-        stable_url = f"{base}{suffix}"
+        stable_url = f"{base}{suffix}\""
         assert stable_url in before
         assert stable_url in after
+    if changed_suffix is not None:
+        download = db_session.query(EpisodeMediaDownload).one()
+        assert f"{base}{changed_suffix}?v=site\"" in before
+        assert f"{base}{changed_suffix}?v={download.id}-{download.artifact_size_bytes or 0}\"" in after
+        assert f"{base}{changed_suffix}?v=site\"" not in after
 
     guid = f"<guid isPermaLink=\"false\">{episode.uuid}</guid>"
     assert guid in before
