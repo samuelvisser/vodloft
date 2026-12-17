@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import logging
 import os
 import re
@@ -12,7 +13,7 @@ from typing import Optional
 
 from .errors import DownloadCanceled, DownloadError, FfmpegNotFoundError
 from .language_codes import mp4_language_code
-from .models import CancelCheck
+from .models import CancelCheck, Chapter
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +69,35 @@ def media_duration(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> float | N
         return None
     hours, minutes, seconds = found.groups()
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+
+
+def media_chapters(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> tuple[Chapter, ...] | None:
+    """The chapters a media file holds, in order; None when ffprobe, next to ffmpeg, cannot tell."""
+    ffprobe = _ffprobe_beside(ffmpeg_path)
+    if ffprobe is None:
+        return None
+    try:
+        result = subprocess.run(
+            [ffprobe, "-v", "error", "-show_chapters", "-of", "json", media_path],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_DURATION_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            return None
+        found = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        logger.warning("Could not read the chapters of %s", media_path, exc_info=True)
+        return None
+    chapters = []
+    for number, chapter in enumerate(found.get("chapters") or [], start=1):
+        try:
+            start, end = float(chapter["start_time"]), float(chapter["end_time"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(start) and math.isfinite(end)) or end <= start:
+            continue
+        title = str((chapter.get("tags") or {}).get("title") or "").strip()
+        chapters.append(Chapter(title or f"Chapter {number}", round(start, 3), round(end, 3)))
+    return tuple(sorted(chapters, key=lambda chapter: chapter.start))
 
 
 def has_attached_picture(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> bool:
@@ -239,11 +269,14 @@ def segment_as_hls(
 
     The parts carry no edit list. A video whose first frame does not start at 0, as YouTube's do,
     would otherwise get one that begins with an empty edit, and Apple's players then show no picture
-    while the sound plays."""
+    while the sound plays.
+
+    Only the picture and the sound are kept. A file yt-dlp wrote chapters into, such as for SponsorBlock marks, also
+    has a chapter track, which ffmpeg would copy into every part as data that no player can use."""
     if not ffmpeg_available(ffmpeg_path):
         raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH; ffmpeg is required for HLS downloads")
     command = [
-        ffmpeg_path, "-y", "-i", src_path, "-map", "0", "-c", "copy",
+        ffmpeg_path, "-y", "-i", src_path, "-map", "0", "-map", "-0:d", "-map", "-0:s", "-map", "-0:t", "-c", "copy",
         "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod",
         "-hls_segment_type", "fmp4", "-hls_flags", "single_file", "-hls_segment_options", "use_editlist=0",
         "-hls_segment_filename", str(directory / "media.mp4"), str(directory / "playlist.m3u8"),
@@ -366,7 +399,9 @@ def embed_media(
         raise DownloadError("Embedding subtitles requires an MP4 or MKV video file")
     part_path = media_path + ".metadata.part"
     try:
-        command = [ffmpeg_path, "-y", "-i", media_path]
+        # An MP3 starts a little after 0, where its encoder's delay ends; without -copyts ffmpeg moves its chapters
+        # earlier by that much each time its tags are written.
+        command = [ffmpeg_path, "-y", *(("-copyts",) if muxer == "mp3" else ()), "-i", media_path]
         # Matroska keeps cover art as an attachment; as a stream it would be a second video track.
         attach = thumbnail_path is not None and muxer == "matroska"
         if thumbnail_path is not None and not attach:
