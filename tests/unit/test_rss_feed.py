@@ -1021,3 +1021,47 @@ def test_a_second_video_of_one_date_on_a_site_without_auxiliary_episodes_is_a_fu
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
     assert "<itunes:episodeType>full</itunes:episodeType>" in xml
+
+
+def _channel_image(xml: str) -> str | None:
+    import xml.etree.ElementTree as ET
+
+    channel = ET.fromstring(xml).find("channel")
+    image = channel.find("{http://www.itunes.com/dtds/podcast-1.0.dtd}image")
+    return None if image is None else image.get("href")
+
+
+def test_a_collection_without_a_link_of_its_own_sends_its_links_picture(db_session):
+    from backend.api.endpoints.feeds.service import render_rss_feed
+    from backend.db.models import CollectionList
+
+    collection = _make_collection(db_session)
+    collection.sharing_url = None
+    collection.lists.append(CollectionList(
+        ref="PLone", url="https://www.youtube.com/playlist?list=PLone", title="One",
+        image_path="https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg",
+        source_key="ytdlp", site_position=0, enabled=True, is_default=True,
+    ))
+    season = _make_season(db_session, collection)
+    _make_episode(db_session, collection, season, index=1)
+    profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    assert _channel_image(xml) == "https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg"
+    assert "<url>https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg</url>" in xml
+
+
+def test_the_channel_picture_passes_over_thumbnails_vodloft_made(db_session):
+    from backend.api.endpoints.feeds.service import render_rss_feed
+
+    collection = _make_collection(db_session)
+    collection.thumbnail_landscape_path = "thumbnails/abc.jpg"
+    collection.logo_image_path = "https://example.test/logo.png"
+    season = _make_season(db_session, collection)
+    _make_episode(db_session, collection, season, index=1)
+    profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    assert _channel_image(xml) == "https://example.test/logo.png"

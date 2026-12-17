@@ -407,10 +407,22 @@ def render_rss_feed(
         else "video",
     )
 
-    image_url = (
-        collection.thumbnail_square_path
-        or collection.thumbnail_landscape_path
-        or collection.logo_image_path
+    # The same picture the Library shows for the collection, square artwork first, as podcast apps want it. A
+    # collection without a link of its own takes its link's picture. A thumbnail VODLoft made needs a signed-in
+    # browser, which a podcast app is not.
+    image_url = next(
+        (
+            path for path in (
+                collection.thumbnail_square_path,
+                collection.thumbnail_portrait_path,
+                collection.thumbnail_landscape_path,
+                collection.link_image_path,
+                collection.logo_image_path,
+                collection.author_headshot_path,
+            )
+            if path and not is_own_thumbnail(path)
+        ),
+        None,
     )
     if image_url:
         SubElement(channel, "itunes:image", {"href": image_url})
