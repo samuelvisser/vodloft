@@ -301,7 +301,8 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         const named = new Map(view.seasons.map((x) => [x.id, x.name]))
         return JSON.stringify(requestBody({
             ...parsed.data, seasons: parsed.data.seasons.map((x) => ({id: x.id, name: named.get(x.id) ?? x.name})),
-            addedLinks: parsed.data.addedLinks.map((link) => ({...link, seasonName: ''})),
+            // Only whether a new link's season is named plays a part: saving makes a named season at once.
+            addedLinks: parsed.data.addedLinks.map((link) => ({...link, seasonName: link.seasonName ? link.title || link.url : ''})),
         }))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, JSON.stringify(formValues)])
@@ -656,7 +657,8 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     /** A season saving adds, which the list shows where it will be. */
     const addedRow = (x: CollectionSeasonRead) => linkOfSeason.has(x.id) ? newLinkSeasonRow(
         `new-${x.id}`, linkOfSeason.get(x.id)!, x.seasonType === 'extra' ? '0' : x.seasonNumber,
-        `${counted(x.episodeCount, words.video, words.videos)} when you save`,
+        // Saving makes a season you named at once; the videos VODLoft has yet to look up fill it after saving.
+        x.episodeCount > 0 ? `${counted(x.episodeCount, words.video, words.videos)} when you save` : waitingNote(listingOfLink(linkOfSeason.get(x.id)!)),
     ) : (
         <li key={`new-${x.id}`} className="seasons-dialog-season is-new">
             <span className="seasons-dialog-grip" aria-hidden="true"><FontAwesomeIcon icon={faIcon('fass', 'grip-vertical')}/></span>

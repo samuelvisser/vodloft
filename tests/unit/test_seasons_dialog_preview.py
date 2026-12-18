@@ -377,7 +377,7 @@ def test_the_user_names_the_season_of_a_link_they_add_before_saving(links_source
     assert ("My season", ["b"]) in [(name, slugs) for name, _number, slugs in _seasons(session)]
 
 
-def test_a_link_the_user_adds_that_is_not_listed_yet_waits_under_the_name_they_gave_its_season(links_source, session):
+def test_a_link_the_user_adds_that_is_not_listed_yet_has_the_season_they_named_from_the_start(links_source, session):
     from backend.api.endpoints.collections.seasons import service
     from backend.db.core import get_session
 
@@ -394,8 +394,10 @@ def test_a_link_the_user_adds_that_is_not_listed_yet_waits_under_the_name_they_g
         preview = service.preview_seasons(reading, "creator", body)
     finally:
         reading.close()
-    assert [(x.title, x.link) for x in preview.waiting] == [("My season", url)]
-    assert preview.added_link_seasons == []
+    named = next(x for x in preview.seasons if x.name == "My season")
+    assert named.episode_count == 0
+    assert [(x.link, x.season_id) for x in preview.added_link_seasons] == [(url, named.id)]
+    assert preview.waiting == []
 
 
 def test_the_season_of_a_link_of_videos_the_collection_lacks_gets_its_name_once_vodloft_looked_them_up(
@@ -415,6 +417,8 @@ def test_the_season_of_a_link_of_videos_the_collection_lacks_gets_its_name_once_
 
     mine = AddedLink("PLmine", "https://seasons.example/playlist?list=PLmine", "Mine", None, "seasons", season_name="My season")
     _update(session, added=[mine], link_seasons="on", outside_videos="add")
+    # Saved before VODLoft looked its videos up, the season is there already, under the user's name.
+    assert ("My season", []) in [(name, slugs) for name, _number, slugs in _seasons(session)]
     _index(session, session.get(Collection, collection.id), links_source)
 
     assert ("My season", ["x"]) in [(name, slugs) for name, _number, slugs in _seasons(session)]

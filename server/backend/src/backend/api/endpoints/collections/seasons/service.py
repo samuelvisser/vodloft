@@ -33,7 +33,7 @@ from backend.services.link_seasons import (
     place,
     LinkListing, holds_only_link_seasons, is_in, section_list_names,
     channel_season_offered, lists_playlists, loose_season_name, loose_season_names, made_from_list, offers_link_seasons, outside_only_in, save_lists,
-    active_lists, let_go_of_seasons, moved_episodes, rehome_removed, season_removable, seasons_with_parts,
+    SeasonFinder, active_lists, let_go_of_seasons, moved_episodes, rehome_removed, season_removable, seasons_with_parts,
 )
 from backend.services.season_state import CollectionDraft, EpisodeDraft, ListDraft, SeasonsState, apply_state, load_state
 from backend.services.sites import collection_creator_names, collection_site, preferred_sources, site_record
@@ -462,7 +462,11 @@ def update_seasons(
     with plan_step(plan, "plan"):
         state = load_state(s, collection)
         before = {episode.id: episode.season_id for episode in state.episodes.values() if episode.has_files}
+        names = {playlist.id: _named(link.season_name) for link, playlist in links if playlist is not None and link.as_season}
+        for draft in state.lists:
+            draft.season_name = names.get(draft.id)
         planned = plan_seasons_dialog(state, body)
+        _make_named_seasons(state)
         # The user saw and agreed to what moves, so the downloads that belong in another season now move along.
         # Downloads whose files keep their paths move along too, as the next look at the collection would move them.
         place(state, with_files={episode.id for episode in moved(state)}, drop=False)
@@ -740,6 +744,7 @@ def _plan_copy(
             playlist.items = listed.lists[playlist.id]
     _add_drafts(s, collection, state, body, listed)
     planned = plan_seasons_dialog(state, body)
+    _make_named_seasons(state)
     gone = [
         episode for episode in leaving(state)
         if not episode.has_files or (episode.id in state.leaving and state.leaving[episode.id].by_user)
@@ -771,18 +776,26 @@ def _add_drafts(
         record = CollectionList(
             ref=link.url, url=link.url, title=title, source_key=source_key, added_by_user=True, enabled=True,
             status=ListStatus.KNOWN.value, as_season=link.as_season, is_default=False, site_position=position,
-            season_name=_named(link.season_name),
         )
         state.lists.append(ListDraft(
             record=record, id=state.new_id(), title=title, enabled=True, status=ListStatus.KNOWN.value,
             as_season=link.as_season, is_default=False, added_by_user=True, site_position=position, season_id=None,
-            items=listed.links.get(link.url, ()),
+            items=listed.links.get(link.url, ()), season_name=_named(link.season_name) if link.as_season else None,
         ))
         position += 1
 
 
 def _named(name: str | None) -> str | None:
     return (name or "").strip() or None
+
+
+def _make_named_seasons(state: SeasonsState) -> None:
+    """A link the user adds and names the season of gets that season now, also while VODLoft has yet to look up its
+    videos: it fills once it has."""
+    finder = SeasonFinder(state)
+    for playlist in active_lists(state):
+        if playlist.season_name is not None and playlist.as_season and playlist.season_id not in state.seasons:
+            finder.list_season(playlist)
 
 
 def _waiting_seasons(state: SeasonsState) -> list[WaitingSeasonAPIRead]:
@@ -1124,7 +1137,6 @@ def _add_link(s: Session, collection: Collection, link: AddedLink) -> Collection
     playlist = CollectionList(
         ref=link.ref, url=link.url, title=link.title, image_path=link.image_url, added_by_user=True, enabled=True,
         status=ListStatus.KNOWN.value, source_key=link.source_key, as_season=link.as_season,
-        season_name=_named(link.season_name) if link.as_season else None,
         site_key=site_record(s, site).key if site is not None else None,
         site_position=max((known.site_position for known in collection.lists), default=-1) + 1,
     )
