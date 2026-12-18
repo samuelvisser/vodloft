@@ -62,6 +62,7 @@ from backend.db.models import Collection, Episode
 from backend.db.core import run_write_transaction
 from backend.services.collection_assets import update_collection_artwork_metadata
 from backend.services.creator_tiers import keep_tiers, tiers_at_source
+from backend.services.download_chapters import site_chapters
 from backend.services.media_access import lock_refused, set_access
 from backend.types.season_types import SeasonOrigin
 from backend.services.collection_health import note_new_lists
@@ -406,6 +407,7 @@ def _new_episode(
         part_of=None if chapter is None else details.slug,
         part_start=None if chapter is None else chapter.start,
         part_end=None if chapter is None else chapter.end,
+        site_chapters=site_chapters(details.chapters) if chapter is None and details.chapters is not None else None,
     )
     set_access(episode, details.access)
     if details.access_refused and details.access is not None:

@@ -187,6 +187,11 @@ such as YouTube, a profile has two chapter settings:
 A file that is shorter because chapters were cut out doesn't count as a different length for the upgrade check. An HLS
 bundle keeps every chapter as it is.
 
+A site can add chapters to a video later, or change them. YouTube, for instance, often only shows its automatic
+chapters some hours after a livestream ended. While VODLoft still looks a new video up again, it notices this and
+writes the new chapters into the files it already downloaded, without downloading them again. Where parts were cut
+out, the chapters after them move up to match.
+
 ## Quality
 
 Each site offers its own choices, and a profile shows what its sites offer together. YouTube and most other sites offer every resolution and every choice below, and YouTube also has an HLS bundle. A few sites have fixed versions instead, such as The Daily Wire: 480p, 720p and 1080p video, its HLS bundle and audio, with nothing else to choose. The choices after **Download** only show when one of the profile's sites has them, and their help names the sites they apply to.

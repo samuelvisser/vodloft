@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from backend.db.models import Episode, Video
 from backend.services.media_access import lock_refused, set_access
+from backend.services.download_chapters import same_site_chapters, site_chapters
 from backend.services.sites import episode_site
 from backend.services.thumbnails import is_own_thumbnail
 from backend.services.upgrade_check import check_refreshed_changes_now
@@ -21,10 +22,12 @@ from task_manager.scheduler.transactional import queue_task_after_commit
 from .episodes.identifier_reconciliation import reconcile_episode_identifier
 
 _UPGRADE_CHECK_TASK_KEY = "upgrade_check"
+_CHAPTERS_TASK_KEY = "write_download_chapters"
 
 
 def apply_refreshed_details(item: Episode | Video, details: VideoDetails, *, now: datetime | None = None) -> bool:
-    """Take the title, description, uploader, length and picture the Source has now. Returns whether any changed.
+    """Take the title, description, uploader, length, picture and chapters the Source has now. Returns whether any
+    changed. New chapters go into the item's downloaded files too, as a task of their own once this commits.
     An episode on a Site that names episodes from their description takes the title made from it.
 
     A field the Source left out is kept. So is a lock: a refresh that says nothing about access does not prove
@@ -49,6 +52,16 @@ def apply_refreshed_details(item: Episode | Video, details: VideoDetails, *, now
         if value is not None and getattr(item, name) != value:
             setattr(item, name, value)
             changed = True
+    if details.chapters is not None and not (isinstance(item, Episode) and item.part_of is not None):
+        chapters = site_chapters(details.chapters)
+        if item.site_chapters is None or not same_site_chapters(item.site_chapters, chapters):
+            item.site_chapters = chapters
+            changed = True
+            if any(download.chapters is not None for download in item.downloads):
+                # Its files get the new chapters once this commits.
+                queue_task_after_commit(
+                    object_session(item), def_key=_CHAPTERS_TASK_KEY, resource_type="system", resource_id=0,
+                )
     if details.access is not None:
         stored = (item.access, item.creator_tier)
         set_access(item, details.access)

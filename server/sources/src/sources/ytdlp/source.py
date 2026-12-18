@@ -1318,11 +1318,14 @@ class YtDlpSource(Source):
                     elif not mapping.is_pending(item):
                         details[ref.slug] = mapping.video(item, short=False)
                         try:
-                            access = _access(self._pending_info(ref.url))
+                            info = self._pending_info(ref.url)
                         except runner.YtDlpError as exc:
                             if (key := self.refused_access(str(exc))) is not None:
                                 refused[ref.slug] = key
                             continue
+                        # The API has no chapters; yt-dlp's lookup does.
+                        details[ref.slug] = replace(details[ref.slug], chapters=_chapters(info))
+                        access = _access(info)
                         if access is not None:
                             details[ref.slug] = replace(details[ref.slug], access=access)
                         else:

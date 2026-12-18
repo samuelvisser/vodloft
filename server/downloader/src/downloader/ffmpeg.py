@@ -8,7 +8,7 @@ import re
 import shutil
 import subprocess
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Optional
 
 from .errors import DownloadCanceled, DownloadError, FfmpegNotFoundError
@@ -369,9 +369,12 @@ def embed_media(
     thumbnail_path: str | None = None, audio_only: bool = False,
     subtitles: tuple[tuple[str, str, bool, str | None], ...] = (),
     default_subtitle: int | None = None, square_artwork: bool = False,
+    chapters: Sequence[Chapter] | None = None,
     ffmpeg_path: str = "ffmpeg", should_cancel: Optional[CancelCheck] = None,
 ) -> None:
     """Apply artwork, metadata, and optional subtitles in one serialized pass.
+
+    ``chapters`` replace the chapters the file holds; none, an empty list, removes them. Without it they stay.
 
     ``square_artwork`` cuts the artwork to a square from its middle, as music players show album covers.
 
@@ -385,7 +388,7 @@ def embed_media(
     rewrite a full file after that output has reached its apparent final size.
     The coordinator reports this as an indeterminate activity until it returns.
     """
-    if not metadata and not cleared_metadata and thumbnail_path is None and not subtitles:
+    if not metadata and not cleared_metadata and thumbnail_path is None and not subtitles and chapters is None:
         return
     if not ffmpeg_available(ffmpeg_path):
         raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH")
@@ -398,6 +401,7 @@ def embed_media(
     if subtitles and (audio_only or muxer not in {"mp4", "matroska"} or suffix == ".m4a"):
         raise DownloadError("Embedding subtitles requires an MP4 or MKV video file")
     part_path = media_path + ".metadata.part"
+    chapters_path = media_path + ".chapters.part"
     try:
         # An MP3 starts a little after 0, where its encoder's delay ends; without -copyts ffmpeg moves its chapters
         # earlier by that much each time its tags are written.
@@ -409,6 +413,10 @@ def embed_media(
         subtitle_input_index = 2 if thumbnail_path is not None and not attach else 1
         for _language, path, _forced, _title in subtitles:
             command += ["-i", path]
+        if chapters is not None:
+            Path(chapters_path).write_text(ffmetadata_chapters(chapters), encoding="utf-8")
+            chapters_input_index = subtitle_input_index + len(subtitles)
+            command += ["-f", "ffmetadata", "-i", chapters_path, "-map_chapters", str(chapters_input_index)]
         # Data streams (such as RTP hint tracks) cannot be copied into MP4.
         command += ["-map", "0", "-map", "-0:d?"]
         if subtitles:
@@ -454,7 +462,7 @@ def embed_media(
             # artwork, or when the file already has artwork it keeps; metadata-only
             # downloads can retain arbitrary mdta keys.
             arbitrary_keys = (
-                (metadata or cleared_metadata) and thumbnail_path is None
+                (metadata or cleared_metadata or chapters is not None) and thumbnail_path is None
                 and not has_attached_picture(media_path, ffmpeg_path=ffmpeg_path)
             )
             flags = "+faststart+use_metadata_tags" if arbitrary_keys else "+faststart"
@@ -468,6 +476,32 @@ def embed_media(
     except BaseException:
         _remove_quietly(part_path)
         raise
+    finally:
+        _remove_quietly(chapters_path)
+
+
+def write_chapters(
+    media_path: str, chapters: Sequence[Chapter], *, ffmpeg_path: str = "ffmpeg",
+    should_cancel: Optional[CancelCheck] = None,
+) -> None:
+    """Replace the chapters of a media file, copying everything else of it as it is."""
+    embed_media(media_path, chapters=chapters, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
+
+
+def ffmetadata_chapters(chapters: Sequence[Chapter]) -> str:
+    """The chapters as ffmpeg's metadata file, which ``-map_chapters`` takes them from."""
+    lines = [";FFMETADATA1"]
+    for chapter in chapters:
+        lines += [
+            "[CHAPTER]", "TIMEBASE=1/1000",
+            f"START={round(chapter.start * 1000)}", f"END={round(chapter.end * 1000)}",
+            f"title={_ffmetadata_escape(chapter.title)}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _ffmetadata_escape(text: str) -> str:
+    return re.sub(r"([=;#\\\n])", r"\\\1", text)
 
 
 def _run_cancellable(command: list[str], should_cancel: CancelCheck):

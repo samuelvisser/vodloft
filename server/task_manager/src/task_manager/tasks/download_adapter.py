@@ -261,6 +261,11 @@ def _record_download(
     download.video_height, download.video_codec = (video.height, video.codec) if video is not None else (None, None)
     download.duration = duration
     download.chapters = None if chapters is None else [chapter._asdict() for chapter in chapters]
+    site_chapters = execution.result.site_chapters
+    # What the Site had as the file was made, which a later refresh compares its chapters with. A part of a split
+    # video is only its stretch of the video, which the video's chapters do not line up with.
+    if site_chapters is not None and getattr(download.media, "part_of", None) is None:
+        download.site_chapters = download.media.site_chapters = [chapter._asdict() for chapter in site_chapters]
     download.subtitle_languages = (
         [subtitle.language for subtitle in execution.result.subtitles if not subtitle.auto_generated]
         if plan.source.ytdlp_command else None
