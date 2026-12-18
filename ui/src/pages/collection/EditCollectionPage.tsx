@@ -76,7 +76,7 @@ export default function EditCollectionPage() {
   const {data: collection} = useCollection(id)
   // A Music collection that is one album, such as one made from an album, has no albums to group its tracks by.
   const {data: seasons} = useCollectionSeasons(id)
-  const oneAlbum = seasons?.length === 1
+  const oneSeason = seasons?.length === 1
   const initializedCollectionId = useRef<string | undefined>(undefined)
 
   const [form, setForm] = useState<FormState>(() => ({
@@ -494,8 +494,8 @@ export default function EditCollectionPage() {
             How VODLoft numbers the {words.episode.plural}. Changing it numbers every {words.episode.singular} again, renames the files
             that are named by their numbers and rewrites their metadata.
           </div>
-          {musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneAlbum) && (
-            <div className="help form-advice" role="status">{musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneAlbum)}</div>
+          {musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneSeason) && (
+            <div className="help form-advice" role="status">{musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneSeason)}</div>
           )}
         </div>
 
@@ -519,6 +519,15 @@ export default function EditCollectionPage() {
             {seasonsShownReason || form.showSeasons
               ? `The Collection page shows one ${words.season.singular} at a time, with a choice of ${words.season.singular} above the ${words.episode.plural}, or all of them together.`
               : `The Collection page shows every ${words.episode.singular} together, each with the name of its ${words.season.singular}.`}
+            {/* A collection with one season is that season: its page has no choice to show until it has more. */}
+            {(seasonsShownReason || form.showSeasons) && oneSeason && (
+              <>
+                {` This Collection has one ${words.season.singular} for now, so its page has nothing to choose yet. `}
+                <button type="button" className="read-more-toggle" onClick={() => setSeasonsOpen(true)}>
+                  Edit {words.season.plural}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
