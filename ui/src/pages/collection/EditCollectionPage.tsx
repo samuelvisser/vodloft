@@ -521,7 +521,12 @@ export default function EditCollectionPage() {
               : `The Collection page shows every ${words.episode.singular} together, each with the name of its ${words.season.singular}.`}
             {/* A collection with one season is that season: its page has no choice to show until it has more. */}
             {(seasonsShownReason || form.showSeasons) && oneSeason && (
-              ` This Collection has one ${words.season.singular} for now, so its page has nothing to choose yet.`
+              <>
+                {` This Collection has one ${words.season.singular} for now, so its page has nothing to choose yet. `}
+                <button type="button" className="read-more-toggle" onClick={() => setSeasonsOpen(true)}>
+                  Edit {words.season.plural}
+                </button>
+              </>
             )}
           </div>
         </div>
