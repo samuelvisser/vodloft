@@ -1028,10 +1028,13 @@ def _note_health(s: Session, collection: Collection) -> None:
 def _add_placements(state: SeasonsState, finder: SeasonFinder, missing: dict[str, list[_Seat]]) -> None:
     """Give each video an episode in the seasons of ``missing`` it has none in yet, copied from one it has, with files
     of its own, which its collection's Download Profiles download as for a new video. A video its Site no longer
-    has gets none."""
+    has gets none, and an episode that left the collection is copied from none."""
     originals: dict[str, EpisodeDraft] = {}
     for episode in sorted(state.episodes.values(), key=lambda episode: episode.id):
-        if episode.part_of is None and episode.source_slug in missing and not episode.removed_from_source and episode.id > 0:
+        if (
+            episode.part_of is None and episode.source_slug in missing and not episode.removed_from_source
+            and not episode.left_collection and episode.id > 0
+        ):
             originals.setdefault(episode.source_slug, episode)
     identifiers = {episode.episode_identifier for episode in state.episodes.values()}
     index = state.next_index() - 1
@@ -1172,6 +1175,7 @@ def held_back(episode: Episode) -> bool:
     return any(
         download.kept or awaits_keep_answer(
             download, removed_from_source=episode.removed_from_source, removed_by_retention=episode.removed_by_retention,
+            left_collection=episode.left_collection,
         )
         for download in episode.downloads
     )
@@ -1180,16 +1184,23 @@ def held_back(episode: Episode) -> bool:
 def _drop_outside(state: SeasonsState, *, by_user: bool = False, extras: set[int] | None = None) -> None:
     """Remove the videos that left the collection: at once when they have no files, and otherwise by a task that
     deletes their files first. A downloaded video only leaves with its files when the user's own change made it
-    leave; one the creator took out of a playlist stays, and the Home page asks whether to keep it."""
+    leave; one that left on its own, such as one the creator took out of a playlist or a second copy of a video, stays,
+    and the Home page asks whether to keep it. Its Site still has it, so it is not marked removed from there."""
     _kept_by_lists(state)
     extras = extra_episodes(state) if extras is None else extras
-    for episode in leaving(state, extras):
+    going = leaving(state, extras)
+    ids = {episode.id for episode in going}
+    for episode in state.episodes.values():
+        if episode.left_collection and episode.id not in ids:
+            # It belongs in the collection again, such as when a playlist that is a season lists it once more.
+            episode.left_collection = False
+    for episode in going:
         if not episode.has_files:
             state.remove_episode(episode)
             continue
         if not by_user:
-            # As for a video its Site no longer has: the Home page asks whether to keep the files.
-            episode.removed_from_source = True
+            # The Home page asks whether to keep the files.
+            episode.left_collection = True
         state.leaving[episode.id] = Leaving(episode, by_user)
 
 
