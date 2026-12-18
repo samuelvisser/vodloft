@@ -52,7 +52,7 @@ class ListDraft:
     season_id: int | None
     items: tuple[str, ...] = ()
     season_name: str | None = None
-    """For a link the user adds: the name they give its season, which saving makes at once."""
+    """For a link the user adds as a season of its own: the name of its season, which saving makes at once."""
 
     def __getattr__(self, name):
         # What the planner never changes, such as the list's link, is the list's own.

@@ -813,8 +813,9 @@ def test_downloaded_videos_of_year_seasons_wait_for_the_move_after_a_save_puts_t
     session.rollback()
     run_write_transaction(lambda s: update_seasons_call(service, s, body))
 
-    # The downloaded one moves along with the one without files, as the review the user agreed to said.
-    assert _seasons(session) == [("Not in playlist", 1, ["a", "b"])]
+    # The downloaded one moves along with the one without files, as the review the user agreed to said. The list is a
+    # season of its own, which saving makes also while it holds nothing.
+    assert _seasons(session) == [("Not in playlist", 1, ["a", "b"]), ("One", 2, [])]
     assert moved_episodes(session, session.get(Collection, collection.id)) == []
 
 

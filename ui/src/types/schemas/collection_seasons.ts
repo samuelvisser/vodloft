@@ -34,11 +34,9 @@ export type CollectionSeasonRead = z.infer<typeof CollectionSeasonReadSchema>
 /** The seasons saving the Seasons dialog would leave, in their order. */
 export const SeasonsPreviewReadSchema = z.object({
     seasons: z.array(CollectionSeasonReadSchema),
-    /** The lists that become a season of their own once VODLoft has listed their videos, after saving. For a link you
-     * add, `link` is the link as you gave it. */
-    waiting: z.array(z.object({listId: z.number(), title: z.string(), link: z.string().nullable().default(null)})).default([]),
-    /** The new seasons of links you add, which you can name before saving. */
-    addedLinkSeasons: z.array(z.object({link: z.string(), seasonId: z.number()})).default([]),
+    /** The new seasons of lists, which saving makes at once, also before VODLoft has listed their videos. For a link you
+     * add, `link` is the link as you gave it, by which you name its season. */
+    listSeasons: z.array(z.object({listId: z.number(), link: z.string().nullable().default(null), seasonId: z.number()})).default([]),
 })
 export type SeasonsPreviewRead = z.infer<typeof SeasonsPreviewReadSchema>
 
@@ -203,7 +201,6 @@ export type SeasonsListingsRead = z.infer<typeof SeasonsListingsReadSchema>
  * deleted with them; its causes the settings saving changes that decide where videos go. */
 export const SeasonsReviewReadSchema = ChangePreviewSchema.extend({
     seasons: z.array(CollectionSeasonReadSchema).default([]),
-    waiting: z.array(z.object({listId: z.number(), title: z.string()})).default([]),
     /** It can number its episodes again after the move: not when it numbers them by date. */
     renumberOffered: z.boolean().default(false),
     /** Files move, so they are renamed and their metadata rewritten also when it keeps its numbers. */

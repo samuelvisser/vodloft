@@ -301,8 +301,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         const named = new Map(view.seasons.map((x) => [x.id, x.name]))
         return JSON.stringify(requestBody({
             ...parsed.data, seasons: parsed.data.seasons.map((x) => ({id: x.id, name: named.get(x.id) ?? x.name})),
-            // Only whether a new link's season is named plays a part: saving makes a named season at once.
-            addedLinks: parsed.data.addedLinks.map((link) => ({...link, seasonName: link.seasonName ? link.title || link.url : ''})),
+            addedLinks: parsed.data.addedLinks.map((link) => ({...link, seasonName: ''})),
         }))
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [view, JSON.stringify(formValues)])
@@ -604,7 +603,8 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
     const seasonsAfterSave = staying.filter(Boolean).length + [...added.values()].reduce((sum, list) => sum + list.length, 0)
     const leavingSeasons = fields.flatMap((field, index) => staying[index] ? [] : [{field, index}])
     /** The new season of a link you add, which you can name before saving, as any other season. */
-    const linkOfSeason = new Map((previewed?.addedLinkSeasons ?? []).map((x) => [x.seasonId, x.link]))
+    const listOfSeason = new Map((previewed?.listSeasons ?? []).map((x) => [x.seasonId, x]))
+    const linkOfSeason = new Map((previewed?.listSeasons ?? []).flatMap((x) => x.link !== null ? [[x.seasonId, x.link] as const] : []))
     const newLinkSeasonRow = (key: string, url: string, number: ReactNode, about: string) => {
         const index = newLinks.findIndex((link) => link.url === url)
         if (index < 0) return null
@@ -654,11 +654,16 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
             </li>
         )
     }
+    /** What a new season holds when you save. A list's season is made at once, also before VODLoft has looked up the
+     * videos it lists: what the dialog listed of them says what fills it after saving. */
+    const newSeasonNote = (x: CollectionSeasonRead) => {
+        const list = listOfSeason.get(x.id)
+        return x.episodeCount > 0 || !list ? `${counted(x.episodeCount, words.video, words.videos)} when you save`
+            : waitingNote(list.link !== null ? listingOfLink(list.link) : listingOf(list.listId))
+    }
     /** A season saving adds, which the list shows where it will be. */
     const addedRow = (x: CollectionSeasonRead) => linkOfSeason.has(x.id) ? newLinkSeasonRow(
-        `new-${x.id}`, linkOfSeason.get(x.id)!, x.seasonType === 'extra' ? '0' : x.seasonNumber,
-        // Saving makes a season you named at once; the videos VODLoft has yet to look up fill it after saving.
-        x.episodeCount > 0 ? `${counted(x.episodeCount, words.video, words.videos)} when you save` : waitingNote(listingOfLink(linkOfSeason.get(x.id)!)),
+        `new-${x.id}`, linkOfSeason.get(x.id)!, x.seasonType === 'extra' ? '0' : x.seasonNumber, newSeasonNote(x),
     ) : (
         <li key={`new-${x.id}`} className="seasons-dialog-season is-new">
             <span className="seasons-dialog-grip" aria-hidden="true"><FontAwesomeIcon icon={faIcon('fass', 'grip-vertical')}/></span>
@@ -667,7 +672,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                 <b>{x.name}</b>
                 <span className="seasons-dialog-season-about">
                     <span className="seasons-dialog-badge">New</span>
-                    <span>{counted(x.episodeCount, words.video, words.videos)} when you save</span>
+                    <span>{newSeasonNote(x)}</span>
                 </span>
             </span>
         </li>
@@ -1311,22 +1316,6 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                 )
                                             })}
                                             {(added.get(null) ?? []).map(addedRow)}
-                                            {previewBody && (previewed?.waiting ?? []).map((list) => {
-                                                const about = waitingNote(list.link !== null ? listingOfLink(list.link) : listingOf(list.listId))
-                                                return list.link !== null ? newLinkSeasonRow(`waiting-${list.listId}`, list.link, null, about) : (
-                                                    <li key={`waiting-${list.listId}`} className="seasons-dialog-season is-new">
-                                                        <span className="seasons-dialog-grip" aria-hidden="true"><FontAwesomeIcon icon={faIcon('fass', 'grip-vertical')}/></span>
-                                                        <span className="seasons-dialog-number" aria-hidden="true"/>
-                                                        <span className="seasons-dialog-season-copy">
-                                                            <b>{list.title}</b>
-                                                            <span className="seasons-dialog-season-about">
-                                                                <span className="seasons-dialog-badge">New</span>
-                                                                <span>{about}</span>
-                                                            </span>
-                                                        </span>
-                                                    </li>
-                                                )
-                                            })}
                                         </ol>
                                         {leavingSeasons.length > 0 && (
                                             <div className="seasons-dialog-leaving">
@@ -1356,7 +1345,7 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
                                                 </ul>
                                             </div>
                                         )}
-                                        {fields.length === 0 && added.size === 0 && !(previewBody && previewed?.waiting.length) && <p className="seasons-dialog-muted">This collection has no {season.plural} yet.</p>}
+                                        {fields.length === 0 && added.size === 0 && <p className="seasons-dialog-muted">This collection has no {season.plural} yet.</p>}
                                         {errors.seasons?.message && <div className="error" role="alert">{errors.seasons.message}</div>}
                                         {errors.seasons?.root?.message && <div className="error" role="alert">{errors.seasons.root.message}</div>}
                                     </section>

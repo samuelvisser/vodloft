@@ -210,9 +210,9 @@ def test_a_collection_with_links_the_user_adds(links_source, session, change, fi
     _preview_matches_saving(session, source, collection, LINKS_CHANGES[change], monkeypatch)
 
 
-def test_a_list_switched_on_whose_videos_are_not_listed_yet_shows_the_season_it_waits_for(source, session):
-    """The preview does not fetch a list that may be long: a list VODLoft has not listed yet shows the season it
-    becomes once it has."""
+def test_a_list_switched_on_whose_videos_are_not_listed_yet_gets_its_season_at_once(source, session):
+    """The preview does not fetch a list that may be long: a list VODLoft has not listed yet gets its season, empty
+    until VODLoft has listed it."""
     from backend.api.endpoints.collections.seasons import service
     from backend.db.core import run_write_transaction
     from backend.db.models import CollectionList, CollectionListItem
@@ -236,8 +236,11 @@ def test_a_list_switched_on_whose_videos_are_not_listed_yet_shows_the_season_it_
     assert "The Tour" not in [name for name, _number, _episodes in _seasons(session)]
     body = _body(session, lambda view, data: _set_playlist(data, view, "The Tour", enabled=True, as_season=True, season_id=None))
     preview = _preview(service, body)
-    assert [x.title for x in preview.waiting] == ["The Tour"]
-    assert "The Tour" not in [x.name for x in preview.seasons]
+    tour = next(x for x in preview.seasons if x.name == "The Tour")
+    assert tour.episode_count == 0
+    assert [(x.list_id, x.link, x.season_id) for x in preview.list_seasons] == [
+        (_playlist(_view(session), "The Tour").id, None, tour.id),
+    ]
 
 
 def _never_listed(session, ref):
@@ -368,7 +371,7 @@ def test_the_user_names_the_season_of_a_link_they_add_before_saving(links_source
     finally:
         reading.close()
     named = next(x for x in preview.seasons if x.name == "My season")
-    assert [(x.link, x.season_id) for x in preview.added_link_seasons] == [(url, named.id)]
+    assert [(x.link, x.season_id) for x in preview.list_seasons] == [(url, named.id)]
     assert "Mine" not in [x.name for x in preview.seasons]
 
     mine = AddedLink("PLmine", url, "Mine", None, "seasons", season_name=" My season ", items=("b",))
@@ -377,7 +380,8 @@ def test_the_user_names_the_season_of_a_link_they_add_before_saving(links_source
     assert ("My season", ["b"]) in [(name, slugs) for name, _number, slugs in _seasons(session)]
 
 
-def test_a_link_the_user_adds_that_is_not_listed_yet_has_the_season_they_named_from_the_start(links_source, session):
+@pytest.mark.parametrize("named, name", [(None, "Mine"), ("My season", "My season")], ids=["unnamed", "named"])
+def test_a_link_the_user_adds_that_is_not_listed_yet_has_its_season_from_the_start(links_source, session, named, name):
     from backend.api.endpoints.collections.seasons import service
     from backend.db.core import get_session
 
@@ -387,21 +391,21 @@ def test_a_link_the_user_adds_that_is_not_listed_yet_has_the_season_they_named_f
     _index(session, collection, links_source)
 
     body = _body(session, lambda v, d: d.update(link_seasons="on", added_links=[
-        {"url": url, "title": "Mine", "as_season": True, "season_name": "My season"},
+        {"url": url, "title": "Mine", "as_season": True, "season_name": named},
     ]))
     reading = get_session()
     try:
         preview = service.preview_seasons(reading, "creator", body)
     finally:
         reading.close()
-    named = next(x for x in preview.seasons if x.name == "My season")
-    assert named.episode_count == 0
-    assert [(x.link, x.season_id) for x in preview.added_link_seasons] == [(url, named.id)]
-    assert preview.waiting == []
+    season = next(x for x in preview.seasons if x.name == name)
+    assert season.episode_count == 0
+    assert [(x.link, x.season_id) for x in preview.list_seasons] == [(url, season.id)]
 
 
-def test_the_season_of_a_link_of_videos_the_collection_lacks_gets_its_name_once_vodloft_looked_them_up(
-    links_source, session, monkeypatch,
+@pytest.mark.parametrize("named, name", [(None, "Mine"), ("My season", "My season")], ids=["unnamed", "named"])
+def test_the_season_of_a_link_of_videos_the_collection_lacks_is_made_when_saving_and_fills_once_looked_up(
+    links_source, session, monkeypatch, named, name,
 ):
     from backend.api.endpoints.collections.seasons import service
     from backend.api.endpoints.collections.seasons.service import AddedLink
@@ -415,10 +419,10 @@ def test_the_season_of_a_link_of_videos_the_collection_lacks_gets_its_name_once_
     collection = _collection(session, mode="on")
     _index(session, collection, links_source)
 
-    mine = AddedLink("PLmine", "https://seasons.example/playlist?list=PLmine", "Mine", None, "seasons", season_name="My season")
+    mine = AddedLink("PLmine", "https://seasons.example/playlist?list=PLmine", "Mine", None, "seasons", season_name=named)
     _update(session, added=[mine], link_seasons="on", outside_videos="add")
-    # Saved before VODLoft looked its videos up, the season is there already, under the user's name.
-    assert ("My season", []) in [(name, slugs) for name, _number, slugs in _seasons(session)]
+    # Saved before VODLoft looked its videos up, the season is there already.
+    assert (name, []) in [(season, slugs) for season, _number, slugs in _seasons(session)]
     _index(session, session.get(Collection, collection.id), links_source)
 
-    assert ("My season", ["x"]) in [(name, slugs) for name, _number, slugs in _seasons(session)]
+    assert (name, ["x"]) in [(season, slugs) for season, _number, slugs in _seasons(session)]
