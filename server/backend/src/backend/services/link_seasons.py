@@ -694,7 +694,8 @@ class SeasonFinder:
 
     def _list_new(self, playlist: ListDraft) -> dict:
         number = self._named_number()
-        return dict(slug=slugify(playlist.title) or str(number), name=playlist.title, number=number, origin=SeasonOrigin.LIST)
+        name = playlist.season_name or playlist.title
+        return dict(slug=slugify(name) or str(number), name=name, number=number, origin=SeasonOrigin.LIST)
 
     def feed_season(self, ref: str) -> SeasonDraft:
         """A feed's own season, named after the feed, such as Shorts, made when the feed gets its first video there. It

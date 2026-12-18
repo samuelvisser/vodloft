@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from backend.utils.helpers import name_in_text
 from collections import Counter
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
@@ -13,8 +13,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.api.models.collection_seasons import (
-    CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate, MovedEpisodesAPIRead, SeasonChangeAPIIn,
-    SeasonsListingsAPIIn, SeasonsPreviewAPIRead, WaitingSeasonAPIRead,
+    CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate,
+    MovedEpisodesAPIRead, SeasonChangeAPIIn, NewListSeasonAPIRead, SeasonsListingsAPIIn, SeasonsPreviewAPIRead,
 )
 from backend.db.models import Collection, CollectionList, CollectionListItem, Episode, LocalMediaProfileBase, MediaDownloadBase
 from backend.services.collections import reindex_collection
@@ -33,7 +33,7 @@ from backend.services.link_seasons import (
     place,
     LinkListing, holds_only_link_seasons, is_in, section_list_names,
     channel_season_offered, lists_playlists, loose_season_name, loose_season_names, made_from_list, offers_link_seasons, outside_only_in, save_lists,
-    active_lists, let_go_of_seasons, moved_episodes, rehome_removed, season_removable, seasons_with_parts,
+    SeasonFinder, active_lists, let_go_of_seasons, moved_episodes, rehome_removed, season_removable, seasons_with_parts,
 )
 from backend.services.season_state import CollectionDraft, EpisodeDraft, ListDraft, SeasonsState, apply_state, load_state
 from backend.services.sites import collection_creator_names, collection_site, preferred_sources, site_record
@@ -462,7 +462,13 @@ def update_seasons(
     with plan_step(plan, "plan"):
         state = load_state(s, collection)
         before = {episode.id: episode.season_id for episode in state.episodes.values() if episode.has_files}
+        names = {
+            playlist.id: _named(link.season_name) or link.title for link, playlist in links if playlist is not None and link.as_season
+        }
+        for draft in state.lists:
+            draft.season_name = names.get(draft.id)
         planned = plan_seasons_dialog(state, body)
+        _make_list_seasons(state)
         # The user saw and agreed to what moves, so the downloads that belong in another season now move along.
         # Downloads whose files keep their paths move along too, as the next look at the collection would move them.
         place(state, with_files={episode.id for episode in moved(state)}, drop=False)
@@ -709,8 +715,6 @@ class _Copy:
     """The collection's seasons before, by id, with their names."""
     downloaded: dict[int, int]
     """The episodes with files before, by id, with their seasons."""
-    was_waiting: set[int]
-    """The lists that waited to be listed for a season of their own already."""
     moves_waiting: set[int]
     """The downloaded episodes that already waited to move before the dialog's changes."""
 
@@ -733,13 +737,13 @@ def _plan_copy(
         state.files_memo = kept["files"]
     was_seasons = {season.id: season.name for season in state.seasons.values()}
     downloaded = {episode.id: episode.season_id for episode in state.episodes.values() if episode.has_files}
-    was_waiting = {playlist.id for playlist in active_lists(state) if playlist.season_id not in state.seasons}
     moves_waiting = {episode.id for episode in moved(state) if episode.has_files}
     for playlist in state.lists:
         if playlist.id in listed.lists:
             playlist.items = listed.lists[playlist.id]
     _add_drafts(s, collection, state, body, listed)
     planned = plan_seasons_dialog(state, body)
+    _make_list_seasons(state)
     gone = [
         episode for episode in leaving(state)
         if not episode.has_files or (episode.id in state.leaving and state.leaving[episode.id].by_user)
@@ -754,7 +758,7 @@ def _plan_copy(
         arrange(state)
     # Downloads whose files keep their paths move along too, as the next look at the collection would move them.
     place(state, with_files={episode.id for episode in moved(state)}, drop=False)
-    return _Copy(state, was_settings, was_seasons, downloaded, was_waiting, moves_waiting)
+    return _Copy(state, was_settings, was_seasons, downloaded, moves_waiting)
 
 
 def _add_drafts(
@@ -775,16 +779,31 @@ def _add_drafts(
         state.lists.append(ListDraft(
             record=record, id=state.new_id(), title=title, enabled=True, status=ListStatus.KNOWN.value,
             as_season=link.as_season, is_default=False, added_by_user=True, site_position=position, season_id=None,
-            items=listed.links.get(link.url, ()),
+            items=listed.links.get(link.url, ()), season_name=(_named(link.season_name) or title) if link.as_season else None,
         ))
         position += 1
 
 
-def _waiting_seasons(state: SeasonsState) -> list[WaitingSeasonAPIRead]:
-    # A list that is a season of its own but has none yet waits for VODLoft to list its videos.
+def _named(name: str | None) -> str | None:
+    return (name or "").strip() or None
+
+
+def _make_list_seasons(state: SeasonsState) -> None:
+    """Every list that is a season of its own gets its season now, also while VODLoft has yet to look up its videos:
+    the season fills once it has. A link the user adds gets the name they gave its season."""
+    finder = SeasonFinder(state)
+    for playlist in active_lists(state):
+        if playlist.season_id not in state.seasons:
+            finder.list_season(playlist)
+
+
+def _new_list_seasons(state: SeasonsState, was_seasons: Iterable[int]) -> list[NewListSeasonAPIRead]:
+    known = set(was_seasons)
     return [
-        WaitingSeasonAPIRead(list_id=playlist.id, title=playlist.title)
-        for playlist in active_lists(state) if playlist.season_id not in state.seasons
+        NewListSeasonAPIRead(
+            list_id=playlist.id, link=playlist.url if playlist.record.id is None else None, season_id=playlist.season_id,
+        )
+        for playlist in active_lists(state) if playlist.season_id is not None and playlist.season_id not in known
     ]
 
 
@@ -795,8 +814,8 @@ def preview_seasons(
     collection (``_plan_copy``): nothing is saved.
 
     Reading only."""
-    state = _plan_copy(s, _collection(s, collection_slug), body, listed, kept).state
-    return SeasonsPreviewAPIRead(seasons=_seasons(state), waiting=_waiting_seasons(state))
+    copy = _plan_copy(s, _collection(s, collection_slug), body, listed, kept)
+    return SeasonsPreviewAPIRead(seasons=_seasons(copy.state), list_seasons=_new_list_seasons(copy.state, copy.was_seasons))
 
 
 # Videos the review names of each kind.
@@ -810,7 +829,6 @@ class SeasonsReview(ChangePreview):
 
     seasons: list = field(default_factory=list)
     """The seasons saving leaves, in order."""
-    waiting: list = field(default_factory=list)
     renumber_offered: bool = False
     files_follow: bool = False
 
@@ -864,17 +882,13 @@ def review_seasons(
         joining = len({slug for playlist in lists_in(state.collection) for slug in playlist.items} - known)
     else:
         joining = 0
-    waiting = _waiting_seasons(state)
     return SeasonsReview(
-        replaces=replaces, seasons=_seasons(state), waiting=waiting,
+        replaces=replaces, seasons=_seasons(state),
         causes=changed_settings(state.collection, MoveCauseOrigin.SEASONS, copy.was_settings),
         renumber_offered=moves.renumber_offered, files_follow=moves.files_follow, no_room=moves.no_room,
         effects=replace(
             moves.effects,
-            new_seasons=[
-                *(season.name for season in state.ordered_seasons() if season.id < 0),
-                *(season.title for season in waiting if season.list_id not in copy.was_waiting),
-            ],
+            new_seasons=[season.name for season in state.ordered_seasons() if season.id < 0],
             deleted_seasons=[name for season_id, name in copy.was_seasons.items() if season_id not in state.seasons],
             already_waiting=Videos(len(already), _titles(s, already)),
             leaving=Videos(len(gone), _titles(s, gone)),
@@ -1038,6 +1052,8 @@ class AddedLink:
     source_key: str
     as_season: bool = True
     """A season of its own; otherwise its videos are part of the collection."""
+    season_name: str | None = None
+    """The name the user gives its season; None names it after the link."""
     items: tuple[str, ...] = ()
     """Its videos, as the dialog listed them for its review."""
 
