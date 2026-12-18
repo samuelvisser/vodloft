@@ -1275,6 +1275,20 @@ def test_a_collection_without_a_link_can_only_hold_its_playlists(links_source, s
     assert refused.value.field == "outside_videos"
 
 
+def test_a_custom_collection_can_be_a_podcast_identified_by_date(links_source, session):
+    from backend.api.endpoints.collections.service import create_links_only_collection
+    from backend.api.models.collection import CollectionLinksOnlyAPICreate
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Collection
+
+    for collection_type, identifier in (("podcast", "date_based"), ("series", "seasonal"), ("music", "seasonal")):
+        body = CollectionLinksOnlyAPICreate.model_validate({"title": f"Mix {collection_type}", "type": collection_type})
+        slug = run_write_transaction(lambda s, body=body: create_links_only_collection(s, body).slug)
+        collection = session.scalar(select(Collection).where(Collection.slug == slug))
+        assert (collection.type, collection.episode_identifier, collection.link_seasons) == (collection_type, identifier, "on")
+        session.rollback()
+
+
 class CreatorLinksSource(LinksSource):
     """A Site with creators, whose links tell a channel from a playlist."""
 
