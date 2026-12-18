@@ -66,8 +66,10 @@ export const EffectsSchema = z.object({
     renamed: z.array(RenamedFilesSchema).default([]),
     profileFiles: z.array(ProfileFilesChangeSchema).default([]),
     downloads: z.array(DownloadProfileChangeSchema).default([]),
-    /** New videos that join the collection, which its Download Profiles then download. */
+    /** New videos that join the collection. */
     joining: z.number().default(0),
+    /** Whether a Download Profile of the collection that is switched on then downloads them. */
+    joiningDownloaded: z.boolean().default(false),
     leaving: VideosSchema.default(noVideos),
     /** Episodes that go while their video stays in another season. */
     extra: VideosSchema.default(noVideos),
