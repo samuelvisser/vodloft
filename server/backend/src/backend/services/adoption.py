@@ -217,6 +217,7 @@ def adopt(
     download.artifact_size_bytes, download.artifact_fingerprint = identity.size_bytes, identity.fingerprint
     # VODLoft did not write the adopted file's metadata, so the next rewrite writes it.
     download.tags_fingerprint = download.nfo_fingerprint = None
+    download.artwork_source = download.site_chapters = None
     download.artifact_status = MediaDownloadArtifactStatus.AVAILABLE.value
     download.artifact_error = None
     download.downloaded_bytes = identity.size_bytes

@@ -675,7 +675,7 @@ def download_ytdlp(
         "--print", f"after_move:{_FILE} %(filepath)s",
         *(("--print", f"after_move:{_SPONSORBLOCK} %(sponsorblock_chapters)j") if sponsorblock.enabled else ()),
         # The chapters as published, before any is cut out.
-        *(("--print", f"before_dl:{_CHAPTERS} %(chapters)j") if chapters.cut else ()),
+        "--print", f"before_dl:{_CHAPTERS} %(chapters)j",
         "--print", f"after_move:{_VIDEO} %(width)s %(height)s %(vcodec)s",
         "-P", str(work), "-o", "media.%(ext)s",
         *(ytdlp_subtitle_options(subtitles) if subtitles_dir is not None else ()),
@@ -685,6 +685,7 @@ def download_ytdlp(
     produced: str | None = None
     segments: tuple[SponsorSegment, ...] | None = None
     cut_chapters: tuple[CutChapter, ...] | None = () if chapters.cut else None
+    site_chapters: tuple[Chapter, ...] | None = None
     video: VideoStream | None = None
     try:
         output, marked, warnings = _run(argv, progress=progress, should_cancel=should_cancel)
@@ -696,7 +697,10 @@ def download_ytdlp(
             elif line.startswith(_SPONSORBLOCK):
                 segments = _sponsor_segments(line.removeprefix(_SPONSORBLOCK).strip(), sponsorblock)
             elif line.startswith(_CHAPTERS):
-                cut_chapters = _cut_chapters(line.removeprefix(_CHAPTERS).strip(), chapters)
+                published = line.removeprefix(_CHAPTERS).strip()
+                site_chapters = _kept_chapters(published)
+                if chapters.cut:
+                    cut_chapters = _cut_chapters(published, chapters)
         separate_audio = None
         if separate_audio_dir is not None and (not produced or not Path(produced).is_file()):
             produced, separate_audio = _unmerged(work)
@@ -724,7 +728,7 @@ def download_ytdlp(
         if progress:
             progress(DownloadProgress(bytes_downloaded=size, total_bytes=size))
         return DownloadResult(path=dest_path, bytes_downloaded=size, subtitles=written, sponsorblock=segments, video=video,
-            cut_chapters=cut_chapters, info_json=info_json, separate_audio=separate_audio,
+            cut_chapters=cut_chapters, site_chapters=site_chapters, info_json=info_json, separate_audio=separate_audio,
         )
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -767,6 +771,7 @@ def download_ytdlp_hls_bundle(
         "--print", f"after_move:{_TRACK} %(format_id)s %(width)s %(height)s %(vcodec)s %(acodec)s %(filepath)s",
         *(("--print", f"after_move:{_SPONSORBLOCK} %(sponsorblock_chapters)j") if sponsorblock.enabled else ()),
         *(("--print", f"after_move:{_KEPT_CHAPTERS} %(chapters)j") if chapters.written(sponsorblock) else ()),
+        "--print", f"before_dl:{_CHAPTERS} %(chapters)j",
         "-P", str(work), "-o", "track-%(format_id)s.%(ext)s", "-o", "subtitle:media.%(ext)s",
         *(ytdlp_subtitle_options(subtitles, webvtt=True) if subtitles_dir is not None else ()),
         "--", url,
@@ -777,7 +782,10 @@ def download_ytdlp_hls_bundle(
         audio: BundleTrack | None = None
         segments: tuple[SponsorSegment, ...] | None = None
         kept_chapters: tuple[Chapter, ...] | None = () if chapters.written(sponsorblock) else None
+        site_chapters: tuple[Chapter, ...] | None = None
         for line in marked:
+            if line.startswith(_CHAPTERS):
+                site_chapters = _kept_chapters(line.removeprefix(_CHAPTERS).strip())
             if line.startswith(_SPONSORBLOCK):
                 segments = _sponsor_segments(line.removeprefix(_SPONSORBLOCK).strip(), sponsorblock)
             if line.startswith(_KEPT_CHAPTERS):
@@ -808,7 +816,10 @@ def download_ytdlp_hls_bundle(
         size = sum(track.path.stat().st_size for track in (*videos, audio))
         if progress:
             progress(DownloadProgress(bytes_downloaded=size, total_bytes=size))
-        return DownloadResult(path=master_path, bytes_downloaded=size, subtitles=written, sponsorblock=segments, chapters=kept_chapters)
+        return DownloadResult(
+            path=master_path, bytes_downloaded=size, subtitles=written, sponsorblock=segments, chapters=kept_chapters,
+            site_chapters=site_chapters,
+        )
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

@@ -2,6 +2,7 @@ from fastapi import APIRouter, Query, status
 
 from .service import *
 from ...models.episode import *
+from ...models.collection import MetadataRefreshAPIRequest
 from ...models.reconcile import MovePreviewAPIRead, ReconcileAPIIn, ReconcileAPIRead
 from ..reconcile import episode_scope, move_as_shown, preview_move
 from ...models.media_download import EpisodeDownloadAPICreate
@@ -129,10 +130,10 @@ def episode_create(body: EpisodeAPICreate):
     response_model=EpisodeMetadataOperationAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def episode_metadata_refresh(episode_slug: str):
-    """Queue an immediate metadata refresh for one episode."""
+def episode_metadata_refresh(episode_slug: str, body: MetadataRefreshAPIRequest):
+    """Queue an immediate metadata refresh for one episode, which writes what it finds into its files when asked."""
     def work(s):
-        return request_episode_metadata_refresh(s, episode_slug)
+        return request_episode_metadata_refresh(s, episode_slug, body)
 
     return run_write_transaction(work)
 
