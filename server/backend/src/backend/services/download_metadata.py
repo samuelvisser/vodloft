@@ -242,11 +242,9 @@ def _named_values(values: Iterable[object] | object | None) -> tuple[str, ...]:
 
 
 
-def select_thumbnail(media) -> str | Path | None:
-    """Choose the best artwork for embedding or a per-media sidecar.
-
-    That is a web address, or the file of a thumbnail VODLoft took from the video itself.
-    """
+def thumbnail_source(media) -> str | None:
+    """The picture a media item's artwork is made from, as the item stores it: a web address, or
+    ``thumbnails/<name>.jpg`` for a thumbnail VODLoft took from the video itself."""
     for attribute in (
         "thumbnail_square_path",
         "thumbnail_portrait_path",
@@ -254,8 +252,21 @@ def select_thumbnail(media) -> str | Path | None:
         "background_image_path",
     ):
         value = getattr(media, attribute, None)
-        if isinstance(value, str) and value.startswith(("http://", "https://")):
+        if isinstance(value, str) and (value.startswith(("http://", "https://")) or own_thumbnail_file(value) is not None):
             return value
-        if (own := own_thumbnail_file(value)) is not None:
-            return own
     return None
+
+
+def thumbnail_location(source: str | None) -> str | Path | None:
+    """Where the picture of ``thumbnail_source`` is: its web address, or the file of VODLoft's own thumbnail."""
+    if source is None:
+        return None
+    return own_thumbnail_file(source) or source
+
+
+def select_thumbnail(media) -> str | Path | None:
+    """Choose the best artwork for embedding or a per-media sidecar.
+
+    That is a web address, or the file of a thumbnail VODLoft took from the video itself.
+    """
+    return thumbnail_location(thumbnail_source(media))

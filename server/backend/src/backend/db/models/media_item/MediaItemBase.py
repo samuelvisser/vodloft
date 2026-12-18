@@ -68,6 +68,10 @@ class MediaItemBase(Base):
         JSON, nullable=True,
         comment="The video's chapters at its Site, as VODLoft last looked it up; None when it does not know them",
     )
+    files_outdated: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=false(),
+        comment="Its downloaded files may hold older information than VODLoft has now, until they are updated",
+    )
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), server_default=func.now()
     )

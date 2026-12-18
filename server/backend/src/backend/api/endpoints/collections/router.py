@@ -32,13 +32,11 @@ from .service import (
     record_collection_opened,
     preview_collection_identification, preview_collection_update, check_collection_update,
     change_collection_identification, check_identification, preview_collection_download_delete,
-    request_collection_metadata_rewrite,
 )
 from ...models.operations import (
     CollectionDeleteDownloadsOperationAccepted,
     CollectionDownloadAllOperationAccepted,
     CollectionFileRenameOperationAccepted,
-    CollectionMetadataRewriteOperationAccepted,
     CollectionMetadataOperationAccepted,
     CollectionRedownloadOperationAccepted,
     TaskOperationAccepted,
@@ -56,7 +54,7 @@ from ...models.collection import (
     CollectionFileRenameAPIRequest,
     CollectionIdentificationChangeAPIRequest,
     CollectionIdentificationPreviewAPIRead,
-    CollectionMetadataRewriteAPIRequest,
+    MetadataRefreshAPIRequest,
     CollectionRedownloadEpisodesAPIRequest,
 )
 from ...models.source import EpisodeTagAPIRead
@@ -181,10 +179,10 @@ def collection_sync(collection_slug: str):
     response_model=CollectionMetadataOperationAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def collection_metadata_refresh(collection_slug: str):
-    """Queue metadata refreshes for every episode in one show."""
+def collection_metadata_refresh(collection_slug: str, body: MetadataRefreshAPIRequest):
+    """Queue metadata refreshes for every episode in one show, which write what they find into its files when asked."""
     def work(s):
-        return request_collection_metadata_refresh(s, collection_slug)
+        return request_collection_metadata_refresh(s, collection_slug, body)
 
     return run_write_transaction(work)
 
@@ -240,18 +238,6 @@ def collection_reconcile(collection_slug: str, body: ReconcileAPIIn):
     """Move the collection's Moved episodes, with their files, to the seasons they belong in now."""
     return move_as_shown(collection_scope(collection_slug), body)
 
-
-@router.post(
-    "/{collection_slug}/rewrite-metadata",
-    dependencies=[requires(Area.LIBRARY, Level.MANAGE)],
-    response_model=CollectionMetadataRewriteOperationAccepted,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-def collection_rewrite_metadata(collection_slug: str, body: CollectionMetadataRewriteAPIRequest):
-    """Rewrite the tags and NFO files of the collection's downloaded files, without downloading them again."""
-    return run_write_transaction(
-        lambda s: request_collection_metadata_rewrite(s, collection_slug, body.local_media_profile_id)
-    )
 
 
 @router.get(

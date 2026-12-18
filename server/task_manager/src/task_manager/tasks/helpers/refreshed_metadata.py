@@ -1,8 +1,8 @@
 """Bringing an episode or video VODLoft has up to date with what its Source says about it now.
 
-The daily catalogue refresh and the metadata refresh sweep both use it. Only what
-VODLoft shows and serves changes: downloaded files keep their names and sidecars,
-and the publication date and tag stay, because the episode identifier follows them.
+The daily catalogue refresh and the metadata refresh sweep both use it. Downloaded files keep their names, and the
+publication date and tag stay, because the episode identifier follows them. What the files hold, their tags, NFO,
+artwork and chapters, is brought up to date by a task of its own (``backend.services.metadata_rewrite``).
 """
 from __future__ import annotations
 
@@ -13,21 +13,28 @@ from sqlalchemy.orm import Session, object_session
 from backend.db.models import Episode, Video
 from backend.services.media_access import lock_refused, set_access
 from backend.services.download_chapters import same_site_chapters, site_chapters
+from backend.services.download_metadata import thumbnail_source
 from backend.services.sites import episode_site
 from backend.services.thumbnails import is_own_thumbnail
 from backend.services.upgrade_check import check_refreshed_changes_now
 from backend.services.episode_numbering import Numbering
+from downloader.metadata import NO_METADATA
 from sources import VideoDetails
 from task_manager.scheduler.transactional import queue_task_after_commit
 from .episodes.identifier_reconciliation import reconcile_episode_identifier
 
 _UPGRADE_CHECK_TASK_KEY = "upgrade_check"
-_CHAPTERS_TASK_KEY = "write_download_chapters"
+_UPDATE_FILES_TASK_KEY = "update_outdated_files"
+_IN_FILES = frozenset({"title", "description", "author_name", "thumbnail_landscape_path"})
+"""What changes what VODLoft writes into downloaded files, apart from the chapters."""
 
 
-def apply_refreshed_details(item: Episode | Video, details: VideoDetails, *, now: datetime | None = None) -> bool:
+def apply_refreshed_details(
+        item: Episode | Video, details: VideoDetails, *, now: datetime | None = None, update_files: bool = True,
+) -> bool:
     """Take the title, description, uploader, length, picture and chapters the Source has now. Returns whether any
-    changed. New chapters go into the item's downloaded files too, as a task of their own once this commits.
+    changed. With ``update_files``, what changed goes into the item's downloaded files too, by a task of its own once
+    this commits; otherwise the caller writes them, or leaves them as they are.
     An episode on a Site that names episodes from their description takes the title made from it.
 
     A field the Source left out is kept. So is a lock: a refresh that says nothing about access does not prove
@@ -47,21 +54,26 @@ def apply_refreshed_details(item: Episode | Video, details: VideoDetails, *, now
     # A frame VODLoft took stays until the Source has a picture again; refreshes do not say which.
     if details.image_url and not is_own_thumbnail(item.thumbnail_landscape_path):
         changes |= {"thumbnail_landscape_path": details.image_url, "background_image_path": details.image_url}
-    changed = False
+    picture = thumbnail_source(item)
+    changed = in_files = False
     for name, value in changes.items():
         if value is not None and getattr(item, name) != value:
             setattr(item, name, value)
             changed = True
+            in_files = in_files or name in _IN_FILES
     if details.chapters is not None and not (isinstance(item, Episode) and item.part_of is not None):
         chapters = site_chapters(details.chapters)
         if item.site_chapters is None or not same_site_chapters(item.site_chapters, chapters):
             item.site_chapters = chapters
-            changed = True
-            if any(download.chapters is not None for download in item.downloads):
-                # Its files get the new chapters once this commits.
-                queue_task_after_commit(
-                    object_session(item), def_key=_CHAPTERS_TASK_KEY, resource_type="system", resource_id=0,
-                )
+            changed = in_files = True
+    if thumbnail_source(item) != picture:
+        for download in item.downloads:
+            if download.artwork_source is None:
+                # The artwork of a file from before VODLoft remembered it was made from the picture the item had.
+                download.artwork_source = picture or NO_METADATA
+    if in_files and update_files and item.downloads:
+        item.files_outdated = True
+        queue_task_after_commit(object_session(item), def_key=_UPDATE_FILES_TASK_KEY, resource_type="system", resource_id=0)
     if details.access is not None:
         stored = (item.access, item.creator_tier)
         set_access(item, details.access)

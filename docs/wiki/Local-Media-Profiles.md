@@ -189,8 +189,9 @@ bundle keeps every chapter as it is.
 
 A site can add chapters to a video later, or change them. YouTube, for instance, often only shows its automatic
 chapters some hours after a livestream ended. While VODLoft still looks a new video up again, it notices this and
-writes the new chapters into the files it already downloaded, without downloading them again. Where parts were cut
-out, the chapters after them move up to match.
+writes the new chapters into the files it already downloaded, without downloading them again, together with a new
+title, description or thumbnail. Where parts were cut out, the chapters after them move up to match. **Refresh info**
+on an episode or collection does the same right away.
 
 ## Quality
 

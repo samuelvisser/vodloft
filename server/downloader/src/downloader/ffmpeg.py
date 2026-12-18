@@ -113,6 +113,55 @@ def has_attached_picture(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> boo
     return "(attached pic)" in result.stderr
 
 
+_STREAM = re.compile(r"Stream #0:(\d+)\S*: (\w+):")
+
+
+def picture_streams(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> tuple[list[int], bool]:
+    """The streams of a media file that are its artwork, and whether it has video besides them."""
+    try:
+        result = subprocess.run(
+            [ffmpeg_path, "-hide_banner", "-nostdin", "-i", media_path],
+            capture_output=True, text=True, errors="replace", timeout=_DURATION_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DownloadError(f"Could not read the streams of {media_path}") from exc
+    pictures, video = [], False
+    for line in result.stderr.splitlines():
+        found = _STREAM.search(line)
+        if found is None or found.group(2) != "Video":
+            continue
+        if "(attached pic)" in line:
+            pictures.append(int(found.group(1)))
+        else:
+            video = True
+    return pictures, video
+
+
+def convert_picture(
+    source: str, dest_path: str, *, ffmpeg_path: str = "ffmpeg", should_cancel: Optional[CancelCheck] = None,
+) -> None:
+    """Save the picture at ``source``, a web address or a file, as the kind of picture ``dest_path`` names, such as a
+    JPEG for ``.jpg``."""
+    if not ffmpeg_available(ffmpeg_path):
+        raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH")
+    part_path = dest_path + ".part"
+    image_format = {".png": "png", ".webp": "webp"}.get(Path(dest_path).suffix.lower(), "mjpeg")
+    command = [
+        ffmpeg_path, "-y", "-nostdin", "-loglevel", "error", "-i", source, "-frames:v", "1",
+        *(("-q:v", "2") if image_format == "mjpeg" else ()), "-c:v", image_format if image_format != "webp" else "libwebp",
+        "-f", "image2", part_path,
+    ]
+    try:
+        result = (_run_cancellable(command, should_cancel) if should_cancel is not None
+                  else subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"))
+        if result.returncode != 0:
+            raise DownloadError(f"Could not read the picture {source}: {_tail_lines(result.stdout)}")
+        os.replace(part_path, dest_path)
+    except BaseException:
+        _remove_quietly(part_path)
+        raise
+
+
 # An MP4 with artwork keeps its tags in MP4's own atoms (see embed_media), which have no place for the other tags
 # VODLoft writes, and keep media_type as a number.
 _MP4_ATOM_TAGS = frozenset({
@@ -419,6 +468,13 @@ def embed_media(
             command += ["-f", "ffmetadata", "-i", chapters_path, "-map_chapters", str(chapters_input_index)]
         # Data streams (such as RTP hint tracks) cannot be copied into MP4.
         command += ["-map", "0", "-map", "-0:d?"]
+        if thumbnail_path is not None:
+            # New artwork takes the place of the artwork the file has.
+            if attach:
+                command += ["-map", "-0:t?"]
+            else:
+                for index in picture_streams(media_path, ffmpeg_path=ffmpeg_path)[0]:
+                    command += ["-map", f"-0:{index}"]
         if subtitles:
             # Our tracks replace any the media already carries, so the language
             # and forced flags below land on the tracks they describe.

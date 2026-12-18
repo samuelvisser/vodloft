@@ -137,14 +137,14 @@ def _episode(s, *, duration=8.0, site_chapters=None):
     return episode
 
 
-def _download(s, episode, media, *, keep_chapters=True, **values):
+def _download(s, episode, media, *, keep_chapters=True, profile=None, **values):
     from backend.db.models import LocalMediaProfile
     from backend.db.models.download_profile import DownloadProfile
     from backend.db.models.media_download import EpisodeMediaDownload
 
     local = LocalMediaProfile(
         slug="audio", name="Audio", preferred_format="format_audio_only", output_template="/downloads/{{ collection }}.ext",
-        keep_chapters=keep_chapters,
+        keep_chapters=keep_chapters, **{"metadata_mode": "no_metadata", "thumbnail_mode": "no_thumbnail", **(profile or {})},
     )
     s.add(local)
     s.flush()
@@ -169,10 +169,23 @@ def _sound(tmp_path):
     return path
 
 
+def _plan(s, item_id):
+    from backend.services.metadata_rewrite import plan_media_files
+
+    return plan_media_files(s, [item_id]).rewrites
+
+
+def _write(rewrite):
+    from backend.services.metadata_rewrite import record_metadata_rewrite, rewrite_metadata
+
+    written = rewrite_metadata(rewrite)
+    assert record_metadata_rewrite(rewrite, written)
+    return written
+
+
 @needs_ffmpeg
 def test_a_download_gets_the_chapters_its_site_added_later(session, tmp_path):
     from backend.db.models.media_download import EpisodeMediaDownload
-    from backend.services.download_chapters import plan_chapter_writes, record_download_chapters, write_download_chapters
     from downloader.ffmpeg import media_chapters
 
     media = _sound(tmp_path)
@@ -181,10 +194,9 @@ def test_a_download_gets_the_chapters_its_site_added_later(session, tmp_path):
     # Downloaded while the Site had no chapters yet.
     download = _download(session, episode, media, site_chapters=[])
 
-    writes = plan_chapter_writes(session)
-    assert [write.chapters for write in writes] == [(_chapter("Start", 0, 3), _chapter("Rest", 3, 8))]
-    write_download_chapters(writes[0])
-    assert record_download_chapters(writes[0])
+    rewrites = _plan(session, episode.id)
+    assert [rewrite.chapters for rewrite in rewrites] == [(_chapter("Start", 0, 3), _chapter("Rest", 3, 8))]
+    assert _write(rewrites[0]).chapters
 
     assert media_chapters(str(media)) == (_chapter("Start", 0, 3), _chapter("Rest", 3, 8))
     session.expire_all()
@@ -192,42 +204,223 @@ def test_a_download_gets_the_chapters_its_site_added_later(session, tmp_path):
     assert stored.chapters == site and stored.site_chapters == site
     assert stored.artifact_size_bytes == media.stat().st_size
     # Nothing left to write.
-    assert plan_chapter_writes(session) == []
+    assert _plan(session, episode.id) == []
 
 
 @needs_ffmpeg
 def test_chapters_are_not_written_where_they_would_not_line_up(session, tmp_path):
-    from backend.services.download_chapters import plan_chapter_writes
-
     media = _sound(tmp_path)
     site = [{"title": "Start", "start": 0.0, "end": 3.0}, {"title": "Rest", "start": 3.0, "end": 60.0}]
     # The file is 8 s long, while the video is a minute and nothing was cut.
-    _download(session, _episode(session, duration=60.0, site_chapters=site), media, site_chapters=[])
+    episode = _episode(session, duration=60.0, site_chapters=site)
+    _download(session, episode, media, site_chapters=[])
 
-    assert plan_chapter_writes(session) == []
+    assert _plan(session, episode.id) == []
 
 
 @needs_ffmpeg
 def test_a_profile_that_keeps_no_chapters_gets_none(session, tmp_path):
-    from backend.services.download_chapters import plan_chapter_writes
-
     media = _sound(tmp_path)
     site = [{"title": "Start", "start": 0.0, "end": 8.0}]
-    _download(session, _episode(session, site_chapters=site), media, keep_chapters=False, site_chapters=[])
+    episode = _episode(session, site_chapters=site)
+    _download(session, episode, media, keep_chapters=False, site_chapters=[])
 
-    assert plan_chapter_writes(session) == []
+    assert _plan(session, episode.id) == []
 
 
 @needs_ffmpeg
 def test_a_download_from_before_vodloft_kept_the_site_s_chapters_is_only_written_when_they_differ(session, tmp_path):
-    from backend.services.download_chapters import plan_chapter_writes
+    media = _sound(tmp_path)
+    site = [{"title": "Start", "start": 0.0, "end": 8.0}]
+    episode = _episode(session, site_chapters=site)
+    _download(session, episode, media, chapters=site)
+
+    # The file has them already: VODLoft only remembers what the Site has.
+    rewrites = _plan(session, episode.id)
+    assert [(rewrite.chapters, rewrite.site_chapters) for rewrite in rewrites] == [(None, site)]
+    assert not rewrites[0].writes_media
+
+
+@needs_ffmpeg
+def test_new_tags_and_chapters_go_into_the_file_at_once(session, tmp_path):
+    from downloader.ffmpeg import media_chapters
+    from downloader.metadata import NO_METADATA
 
     media = _sound(tmp_path)
     site = [{"title": "Start", "start": 0.0, "end": 8.0}]
-    _download(session, _episode(session, site_chapters=site), media, chapters=site)
+    episode = _episode(session, site_chapters=site)
+    _download(session, episode, media, site_chapters=[], tags_fingerprint=NO_METADATA, profile={"metadata_mode": "embed"})
 
-    # The file has them already: VODLoft only remembers what the Site has.
-    assert [write.chapters for write in plan_chapter_writes(session)] == [None]
+    (rewrite,) = _plan(session, episode.id)
+    assert rewrite.tags and rewrite.chapters
+    written = _write(rewrite)
+    assert written.tags and written.chapters
+
+    assert _tags(media)["title"] == "Stream"
+    assert media_chapters(str(media)) == (_chapter("Start", 0, 8),)
+    assert _plan(session, episode.id) == []
+
+
+@needs_ffmpeg
+def test_an_nfo_the_profile_no_longer_writes_is_removed(session, tmp_path):
+    from backend.db.models.media_download import EpisodeMediaDownload, MediaDownloadAsset
+
+    media = _sound(tmp_path)
+    nfo = tmp_path / "episode.nfo"
+    nfo.write_text("<episodedetails/>")
+    episode = _episode(session)
+    download = _download(session, episode, media, nfo_fingerprint="old")
+    download.assets.append(MediaDownloadAsset(asset_key="nfo", kind="nfo", path=str(nfo), suffix=".nfo"))
+    session.commit()
+
+    (rewrite,) = _plan(session, episode.id)
+    assert rewrite.removed_nfo == nfo
+    assert _write(rewrite).removed_nfo
+    assert not nfo.exists()
+    session.expire_all()
+    assert session.get(EpisodeMediaDownload, download.id).nfo_fingerprint == "none"
+
+
+@needs_ffmpeg
+def test_a_new_picture_becomes_the_artwork_in_and_beside_the_file(session, tmp_path, monkeypatch):
+    import backend.services.metadata_rewrite as metadata_rewrite
+    from backend.db.models.media_download import EpisodeMediaDownload
+    from downloader.ffmpeg import picture_streams
+
+    picture = tmp_path / "new.png"
+    subprocess.run(
+        ["ffmpeg", "-nostdin", "-loglevel", "error", "-f", "lavfi", "-i", "color=blue:s=64x64", "-frames:v", "1",
+         str(picture)], check=True,
+    )
+    monkeypatch.setattr(metadata_rewrite, "thumbnail_location", lambda source: picture)
+    media = _sound(tmp_path)
+    episode = _episode(session)
+    episode.thumbnail_landscape_path = "https://example.com/new.jpg"
+    download = _download(
+        session, episode, media, artwork_source="https://example.com/old.jpg", profile={"thumbnail_mode": "embed_and_sidecar"},
+    )
+
+    (rewrite,) = _plan(session, episode.id)
+    assert rewrite.embed_artwork and rewrite.artwork_sidecar == tmp_path / "episode.jpg"
+    assert _write(rewrite).artwork
+
+    assert len(picture_streams(str(media))[0]) == 1
+    assert (tmp_path / "episode.jpg").read_bytes()[:2] == b"\xff\xd8"
+    session.expire_all()
+    stored = session.get(EpisodeMediaDownload, download.id)
+    assert stored.artwork_source == "https://example.com/new.jpg"
+    assert [asset.kind for asset in stored.assets] == ["thumbnail"]
+    assert _plan(session, episode.id) == []
+
+
+def test_artwork_of_unknown_origin_is_only_remembered(session, tmp_path):
+    media = tmp_path / "episode.m4a"
+    media.write_bytes(b"sound")
+    episode = _episode(session)
+    episode.thumbnail_landscape_path = "https://example.com/now.jpg"
+    _download(session, episode, media, profile={"thumbnail_mode": "embed"})
+
+    (rewrite,) = _plan(session, episode.id)
+    assert rewrite.artwork is None and rewrite.artwork_source == "https://example.com/now.jpg"
+
+
+def test_a_refresh_marks_the_files_of_a_changed_video(session, tmp_path, monkeypatch):
+    from sources import VideoDetails
+    import task_manager.tasks.helpers.refreshed_metadata as refreshed_metadata
+
+    queued = []
+    monkeypatch.setattr(refreshed_metadata, "queue_task_after_commit", lambda s, **kwargs: queued.append(kwargs))
+    media = tmp_path / "episode.m4a"
+    media.write_bytes(b"sound")
+    episode = _episode(session)
+    episode.thumbnail_landscape_path = "https://example.com/old.jpg"
+    download = _download(session, episode, media)
+
+    details = VideoDetails(slug="abc", url=episode.sharing_url, title="Stream", image_url="https://example.com/new.jpg")
+    assert refreshed_metadata.apply_refreshed_details(episode, details)
+    assert episode.files_outdated
+    assert [kwargs["def_key"] for kwargs in queued] == ["update_outdated_files"]
+    # The artwork of the file was made from the picture the video had until now.
+    assert download.artwork_source == "https://example.com/old.jpg"
+
+    # Refresh info that leaves the files as they are does not mark them.
+    episode.files_outdated = False
+    details = VideoDetails(slug="abc", url=episode.sharing_url, title="Stream again")
+    assert refreshed_metadata.apply_refreshed_details(episode, details, update_files=False)
+    assert not episode.files_outdated
+
+
+def test_the_background_task_updates_marked_videos(session, tmp_path, monkeypatch):
+    from backend.db.models import Episode
+    from task_manager.tasks.workers.update_outdated_files import service
+
+    monkeypatch.setattr(service, "media_downloads_with_an_operation", lambda s: set())
+    media = tmp_path / "episode.m4a"
+    media.write_bytes(b"sound")
+    episode = _episode(session)
+    episode.thumbnail_landscape_path = "https://example.com/now.jpg"
+    episode.files_outdated = True
+    download = _download(session, episode, media, profile={"thumbnail_mode": "embed"})
+
+    result = service.run_update_outdated_files()
+
+    assert result.data == {"updated": 0, "failed": 0}
+    session.expire_all()
+    assert not session.get(Episode, episode.id).files_outdated
+    assert session.get(type(download), download.id).artwork_source == "https://example.com/now.jpg"
+
+
+@needs_ffmpeg
+def test_refresh_info_writes_into_the_files_of_the_chosen_profile(session, tmp_path, monkeypatch):
+    from task_manager.tasks.helpers import metadata_files
+    from task_manager.tasks.workers.refresh_metadata import service
+    from downloader.ffmpeg import media_chapters
+
+    monkeypatch.setattr(service, "_refresh", lambda s, due, now, update_files: {})
+    monkeypatch.setattr(metadata_files, "media_downloads_with_an_operation", lambda s: set())
+    media = _sound(tmp_path)
+    site = [{"title": "Start", "start": 0.0, "end": 8.0}]
+    episode = _episode(session, site_chapters=site)
+    download = _download(session, episode, media, site_chapters=[])
+
+    other = service.refresh_episode_now(
+        session, episode.id, write_files=True, local_media_profile_id=download.local_media_profile_id + 1,
+    )
+    assert other.files.files_updated == 0 and media_chapters(str(media)) == ()
+    assert service.refresh_episode_now(session, episode.id).files is None
+
+    result = service.refresh_episode_now(
+        session, episode.id, write_files=True, local_media_profile_id=download.local_media_profile_id,
+    )
+    assert result.files.chapters_written == 1
+    assert media_chapters(str(media)) == (_chapter("Start", 0, 8),)
+    assert result.as_data()["files"]["files_updated"] == 1
+
+
+def test_refresh_info_refuses_a_profile_without_files_here(session, tmp_path):
+    from backend.services.errors import ServiceError
+    from backend.services.metadata_refresh import check_files_to_write
+
+    media = tmp_path / "episode.m4a"
+    media.write_bytes(b"sound")
+    episode = _episode(session)
+    download = _download(session, episode, media)
+
+    check_files_to_write(session, [episode.id], download.local_media_profile_id)
+    check_files_to_write(session, [episode.id], None)
+    with pytest.raises(ServiceError) as refused:
+        check_files_to_write(session, [episode.id], download.local_media_profile_id + 1)
+    assert refused.value.field == "localMediaProfileId"
+
+
+def _tags(media):
+    import json
+
+    probe = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format_tags", "-of", "json", str(media)],
+        check=True, capture_output=True, text=True,
+    )
+    return {key.lower(): value for key, value in json.loads(probe.stdout)["format"].get("tags", {}).items()}
 
 
 def test_a_refresh_keeps_the_site_s_chapters_on_the_video(session):

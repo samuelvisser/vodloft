@@ -5,13 +5,14 @@ from typing import Optional, Sequence
 from sqlalchemy.orm import Session, aliased
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
 from backend.services.link_seasons import numbered_in_list_order
-from backend.services.metadata_refresh import refreshes_metadata
+from backend.services.metadata_refresh import check_files_to_write, metadata_refresh_kwargs, refreshes_metadata
 from sqlalchemy import and_, case, func, or_, select
 
 from fastapi import HTTPException
 
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.api.models.episode import *
+from backend.api.models.collection import MetadataRefreshAPIRequest
 from backend.api.models.source import NamesAPIRead
 from backend.api.pagination import InvalidCursorError, decode_cursor, encode_cursor, keyset_after, KeysetField
 from backend.db.models import Collection, CollectionList, CollectionListItem, CreatorTier, Season
@@ -465,6 +466,7 @@ def get_episode(s: Session, episode_slug: str) -> EpisodeAPIRead:
 def request_episode_metadata_refresh(
         s: Session,
         episode_slug: str,
+        body: MetadataRefreshAPIRequest,
 ) -> dict[str, bool | int | str]:
     episode = (
         s.query(Episode)
@@ -473,16 +475,21 @@ def request_episode_metadata_refresh(
     )
     if episode is None:
         raise HTTPException(status_code=404, detail="Episode not found")
-    if not refreshes_metadata(episode.source_key):
+    refreshes = refreshes_metadata(episode.source_key)
+    if not refreshes and not body.write_files:
+        # Only the files can be brought up to date.
         raise HTTPException(
             status_code=409,
             detail="This episode is kept up to date by the daily catalogue refresh",
         )
 
+    if body.write_files:
+        check_files_to_write(s, [episode.id], body.local_media_profile_id)
     target = OperationTargetSpec(
         task_key=_METADATA_REFRESH_TASK_KEY,
         resource_type="episode",
         resource_id=episode.id,
+        task_kwargs=metadata_refresh_kwargs(body.write_files, body.local_media_profile_id),
     )
     collection = episode.collection
     operation = create_operation(
@@ -500,7 +507,7 @@ def request_episode_metadata_refresh(
             "collection_title": collection.title if collection is not None else None,
         },
     )
-    if queue_operation_target_dispatch(s, operation.id, target.resolved_slot_key()):
+    if queue_operation_target_dispatch(s, operation.id, target.resolved_slot_key()) and refreshes:
         episode.metadata_is_final = False
     s.flush()
     return {

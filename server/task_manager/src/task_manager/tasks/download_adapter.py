@@ -16,6 +16,7 @@ from backend.db.core import get_session, run_write_transaction
 from backend.db.models import Episode
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase
 from backend.services.collection_cookies import note_failed_download
+from backend.services.download_metadata import thumbnail_source
 from backend.services.download_plans import prepare_download_plan
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.unplayable_formats import downloads_unplayable_formats, tries_unplayable_formats
@@ -248,6 +249,9 @@ def _record_download(
     download.artifact_stat_dev, download.artifact_stat_ino = identity.stat_dev, identity.stat_ino
     download.artifact_size_bytes, download.artifact_fingerprint = identity.size_bytes, identity.fingerprint
     download.tags_fingerprint, download.nfo_fingerprint = _written_metadata(plan, execution)
+    # The picture its artwork was made from, which a later refresh compares the video's picture with.
+    made_artwork = any(spec.id == "artwork" for spec in plan.assets)
+    download.artwork_source = (thumbnail_source(download.media) if made_artwork else None) or NO_METADATA
     download.artifact_status = MediaDownloadArtifactStatus.AVAILABLE.value
     download.artifact_error = None
     download.automatic_retry_suppressed = False
