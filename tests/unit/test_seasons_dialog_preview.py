@@ -342,3 +342,79 @@ def test_the_dialog_lists_each_list_once_and_keeps_what_it_listed_until_it_close
 
     forget_listings("creator", "token-one")
     assert listings("creator", "token-one") == []
+
+
+def test_the_user_names_the_season_of_a_link_they_add_before_saving(links_source, session, monkeypatch):
+    from backend.api.endpoints.collections.seasons import service
+    from backend.api.endpoints.collections.seasons.service import AddedLink
+    from backend.db.core import get_session
+
+    monkeypatch.setattr(service, "queue_renumber", lambda s, c, renumber: None)
+    monkeypatch.setattr(service, "reindex_collection", lambda s, c, by_user: None)
+    url = "https://seasons.example/playlist?list=PLmine"
+    # The link lists a video the collection has, which the preview can place without looking it up.
+    links_source.videos = [_video("a", 2024), _video("b", 2025)]
+    links_source.items = {"PLmine": ("b",)}
+    collection = _collection(session, mode="on")
+    _index(session, collection, links_source)
+    listed = service.Listed(links={url: ("b",)})
+
+    body = _body(session, lambda v, d: d.update(link_seasons="on", added_links=[
+        {"url": url, "title": "Mine", "as_season": True, "season_name": " My season "},
+    ]))
+    reading = get_session()
+    try:
+        preview = service.preview_seasons(reading, "creator", body, listed)
+    finally:
+        reading.close()
+    named = next(x for x in preview.seasons if x.name == "My season")
+    assert [(x.link, x.season_id) for x in preview.added_link_seasons] == [(url, named.id)]
+    assert "Mine" not in [x.name for x in preview.seasons]
+
+    mine = AddedLink("PLmine", url, "Mine", None, "seasons", season_name=" My season ", items=("b",))
+    _update(session, added=[mine], link_seasons="on")
+
+    assert ("My season", ["b"]) in [(name, slugs) for name, _number, slugs in _seasons(session)]
+
+
+def test_a_link_the_user_adds_that_is_not_listed_yet_waits_under_the_name_they_gave_its_season(links_source, session):
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.core import get_session
+
+    url = "https://seasons.example/playlist?list=PLmine"
+    links_source.videos = [_video("a", 2024)]
+    collection = _collection(session, mode="on")
+    _index(session, collection, links_source)
+
+    body = _body(session, lambda v, d: d.update(link_seasons="on", added_links=[
+        {"url": url, "title": "Mine", "as_season": True, "season_name": "My season"},
+    ]))
+    reading = get_session()
+    try:
+        preview = service.preview_seasons(reading, "creator", body)
+    finally:
+        reading.close()
+    assert [(x.title, x.link) for x in preview.waiting] == [("My season", url)]
+    assert preview.added_link_seasons == []
+
+
+def test_the_season_of_a_link_of_videos_the_collection_lacks_gets_its_name_once_vodloft_looked_them_up(
+    links_source, session, monkeypatch,
+):
+    from backend.api.endpoints.collections.seasons import service
+    from backend.api.endpoints.collections.seasons.service import AddedLink
+    from backend.db.models import Collection
+
+    monkeypatch.setattr(service, "queue_renumber", lambda s, c, renumber: None)
+    monkeypatch.setattr(service, "reindex_collection", lambda s, c, by_user: None)
+    links_source.videos = [_video("a", 2024)]
+    links_source.outside = {"a": _video("a", 2024), "x": _video("x", 2023)}
+    links_source.items = {"PLmine": ("x",)}
+    collection = _collection(session, mode="on")
+    _index(session, collection, links_source)
+
+    mine = AddedLink("PLmine", "https://seasons.example/playlist?list=PLmine", "Mine", None, "seasons", season_name="My season")
+    _update(session, added=[mine], link_seasons="on", outside_videos="add")
+    _index(session, session.get(Collection, collection.id), links_source)
+
+    assert ("My season", ["x"]) in [(name, slugs) for name, _number, slugs in _seasons(session)]

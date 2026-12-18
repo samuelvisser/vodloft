@@ -173,7 +173,16 @@ class CollectionSeasonsAPIRead(ResponseBase):
 class WaitingSeasonAPIRead(ResponseBase):
     list_id: int
     title: str
-    """The name its season gets: its list's title."""
+    """The name its season gets: its list's title, or the name the user gives the season of a link they add."""
+    link: Optional[str] = None
+    """For a link the user adds: the link as they gave it."""
+
+
+class AddedLinkSeasonAPIRead(ResponseBase):
+    link: str
+    """A link the user adds, as they gave it."""
+    season_id: int
+    """The season saving makes for it, by its id in ``seasons``."""
 
 
 class SeasonsPreviewAPIRead(ResponseBase):
@@ -182,6 +191,8 @@ class SeasonsPreviewAPIRead(ResponseBase):
     waiting: list[WaitingSeasonAPIRead] = Field(default_factory=list)
     """The lists that become a season of their own once VODLoft has listed their videos, which it does after saving:
     the preview shows their season without fetching a list that may be long."""
+    added_link_seasons: list[AddedLinkSeasonAPIRead] = Field(default_factory=list)
+    """The new seasons that are those of links the user adds, which the user can name before saving."""
 
 
 class MovedEpisodesAPIRead(ResponseBase):
@@ -218,6 +229,8 @@ class AddedLinkAPIIn(RequestBase):
     title: str = Field(default="", max_length=1000)
     as_season: bool = True
     """A season of its own; otherwise its videos are part of the collection."""
+    season_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    """The name the user gives its season of its own; None names it after the link."""
 
 
 class CollectionSeasonsAPIUpdate(RequestBase):

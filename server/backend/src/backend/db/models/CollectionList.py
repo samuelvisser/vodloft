@@ -56,6 +56,9 @@ class CollectionList(Base):
         default=False, server_default="0",
         comment="The default link of a collection without a link of its own, such as the one its picture comes from; such a collection has exactly one",
     )
+    season_name: Mapped[Optional[str]] = mapped_column(
+        comment="The name the user gave the list's season before VODLoft made it, such as for a link they added; None names it after the list",
+    )
     season_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("seasons.id", ondelete="SET NULL"), comment="The list's season, once it has one, which other lists of the collection may share",
     )

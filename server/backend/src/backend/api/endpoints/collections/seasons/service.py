@@ -13,8 +13,8 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from backend.api.models.collection_seasons import (
-    CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate, MovedEpisodesAPIRead, SeasonChangeAPIIn,
-    SeasonsListingsAPIIn, SeasonsPreviewAPIRead, WaitingSeasonAPIRead,
+    AddedLinkSeasonAPIRead, CollectionListChangeAPIIn, CollectionSeasonsAPIRead, CollectionSeasonsAPIUpdate,
+    MovedEpisodesAPIRead, SeasonChangeAPIIn, SeasonsListingsAPIIn, SeasonsPreviewAPIRead, WaitingSeasonAPIRead,
 )
 from backend.db.models import Collection, CollectionList, CollectionListItem, Episode, LocalMediaProfileBase, MediaDownloadBase
 from backend.services.collections import reindex_collection
@@ -771,6 +771,7 @@ def _add_drafts(
         record = CollectionList(
             ref=link.url, url=link.url, title=title, source_key=source_key, added_by_user=True, enabled=True,
             status=ListStatus.KNOWN.value, as_season=link.as_season, is_default=False, site_position=position,
+            season_name=_named(link.season_name),
         )
         state.lists.append(ListDraft(
             record=record, id=state.new_id(), title=title, enabled=True, status=ListStatus.KNOWN.value,
@@ -780,11 +781,28 @@ def _add_drafts(
         position += 1
 
 
+def _named(name: str | None) -> str | None:
+    return (name or "").strip() or None
+
+
 def _waiting_seasons(state: SeasonsState) -> list[WaitingSeasonAPIRead]:
     # A list that is a season of its own but has none yet waits for VODLoft to list its videos.
     return [
-        WaitingSeasonAPIRead(list_id=playlist.id, title=playlist.title)
+        WaitingSeasonAPIRead(list_id=playlist.id, title=playlist.season_name or playlist.title, link=_added_link(playlist))
         for playlist in active_lists(state) if playlist.season_id not in state.seasons
+    ]
+
+
+def _added_link(playlist: ListDraft) -> str | None:
+    """The link the user adds that the list is, which is not saved yet."""
+    return playlist.url if playlist.record.id is None else None
+
+
+def _added_link_seasons(state: SeasonsState) -> list[AddedLinkSeasonAPIRead]:
+    return [
+        AddedLinkSeasonAPIRead(link=link, season_id=playlist.season_id)
+        for playlist in active_lists(state)
+        if (link := _added_link(playlist)) is not None and playlist.season_id in state.seasons
     ]
 
 
@@ -796,7 +814,9 @@ def preview_seasons(
 
     Reading only."""
     state = _plan_copy(s, _collection(s, collection_slug), body, listed, kept).state
-    return SeasonsPreviewAPIRead(seasons=_seasons(state), waiting=_waiting_seasons(state))
+    return SeasonsPreviewAPIRead(
+        seasons=_seasons(state), waiting=_waiting_seasons(state), added_link_seasons=_added_link_seasons(state),
+    )
 
 
 # Videos the review names of each kind.
@@ -1038,6 +1058,8 @@ class AddedLink:
     source_key: str
     as_season: bool = True
     """A season of its own; otherwise its videos are part of the collection."""
+    season_name: str | None = None
+    """The name the user gives its season; None names it after the link."""
     items: tuple[str, ...] = ()
     """Its videos, as the dialog listed them for its review."""
 
@@ -1102,6 +1124,7 @@ def _add_link(s: Session, collection: Collection, link: AddedLink) -> Collection
     playlist = CollectionList(
         ref=link.ref, url=link.url, title=link.title, image_path=link.image_url, added_by_user=True, enabled=True,
         status=ListStatus.KNOWN.value, source_key=link.source_key, as_season=link.as_season,
+        season_name=_named(link.season_name) if link.as_season else None,
         site_key=site_record(s, site).key if site is not None else None,
         site_position=max((known.site_position for known in collection.lists), default=-1) + 1,
     )

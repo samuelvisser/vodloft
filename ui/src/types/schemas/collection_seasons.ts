@@ -34,8 +34,11 @@ export type CollectionSeasonRead = z.infer<typeof CollectionSeasonReadSchema>
 /** The seasons saving the Seasons dialog would leave, in their order. */
 export const SeasonsPreviewReadSchema = z.object({
     seasons: z.array(CollectionSeasonReadSchema),
-    /** The lists that become a season of their own once VODLoft has listed their videos, after saving. */
-    waiting: z.array(z.object({listId: z.number(), title: z.string()})).default([]),
+    /** The lists that become a season of their own once VODLoft has listed their videos, after saving. For a link you
+     * add, `link` is the link as you gave it. */
+    waiting: z.array(z.object({listId: z.number(), title: z.string(), link: z.string().nullable().default(null)})).default([]),
+    /** The new seasons of links you add, which you can name before saving. */
+    addedLinkSeasons: z.array(z.object({link: z.string(), seasonId: z.number()})).default([]),
 })
 export type SeasonsPreviewRead = z.infer<typeof SeasonsPreviewReadSchema>
 
@@ -168,6 +171,8 @@ export const CollectionSeasonsFormSchema = z.object({
     /** Links you add, which are saved, and listed, when you save: each a season of its own, or part of the collection. */
     addedLinks: z.array(z.object({
         url: z.string(), title: z.string(), imageUrl: z.string().nullable(), asSeason: z.boolean().default(true),
+        /** The name you give its season of its own; empty names it after the link. */
+        seasonName: z.string().trim().max(200, 'Use at most 200 characters').default(''),
     })).default([]),
     /** Seasons that are deleted when you save. */
     removedSeasons: z.array(z.number()).default([]),
