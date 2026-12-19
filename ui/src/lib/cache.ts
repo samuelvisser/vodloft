@@ -12,7 +12,7 @@ const KEY_COLLECTIONS = STORAGE_PREFIX + 'collections'
 const KEY_PROFILES = STORAGE_PREFIX + 'localMediaProfiles'
 
 const COLLECTION_CACHE_PREFIX = 'wl_collection_cache_v3:'
-const COLLECTION_CACHE_VERSION = 8
+const COLLECTION_CACHE_VERSION = 9
 const KEY_EPISODES_PREFIX = COLLECTION_CACHE_PREFIX + 'episodes:'
 const KEY_EPISODES_META_PREFIX = COLLECTION_CACHE_PREFIX + 'episodes-meta:'
 const KEY_SEASONS_PREFIX = COLLECTION_CACHE_PREFIX + 'seasons:'
@@ -150,7 +150,7 @@ function compactEpisodes(data: EpisodeReadView[]): EpisodeReadView[] {
     seasonId: episode.seasonId,
     index: episode.index,
     episodeIdentifier: episode.episodeIdentifier,
-    sourceNumber: episode.sourceNumber,
+    siteNumber: episode.siteNumber,
     episodeType: episode.episodeType,
     episodeExtraType: episode.episodeExtraType,
     episodeNumber: episode.episodeNumber,

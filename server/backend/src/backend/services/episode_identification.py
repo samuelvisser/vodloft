@@ -163,7 +163,7 @@ def _plan(state: SeasonsState, identification: EpisodeIdentifier) -> dict[int, s
     taken: set[str] = set()
     for episode in episodes:
         season = state.season(episode.season_id)
-        numbering = Numbering.of_stored(source, episode.episode_identifier, episode.source_number, _published(episode))
+        numbering = Numbering.of_stored(source, episode.episode_identifier, episode.site_number, _published(episode))
         if numbering.tag == EpIdType.AUX and season is not None and season.season_type != SeasonType.EXTRA.value and (
             numbering.number is not None or not site.show_numbers
         ):

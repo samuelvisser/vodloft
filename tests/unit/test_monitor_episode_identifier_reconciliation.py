@@ -112,7 +112,7 @@ def test_a_pending_check_takes_the_daily_wires_number_while_the_episode_stays_li
     stored = session.get(Episode, episode.id)
     assert stored is not None
     assert stored.episode_identifier == "ep.2500"
-    assert stored.source_number == "2500.00"
+    assert stored.site_number == "2500.00"
 
     session.close()
     engine.dispose()
