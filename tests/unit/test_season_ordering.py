@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from backend.api.models.season import SeasonAPIRequestDetached
 from backend.utils.season_ordering import order_initial_seasons, season_type_from_name
 
@@ -104,5 +106,19 @@ def test_jordan_peterson_keeps_internal_order_but_classifies_extras_by_name():
         "Extras 1",
         "2025",
     ]
-    assert season_type_from_name("Extras 1").value == "extra"
-    assert season_type_from_name("2025").value == "normal"
+    assert season_type_from_name("Extras 1", extras_season=True).value == "extra"
+    assert season_type_from_name("2025", extras_season=True).value == "normal"
+
+
+def test_a_season_called_extras_is_a_normal_season_on_a_site_without_extras_seasons():
+    from backend.utils.season_ordering import number_initial_seasons
+    from sources import site_for
+
+    assert site_for("https://www.dailywire.com/show/the-ben-shapiro-show", "dailywire").extras_season
+    youtube = site_for("https://www.youtube.com/@veritasium", "ytdlp")
+    assert not youtube.extras_season
+    assert season_type_from_name("Extras", extras_season=youtube.extras_season).value == "normal"
+    seasons = [SimpleNamespace(name="Extras", slug="extras"), SimpleNamespace(name="Tutorials", slug="tutorials")]
+    assert [(season.name, number) for season, _index, _type, number in number_initial_seasons(seasons, extras_season=False)] == [
+        ("Extras", 1), ("Tutorials", 2),
+    ]

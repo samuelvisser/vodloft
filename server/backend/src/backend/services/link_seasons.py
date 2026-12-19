@@ -588,7 +588,7 @@ class SeasonFinder:
         if collection.custom_season_order:
             # The user's order stays: a new season goes last.
             number = max((x.season_number for x in collection.seasons if x.season_type == SeasonType.NORMAL.value), default=0) + 1
-        season_type = season_type_from_name(name)
+        season_type = season_type_from_name(name, extras_season=collection_site(collection).extras_season)
         return dict(
             slug=slug, name=name, number=0 if season_type is SeasonType.EXTRA else number, origin=origin.value,
             season_type=season_type.value,

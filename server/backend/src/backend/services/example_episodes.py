@@ -148,12 +148,12 @@ def _add(s: Session, form: ExampleCollection, videos: list[VideoDetails]) -> tup
     )
     s.add(collection)
     seasons: dict[str, Season] = {}
-    for season_in, index, season_type, number in number_initial_seasons(list(form.seasons)):
+    site = site_for(form.url, form.source_key)
+    for season_in, index, season_type, number in number_initial_seasons(list(form.seasons), extras_season=site.extras_season):
         seasons[season_in.slug] = Season(
             collection=collection, index=index, slug=season_in.slug, name=season_in.name,
             season_type=season_type.value, season_number=number, origin=SeasonOrigin.SITE.value,
         )
-    site = site_for(form.url, form.source_key)
     now = datetime.now(timezone.utc)
     counters: dict[str, int] = {}
     taken: set[str] = set()
