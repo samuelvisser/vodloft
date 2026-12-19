@@ -57,7 +57,7 @@ import {DownloadProfileRead, DownloadProfileReadSchema, DownloadProfileStatistic
 import {DownloadProfileReadView, DownloadProfileReadViewSchema} from "../types/schemas/download_profile_view";
 import {ProfileIdsSchema} from '../types/schemas/profile_bulk'
 
-import {StreamProfileRead, StreamProfileReadSchema, StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
+import {StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
 import {CollectionRead, CollectionReadView, CollectionReadViewSchema} from "../types/schemas/collection";
 import {
     EpisodeIndexedActivityRead,
@@ -68,7 +68,6 @@ import {
     EpisodeReadView,
     EpisodeReadViewPage,
 } from "../types/schemas/episode";
-import {DailywireUserInfoRead, DailywireUserInfoReadSchema} from "../types/schemas/dailywire_user_info";
 import {
     DownloadedLocalMediaProfileSchema,
     MediaDownloadDomainViewRead,
@@ -87,8 +86,6 @@ import {
     YtdlpOptionsReadSchema,
 } from "../types/schemas/source";
 import {
-    DailywireCatalogRead,
-    DailywireCatalogReadSchema,
     DailywireCatalogMoviePageReadSchema,
     DailywireCatalogShowPageReadSchema,
     DailywireMovieRead,
@@ -1165,18 +1162,6 @@ export async function resolveLink(
     return ResolvedLinkReadSchema.parse(result.link)
 }
 
-export function useDailywireCatalog() {
-    return useQuery<any, Error, DailywireCatalogRead, readonly ['dailywireCatalog']>({
-        queryKey: ['dailywireCatalog'] as const,
-        queryFn: async ({signal}) => {
-            const value = await fetchJSON<any>(`${apiUrl()}/dailywire/catalog`, signal)
-            return DailywireCatalogReadSchema.parse(value)
-        },
-        staleTime: 5 * 60 * 1000,
-        refetchOnMount: false,
-    })
-}
-
 const DAILYWIRE_CATALOG_PAGE_SIZE = 24
 
 export function useDailywireShowCatalog(search: string, grouping: 'host' | 'alphabetical', enabled = true) {
@@ -1359,29 +1344,6 @@ export function useRecentlyIndexedEpisodes(limit = 7) {
     })
 }
 
-export function useDailywireUserInfo() {
-    return useQuery<any, any & { status?: number }, DailywireUserInfoRead, readonly ['dwUserInfo']>({
-        queryKey: ['dwUserInfo'] as const,
-        queryFn: async ({signal}) => {
-            const base = apiUrl()
-            const r = await fetch(`${base}/dailywire/user-info`, { signal, credentials: 'include' })
-            if (!r.ok) {
-                const err: any = new Error(`HTTP ${r.status}`)
-                err.status = r.status
-                try {
-                    const body = await r.json()
-                    if (typeof body?.detail === 'string') err.detail = body.detail
-                } catch {}
-                throw err
-            }
-            const j = await r.json()
-            return DailywireUserInfoReadSchema.parse(j)
-        },
-        retry: false,
-        refetchOnMount: 'always',
-    })
-}
-
 export function useCollectionSeasons(collectionSlug?: string) {
     return useQuery({
         ...seasonsQueryOptions(collectionSlug),
@@ -1507,19 +1469,6 @@ export function useDownloadProfilesByCollectionSlug(collectionSlug?: string) {
         queryFn: ({signal}) => fetchParsed(
             `${apiUrl()}/download-profiles/by-collection-slug/${collectionSlug}`,
             DownloadProfileReadSchema.array(),
-            signal,
-        ),
-        refetchOnMount: 'always',
-    })
-}
-
-export function useStreamProfilesByCollectionSlug(collectionSlug?: string) {
-    return useQuery<StreamProfileRead[], Error, StreamProfileRead[], readonly ['streamProfilesByCollectionSlug', string | undefined]>({
-        queryKey: ['streamProfilesByCollectionSlug', collectionSlug] as const,
-        enabled: !!collectionSlug,
-        queryFn: ({signal}) => fetchParsed(
-            `${apiUrl()}/stream-profiles/by-collection-slug/${collectionSlug}`,
-            StreamProfileReadSchema.array(),
             signal,
         ),
         refetchOnMount: 'always',

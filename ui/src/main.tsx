@@ -60,11 +60,12 @@ async function bootstrap() {
   }
   const cachedProfiles = can('local_media_profiles') ? loadProfilesFromStorage() : null
   if (cachedProfiles) {
-    queryClient.setQueryData(['localMediaProfiles'], cachedProfiles)
+    // As old as can be, as the collections above: the server's list replaces it.
+    queryClient.setQueryData(['localMediaProfiles'], cachedProfiles, {updatedAt: 0})
   }
 
   // A direct reload of a seasonal collection should get its small cached season list before React mounts.
-  // Episode previews are read lazily by ShowPage so startup never parses unrelated episode data.
+  // Episode previews are read lazily by the collection page so startup never parses unrelated episode data.
   if (library) hydrateCurrentCollectionRouteCache(queryClient)
 
   // Persist small season-query results produced by normal foreground refreshes.

@@ -7,11 +7,11 @@ import {EpisodeReadView, EpisodeReadViewSchema} from "../types/schemas/episode";
 import {SeasonRead, SeasonReadSchema} from "../types/schemas/season";
 import {CollectionRead, CollectionReadSchema} from "../types/schemas/collection";
 
-const STORAGE_PREFIX = 'wl_rq_v1:'
+const STORAGE_PREFIX = 'vodloft_rq_v1:'
 const KEY_COLLECTIONS = STORAGE_PREFIX + 'collections'
 const KEY_PROFILES = STORAGE_PREFIX + 'localMediaProfiles'
 
-const COLLECTION_CACHE_PREFIX = 'wl_collection_cache_v3:'
+const COLLECTION_CACHE_PREFIX = 'vodloft_collection_cache_v3:'
 const COLLECTION_CACHE_VERSION = 9
 const KEY_EPISODES_PREFIX = COLLECTION_CACHE_PREFIX + 'episodes:'
 const KEY_EPISODES_META_PREFIX = COLLECTION_CACHE_PREFIX + 'episodes-meta:'

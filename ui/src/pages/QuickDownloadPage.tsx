@@ -135,6 +135,8 @@ export default function QuickDownloadPage() {
     const autoLookup = useAutoLookup({lookUp: (value) => void lookUp(value), cancel: cancelLookup})
 
     useEffect(() => {
+        // Once, with the defaults: a lookup before them would be thrown away and asked again.
+        if (quickSettings === undefined) return
         const initial = params.get('url')
         if (initial) void lookUp(initial, params.get('source') ?? undefined)
         return () => requestRef.current?.abort()

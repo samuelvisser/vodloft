@@ -447,7 +447,7 @@ export default function LibraryPage() {
                 <LibraryTypeLoading what="videos" error={videosError}/>
             ) : activeType === 'collections' && hasCollections ? (
                 filteredCreators.length + filteredCollections.length > 0 ? (
-                    <div className="library-collection-grid" role="list" aria-label="Collections">
+                    <div className="library-collection-grid" role="group" aria-label="Collections">
                         {collectionTiles.map((tile) => {
                             if (tile.kind === 'collection') {
                                 const collection = tile.collection
@@ -487,12 +487,12 @@ export default function LibraryPage() {
                             return selection.active ? (
                                 <div
                                     className={`library-tile library-tile--creator bulk-tile${chosen ? ' is-selected' : ''}`} key={`creator-${creator.slug}`}
-                                    role="listitem" onClick={() => selection.toggle(key)}
+                                    onClick={() => selection.toggle(key)}
                                 >
                                     {content}
                                 </div>
                             ) : (
-                                <Link className="library-tile library-tile--creator" to={`/creator/${creator.slug}`} key={`creator-${creator.slug}`} role="listitem">{content}</Link>
+                                <Link className="library-tile library-tile--creator" to={`/creator/${creator.slug}`} key={`creator-${creator.slug}`}>{content}</Link>
                             )
                         })}
                     </div>
@@ -501,7 +501,7 @@ export default function LibraryPage() {
                 )
             ) : activeType === 'movies' && hasMovies ? (
                 filteredMovies.length > 0 ? (
-                    <div className="movie-poster-grid" role="list" aria-label="Movies">
+                    <div className="movie-poster-grid" role="group" aria-label="Movies">
                         {filteredMovies.map((movie) => {
                             const image = toImageUrl(
                                 movie.thumbnailPortraitPath
@@ -532,13 +532,13 @@ export default function LibraryPage() {
                             // While bulk edit is on, the card chooses the movie instead of opening it.
                             return selection.active ? (
                                 <div
-                                    className={`movie-poster-card bulk-tile${chosen ? ' is-selected' : ''}`} key={movie.slug} role="listitem"
+                                    className={`movie-poster-card bulk-tile${chosen ? ' is-selected' : ''}`} key={movie.slug}
                                     onClick={() => selection.toggle(key)}
                                 >
                                     {content}
                                 </div>
                             ) : (
-                                <Link className="movie-poster-card" to={`/movie/${movie.slug}`} key={movie.slug} role="listitem">{content}</Link>
+                                <Link className="movie-poster-card" to={`/movie/${movie.slug}`} key={movie.slug}>{content}</Link>
                             )
                         })}
                     </div>
@@ -547,12 +547,12 @@ export default function LibraryPage() {
                 )
             ) : activeType === 'videos' && hasVideos ? (
                 filteredVideos.length > 0 ? (
-                    <div className="episodes-grid" role="list" aria-label="Videos">
+                    <div className="episodes-grid" role="group" aria-label="Videos">
                         {filteredVideos.map((video) => {
                             const image = toImageUrl(video.thumbnailLandscapePath || video.backgroundImagePath)
                             const download = latestVideoDownload(downloads, video.id)
                             return (
-                                <Link className="episode-card" to={`/video/${video.id}`} key={video.id} role="listitem" aria-label={video.title}>
+                                <Link className="episode-card" to={`/video/${video.id}`} key={video.id} aria-label={video.title}>
                                     <span className="cover" style={image ? {backgroundImage: `url(${image})`} : undefined}>
                                         {download && download.presentation.status !== 'not_downloaded' && (
                                             <span className="status-group" role="list" aria-label="Download status">
