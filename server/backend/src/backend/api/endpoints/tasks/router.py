@@ -7,24 +7,8 @@ from pydantic import AwareDatetime
 
 from task_manager.scheduler.types import ResourceType, TaskStatus
 
-from ...models.tasks import (
-    TaskDefinitionRead,
-    TaskLedgerPageRead,
-    TaskRunRead,
-    TaskScheduleCreate,
-    TaskScheduleRead,
-    TaskTriggerRead,
-)
-from .service import (
-    create_schedule,
-    delete_schedule,
-    list_definitions,
-    TaskLedgerOrder,
-    list_ledger,
-    list_runs,
-    list_schedules,
-    trigger_now,
-)
+from ...models.tasks import TaskDefinitionRead, TaskLedgerPageRead
+from .service import TaskLedgerOrder, list_definitions, list_ledger
 from backend.security.access import Area, Level
 from backend.security.deps import requires
 
@@ -34,42 +18,6 @@ router = APIRouter(prefix="/tasks", tags=["Tasks"])
 @router.get("/definitions", dependencies=[requires(Area.TASKS, Level.VIEW)], response_model=list[TaskDefinitionRead])
 def definitions():
     return list_definitions()
-
-
-@router.get("/schedules", dependencies=[requires(Area.TASKS, Level.VIEW)], response_model=list[TaskScheduleRead])
-def schedules(resource_type: str | None = None, resource_id: int | None = None):
-    return list_schedules(resource_type, resource_id)
-
-
-@router.post("/schedules", dependencies=[requires(Area.TASKS, Level.MANAGE)], response_model=TaskScheduleRead)
-def create(body: TaskScheduleCreate):
-    return create_schedule(body)
-
-
-@router.delete("/schedules/{schedule_id}", dependencies=[requires(Area.TASKS, Level.MANAGE)])
-def delete(schedule_id: int):
-    delete_schedule(schedule_id)
-    return {"ok": True}
-
-
-@router.post("/runs/trigger", dependencies=[requires(Area.TASKS, Level.MANAGE)], response_model=TaskTriggerRead)
-def trigger(definition_key: str, resource_type: str, resource_id: int, max_retries: int | None = None):
-    return trigger_now(definition_key, resource_type, resource_id, max_retries)
-
-
-@router.get("/runs", dependencies=[requires(Area.TASKS, Level.VIEW)], response_model=list[TaskRunRead])
-def runs(
-        resource_type: str | None = None,
-        resource_id: int | None = None,
-        status: str | None = None,
-        definition_key: str | None = None,
-):
-    return list_runs(
-        resource_type,
-        resource_id,
-        status,
-        definition_key,
-    )
 
 
 @router.get("/ledger", dependencies=[requires(Area.TASKS, Level.VIEW)], response_model=TaskLedgerPageRead)
