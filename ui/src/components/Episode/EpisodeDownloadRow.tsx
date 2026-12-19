@@ -9,6 +9,7 @@ import type {EpisodeFilter} from '../../types/schemas/download_profile'
 import {filterSentence, plainText, type SentenceWords} from '../DownloadProfile/whichEpisodesText'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import {DownloadRow, useDownloadRowRequest} from '../MediaDownload/DownloadRow'
+import {collectionWords} from '../../lib/collectionWords'
 import {
     ImmediateSafeDelayConfirmDialog,
     SafeDelayConfirmDialog,
@@ -70,6 +71,7 @@ export function EpisodeDownloadRow({
     const {busy, request, cancel, retry, present, isStarting} = useDownloadRowRequest(['episodeDownloads', episodeSlug])
     const starting = isStarting(download)
     const [countdownConfirm, setCountdownConfirm] = useState(false)
+    const episode = (words ?? collectionWords(null)).episode
     const [safeDelayDialog, setSafeDelayDialog] = useState<SafeDelayDialogState | null>(null)
     const [safeDelaySchedulePreferred, setSafeDelaySchedulePreferred] = useState<boolean | null>(null)
     const [safeDelaySubmitting, setSafeDelaySubmitting] = useState<'schedule' | 'immediate' | null>(null)
@@ -271,7 +273,7 @@ export function EpisodeDownloadRow({
         >
             <ConfirmDialog
                 open={countdownConfirm}
-                title="Download episode with countdown?"
+                title={`Download ${episode.singular} with countdown?`}
                 onDismiss={() => {
                     if (!busy) setCountdownConfirm(false)
                 }}
@@ -289,7 +291,7 @@ export function EpisodeDownloadRow({
                 }}
             >
                 <p>
-                    This episode is published, but its current media still contains the countdown shown while it was live.
+                    This {episode.singular} is published, but its current media still contains the countdown shown while it was live.
                 </p>
                 <p>
                     If you continue, VODLoft will download the current media as-is, including that countdown.
@@ -305,6 +307,7 @@ export function EpisodeDownloadRow({
                 </label>
             </ConfirmDialog>
             <SafeDelayConfirmDialog
+                episode={episode}
                 open={safeDelayDialog?.step === 'choice'}
                 isRetry={safeDelayIsRetry}
                 safeDelayReadyAt={safeDelayReadyAt}
@@ -320,6 +323,7 @@ export function EpisodeDownloadRow({
                 onImmediate={requestImmediateSafeDelayDownload}
             />
             <ImmediateSafeDelayConfirmDialog
+                episode={episode}
                 open={safeDelayDialog?.step === 'immediate'}
                 isRetry={safeDelayIsRetry}
                 busy={busy}

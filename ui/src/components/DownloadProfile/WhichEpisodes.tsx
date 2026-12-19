@@ -678,6 +678,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                         {showWhich && (episodes || loading) && (
                             <EpisodeList
                                 className="which-episodes-list"
+                                episode={episode}
                                 typeLabel={typeLabel}
                                 hasMore={hasMore}
                                 loadingMore={loadingMore}
