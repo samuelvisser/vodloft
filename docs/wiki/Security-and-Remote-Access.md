@@ -51,6 +51,9 @@ https://vodloft.example.com/feeds/rss/<secret-token>/<collection>.xml
 
 The token allows podcast clients to use the feed without the VODLoft administrator login.
 
+The addresses of IPTV playlists and TV guides (`/iptv/`) and of WebDAV shares (`/webdav/`) carry their Stream
+Profile's token in the same way, and are credentials too.
+
 Treat the complete URL like an API key:
 
 - do not post it publicly;
@@ -89,11 +92,47 @@ When using Nginx, Caddy, Traefik, or another reverse proxy:
 
 - use HTTPS;
 - enable the VODLoft administrator password;
-- forward the normal VODLoft web/API traffic;
-- forward the entire `/feeds/rss/` path tree for podcast feeds and their media;
+- forward all of VODLoft, including the paths that apps open with a secret token in their address instead of
+  signing in: `/feeds/` (podcast feeds, their media, and the media of IPTV channels), `/iptv/` (IPTV playlists and
+  TV guides) and `/webdav/` (WebDAV shares);
+- pass the `Host` header and `X-Forwarded-Proto`, so the addresses VODLoft gives out, and its sign-in, use your
+  public HTTPS address;
+- allow long requests: a video streams for as long as it plays, and a WebDAV share also uses requests such as
+  `PROPFIND` and `OPTIONS`;
 - make sure the hostname stored in each Stream Profile is actually reachable by the podcast client.
 
-Do not place VODLoft's interactive administrator login in front of RSS paths unless the podcast app supports that extra login method. Normally, the RSS token itself is the feed credential.
+Do not put an extra login, such as Authelia or Cloudflare Access, in front of `/feeds/`, `/iptv/` or `/webdav/`:
+podcast apps, IPTV players and media players cannot pass it. The token in the address is their credential.
+
+A minimal Caddy site, which passes those headers and streams by itself:
+
+```caddy
+vodloft.example.com {
+    reverse_proxy localhost:5274
+}
+```
+
+The same with Nginx:
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name vodloft.example.com;
+    # ssl_certificate and ssl_certificate_key as for your other sites
+
+    client_max_body_size 0;
+
+    location / {
+        proxy_pass http://127.0.0.1:5274;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+        proxy_send_timeout 1h;
+    }
+}
+```
 
 ## Podcast apps that fetch through the cloud
 
@@ -103,7 +142,11 @@ In that case, a LAN-only or VPN-only hostname may not work even while your phone
 
 ## Keep the application key persistent
 
-The supplied Docker configuration stores the generated application key under `/config` (normally `/config/wl_secret.key`). Keep `/config` persistent and include it in backups.
+The supplied Docker configuration stores the generated application key under `/config` (normally `/config/vodloft_secret.key`). Keep `/config` persistent and include it in backups.
+
+`/config` also holds the cookies files you uploaded for sites, the passwords and API keys you stored for sites (such
+as Dropout, Niconico or the YouTube Data API), and your sign-in to The Daily Wire. Treat a copy of it like a
+password store.
 
 Changing or losing this key can invalidate protected application/authentication data.
 

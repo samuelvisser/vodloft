@@ -180,7 +180,7 @@ Check:
 - the Stream Profile is enabled;
 - the URL uses the current token;
 - the token was not regenerated while the podcast app still has the old URL;
-- your reverse proxy forwards `/feeds/rss/` to VODLoft.
+- your reverse proxy forwards `/feeds/` to VODLoft, without a login in front of it.
 
 ## RSS feed is empty or some episodes are missing
 
@@ -204,7 +204,7 @@ Check:
 - DNS from the client;
 - HTTPS certificate validity;
 - firewall/VPN access;
-- reverse-proxy forwarding for `/feeds/rss/` media as well as the XML feed;
+- reverse-proxy forwarding for `/feeds/` media as well as the XML feed;
 - whether the podcast provider fetches feeds from cloud servers instead of directly from your device.
 
 The Stream Profile URL can be edited to use the correct reachable hostname while retaining its token/path.
