@@ -12,6 +12,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import threading
 from dataclasses import dataclass
@@ -429,9 +430,16 @@ def error_message(output: str | list[str]) -> str:
     return lines[-1] if lines else "yt-dlp failed without a message"
 
 
+# What comes before yt-dlp's own words in an error line: "ERROR: [youtube] <video id>: ".
+_ERROR_PREFIX = re.compile(r"^\s*(?:ERROR:\s*)?(?:\[[^\]]*\]\s*)?(?:[^\s:]+:\s+)?")
+# yt-dlp's words for DRM: "This video is DRM protected", "... is known to use DRM protection".
+_DRM_WORD = re.compile(r"\bDRM\b")
+
+
 def is_drm_message(message: str) -> bool:
-    """yt-dlp refused the media because it is protected by DRM."""
-    return "drm" in message.lower()
+    """yt-dlp refused the media because it is protected by DRM. Only yt-dlp's own words count, not the video id or
+    link before them, which may have the letters d, r and m in them."""
+    return any(_DRM_WORD.search(_ERROR_PREFIX.sub("", line, count=1)) for line in message.splitlines() or [""])
 
 
 def is_unsupported_url_message(message: str) -> bool:
@@ -667,6 +675,7 @@ def download_ytdlp(
     work = Path(dest_path + ".ytdlp")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    command = _with_own_cookies(command, work)
     argv = [
         *command,
         "--no-playlist", "--newline", "--progress", "--no-mtime",
@@ -759,6 +768,7 @@ def download_ytdlp_hls_bundle(
     work = Path(master_path + ".ytdlp")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    command = _with_own_cookies(command, work)
     argv = [
         *command,
         "--no-playlist", "--newline", "--progress", "--no-mtime",
@@ -812,6 +822,26 @@ def download_ytdlp_hls_bundle(
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
+def _with_own_cookies(command: tuple[str, ...], work: Path) -> tuple[str, ...]:
+    """The command with a copy of its cookies file in the download's work folder.
+
+    yt-dlp writes its cookies back into the file it was given when it ends, by emptying the file and writing it
+    again. A lookup that reads the file in that moment would run signed out, and write that back too, so a download
+    never gets the file other runs read."""
+    if "--cookies" not in command:
+        return command
+    index = command.index("--cookies") + 1
+    if index >= len(command):
+        return command
+    own = work / "cookies.txt"
+    try:
+        shutil.copyfile(command[index], own)
+    except OSError as exc:
+        raise DownloadError(f"Could not read the cookies file: {exc}") from exc
+    os.chmod(own, 0o600)
+    return (*command[:index], str(own), *command[index + 1:])
+
+
 def _withheld_formats(warnings: list[str]) -> bool:
     """Whether yt-dlp warned that the site held back formats the video has."""
     return any(pattern in warning.lower() for warning in warnings for pattern in _WITHHELD_FORMATS)
@@ -837,6 +867,8 @@ def _run(
     try:
         process = subprocess.Popen(
             argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+            # A group of its own, so stopping it also stops the ffmpeg it runs for merging and some streams.
+            start_new_session=os.name == "posix",
         )
     except OSError as exc:
         raise DownloadError(f"Could not start yt-dlp: {exc}") from exc
@@ -879,9 +911,32 @@ def _run(
         return output, marked, warnings
     finally:
         if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            _stop(process)
+
+
+def _stop(process: subprocess.Popen) -> None:
+    """Stop yt-dlp and every process it started, firmly when it does not stop within 10 seconds."""
+    if os.name == "posix":
+        _signal_group(process, signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        # Also when yt-dlp itself stopped: an ffmpeg it started may still be busy.
+        _signal_group(process, signal.SIGKILL)
+        process.wait()
+        return
+    # taskkill /T also ends the processes it started.
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _signal_group(process: subprocess.Popen, signal_number: int) -> None:
+    try:
+        os.killpg(process.pid, signal_number)
+    except ProcessLookupError:
+        pass

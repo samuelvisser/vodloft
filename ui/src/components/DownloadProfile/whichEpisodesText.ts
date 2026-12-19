@@ -3,7 +3,7 @@
  * values that matter in bold.
  */
 import {describeMatch} from '../RegexEditor/regexModel'
-import {collectionWords, type Noun} from '../../lib/collectionWords'
+import {collectionWords, type CollectionWords, type Noun} from '../../lib/collectionWords'
 import {isDateLine, splitIgnoreCase, type FilterLike} from './episodeFilters'
 
 /** A piece of a sentence; strong pieces are the values you chose. */
@@ -64,14 +64,17 @@ function sinceDays(days: number, today: Date): string {
     return shortDate(since)
 }
 
+/** What a collection calls its seasons and episodes, as far as the sentences need them. */
+export type SentenceWords = Pick<CollectionWords, 'season' | 'episode'>
+
 /** A date line: "Only download the latest 25 episodes, and delete older ones". */
-function dateLineSentence(filter: FilterLike, deleteOlder: boolean, today: Date): Part[] {
+function dateLineSentence(filter: FilterLike, deleteOlder: boolean, today: Date, episode: Pick<Noun, 'singular' | 'plural'>): Part[] {
     const only = filter.action === 'only'
     const days = filter.days ?? 0
     if (filter.field === 'downloaded') {
         if (!only) return [{text: 'Keep downloads for '}, {text: days ? plural(days, 'day') : '…', strong: true}, {text: ' after downloading'}]
         const parts: Part[] = [
-            {text: 'Only download episodes published in the '},
+            {text: `Only download ${episode.plural} published in the `},
             {text: days ? `last ${plural(days, 'day')}` : 'last … days', strong: true},
         ]
         if (days && deleteOlder) parts.push({text: `, and delete them ${plural(days, 'day')} after downloading`})
@@ -79,13 +82,13 @@ function dateLineSentence(filter: FilterLike, deleteOlder: boolean, today: Date)
     }
     const lead = only ? 'Only download ' : 'Keep '
     if (filter.count) {
-        const parts: Part[] = [{text: `${lead}the `}, {text: `latest ${filter.count}`, strong: true}, {text: filter.count === 1 ? ' episode' : ' episodes'}]
+        const parts: Part[] = [{text: `${lead}the `}, {text: `latest ${filter.count}`, strong: true}, {text: ` ${filter.count === 1 ? episode.singular : episode.plural}`}]
         if (only && deleteOlder) parts.push({text: ', and delete older ones'})
         return parts
     }
     if (days) {
         const parts: Part[] = [
-            {text: `${lead}episodes published in the `},
+            {text: `${lead}${episode.plural} published in the `},
             {text: `last ${plural(days, 'day')}`, strong: true},
             {text: ` (since ${sinceDays(days, today)})`},
         ]
@@ -94,16 +97,16 @@ function dateLineSentence(filter: FilterLike, deleteOlder: boolean, today: Date)
     }
     if (filter.until) {
         const until = {text: shortDate(new Date(`${filter.until}T00:00:00`)), strong: true}
-        if (!filter.startingFrom) return [{text: `${lead}episodes published up to and including `}, until]
+        if (!filter.startingFrom) return [{text: `${lead}${episode.plural} published up to and including `}, until]
         return [
-            {text: `${lead}episodes published from `}, {text: shortDate(new Date(`${filter.startingFrom}T00:00:00`)), strong: true},
+            {text: `${lead}${episode.plural} published from `}, {text: shortDate(new Date(`${filter.startingFrom}T00:00:00`)), strong: true},
             {text: ' up to and including '}, until,
         ]
     }
     if (filter.startingFrom) {
-        return [{text: `${lead}episodes published since `}, {text: shortDate(new Date(`${filter.startingFrom}T00:00:00`)), strong: true}]
+        return [{text: `${lead}${episode.plural} published since `}, {text: shortDate(new Date(`${filter.startingFrom}T00:00:00`)), strong: true}]
     }
-    return [{text: `${lead}episodes published …`}]
+    return [{text: `${lead}${episode.plural} published …`}]
 }
 
 /**
@@ -116,17 +119,18 @@ export function filterSentence(
     seasonLabel: (slug: string) => string = (slug) => slug,
     deleteOlder = false,
     today: Date = new Date(),
-    /** What the collection calls its seasons: albums in a Music collection. */
-    season: Pick<Noun, 'singular' | 'plural'> = collectionWords(null).season,
+    /** What the collection calls its seasons and episodes: albums and tracks in a Music collection. */
+    words: SentenceWords = collectionWords(null),
     /** The slugs of every season of the collection, oldest first, when they are known. */
     allSeasonSlugs?: readonly string[],
 ): Part[] {
-    if (isDateLine(filter)) return dateLineSentence(filter, deleteOlder, today)
+    const {season, episode} = words
+    if (isDateLine(filter)) return dateLineSentence(filter, deleteOlder, today, episode)
     const lead = {text: `${ACTION_WORDS[filter.action] ?? ACTION_WORDS.skip} `}
     if (filter.field === 'seasons') return [lead, {text: season.singular, strong: true}, ...seasonsList(filter, seasonLabel, season, allSeasonSlugs)]
     if (filter.field === 'types') {
         const labels = (filter.episodeTypes ?? []).map(typeLabel)
-        const parts: Part[] = [lead, {text: 'episode type', strong: true}]
+        const parts: Part[] = [lead, {text: `${episode.singular} type`, strong: true}]
         if (!labels.length) return [...parts, {text: ' is …'}]
         return [...parts, {text: ' is '}, ...strongList(labels).flatMap((part) => (
             part.text === ' and ' ? [{text: ' or '}] : [part]

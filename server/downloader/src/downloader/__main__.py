@@ -1,7 +1,7 @@
 """Small CLI for probing and downloading media URLs by hand.
 
 Examples:
-    vodloft-downloader probe "https://stream.mux.com/<id>.m3u8?token=..."
+    vodloft-downloader probe "https://cdn.example.com/<id>.m3u8"
     vodloft-downloader download "<rendition or file url>" out.ts
 """
 

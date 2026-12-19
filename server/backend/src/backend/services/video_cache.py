@@ -181,7 +181,7 @@ def prepare_cached_mp4(source_url: str, *, episode_uuid: str) -> Path:
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
-        raise VideoCacheError(503, "RSS video cache is not writable") from exc
+        raise VideoCacheError(503, "The Stream Video Cache is not writable") from exc
 
     with _CACHE_LOCKS.hold(target):
         if _is_current(target):
@@ -206,7 +206,7 @@ def prepare_cached_mp4(source_url: str, *, episode_uuid: str) -> Path:
                     check=False,
                 )
             except FileNotFoundError as exc:
-                raise VideoCacheError(503, "ffmpeg is required to prepare cached RSS video") from exc
+                raise VideoCacheError(503, "ffmpeg is required to prepare video for the Stream Video Cache") from exc
             except OSError as exc:
                 raise VideoCacheError(502, "Could not prepare the video") from exc
 
@@ -221,7 +221,7 @@ def prepare_cached_mp4(source_url: str, *, episode_uuid: str) -> Path:
                     logger.warning(NO_INTERNET_CONNECTION_MESSAGE)
                     raise VideoCacheError(503, NO_INTERNET_CONNECTION_MESSAGE)
                 logger.error(
-                    "ffmpeg failed to prepare cached RSS video (exit %s): %s",
+                    "ffmpeg failed to prepare video for the Stream Video Cache (exit %s): %s",
                     completed.returncode,
                     stderr[-4000:],
                 )
@@ -230,7 +230,7 @@ def prepare_cached_mp4(source_url: str, *, episode_uuid: str) -> Path:
             try:
                 os.replace(temporary, target)
             except OSError as exc:
-                raise VideoCacheError(503, "Could not store the prepared RSS video") from exc
+                raise VideoCacheError(503, "Could not store the prepared video in the Stream Video Cache") from exc
             return target
         finally:
             try:

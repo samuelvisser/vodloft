@@ -255,6 +255,7 @@ export default function BulkChangeDialog({endpoint, ids, noun, names, fields: gi
             onDismiss={saving ? () => undefined : onClose}
             // Escape cancels, so it only closes before a setting is ticked, or once the result is shown.
             dismissOnEscape={Boolean(result) || (ticked === 0 && !form.formState.isSubmitting)}
+            dismissOnOverlayClick={Boolean(result) || (ticked === 0 && !form.formState.isSubmitting)}
             className="modal modal-wide bulk-dialog"
             labelledBy={titleId}
             onSubmit={onSubmit}

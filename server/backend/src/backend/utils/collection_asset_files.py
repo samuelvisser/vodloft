@@ -183,6 +183,9 @@ def publish_collection_asset(
                 os.link(temporary, target)
             except FileExistsError as exc:
                 raise ArtworkConflict(f"Artwork appeared during download: {target}") from exc
+            except OSError:
+                # Some network shares and exFAT have no hard links: create the file only if it is not there, and copy.
+                _copy_new(temporary, target)
             temporary.unlink()
         else:
             os.replace(temporary, target)
@@ -190,3 +193,19 @@ def publish_collection_asset(
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
+
+
+def _copy_new(source: Path, target: Path) -> None:
+    """Copy ``source`` to ``target``, which must not exist yet, so a file that appeared meanwhile is never overwritten."""
+    try:
+        descriptor = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
+    except FileExistsError as exc:
+        raise ArtworkConflict(f"Artwork appeared during download: {target}") from exc
+    try:
+        with os.fdopen(descriptor, "wb") as output, source.open("rb") as incoming:
+            shutil.copyfileobj(incoming, output)
+            output.flush()
+            os.fsync(output.fileno())
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise

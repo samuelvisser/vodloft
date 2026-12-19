@@ -88,9 +88,9 @@ router.include_router(collection_seasons_router)
 @router.get("", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[CollectionAPIRead])
 def collection_list():
     """
-    List all shows in the system.
+    List all collections in the system.
 
-    Returns a collection of all show records with their basic metadata.
+    Returns every collection with its basic metadata.
     """
     with db_session() as s:
         return get_collections_list(s)
@@ -136,10 +136,10 @@ def collections_bulk_delete(body: BulkSelectionIn):
 @router.post("", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=CollectionAPIRead, status_code=status.HTTP_201_CREATED)
 def collection_create(body: CollectionAPICreate, access: Access = signed_in()) -> CollectionAPIRead:
     """
-    Create a new show entry.
+    Create a new collection entry.
 
-    Adds a new show to the system with the provided metadata.
-    Returns the created show with a generated slug identifier.
+    Adds a new collection to the system with the provided metadata.
+    Returns the created collection with a generated slug identifier.
     """
     access.check_link_at(body.source_key, body.sharing_url)
     def work(s):
@@ -168,7 +168,7 @@ def collection_links_only_create(body: CollectionLinksOnlyAPICreate, access: Acc
     status_code=status.HTTP_202_ACCEPTED,
 )
 def collection_sync(collection_slug: str):
-    """Queue an immediate new-episode sync for one show."""
+    """Queue an immediate new-episode sync for one collection."""
     def work(s):
         return request_collection_sync(s, collection_slug)
 
@@ -182,7 +182,7 @@ def collection_sync(collection_slug: str):
     status_code=status.HTTP_202_ACCEPTED,
 )
 def collection_metadata_refresh(collection_slug: str):
-    """Queue metadata refreshes for every episode in one show."""
+    """Queue metadata refreshes for every episode in one collection."""
     def work(s):
         return request_collection_metadata_refresh(s, collection_slug)
 
@@ -210,7 +210,7 @@ def collection_download_all(collection_slug: str, body: CollectionDownloadAllAPI
     status_code=status.HTTP_202_ACCEPTED,
 )
 def collection_rename_files(collection_slug: str, body: CollectionFileRenameAPIRequest):
-    """Rename existing show files for one or every Local Media Profile in use."""
+    """Rename existing collection files for one or every Local Media Profile in use."""
     def work(s):
         result = request_collection_file_rename(
             s,
@@ -309,7 +309,7 @@ def collection_delete_downloads_preview(collection_slug: str, body: CollectionDe
     status_code=status.HTTP_202_ACCEPTED,
 )
 def collection_delete_downloads(collection_slug: str, body: CollectionDeleteDownloadsAPIRequest):
-    """Delete show downloads for one or every Local Media Profile in use."""
+    """Delete collection downloads for one or every Local Media Profile in use."""
     def work(s):
         result = request_collection_download_delete(
             s,
@@ -331,7 +331,7 @@ def collection_delete_downloads(collection_slug: str, body: CollectionDeleteDown
     status_code=status.HTTP_202_ACCEPTED,
 )
 def collection_redownload_episodes(collection_slug: str, body: CollectionRedownloadEpisodesAPIRequest):
-    """Delete and re-download existing show files for one or every Local Media Profile in use."""
+    """Delete and re-download existing collection files for one or every Local Media Profile in use."""
     def work(s):
         result = request_collection_episode_redownload(
             s,
@@ -381,9 +381,9 @@ def collection_opened(collection_slug: str) -> None:
 @router.get("/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=CollectionAPIRead)
 def collection_detail(collection_slug: str):
     """
-    Retrieve detailed information for a specific show.
+    Retrieve detailed information for a specific collection.
 
-    Returns complete show metadata including title, description, and configuration.
+    Returns complete collection metadata including title, description, and configuration.
     """
     with db_session() as s:
         return get_collection(s, collection_slug)
@@ -440,9 +440,9 @@ def collection_update_preview(collection_slug: str, body: CollectionAPIUpdate):
 @router.patch("/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead)
 def collection_update(collection_slug: str, body: CollectionAPIUpdate):
     """
-    Update an existing show's metadata.
+    Update an existing collection's metadata.
 
-    Partially updates show information with the provided fields.
+    Partially updates collection information with the provided fields.
     Only specified fields remain unchanged. Downloaded files that a changed setting, such as the name, renames move
     to their new paths right away.
     """
@@ -466,10 +466,10 @@ def collection_delete(
     access: Access = signed_in(),
 ):
     """
-    Delete a show from the system.
+    Delete a collection from the system.
 
-    Permanently removes the specified show and its associated data, and with ``deleteFiles`` its downloaded files
-    too. Returns the deleted show's information for confirmation.
+    Permanently removes the specified collection and its associated data, and with ``deleteFiles`` its downloaded files
+    too. Returns the deleted collection's information for confirmation.
     """
     files: list[tuple[str, tuple[str, ...]]] = []
     if delete_files:

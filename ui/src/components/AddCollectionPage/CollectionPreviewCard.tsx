@@ -10,19 +10,19 @@ type Props = {
 export default function CollectionPreviewCard({title, authorName, description, imageUrl, backgroundUrl}: Props) {
     const background = backgroundUrl || imageUrl
     return (
-        <div className="dw-card" role="region" aria-label="Collection preview">
-            {background ? <div className="dw-card-bg" style={{backgroundImage: `url(${background})`}}/> : null}
-            <div className="dw-card-media">
+        <div className="preview-card" role="region" aria-label="Collection preview">
+            {background ? <div className="preview-card-bg" style={{backgroundImage: `url(${background})`}}/> : null}
+            <div className="preview-card-media">
                 {imageUrl ? (
-                    <img className="dw-card-img" src={imageUrl} alt=""/>
+                    <img className="preview-card-img" src={imageUrl} alt=""/>
                 ) : (
-                    <div className="dw-card-img dw-card-img-placeholder" aria-hidden="true"/>
+                    <div className="preview-card-img preview-card-img-placeholder" aria-hidden="true"/>
                 )}
             </div>
-            <div className="dw-card-body">
-                <div className="dw-card-title">{title}</div>
-                {authorName ? <div className="dw-card-author">{authorName}</div> : null}
-                {description && <div className="dw-card-desc line-clamp-6">{description}</div>}
+            <div className="preview-card-body">
+                <div className="preview-card-title">{title}</div>
+                {authorName ? <div className="preview-card-author">{authorName}</div> : null}
+                {description && <div className="preview-card-desc line-clamp-6">{description}</div>}
             </div>
         </div>
     )

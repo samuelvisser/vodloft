@@ -235,10 +235,10 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
                 <>
                     <div className="form-row" aria-live="polite">
                         {resolved.isPending || listed.isFetching ? (
-                            <div className="dw-card" aria-busy="true">
-                                <div className="dw-card-body">
-                                    <div className="dw-card-title">Checking collection…</div>
-                                    <div className="dw-card-desc">Looking up this link</div>
+                            <div className="preview-card" aria-busy="true">
+                                <div className="preview-card-body">
+                                    <div className="preview-card-title">Checking collection…</div>
+                                    <div className="preview-card-desc">Looking up this link</div>
                                 </div>
                             </div>
                         ) : resolved.isError || listed.isError ? (

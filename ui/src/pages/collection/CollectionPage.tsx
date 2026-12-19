@@ -448,7 +448,7 @@ export default function CollectionPage() {
   if (!id) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
+        <div className="view-header"><h1>Collection</h1></div>
         <p>Collection not found.</p>
       </section>
     )
@@ -457,8 +457,8 @@ export default function CollectionPage() {
   if (isLoading && !collection) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
-        <p>Loading show...</p>
+        <div className="view-header"><h1>Collection</h1></div>
+        <p>Loading collection…</p>
       </section>
     )
   }
@@ -466,7 +466,7 @@ export default function CollectionPage() {
   if (!collection) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
+        <div className="view-header"><h1>Collection</h1></div>
         <p>{error instanceof ApiError && error.status === 404 ? 'This collection no longer exists.' : (error as any)?.message ?? 'Collection not found.'}</p>
       </section>
     )
@@ -730,7 +730,7 @@ export default function CollectionPage() {
                 label: 'Indexing',
                 icon: faIcon('fass', 'list'),
                 operation: indexingOperation,
-                status: indexingOperation ? presentIndexingStatus(indexingOperation) ?? undefined : undefined,
+                status: indexingOperation ? presentIndexingStatus(indexingOperation, words.episode) ?? undefined : undefined,
               },
               {
                 label: `Changing ${words.episode.singular} identification`,
@@ -755,7 +755,7 @@ export default function CollectionPage() {
                 icon: faIcon('fass', 'arrows-rotate'),
                 operation: syncOperation,
                 starting: syncStarting,
-                status: syncOperation ? presentScanningStatus(syncOperation) ?? undefined : undefined,
+                status: syncOperation ? presentScanningStatus(syncOperation, words.episode) ?? undefined : undefined,
               },
               ...actionItems,
             ]}

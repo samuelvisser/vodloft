@@ -389,7 +389,7 @@ export default function StreamProfileForm({
                 )}
                 <div className="help" id="enable-profile-help">
                     <ReadMore summary={<span>Enable streaming the content from VODLoft.</span>}>
-                        <p>When enabled, this stream profile will do its job and open your chosen stream (for now, RSS).</p>
+                        <p>When enabled, this stream profile will do its job and open your chosen stream.</p>
                         <p>You can disable it if you want to retain all the stream profile settings but for whatever reason do not want
                             the streaming enabled.</p>
                     </ReadMore>
@@ -542,9 +542,9 @@ export default function StreamProfileForm({
                                 files to your video streaming request. Audio will never be send in the place of video merely because you had it downloaded.
                             </p>
                             <p>
-                                <strong>Note:</strong> VODLoft cannot control what DW provides. This preference only controls whether VODLoft accepts
-                                a non-exact local video format before falling back to DW. It does not guarantee that the stream DW provides will be
-                                in the exact format you prefer.
+                                <strong>Note:</strong> VODLoft cannot control what {streamSourceName} provides. This preference only controls
+                                whether VODLoft accepts a non-exact local video format before falling back to {streamSourceName}'s stream. It does not
+                                guarantee that the stream {streamSourceName} provides will be in the exact format you prefer.
                             </p>
                         </ReadMore>
                     </div>

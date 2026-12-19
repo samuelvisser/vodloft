@@ -20,7 +20,7 @@ from backend.db.models import Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.download_profile import DownloadProfile
 from backend.db.models.stream_profile import RssStreamProfile
 from backend.services.adoption import AdoptionError
-from backend.services.errors import NotFoundError
+from backend.services.errors import NotFoundError, ServiceError
 from backend.services.existing_files import ExistingFilesError, request_scan
 from backend.utils.feed_urls import build_rss_feed_url, request_base_url
 from backend.utils.helpers import generate_stream_profile_token
@@ -56,11 +56,14 @@ def create_collection_bundle(
     collection = create_database_fields(Collection, payload.collection)
     add_collection(s, collection, added_by_id=added_by_id)
 
-    # The Add Show flow supplies seasons as part of the initial bundle, before the
+    # The Add collection flow supplies seasons as part of the initial bundle, before the
     # fetch-new-episodes worker runs. Normalize them here so their persistent
     # indices are correct from the moment they are first stored.
     seasons: list[Season] = []
-    for season_in, index, season_type, season_number in number_initial_seasons(payload.seasons):
+    from backend.services.sites import collection_specials_names
+
+    specials_names = collection_specials_names(collection)
+    for season_in, index, season_type, season_number in number_initial_seasons(payload.seasons, specials_names=specials_names):
         season = create_database_fields(Season, season_in)
         season.index = index
         season.season_type = season_type.value
@@ -78,7 +81,7 @@ def create_collection_bundle(
     download_profile: Optional[DownloadProfile] = None
     if payload.download_profile is not None:
         if local_media_profile is None:
-            raise ValueError("A local media profile is required when creating a download profile")
+            raise ServiceError("Choose a Local Media Profile to download with", field="localMediaProfile")
 
         download_profile = create_database_fields(
             DownloadProfile,

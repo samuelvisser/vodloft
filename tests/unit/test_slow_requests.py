@@ -71,8 +71,10 @@ def test_a_request_that_waits_long_is_still_sampled_after_the_first_seconds(monk
     with TestClient(app) as client:
         assert client.get("/api/v1/long").status_code == 200
 
-    # A sample a second apart at first (here a tenth), then one after twice as long.
-    assert capsys.readouterr().err.count("Still waiting for GET /api/v1/long") == 4
+    # A sample a second apart at first (here a tenth), then each after twice as long. A slow machine may take the
+    # request past the fifth, so the live request is only held to the four it reaches in any case.
+    assert [round(slow_requests._sample_at(samples), 2) for samples in range(5)] == [0.1, 0.2, 0.3, 0.6, 1.2]
+    assert capsys.readouterr().err.count("Still waiting for GET /api/v1/long") >= 4
 
 
 def test_a_slow_request_is_only_logged_at_debug(monkeypatch, capsys, caplog):

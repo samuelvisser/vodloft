@@ -185,8 +185,14 @@ def parse_media_playlist(text: str, base_url: str) -> MediaPlaylist:
                 )
             continue
 
+        if line.startswith("#EXT-X-BYTERANGE:"):
+            # Each segment is a part of one file; fetching its address whole would download that file per segment.
+            raise DownloadError("HLS playlists that split one file into byte ranges are not supported")
+
         if line.startswith("#EXT-X-MAP:"):
             attrs = parse_attribute_list(line.split(":", 1)[1])
+            if "BYTERANGE" in attrs:
+                raise DownloadError("HLS playlists that split one file into byte ranges are not supported")
             if "URI" in attrs:
                 init_segment_url = urljoin(base_url, attrs["URI"])
             continue

@@ -142,7 +142,7 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Configure scheduler tests with a file-backed, disposable SQLite DB."""
     from backend.db import core
     from backend.db.core import Base
-    from backend.db.models import NotificationEvent, NotificationRule, Settings
+    from backend.db.models import AttentionState, NotificationEvent, NotificationRule, Settings
     from task_manager.scheduler.db import (
         TaskDefinition,
         TaskOperation,
@@ -178,6 +178,8 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             # How an action someone started ended is an event of theirs.
             NotificationEvent.__table__,
             NotificationRule.__table__,
+            # What work that stops making progress opens on Home.
+            AttentionState.__table__,
         ],
     )
 
@@ -351,6 +353,17 @@ def pytest_runtest_teardown(item):
 
     if any(isinstance(started, AsyncIOScheduler) for started in scheduler._started_task_schedulers()):
         scheduler.shutdown_scheduler(wait=True)
+
+
+def add_sites(session, *keys: str) -> None:
+    """The rows of these Sites, as VODLoft makes them the first time it sees a Site (``site_record``). A test that adds
+    a collection, creator account or video with a ``site_key`` of its own needs them: PostgreSQL checks that key."""
+    from backend.db.models import Site
+
+    for key in keys:
+        if session.get(Site, key) is None:
+            session.add(Site(key=key, name=key, domains=[]))
+    session.flush()
 
 
 def use_database(engine) -> None:

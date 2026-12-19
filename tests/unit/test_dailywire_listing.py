@@ -146,3 +146,31 @@ def test_members_only_shows_are_listed_only_when_signed_in(listing):
 
     assert listing(client, membership="INSIDER") == []
     assert client.page_calls == []
+
+
+@pytest.mark.parametrize("token", [None, "token"])
+def test_a_refresh_asks_with_the_sign_in_and_does_not_remove_a_members_episode_it_could_not_see(monkeypatch, token):
+    from sources.contract import HIGHEST_LEVEL, ItemRef
+    from sources.dailywire import source as module
+    from sources.dailywire.api.types.user_info import DwMembershipLevel
+
+    record = _record("members-only")
+    client = _FakeClient({}, details={
+        record.slug: _detail(record, video_url="", available_for=[DwMembershipLevel.ALL_ACCESS]),
+    })
+    made_with = []
+
+    def make_client(**kwargs):
+        made_with.append(kwargs.get("access_token"))
+        return client
+
+    monkeypatch.setattr(module, "MiddlewareClient", make_client)
+    monkeypatch.setattr(module, "_access_token", lambda: token)
+
+    refresh = module.DailyWireSource().refresh_metadata(
+        [ItemRef(record.slug, record.sharing_url, membership=HIGHEST_LEVEL)],
+    )
+
+    assert made_with == [token]
+    # Without a sign-in, a stream that was not given says nothing about whether the episode is still there.
+    assert refresh.removed == (frozenset({record.slug}) if token else frozenset())

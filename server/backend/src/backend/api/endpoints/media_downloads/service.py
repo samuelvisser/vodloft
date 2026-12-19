@@ -58,7 +58,7 @@ from backend.services.local_media_profile_chosen import profile_chosen_for_colle
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.attention_checks import keep_questions
 from backend.services.removed_downloads import answer_keep_question
-from backend.services.sites import collection_site_key, movie_site_key, video_site_key
+from backend.services.sites import collection_site, collection_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
 from backend.services.episode_download_delay import episode_download_delay_passed
@@ -98,11 +98,6 @@ def _resolve_episode_download_path(
         media_download=download,
         filename_mode=effective_filename_mode(profile),
     ))
-
-
-def get_media_downloads_list(s: Session) -> list[MediaDownloadAPIRead]:
-    items = s.query(MediaDownloadBase).order_by(MediaDownloadBase.id).all()
-    return [MediaDownloadAPIRead.model_validate(it) for it in items]
 
 
 @dataclass(frozen=True)
@@ -622,7 +617,7 @@ def create_episode_download(s: Session, episode_slug: str, body: EpisodeDownload
     if episode is None:
         raise HTTPException(status_code=404, detail="Episode not found")
     if episode.publish_status == EpisodePublishStatus.SOURCE_PROCESSING.value:
-        raise HTTPException(status_code=422, detail="Episode media is still processing on Daily Wire")
+        raise HTTPException(status_code=422, detail=f"The media is still processing at {collection_site(episode.collection).name}")
     _ensure_downloadable(episode)
 
     profile = _get_profile(s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION, collection_site_key(episode.collection))

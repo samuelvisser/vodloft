@@ -10,6 +10,7 @@ Every function only writes what changed, so a check that finds the same as last 
 """
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -102,13 +103,15 @@ def resolve_state(session: Session, kind: Happening, subject_key: str, *, now: d
 
 def resolve_others(
     session: Session, kind: Happening, still_open: set[str], *, now: datetime | None = None,
+    unknown: Callable[[str], bool] | None = None,
 ) -> int:
-    """Close every open state of ``kind`` whose subject a check no longer found."""
+    """Close every open state of ``kind`` whose subject a check no longer found. A subject for which ``unknown`` is
+    true is one the check could not look at this time, and its state stays as it is."""
     resolved = 0
     for row in session.scalars(select(AttentionState).where(
         AttentionState.kind == kind.value, AttentionState.resolved_at.is_(None),
     )):
-        if row.subject_key not in still_open:
+        if row.subject_key not in still_open and not (unknown and unknown(row.subject_key)):
             row.resolved_at = now or _now()
             resolved += 1
     return resolved
@@ -128,15 +131,17 @@ class Found:
 
 def sync_states(
     session: Session, kind: Happening, found: dict[str, Found], *, tell: bool = True, now: datetime | None = None,
+    unknown: Callable[[str], bool] | None = None,
 ) -> None:
-    """Make the open states of ``kind`` what a check found, by subject: open or refresh each, resolve the rest.
+    """Make the open states of ``kind`` what a check found, by subject: open or refresh each, resolve the rest, apart
+    from the subjects the check could not look at (``unknown``, as in ``resolve_others``).
     ``tell=False`` opens them without events, as ``open_state`` does."""
     for subject_key, facts in found.items():
         open_state(
             session, kind, subject_key, title=facts.title, body=facts.body, url=facts.url,
             collection_id=facts.collection_id, data=facts.data, dedupe_key=facts.dedupe_key, tell=tell, now=now,
         )
-    resolve_others(session, kind, set(found), now=now)
+    resolve_others(session, kind, set(found), now=now, unknown=unknown)
 
 
 FOREVER = datetime(9999, 1, 1, tzinfo=timezone.utc)

@@ -197,7 +197,7 @@ def _move_to_published_date(s: Session, episode: Episode, details: VideoDetails,
     if take_site_number(s, episode, details, previous_publish_status=old_status):
         return
     numbering = Numbering.of_stored(
-        get_source(episode.source_key), episode.episode_identifier, episode.source_number, details.published_at,
+        get_source(episode.source_key), episode.episode_identifier, episode.site_number, details.published_at,
     )
     reconcile_episode_identifier(s, episode, numbering)
 

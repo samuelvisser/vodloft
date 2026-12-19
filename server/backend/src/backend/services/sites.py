@@ -117,6 +117,17 @@ def collection_words(collection: Collection, *, audio: bool | None = None) -> Co
     return replace(words, season=seasons) if seasons is not None else words
 
 
+def specials_names_on(site: SourceSite, collection_type: str) -> tuple[str, ...] | None:
+    """The names that make a new season of a collection of ``collection_type`` on ``site`` start as specials, as
+    ``season_type_from_name`` takes them: None when the type has no specials, as Music has none."""
+    return site.specials_names if collection_contract(collection_type).words.specials is not None else None
+
+
+def collection_specials_names(collection: Collection) -> tuple[str, ...] | None:
+    """``specials_names_on`` for the collection's Site and type."""
+    return specials_names_on(collection_site(collection), collection.type)
+
+
 def site_season_names(site: SourceSite, collection_type: str, kind: str | None) -> Names | None:
     """What the Site calls the seasons of a collection of its kind, such as playlists in a YouTube channel collection
     or lists in a custom collection, or None where the collection type's own word stands: in a type that names its

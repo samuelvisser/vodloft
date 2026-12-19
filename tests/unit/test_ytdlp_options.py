@@ -96,6 +96,12 @@ def test_options_that_break_a_download_are_blocked():
         assert line.status == "blocked", option
 
 
+def test_options_that_reach_files_on_the_server_are_blocked():
+    for option in ("--enable-file-urls", "--cache-dir /config", "--no-cache-dir", "--rm-cache-dir", "--load-pages"):
+        [line] = check_ytdlp_options(option)
+        assert line.status == "blocked", option
+
+
 def test_more_options_point_to_their_setting():
     assert _status("--reject-title trailer\n--max-downloads 3\n--remove-chapters Intro\n--no-mtime\n-r 4M") == [
         (1, "has_setting", "which_episodes"),

@@ -57,7 +57,7 @@ import {DownloadProfileRead, DownloadProfileReadSchema, DownloadProfileStatistic
 import {DownloadProfileReadView, DownloadProfileReadViewSchema} from "../types/schemas/download_profile_view";
 import {ProfileIdsSchema} from '../types/schemas/profile_bulk'
 
-import {StreamProfileRead, StreamProfileReadSchema, StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
+import {StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
 import {CollectionRead, CollectionReadView, CollectionReadViewSchema} from "../types/schemas/collection";
 import {
     EpisodeIndexedActivityRead,
@@ -68,7 +68,6 @@ import {
     EpisodeReadView,
     EpisodeReadViewPage,
 } from "../types/schemas/episode";
-import {DailywireUserInfoRead, DailywireUserInfoReadSchema} from "../types/schemas/dailywire_user_info";
 import {
     DownloadedLocalMediaProfileSchema,
     MediaDownloadDomainViewRead,
@@ -87,8 +86,6 @@ import {
     YtdlpOptionsReadSchema,
 } from "../types/schemas/source";
 import {
-    DailywireCatalogRead,
-    DailywireCatalogReadSchema,
     DailywireCatalogMoviePageReadSchema,
     DailywireCatalogShowPageReadSchema,
     DailywireMovieRead,
@@ -555,11 +552,7 @@ export async function changeSiteApi(
         headers: action === 'save' ? {'Content-Type': 'application/json'} : undefined,
         body: action === 'save' ? JSON.stringify({values}) : undefined,
     })
-    if (response.status === 422) {
-        const body = await response.json().catch(() => null)
-        const detail = body?.detail
-        if (typeof detail?.message === 'string') throw new ApiKeyRejectedError(detail.message, detail.fixUrl ?? null)
-    }
+    if (response.status === 422) await throwApiKeyRejection(response)
     if (!response.ok) throw await responseError(response)
     return SiteAuthenticationReadSchema.parse(await response.json())
 }
@@ -758,6 +751,13 @@ export class ApiKeyRejectedError extends Error {
     }
 }
 
+/** Throw the refusal of an API key or a Site's API values, an item of the API's error list, with where to fix it. */
+async function throwApiKeyRejection(response: Response): Promise<void> {
+    const body = await response.clone().json().catch(() => null)
+    const item = Array.isArray(body?.detail) ? body.detail[0] : null
+    if (typeof item?.msg === 'string') throw new ApiKeyRejectedError(item.msg, item.ctx?.fixUrl ?? null)
+}
+
 /** Save and test a new key ('save'), test the stored one ('test') or remove it ('remove'). */
 export async function changeSourceApiKey(
     sourceId: string, action: 'save' | 'test' | 'remove', key?: string,
@@ -769,11 +769,7 @@ export async function changeSourceApiKey(
         headers: action === 'save' ? {'Content-Type': 'application/json'} : undefined,
         body: action === 'save' ? JSON.stringify({key}) : undefined,
     })
-    if (response.status === 422) {
-        const body = await response.json().catch(() => null)
-        const detail = body?.detail
-        if (typeof detail?.message === 'string') throw new ApiKeyRejectedError(detail.message, detail.fixUrl ?? null)
-    }
+    if (response.status === 422) await throwApiKeyRejection(response)
     if (!response.ok) throw await responseError(response)
     return ApiStatusReadSchema.parse(await response.json())
 }
@@ -887,7 +883,7 @@ export function useMediaLinks(urls: string[]) {
         queryKey: ['mediaLinks', urls] as const,
         enabled,
         queryFn: async ({signal}) => {
-            const response = await fetch(`${apiUrl()}/media-links`, {
+            const response = await fetch(`${apiUrl()}/sources/media-links`, {
                 method: 'POST',
                 credentials: 'include',
                 headers: {'Content-Type': 'application/json'},
@@ -909,7 +905,7 @@ export function useWorkingMediaLinks(urls: string[]): Set<string> {
         queries: urls.map((url) => ({
             queryKey: ['mediaLinkCheck', url] as const,
             queryFn: async ({signal}: {signal: AbortSignal}) => {
-                const response = await fetch(`${apiUrl()}/media-links/check`, {
+                const response = await fetch(`${apiUrl()}/sources/media-links/check`, {
                     method: 'POST',
                     credentials: 'include',
                     headers: {'Content-Type': 'application/json'},
@@ -1154,7 +1150,7 @@ export async function resolveLink(
     url: string, signal?: AbortSignal, sourceKey?: string,
     {onPlan = () => {}, onPreview = () => {}}: {onPlan?: (steps: ProgressStep[]) => void, onPreview?: (preview: LinkFirstLookRead) => void} = {},
 ): Promise<ResolvedLinkRead> {
-    const response = await fetch(`${apiUrl()}/resolve`, {
+    const response = await fetch(`${apiUrl()}/sources/resolve`, {
         method: 'POST',
         credentials: 'include',
         headers: {'Content-Type': 'application/json'},
@@ -1163,18 +1159,6 @@ export async function resolveLink(
     })
     const result = await readLookup(response, {onPlan, onPreview: (preview) => onPreview(LinkFirstLookReadSchema.parse(preview))})
     return ResolvedLinkReadSchema.parse(result.link)
-}
-
-export function useDailywireCatalog() {
-    return useQuery<any, Error, DailywireCatalogRead, readonly ['dailywireCatalog']>({
-        queryKey: ['dailywireCatalog'] as const,
-        queryFn: async ({signal}) => {
-            const value = await fetchJSON<any>(`${apiUrl()}/dailywire/catalog`, signal)
-            return DailywireCatalogReadSchema.parse(value)
-        },
-        staleTime: 5 * 60 * 1000,
-        refetchOnMount: false,
-    })
 }
 
 const DAILYWIRE_CATALOG_PAGE_SIZE = 24
@@ -1359,29 +1343,6 @@ export function useRecentlyIndexedEpisodes(limit = 7) {
     })
 }
 
-export function useDailywireUserInfo() {
-    return useQuery<any, any & { status?: number }, DailywireUserInfoRead, readonly ['dwUserInfo']>({
-        queryKey: ['dwUserInfo'] as const,
-        queryFn: async ({signal}) => {
-            const base = apiUrl()
-            const r = await fetch(`${base}/dailywire/user-info`, { signal, credentials: 'include' })
-            if (!r.ok) {
-                const err: any = new Error(`HTTP ${r.status}`)
-                err.status = r.status
-                try {
-                    const body = await r.json()
-                    if (typeof body?.detail === 'string') err.detail = body.detail
-                } catch {}
-                throw err
-            }
-            const j = await r.json()
-            return DailywireUserInfoReadSchema.parse(j)
-        },
-        retry: false,
-        refetchOnMount: 'always',
-    })
-}
-
 export function useCollectionSeasons(collectionSlug?: string) {
     return useQuery({
         ...seasonsQueryOptions(collectionSlug),
@@ -1507,19 +1468,6 @@ export function useDownloadProfilesByCollectionSlug(collectionSlug?: string) {
         queryFn: ({signal}) => fetchParsed(
             `${apiUrl()}/download-profiles/by-collection-slug/${collectionSlug}`,
             DownloadProfileReadSchema.array(),
-            signal,
-        ),
-        refetchOnMount: 'always',
-    })
-}
-
-export function useStreamProfilesByCollectionSlug(collectionSlug?: string) {
-    return useQuery<StreamProfileRead[], Error, StreamProfileRead[], readonly ['streamProfilesByCollectionSlug', string | undefined]>({
-        queryKey: ['streamProfilesByCollectionSlug', collectionSlug] as const,
-        enabled: !!collectionSlug,
-        queryFn: ({signal}) => fetchParsed(
-            `${apiUrl()}/stream-profiles/by-collection-slug/${collectionSlug}`,
-            StreamProfileReadSchema.array(),
             signal,
         ),
         refetchOnMount: 'always',

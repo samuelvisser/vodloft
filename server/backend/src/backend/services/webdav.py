@@ -21,8 +21,7 @@ from backend.db.datetime_types import utc_datetime
 from backend.db.models import Collection, Episode
 from backend.db.models.stream_profile import WebdavStreamProfile
 from backend.services.collection_assets import collection_asset_sources
-from backend.services.extra_indexes import is_extra
-from backend.services.download_metadata import build_episode_metadata, build_season_metadata, build_show_metadata
+from backend.services.download_metadata import build_episode_metadata, build_season_metadata, build_show_metadata, is_special
 from backend.services.stream_episodes import get_stream_items
 from backend.services.stream_tokens import profiles_for_token
 from backend.services.thumbnails import own_thumbnail_file
@@ -138,21 +137,11 @@ _OTHER = "Other"
 _SPECIALS_SEASON = MediaServerMetadata(kind="season", title=_SPECIALS, season_number=0)
 
 
-def _is_special(episode: Episode) -> bool:
-    """Whether the episode is a special: an extra, as the Media Server output templates tell, other than a
-    trailer or an episode extra, which are listed in folders of their own."""
-    season = episode.season
-    return (
-        is_extra(season.season_type if season else None, episode.episode_identifier)
-        and episode.episode_type not in (EpIdType.TRAILER, EpIdType.EP_EXTRA)
-    )
-
-
 def _episode_metadata(episode: Episode, by_number: bool) -> MediaServerMetadata:
     """What the episode's NFO file and name say about it. A show numbered by season keeps its specials in
     season 0, numbered by their extra index so that no two share a number."""
     metadata = build_episode_metadata(episode, episode.collection)
-    if not (by_number and _is_special(episode)):
+    if not (by_number and is_special(episode)):
         return metadata
     return replace(metadata, season_number=0, episode_number=episode.extra_index)
 
