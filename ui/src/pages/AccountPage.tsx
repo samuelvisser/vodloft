@@ -3,9 +3,11 @@ import PageSubtitle from '../components/common/PageSubtitle'
 import { Link } from 'react-router-dom'
 import { allows, getAccess } from '../lib/access'
 import StreamAccessCard from '../components/Account/StreamAccessCard'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 /** The signed-in user's own account: who they are, and changing their password. */
 export default function AccountPage() {
+  useDocumentTitle('Your account')
   const access = getAccess()
   const user = access?.user
 

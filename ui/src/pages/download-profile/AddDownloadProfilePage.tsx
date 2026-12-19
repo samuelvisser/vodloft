@@ -20,8 +20,10 @@ import {PreferredFormatReg} from '../../types/local_media_profile'
 import RequestedField, {RequestedFieldsProvider} from '../../components/common/RequestedField'
 import LocalMediaProfileFitNote, {useLocalMediaProfileFits, useLocalMediaProfilesForCollection} from '../../components/DownloadProfile/LocalMediaProfileFitNote'
 import './AddDownloadProfilePage.css'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 export default function AddDownloadProfilePage() {
+    useDocumentTitle('Add download profile')
     const navigate = useNavigate()
     const [searchParams] = useSearchParams()
 

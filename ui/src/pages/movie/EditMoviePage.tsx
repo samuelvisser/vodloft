@@ -11,6 +11,7 @@ import {MovieUpdateSchema} from '../../types/schemas/movie'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import {apiUrl} from '../../lib/api'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 import SettingsMoveDialog from '../../components/ReconcileDialog/SettingsMoveDialog'
 import {collectionWords} from '../../lib/collectionWords'
 import {nameInText} from '../../lib/nameInText'
@@ -33,6 +34,7 @@ export default function EditMoviePage() {
         () => movies?.find((item) => item.slug === slug),
         [movies, slug],
     )
+    useDocumentTitle(movie ? `Edit ${movie.title}` : 'Edit movie')
     const initializedSlug = useRef<string | undefined>(undefined)
     const [metadataOpen, setMetadataOpen] = useState(false)
     const move = useSettingsMove()

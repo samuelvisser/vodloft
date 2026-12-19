@@ -18,6 +18,7 @@ import OnboardingSitesStep, {type SitePicks} from './OnboardingSitesStep'
 import './Onboarding.css'
 import {faIcon} from '../../icons/faIcon'
 import {apiUrl} from '../../lib/api'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 
 type OnboardingStep = 'welcome' | 'sites' | 'site-setup' | 'security' | 'media' | 'import' | 'add' | 'browse' | 'search' | 'collection' | 'movie-profile' | 'movie'
@@ -32,6 +33,14 @@ type Props = {
 }
 
 const STEP_LABELS = ['Welcome', 'Sites', 'Security', 'Your media']
+// Steps that show one of VODLoft's own pages, which names the browser tab itself.
+const PAGE_STEPS: OnboardingStep[] = ['add', 'browse', 'search', 'movie']
+
+/** Names the browser tab after the onboarding step, for the steps that show no page of their own. */
+function StepTitle({title}: {title: string}) {
+    useDocumentTitle(title)
+    return null
+}
 
 function visibleStepIndex(step: OnboardingStep) {
     if (step === 'welcome') return 0
@@ -151,6 +160,7 @@ export default function OnboardingFlow({adminPasswordConfigured, onComplete}: Pr
 
     return (
         <div className={`onboarding-shell onboarding-step-${step}`}>
+            {!PAGE_STEPS.includes(step) && <StepTitle title={STEP_LABELS[progress]}/>}
             <div className="onboarding-backdrop" aria-hidden="true"/>
 
             {showTopbar && (

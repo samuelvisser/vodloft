@@ -43,6 +43,7 @@ import {ApiError, apiFetch, apiUrl, publicAddress} from '../../lib/api'
 import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
 import {isCollectionLocalMediaProfileAvailableFor, type CollectionLocalMediaProfileContext} from '../../types/local_media_profile'
 import {nameInText} from '../../lib/nameInText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const EPISODE_TYPE_FILTER_STORAGE_PREFIX = 'collectionEpisodeTypeFilter:'
 
@@ -139,6 +140,7 @@ export default function CollectionPage() {
 
   const { data: collection, isLoading, error } = useCollection(id)
   const words = wordsFor(collection)
+  useDocumentTitle(collection?.title)
   // Count each visit once, so the Library can list the most used Collections first.
   const countedVisit = useRef<string | null>(null)
   useEffect(() => {
