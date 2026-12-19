@@ -889,7 +889,7 @@ def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownl
     if item is None:
         raise HTTPException(status_code=404, detail="Episode download not found")
     item.kept = body.kept
-    if item.media.removed_from_source:
+    if item.media.removed_from_source or item.media.left_collection:
         # Keeping or letting go of it by hand answers the Home page's question too.
         item.removal_answered_at = datetime.now(timezone.utc)
     s.flush()

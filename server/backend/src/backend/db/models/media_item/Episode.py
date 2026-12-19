@@ -113,6 +113,13 @@ class Episode(
         default=False, server_default="0",
         comment="Added because a playlist that is a season lists it, not the collection's own link",
     )
+    left_collection: Mapped[bool] = mapped_column(
+        default=False, server_default="0",
+        comment=(
+            "Left the collection on its own, such as a second copy of a video or one a playlist no longer lists; "
+            "downloaded files are kept until the Home page's question is answered"
+        ),
+    )
 
     # Relationships
     collection: Mapped["Collection"] = relationship(back_populates="episodes")

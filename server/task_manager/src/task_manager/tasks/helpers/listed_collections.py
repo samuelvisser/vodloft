@@ -121,8 +121,13 @@ def adds_pending(collection: Collection) -> bool:
 
 
 def known_episode_slugs(s: Session, collection: Collection) -> frozenset[str]:
-    """The videos the collection has."""
-    return frozenset(s.scalars(select(Episode.video_slug).where(Episode.collection_id == collection.id)))
+    """The videos the collection has, but for those its Site no longer has: a listing that has one again brings it
+    back, and its Home page question goes with it."""
+    return frozenset(s.scalars(select(Episode.video_slug).where(Episode.collection_id == collection.id)).all()) - frozenset(
+        s.scalars(select(Episode.video_slug).where(
+            Episode.collection_id == collection.id, Episode.removed_from_source.is_(True),
+        )).all()
+    )
 
 
 def splits_chapters(collection: Collection) -> bool:
@@ -448,6 +453,11 @@ def add_listed_episodes(
         return 0
 
     known = set(s.scalars(select(Episode.video_slug).where(Episode.collection_id == collection.id, Episode.video_slug.in_(listed))))
+    for episode in s.scalars(select(Episode).where(
+        Episode.collection_id == collection.id, Episode.removed_from_source.is_(True), Episode.video_slug.in_(listed),
+    )):
+        # Its Site lists it again, such as after the creator took it down for a while.
+        back_at_source(episode)
     renamed = _renamed_pending(s, collection, [details for slug, details in listed.items() if slug not in known])
     if renamed is not None:
         known.add(renamed)

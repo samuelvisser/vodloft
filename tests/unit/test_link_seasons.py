@@ -1018,11 +1018,12 @@ def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_
     source.items = {"PLcollab": ("a",)}
     _index(session, collection, source)
 
-    # The one without files leaves; the downloaded one stays, marked removed, nothing is deleted, and Home asks.
+    # The one without files leaves; the downloaded one stays, marked as having left the collection but not as removed
+    # from its Site, which still has it. Nothing is deleted, and Home asks.
     session.expire_all()
     assert sorted(session.scalars(select(Episode.source_slug)).all()) == ["a", "guest"]
     guest = session.scalar(select(Episode).where(Episode.source_slug == "guest"))
-    assert guest.removed_from_source
+    assert guest.left_collection and not guest.removed_from_source
     assert queued == [] and _removing(session) == []
     session.rollback()
     run_write_transaction(lambda s: keep_questions(s, datetime.now(timezone.utc)))
@@ -1066,12 +1067,12 @@ def test_a_kept_video_stays_and_is_back_when_the_playlist_lists_it_again(source,
 
     _index(session, collection, source)
     session.expire_all()
-    assert session.get(Episode, guest_id).removed_from_source
+    assert session.get(Episode, guest_id).left_collection
 
     source.items = {"PLcollab": ("guest",)}
     _index(session, collection, source)
     session.expire_all()
-    assert not session.get(Episode, guest_id).removed_from_source
+    assert not session.get(Episode, guest_id).left_collection
     assert _seasons(session) == [("Not in playlist", 1, ["a"]), ("Collabs", 2, ["guest"])]
 
 
@@ -1171,7 +1172,7 @@ def test_switching_to_only_the_playlists_removes_the_videos_none_of_them_has(lin
     session.expire_all()
     assert sorted(session.scalars(select(Episode.source_slug)).all()) == ["a", "b"]
     b = session.scalar(select(Episode).where(Episode.source_slug == "b"))
-    assert not b.removed_from_source and b.downloads[0].removal_answered_at is not None
+    assert not b.left_collection and b.downloads[0].removal_answered_at is not None
     assert _removing(session) == [collection.id]
     assert _seasons(session)[-1] == ("Best Of", 2, ["a"])
 
@@ -1197,7 +1198,7 @@ def test_a_check_that_finds_a_video_gone_from_the_playlists_leaves_it_for_the_ho
 
     session.expire_all()
     b = session.scalar(select(Episode).where(Episode.source_slug == "b"))
-    assert b.removed_from_source and b.downloads[0].removal_answered_at is None
+    assert b.left_collection and not b.removed_from_source and b.downloads[0].removal_answered_at is None
 
 
 def test_an_empty_collection_takes_links_the_user_adds(links_source, session):

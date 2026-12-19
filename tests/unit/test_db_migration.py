@@ -37,7 +37,7 @@ VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
-HEAD_REVISION = "4515d3acf58f"
+HEAD_REVISION = "f84458809710"
 
 
 @pytest.fixture
@@ -2180,3 +2180,46 @@ def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migratio
         3: [],
     }
     assert not any(row.show_seasons for row in rows)
+
+
+def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_their_site(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "4515d3acf58f")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+            "author_name, author_slug, source_key, episode_order, kind) VALUES (1, 'uuid-1', 'c', 'C', "
+            "'https://example.test/c', 'free', 'series', 'numbered', 'Host', 'host', 'ytdlp', 'oldest_first', 'channel')"
+        ))
+        connection.execute(text(
+            "INSERT INTO seasons (id, collection_id, \"index\", slug, name, season_type, season_number) "
+            "VALUES (1, 1, 1, 'loose', 'Not in playlist', 'season', 1), (2, 1, 2, 'pl', 'Playlist', 'season', 2)"
+        ))
+        # id, video, removed, from a playlist: 1 is a second copy of 2; 3 left a playlist; 4 is gone from its Site, as
+        # both copies of 5 and 6 are.
+        rows = ((1, "a", True, False), (2, "a", False, False), (3, "b", True, True), (4, "c", True, False),
+                (5, "d", True, False), (6, "d", True, False))
+        for episode_id, video, removed, from_list in rows:
+            connection.execute(text(
+                "INSERT INTO media_items (id, uuid, type, source_key, removed_from_source) "
+                "VALUES (:id, 'e-' || :id, 'episode', 'ytdlp', :removed)"
+            ), {"id": episode_id, "removed": removed})
+            connection.execute(text(
+                "INSERT INTO media_items_episode (id, collection_id, season_id, \"index\", episode_identifier, slug, "
+                "publish_status, sharing_url, source_slug, from_link_season) VALUES (:id, 1, :season, :id, 'ep.' || :id, "
+                "'e' || :id, 'published_final', 'https://example.test', :video, :from_list)"
+            ), {"id": episode_id, "video": video, "from_list": from_list, "season": 1 + episode_id % 2})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        found = connection.execute(text(
+            "SELECT e.id, m.removed_from_source, e.left_collection FROM media_items_episode e "
+            "JOIN media_items m ON m.id = e.id ORDER BY e.id"
+        )).all()
+    assert [(row.id, bool(row.removed_from_source), bool(row.left_collection)) for row in found] == [
+        (1, False, True), (2, False, False), (3, False, True), (4, True, False), (5, True, False), (6, True, False),
+    ]
