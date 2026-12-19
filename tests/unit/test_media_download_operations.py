@@ -267,11 +267,11 @@ def test_manual_schedule_uses_same_system_publication_wait_as_download_profile(m
             "prepare_media_download_artifact",
             lambda *_args, **_kwargs: None,
         )
-        scheduled_wakeups: list[tuple[str, datetime]] = []
+        scheduled_wakeups: list[datetime] = []
         monkeypatch.setattr(
             media_download_operations,
             "_schedule_delayed_media_download_dispatch",
-            lambda operation_id, *, run_at: scheduled_wakeups.append((operation_id, run_at)),
+            lambda *, run_at: scheduled_wakeups.append(run_at),
         )
 
         result = episode_router.episode_download_create(
@@ -291,7 +291,7 @@ def test_manual_schedule_uses_same_system_publication_wait_as_download_profile(m
         assert wait_state["reason"] == "publication_delay"
         expected_ready_at = observed_final + timedelta(minutes=10)
         assert wait_state["until"] == expected_ready_at.timestamp()
-        assert scheduled_wakeups == [(operation.id, expected_ready_at)]
+        assert scheduled_wakeups == [expected_ready_at]
         assert download.redownload_when_delay_passed is False
     finally:
         session.close()
@@ -324,11 +324,11 @@ def test_manual_retry_schedule_creates_delayed_system_operation(monkeypatch):
         setup_session.close()
 
         monkeypatch.setattr(download_actions, "get_session", lambda: Session(engine))
-        scheduled_wakeups: list[tuple[str, datetime]] = []
+        scheduled_wakeups: list[datetime] = []
         monkeypatch.setattr(
             media_download_operations,
             "_schedule_delayed_media_download_dispatch",
-            lambda operation_id, *, run_at: scheduled_wakeups.append((operation_id, run_at)),
+            lambda *, run_at: scheduled_wakeups.append(run_at),
         )
 
         operation_id = download_actions.retry_media_download_action(
@@ -351,7 +351,7 @@ def test_manual_retry_schedule_creates_delayed_system_operation(monkeypatch):
             assert wait_state is not None
             expected_ready_at = observed_final + timedelta(minutes=10)
             assert wait_state["until"] == expected_ready_at.timestamp()
-            assert scheduled_wakeups == [(operation.id, expected_ready_at)]
+            assert scheduled_wakeups == [expected_ready_at]
             assert check_session.query(TaskOperation).count() == 1
         finally:
             check_session.close()
@@ -456,11 +456,11 @@ def test_system_download_operation_waits_without_reserving_capacity(monkeypatch)
             not_before=ready_at,
         )
 
-        scheduled: list[tuple[str, datetime]] = []
+        scheduled: list[datetime] = []
         monkeypatch.setattr(
             media_download_operations,
             "_schedule_delayed_media_download_dispatch",
-            lambda operation_id, *, run_at: scheduled.append((operation_id, run_at)),
+            lambda *, run_at: scheduled.append(run_at),
         )
 
         dispatched = media_download_operations.dispatch_queued_media_download_operations(session)
@@ -469,7 +469,7 @@ def test_system_download_operation_waits_without_reserving_capacity(monkeypatch)
         assert operation_admission_wait_state(operation)["reason"] == "publication_delay"
         assert session.query(TaskRun).count() == 0
         assert dispatched == 0
-        assert scheduled == [(operation.id, ready_at)]
+        assert scheduled == [ready_at]
         history = session.query(MediaDownloadHistory).filter_by(
             media_download_id=download.id,
             action="queued",

@@ -24,6 +24,8 @@ from task_manager.tasks.media_download_operations import (
     create_media_download_operation,
     dispatch_queued_media_download_operations,
     get_active_media_download_operation,
+    ArtifactRemoval,
+    forget_media_download_artifact,
     is_media_download_publication_delay_wait,
     prepare_media_download_artifact,
 )
@@ -321,7 +323,7 @@ def delete_media_download_action(
         missing_ok=missing_ok,
     )
 
-    def delete(s: Session) -> bool:
+    def delete(s: Session) -> ArtifactRemoval | None | bool:
         download = s.get(MediaDownloadBase, media_download_id)
         if download is None:
             if missing_ok:
@@ -351,28 +353,35 @@ def delete_media_download_action(
                     "A file exists at this not-downloaded item's destination",
                 )
 
-        # Resolve tracked renames and clean up media, temporary output and
-        # sidecars before deleting the row (and its durable action history).
-        # A removal failure must not silently leave an orphan on disk.
+        # Resolve tracked renames to find the media, temporary output and
+        # sidecars to remove once the row (and its durable action history) is gone.
         had_file = download.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value
         path = download.file_path
-        prepare_media_download_artifact(s, download, strict_cleanup=True)
+        removal = forget_media_download_artifact(s, download)
         if had_file and isinstance(download.media, Episode):
             episode_deleted(s, download.media, path=path, reason=reason)
         # Unlike Delete unavailable, the episode is not dismissed: a Download
         # Profile that still covers it may download it again, which can be
         # the reason for deleting it.
         s.delete(download)
-        return True
+        return removal
 
-    try:
-        with serialize_download_attempt(media_download_id):
-            return run_write_transaction(delete)
-    except OSError as exc:
-        raise DownloadActionError(
-            "conflict",
-            f"Could not remove download files: {exc}",
-        ) from exc
+    with serialize_download_attempt(media_download_id):
+        removal = run_write_transaction(delete)
+        if removal is False:
+            return False
+        if removal is not None:
+            # After the commit: a commit that failed after the files were gone would leave a download
+            # without its file, which a Download Profile would download again.
+            try:
+                removal.remove(raise_on_error=True)
+            except OSError as exc:
+                # A removal failure must not silently leave an orphan on disk.
+                raise DownloadActionError(
+                    "conflict",
+                    f"The download was deleted, but not all of its files could be removed: {exc}",
+                ) from exc
+    return True
 
 
 def delete_media_download_artifact_action(
