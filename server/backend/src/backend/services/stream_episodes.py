@@ -7,6 +7,7 @@ the episode types it lists, its downloads and its Site's stream, live episodes a
 """
 from __future__ import annotations
 
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -391,11 +392,55 @@ def _download_completes_live_handoff(
     )
 
 
+# What a media address of a feed serves, in its ``v``: the Site's stream, or one download.
+SITE_MEDIA_VERSION = "site"
+
+
+def media_version(download: Optional[EpisodeMediaDownload]) -> str:
+    """The version a feed puts in an episode's media address for what it serves there now.
+
+    A player reads the index of a file once and then asks for its bytes by position, so an address must
+    keep serving the same file while an app plays it. When what VODLoft serves changes, such as a
+    download that lands while an app plays the episode from its Site, the address changes with it: an
+    app that is playing keeps the old address and its file, and takes the new one at the feed's next
+    refresh."""
+    if download is None:
+        return SITE_MEDIA_VERSION
+    return f"{download.id}-{download.artifact_size_bytes or 0}"
+
+
+def keeps_site_stream(
+        profile: StreamProfileBase,
+        episode: Episode,
+        version: Optional[str],
+) -> bool:
+    """Whether a media address keeps serving the Site's stream although the episode has since been downloaded,
+    because the app that asks played it from there (see ``media_version``)."""
+    return version == SITE_MEDIA_VERSION and can_stream_from_source(profile, episode)
+
+
+@dataclass(frozen=True)
+class StreamEntry:
+    """An episode a profile offers, with the download that stands for it and what it serves of each kind of media
+    from its own downloads; a kind without one comes from the Site."""
+    episode: Episode
+    download: Optional[EpisodeMediaDownload] = None
+    local: dict[StreamMediaKind, Optional[EpisodeMediaDownload]] = field(default_factory=dict)
+
+
 def get_stream_items(
         s: Session,
         profile: StreamProfileBase,
 ) -> list[tuple[Episode, Optional[EpisodeMediaDownload]]]:
-    """The episodes the profile offers, newest first, each with the download that stands for it.
+    """The episodes the profile offers, newest first, each with the download that stands for it."""
+    return [(entry.episode, entry.download) for entry in get_stream_entries(s, profile)]
+
+
+def get_stream_entries(
+        s: Session,
+        profile: StreamProfileBase,
+) -> list[StreamEntry]:
+    """The episodes the profile offers, newest first, each with its downloads.
 
     A live episode a download-only profile played stays listed, and playable from its Site, until its
     final HLS download lands (its handoff), so an app that is watching it keeps going.
@@ -406,7 +451,7 @@ def get_stream_items(
 
     previous_handoffs = set(profile.live_episode_handoff_ids or [])
     next_handoffs: set[int] = set()
-    items: list[tuple[Episode, Optional[EpisodeMediaDownload]]] = []
+    items: list[StreamEntry] = []
     seen_episode_ids: set[int] = set()
 
     order_date = func.coalesce(
@@ -500,7 +545,7 @@ def get_stream_items(
         if is_live:
             if _can_stream_live_episode(s, profile, episode):
                 if collect:
-                    items.append((episode, None))
+                    items.append(StreamEntry(episode))
                 if (
                     episode.id in previous_handoffs
                     and keeps_live_episode_handoff(profile)
@@ -521,7 +566,7 @@ def get_stream_items(
 
         if handoff_active:
             if collect:
-                items.append((episode, relevant_local))
+                items.append(StreamEntry(episode, relevant_local, local))
             next_handoffs.add(episode.id)
             return
 
@@ -531,7 +576,7 @@ def get_stream_items(
         # The Site only has the whole video, so a part of a split video is only served from its own file.
         streams = profile.use_source_stream and episode.part_of is None
         if collect and (streams or _has_required_local_media(profile, local)):
-            items.append((episode, relevant_local))
+            items.append(StreamEntry(episode, relevant_local, local))
 
     if profile.max_items > 0:
         batch_size = max(50, min(profile.max_items * 2, 250))

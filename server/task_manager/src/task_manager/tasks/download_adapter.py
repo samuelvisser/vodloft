@@ -36,7 +36,7 @@ from config.network import is_no_internet_error
 from sources import UnknownSourceError, get_source
 from sources.pacing import RequestCanceled, request_context
 from downloader import (
-    AccessRequiredError, DownloadCanceled, EncryptedMediaError, ThrottledError, UnplayableFormatsError, media_duration,
+    AccessRequiredError, DownloadCanceled, EncryptedMediaError, ThrottledError, UnplayableFormatsError, media_chapters, media_duration,
 )
 from downloader.capacity import resources
 from downloader.coordinator import DownloadExecution, execute_download_plan
@@ -228,7 +228,7 @@ def _written_metadata(plan, execution: DownloadExecution) -> tuple[str | None, s
 
 
 def _record_download(
-    session: Session, *, media_download_id: int, execution: DownloadExecution, plan, duration, publish_status,
+    session: Session, *, media_download_id: int, execution: DownloadExecution, plan, duration, chapters, publish_status,
     is_redownload: bool, lifecycle, started: datetime, attempt: dict, title: str, progress,
 ) -> TaskResult:
     """Record the finished download, and complete its task run in the same transaction."""
@@ -260,6 +260,7 @@ def _record_download(
     video = execution.result.video
     download.video_height, download.video_codec = (video.height, video.codec) if video is not None else (None, None)
     download.duration = duration
+    download.chapters = None if chapters is None else [chapter._asdict() for chapter in chapters]
     download.subtitle_languages = (
         [subtitle.language for subtitle in execution.result.subtitles if not subtitle.auto_generated]
         if plan.source.ytdlp_command else None
@@ -387,6 +388,10 @@ def run_download(
             )
             tracker.ensure_active()
             duration = media_duration(execution.result.path, ffmpeg_path=plan.ffmpeg_path)
+            chapters = (
+                execution.result.chapters if plan.source.hls_bundle
+                else media_chapters(execution.result.path, ffmpeg_path=plan.ffmpeg_path)
+            )
             # Stop concurrent reporting before entering the final transaction;
             # no auxiliary thread owns a Session or writes past publication.
             lifecycle = tracker.finish()
@@ -396,7 +401,7 @@ def run_download(
             def publish(session: Session) -> TaskResult:
                 return _record_download(
                     session, media_download_id=media_download_id, execution=execution, plan=plan,
-                    duration=duration, publish_status=publish_status, is_redownload=is_redownload,
+                    duration=duration, chapters=chapters, publish_status=publish_status, is_redownload=is_redownload,
                     lifecycle=lifecycle, started=started, attempt=attempt, title=title,
                     progress=progress if isinstance(progress, ProgressUpdater) else None,
                 )

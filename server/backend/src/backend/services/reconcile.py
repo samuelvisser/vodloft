@@ -14,12 +14,12 @@ from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from backend.db.models import Collection, Episode, EpisodeMediaDownload
+from backend.db.models import Collection, Episode, EpisodeMediaDownload, Season
 from backend.services.episode_identification import (
     collection_busy, collection_work, profile_file_changes, queue_renumber, renumber_changes,
     renumbers,
 )
-from backend.services.change_preview import Busy, ChangePreview, Effects, MovedFile, MovedPart
+from backend.services.change_preview import Busy, ChangePreview, Effects, MovedFile, MovedPart, RenamedFiles
 from backend.services.errors import ServiceError
 from backend.services.link_seasons import (
     belonging, holder_titles, moved, moved_episodes, place, seasons_plan,
@@ -86,7 +86,9 @@ class MovesMade:
 
     groups: list[_Group] = field(default_factory=list)
     renamed: list[int] = field(default_factory=list)
-    """The episodes whose files move into their new season's folder."""
+    """The episodes whose files move into their new season's folder, or get another path in their own season."""
+    in_place: list[FileMove] = field(default_factory=list)
+    """The files that get another path in the season they stay in, such as after it got another name or number."""
 
 
 def _plan(s: Session, state: SeasonsState, scope: ReconcileScope) -> MovesMade:
@@ -123,13 +125,16 @@ def moves_made(
     """What planning moved: the episodes of ``before`` that are in another season now, grouped by their new season
     and the list that holds them (``labels``, by video slug). Downloaded ones take their new season's number, as their
     files move into its folder. A download whose files keep their paths in the new season, as its Local Media Profiles
-    render them, stays where it is: it is in no group, but among ``renamed``, so its metadata is written again. Changes the copy, saves nothing."""
+    render them, stays where it is: it is in no group, but among ``renamed``, so its metadata is written again. A
+    download of ``before`` that stays in its season, which got another name or number, is among ``in_place`` when its
+    files get another path. Changes the copy, saves nothing."""
     names = collection_words(state.record).episode
     done = MovesMade()
     moved_ids = [
         episode_id for episode_id in sorted(before)
         if episode_id in state.episodes and state.episodes[episode_id].season_id != before[episode_id]
     ]
+    _in_place(s, state, before, done)
     if not moved_ids:
         return done
     downloaded = set(s.scalars(
@@ -140,7 +145,7 @@ def moves_made(
     if downloaded:
         # Their files move into their new season's folder, so they take its number.
         match_downloaded(state, downloaded)
-        done.renamed = sorted(downloaded)
+        done.renamed = sorted(set(done.renamed) | downloaded)
     grouped: dict[tuple[str, str | None], list[int]] = {}
     files = FileMoves(state, s)
     moving: dict[int, list[FileMove]] = {}
@@ -159,6 +164,28 @@ def moves_made(
             [move for episode_id in episode_ids for move in moving.get(episode_id, [])],
         ))
     return done
+
+
+def _in_place(s: Session, state: SeasonsState, before: Mapping[int, int | None], done: MovesMade) -> None:
+    """The files of the episodes of ``before`` that stay in their season but get another path there, as their season
+    got another name or number in the copy, such as when the user renamed or reordered the seasons."""
+    changed = {
+        season.id for season in state.seasons.values()
+        if season.id > 0 and (saved := s.get(Season, season.id)) is not None and (
+            season.slug, season.name, season.season_number, season.index, season.season_type,
+        ) != (saved.slug, saved.name, saved.season_number, saved.index, saved.season_type)
+    }
+    if not changed:
+        return
+    files = FileMoves(state, s)
+    for episode_id in sorted(before):
+        episode = state.episodes.get(episode_id)
+        if episode is None or episode.season_id != before[episode_id] or episode.season_id not in changed:
+            continue
+        moving = files.moving(episode, state.seasons[episode.season_id], episode.episode_identifier)
+        if moving:
+            done.in_place.extend(moving)
+            done.renamed.append(episode_id)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -240,12 +267,14 @@ def move_preview(s: Session, collection: Collection, state: SeasonsState, done: 
     ]
     changes, changed_ids = renumber_changes(s, state) if offered else ([], set())
     follow = bool(done.renamed)
+    in_place = _files(done.in_place, titles)
     return MovePreview(
         slug=collection.slug, title=collection.title, type=collection.type, episode_identifier=identification,
         causes=move_causes(collection), seasons_plan=seasons_plan(collection),
         renumber_offered=offered and bool(changes), files_follow=follow,
         effects=Effects(
             moved=parts, renumbered=changes,
+            renamed=[RenamedFiles(collection.title, len(done.in_place), in_place)] if in_place else [],
             profile_files=profile_file_changes(s, collection, changed_ids) if follow or changes else [],
         ),
         no_room=no_room_for(done),
@@ -255,7 +284,8 @@ def move_preview(s: Session, collection: Collection, state: SeasonsState, done: 
 def no_room_for(done: MovesMade) -> str | None:
     """Why the files ``done`` moves to another disk do not fit there, or None when they do."""
     return move_room_problem(
-        (move.from_path, move.to_path) for group in done.groups for move in group.files if move.to_path is not None
+        (move.from_path, move.to_path)
+        for move in [*(move for group in done.groups for move in group.files), *done.in_place] if move.to_path is not None
     )
 
 

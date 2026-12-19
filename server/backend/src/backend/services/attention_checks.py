@@ -93,7 +93,9 @@ def failed_downloads(
 
 
 def keep_questions(session: Session, now: datetime) -> None:
-    """A downloaded episode its Source no longer has: whether to keep it, until someone answers."""
+    """A downloaded episode its Source no longer has, or that left its collection on its own: whether to keep it,
+    until someone answers. ``reason`` says which: ``site``, ``list`` (the creator took it out of a playlist), ``copy``
+    (a second copy of a video the collection has in another season) or ``collection`` (it no longer belongs in it)."""
     found: dict[str, Found] = {}
     for download in downloads_awaiting_keep_answer(session):
         episode = download.media
@@ -103,16 +105,34 @@ def keep_questions(session: Session, now: datetime) -> None:
             continue
         collection = episode.collection
         site = collection_site(collection).name
-        # A video the collection had from a playlist, which the creator took out of it.
-        left = episode.season.name if episode.from_link_season and episode.season else None
+        left = also_in = None
+        if episode.removed_from_source and not episode.removed_by_retention:
+            reason, body = "site", f"{site} no longer has it."
+        elif episode.from_link_season and episode.season:
+            # A video the collection had from a playlist, which the creator took out of it.
+            left = episode.season.name
+            reason, body = "list", f"The creator took it out of {left}."
+        elif (copy := _staying_copy(session, episode)) is not None:
+            also_in = copy.season.name if copy.season else collection.title
+            reason, body = "copy", f"A second copy: the collection keeps this video in {also_in}."
+        else:
+            reason, body = "collection", "It no longer belongs in the collection."
         found[subject] = Found(
-            episode.title,
-            f"{collection.title}. {site} no longer has it." if left is None
-            else f"{collection.title}. The creator took it out of {left}.",
-            media_url(episode), collection.id,
-            {"episodeId": episode.id, "site": site, "leftList": left, "profiles": [download.local_media_profile.name]},
+            episode.title, f"{collection.title}. {body}", media_url(episode), collection.id,
+            {
+                "episodeId": episode.id, "site": site, "reason": reason, "leftList": left, "alsoIn": also_in,
+                "profiles": [download.local_media_profile.name],
+            },
         )
     sync_states(session, Happening.KEEP_QUESTION, found, now=now)
+
+
+def _staying_copy(session: Session, episode: Episode) -> Episode | None:
+    """The collection's episode of the same video that stays, for one that left it."""
+    return session.scalar(select(Episode).where(
+        Episode.collection_id == episode.collection_id, Episode.source_slug == episode.source_slug,
+        Episode.id != episode.id, Episode.left_collection.is_(False),
+    ).order_by(Episode.id).limit(1))
 
 
 def local_media_profiles(session: Session, now: datetime) -> None:

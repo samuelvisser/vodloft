@@ -4,7 +4,8 @@ import {createPortal} from 'react-dom'
 import CustomMetadataEditor from '../CustomMetadataEditor/CustomMetadataEditor'
 import SimpleSelect from '../common/SimpleSelect'
 import {useCollections} from '../../lib/queries'
-import {profileScopesFor} from '../../lib/collectionWords'
+import {profileScopesFor, wordsFor} from '../../lib/collectionWords'
+import {nameInText} from '../../lib/nameInText'
 import type {CollectionLocalMediaProfileScope} from '../../types/local_media_profile'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 
@@ -80,6 +81,11 @@ export default function MetadataValuesEditorButton({
                     addFields={addFields}
                     metadata={collection?.customMetadata}
                     endpoint={collection ? `/collections/${encodeURIComponent(collection.slug)}/metadata` : undefined}
+                    moves={collection ? {
+                        what: `the ${wordsFor(collection).episode.plural} of ${nameInText(collection.title)}`,
+                        words: wordsFor(collection),
+                        collectionSlug: collection.slug,
+                    } : undefined}
                     invalidateQueryKeys={collection ? [
                         ['collection', collection.slug],
                         ['collections'],

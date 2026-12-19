@@ -424,8 +424,8 @@ export default function LocalMediaProfilePage() {
                     </div>
                 </dl>
 
-                <section className="local-media-profile-section" aria-labelledby="local-media-profile-files-title">
-                    <h2 id="local-media-profile-files-title" className="local-media-profile-section-title">Files and metadata</h2>
+                <section className="local-media-profile-group" aria-labelledby="local-media-profile-files-title">
+                    <h2 id="local-media-profile-files-title" className="local-media-profile-group-title">Files and metadata</h2>
                     <dl className="local-media-profile-properties">
                         <MediaFilesSummary profile={profile}/>
                     </dl>

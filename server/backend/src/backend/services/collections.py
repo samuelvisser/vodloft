@@ -12,6 +12,7 @@ from backend.operations.collections import CollectionIndexOperation, CollectionS
 from backend.services.errors import ServiceError
 from backend.services.sites import collection_kind, place_collection
 from backend.types import work_weights
+from backend.types.collection_contracts import collection_contract
 from backend.types.collection_types import CollectionType, EpisodeIdentifier
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.link_season_types import CollectionKind, LinkSeasons, OutsideVideos, RepeatVideos
@@ -114,11 +115,14 @@ def index_new_collection(s: Session, collection: Collection, *, expected_videos:
 
 def add_links_only_collection(
     s: Session, *, title: str, collection_type: CollectionType, added_by_id: int | None = None,
-    episode_identifier: EpisodeIdentifier = EpisodeIdentifier.SEASONAL,
+    episode_identifier: EpisodeIdentifier | None = None,
 ) -> Collection:
     """A new Collection without a link of its own, which holds only what the links the user gives it have: each one,
     such as a playlist, is one of its seasons. It is on no Site until it gets links, and can take them from any Site
-    its Source fetches."""
+    its Source fetches. Without ``episode_identifier`` it identifies its episodes as its type's custom collections
+    do."""
+    if episode_identifier is None:
+        episode_identifier = collection_contract(collection_type).custom_identifier
     source = next((source for source in all_sources() if source.has(Feature.LINK_COLLECTIONS)), None)
     if source is None:
         raise ServiceError("VODLoft has no Source that can hold a collection of links", field="title")
