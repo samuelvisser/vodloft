@@ -75,15 +75,12 @@ export default function StreamProfileForm({
     const {control, formState: {errors}, getValues, register, setValue, watch} = form
     collectionRoot ??= true
 
-    // Whether a feed can stream depends on the collection's Site, such as YouTube, not on the Source that fetches it.
+    // Whether a feed can stream depends on the Site it streams from, such as YouTube, not on the Source that fetches it.
     // A collection that is not saved yet is told by the link it is added from.
     const {data: collections} = useCollections()
     const sources = useSourceLookup()
     const collection = collectionSlug ? collections?.find((item) => item.slug === collectionSlug) : undefined
-    const {data: site} = useSiteOptions({
-        sourceKey: collection?.sourceKey ?? sourceKey,
-        url: collection?.sharingUrl ?? collectionUrl,
-    })
+    const {data: site} = useSiteOptions({collectionId: collection?.id, sourceKey, url: collectionUrl, stream: true})
     const streamSourceKnown = !!site
     const streamMethods = site?.streamMethods ?? []
     const canStreamFromSource = streamMethods.length > 0

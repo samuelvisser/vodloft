@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from backend.db.datetime_types import utc_datetime
 from backend.db.models import Episode
 from backend.db.models.stream_profile import IptvStreamProfile
-from backend.services.sites import collection_site, with_main_type
+from backend.services.sites import collection_site, episode_site, with_main_type
 from backend.services.stream_episodes import get_local_download_for_episode, get_stream_items
 from backend.services.stream_tokens import profiles_for_token
 from backend.types.episode_types import EpisodePublishStatus
@@ -234,4 +234,4 @@ def media_name(s: Session, profile: IptvStreamProfile, episode: Episode) -> str:
         return "video.m3u8"
     if get_local_download_for_episode(s, profile, episode, kind="mp4") is not None:
         return "video.mp4"
-    return "video.m3u8" if StreamMethod.HLS in collection_site(profile.collection).stream_methods else "video.mp4"
+    return "video.m3u8" if StreamMethod.HLS in episode_site(episode).stream_methods else "video.mp4"

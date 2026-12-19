@@ -82,7 +82,7 @@ def test_each_site_downloads_the_nearest_it_has():
 def test_a_feed_only_prefers_resolutions_its_site_has():
     from backend.api.endpoints.stream_profiles.service import ensure_site_can_stream
 
-    dailywire = SimpleNamespace(sharing_url="https://www.dailywire.com/show/heights", source_key="dailywire")
+    dailywire = SimpleNamespace(sharing_url="https://www.dailywire.com/show/heights", source_key="dailywire", outside_videos="add")
     with pytest.raises(HTTPException, match="has no 4k video"):
         ensure_site_can_stream(
             dailywire, use_source_stream=False, stream_live_episodes=False, preferred_format="format_4k", video_output_mode="mp4",

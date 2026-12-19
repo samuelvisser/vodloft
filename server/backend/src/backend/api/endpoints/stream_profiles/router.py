@@ -1,4 +1,4 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException, Request
 
 from .service import *
 from .as_view import stream_profile_view_router
@@ -10,7 +10,13 @@ from backend.db.core import run_write_transaction
 from ...models.stream_profile import *
 from backend.app import db_session
 from backend.security.access import Access, Area, Level
+from backend.security import deps
 from backend.security.deps import requires, requires_any, signed_in
+from backend.api.endpoints.sources.service import site_options_read
+from backend.api.models.source import SiteOptionsAPIRead
+from backend.db.models import Collection
+from backend.services.sites import collection_stream_site
+from sources import get_source
 
 router = APIRouter(prefix="/stream-profiles", tags=["Stream Profiles (base)"])
 
@@ -34,6 +40,17 @@ def stream_profiles_by_collection_slug_list(collection_slug: str, access: Access
     """
     with db_session() as s:
         return get_stream_profiles_list(s, access, collection_slug)
+
+@router.get("/site-options/{collection_id}", dependencies=[requires_any((Area.STREAM_PROFILES, Level.VIEW), (Area.LIBRARY, Level.MANAGE))], response_model=SiteOptionsAPIRead)
+def stream_profiles_site_options(collection_id: int, request: Request):
+    """What the Site a saved Collection's stream profiles stream from offers. A collection with links of several Sites
+    streams from the first of them that streams, such as YouTube."""
+    with db_session() as s:
+        collection = s.get(Collection, collection_id)
+        if collection is None or not deps.request_access(request).allows_site(collection.site_key):
+            raise HTTPException(status_code=404, detail="Collection not found")
+        return site_options_read(collection_stream_site(collection), get_source(collection.source_key))
+
 
 @router.get("/stream-access", dependencies=[requires(Area.STREAM_PROFILES, Level.VIEW)], response_model=StreamAccessRead)
 def stream_access(access: Access = signed_in()):
