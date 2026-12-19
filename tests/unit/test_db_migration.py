@@ -37,7 +37,9 @@ VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
-HEAD_REVISION = "53ccf2a15914"
+VODLOFT_1_0_0_REVISION = "53ccf2a15914"
+VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
+HEAD_REVISION = "c304d5b54c31"
 
 
 @pytest.fixture
@@ -2180,3 +2182,85 @@ def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migratio
         3: [],
     }
     assert not any(row.show_seasons for row in rows)
+
+
+def test_a_migration_that_fails_part_way_on_sqlite_leaves_the_database_as_it_was(migration_database, monkeypatch):
+    _database_path, engine = migration_database
+    from alembic.operations import Operations
+
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    template = "/downloads/{{ source_number }}.ext"
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO local_media_profiles (id, slug, name, output_template, preferred_format, video_codecs, type) "
+            "VALUES (5, 'p', 'P', :template, 'format_1080p', '[]', 'collection')"
+        ), {"template": template})
+
+    create_index = Operations.create_index
+
+    def failing(self, index_name, table_name, *args, **kwargs):
+        # The container stops, or a later step meets data it did not expect, after the first new table was made.
+        if table_name == "attention_states":
+            raise RuntimeError("stopped part way")
+        return create_index(self, index_name, table_name, *args, **kwargs)
+
+    monkeypatch.setattr(Operations, "create_index", failing)
+    with pytest.raises(RuntimeError, match="stopped part way"):
+        command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert "attention_states" not in inspect(connection).get_table_names()
+        assert connection.execute(text("SELECT alembic_version_num FROM settings")).scalar_one() == VODLOFT_0_10_1_REVISION
+        assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == template
+
+    # So the next start upgrades it as if nothing happened.
+    monkeypatch.setattr(Operations, "create_index", create_index)
+    command.upgrade(config, HEAD_REVISION)
+    with engine.connect() as connection:
+        assert "attention_states" in inspect(connection).get_table_names()
+
+
+def test_the_episode_number_its_site_writes_is_called_site_number(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
+    with engine.connect() as connection:
+        assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
+
+    command.upgrade(config, VODLOFT_SITE_NUMBER_REVISION)
+    with engine.connect() as connection:
+        columns = {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
+    assert "site_number" in columns and "source_number" not in columns
+
+    command.downgrade(config, VODLOFT_1_0_0_REVISION)
+    with engine.connect() as connection:
+        assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
+
+
+def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_SITE_NUMBER_REVISION)
+    with engine.begin() as connection:
+        for definition_id, key in ((1, "debug_ep_details"), (2, "trigger_task_worker"), (3, "file_watcher")):
+            connection.execute(text(
+                "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
+                "VALUES (:id, :key, :key, '[]', 0)"
+            ), {"id": definition_id, "key": key})
+            connection.execute(text(
+                "INSERT INTO task_runs (id, definition_id, resource_type, resource_id, status, attempt_count, max_retries) "
+                "VALUES (:id, :id, 'SYSTEM', 0, 'FAILED', 1, 0)"
+            ), {"id": definition_id})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT key FROM task_definitions")).scalars().all() == ["file_watcher"]
+        assert connection.execute(text("SELECT id FROM task_runs")).scalars().all() == [3]

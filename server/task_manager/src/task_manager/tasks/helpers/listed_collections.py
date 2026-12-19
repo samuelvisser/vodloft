@@ -401,7 +401,7 @@ def _new_episode(
         thumbnail_portrait_path=details.portrait_image_url,
         thumbnail_square_path=details.square_image_url,
         background_image_path=details.background_url or details.image_url,
-        source_number=details.site_number if chapter is None else None,
+        site_number=details.site_number if chapter is None else None,
         drm_protected=details.drm_protected,
         part_of=None if chapter is None else details.slug,
         part_start=None if chapter is None else chapter.start,
@@ -517,7 +517,7 @@ def _renamed_pending(s: Session, collection: Collection, new: list[VideoDetails]
         return None
     episode = pending[0]
     source = get_source(collection.source_key)
-    numbers = source.numbers_of(episode.source_number) if episode.source_number else (None, None)
+    numbers = source.numbers_of(episode.site_number) if episode.site_number else (None, None)
 
     def same(details: VideoDetails) -> bool:
         if numbers[0] is not None and details.episode_number is not None:
