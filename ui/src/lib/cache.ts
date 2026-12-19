@@ -67,6 +67,32 @@ function safeRemoveItem(key: string) {
   }
 }
 
+// Who the cached data belongs to: the signed-in user's id, or 'open' without user accounts.
+const KEY_OWNER = STORAGE_PREFIX + 'owner'
+
+/** Forget every cached list and preview, so nothing one person saw is shown to the next. */
+export function clearCachedLibrary() {
+  episodePreviewMemoryCache.clear()
+  seasonMemoryCache.clear()
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index)
+      if (key && (key.startsWith(STORAGE_PREFIX) || key.startsWith(COLLECTION_CACHE_PREFIX))) keys.push(key)
+    }
+    keys.forEach(safeRemoveItem)
+  } catch {
+    // Browser storage is an optimization only.
+  }
+}
+
+/** Keep the cached data only while it belongs to ``owner``, who is signed in now; anyone else starts without it. */
+export function keepCachedLibraryFor(owner: string) {
+  if (safeGetItem(KEY_OWNER) === owner) return
+  clearCachedLibrary()
+  safeSetItem(KEY_OWNER, owner)
+}
+
 function parseStored<T>(raw: string | null, schema: {safeParse(value: unknown): {success: boolean; data?: T}}): T | undefined {
   const value = safeJsonParse(raw)
   if (value === undefined) return undefined

@@ -310,9 +310,12 @@ export default function LibraryPage() {
     // The URL is the single source of truth for the selected library type, just
     // like on the Browse page. Never switch away from an explicitly requested
     // type based on which query happens to finish first.
-    // Without one, open the first type the library has.
+    // Without one, or once it is known the library has none of the type asked for, such as after deleting the last
+    // collection, open the first type the library has.
     const requestedType = params.get('type')
-    const activeType: MediaType = requestedType === 'collections' || requestedType === 'movies' || requestedType === 'videos'
+    const knownType = requestedType === 'collections' || requestedType === 'movies' || requestedType === 'videos'
+    const missingType = knownType && typesKnown && hasAny && !presentTypes.includes(requestedType)
+    const activeType: MediaType = knownType && !missingType
         ? requestedType
         : presentTypes[0] ?? 'collections'
 
