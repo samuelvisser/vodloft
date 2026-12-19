@@ -27,8 +27,10 @@ import {useBulkSelection} from '../components/ProfileBulkEdit/useBulkSelection'
 import {ProfileTableActions, SelectAll} from '../components/ProfileBulkEdit/BulkEditControls'
 import ProfileBulkEdit, {tableSelection} from '../components/ProfileBulkEdit/ProfileBulkEdit'
 import type {BulkFieldSpec} from '../components/ProfileBulkEdit/BulkChangeDialog'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 export default function DownloadProfilesPage() {
+    useDocumentTitle('Download Profiles')
     const queryClient = useQueryClient()
 
     // The URL holds the Local Media Profile filter, so a link can open the table already filtered.

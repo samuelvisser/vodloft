@@ -5,6 +5,7 @@ import PageSubtitle from '../components/common/PageSubtitle'
 import SimpleSelect from '../components/common/SimpleSelect'
 import RegexEditor, {type RegexValue} from '../components/RegexEditor/RegexEditor'
 import {createSelectRegistry} from '../utils/selectRegistry'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 const FieldReg = createSelectRegistry('RegexTestField', {
     title: {label: 'Titles'},
@@ -16,6 +17,7 @@ const FieldReg = createSelectRegistry('RegexTestField', {
  * Add ?collection=<id> to test on a Collection's indexed episodes.
  */
 export default function RegexEditorTestPage() {
+    useDocumentTitle('Regex editor')
     const [params] = useSearchParams()
     const collection = Number(params.get('collection'))
     const [value, setValue] = useState<RegexValue>({pattern: '', ignoreCase: true})

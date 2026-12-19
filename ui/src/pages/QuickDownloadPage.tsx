@@ -43,6 +43,7 @@ import {can, getAccess} from '../lib/access'
 import type {QuickChoice, QuickDownloadHistoryEntry, QuickDownloadOptions} from '../types/schemas/quick_download'
 import type {SettingsFieldPath} from '../types/schemas/settings'
 import type {SourceRead} from '../types/schemas/source'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 function duration(seconds: number | null | undefined): string | null {
     if (!seconds) return null
@@ -54,6 +55,7 @@ function duration(seconds: number | null | undefined): string | null {
 }
 
 export default function QuickDownloadPage() {
+    useDocumentTitle('Quick download')
     const [params] = useSearchParams()
     const queryClient = useQueryClient()
     const {data: quickSettings} = useQuickDownloadSettings()

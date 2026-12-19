@@ -14,7 +14,7 @@ Use Home when you want to know whether VODLoft is operating normally or somethin
 
 The Add Collection wizard suggests a collection type and episode identification, which you can change. It suggests **Music** for an album on YouTube Music, for a playlist or channel of a YouTube channel with releases on YouTube Music, as a music artist's has, and for anything on a music site such as Bandcamp or SoundCloud, and says why. Music is always identified by season, with each album as one. Whether its items are tracks or music videos follows from the site: sound only on Bandcamp and SoundCloud, video on YouTube.
 
-**Add custom collection**, under **Or create a custom collection**, starts a collection of your own, without a link: give it a name, choose Series or Music, and the Seasons window opens so you can add playlists and links from any site. See [Collections of only playlists](#collections-of-only-playlists).
+**Add custom collection**, under **Or create a custom collection**, starts a collection of your own, without a link: give it a name, choose Podcast, Series or Music, and the Seasons window opens so you can add playlists and links from any site. See [Collections of only playlists](#collections-of-only-playlists).
 
 ## Searching a site
 

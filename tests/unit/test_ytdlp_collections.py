@@ -797,3 +797,22 @@ def test_collection_to_add_says_whether_its_link_is_one_list(listed, session):
     # the list's order.
     assert details.kind == "list"
     assert details.model_dump(by_alias=True)["kind"] == "list"
+
+
+def test_a_rescan_that_lists_a_removed_video_again_brings_it_back(listed, session):
+    from backend.db.models import Episode
+    from task_manager.tasks.helpers.listed_collections import index_listed_collection
+
+    collection = _collection(session)
+    listed.videos = [_video("a", 2023, 5), _video("b", 2023, 9)]
+    index_listed_collection(session, collection_id=collection.id, source=listed)
+    session.query(Episode).filter(Episode.source_slug == "b").one().removed_from_source = True
+    session.commit()
+
+    # The creator put it back: the rescan asks about it again, adds no second episode, and marks it back at its Site,
+    # which takes the Home page's question away.
+    assert index_listed_collection(session, collection_id=collection.id, source=listed) == 0
+    assert "b" not in listed.known_seen[-1] and "a" in listed.known_seen[-1]
+    session.expire_all()
+    episodes = session.query(Episode).order_by(Episode.index).all()
+    assert [(e.source_slug, e.removed_from_source) for e in episodes] == [("a", False), ("b", False)]

@@ -1,7 +1,7 @@
 """Keep the chapters each video has at its Site, and what each downloaded file holds, so a refresh can update it.
 
 Revision ID: 5cbc956a5e2c
-Revises: 4515d3acf58f
+Revises: f84458809710
 Create Date: 2026-12-18
 
 A Site can give a video chapters, a new title or a new picture after VODLoft downloaded it. Each video keeps the
@@ -18,7 +18,7 @@ from alembic import op
 
 
 revision = "5cbc956a5e2c"
-down_revision = "4515d3acf58f"
+down_revision = "f84458809710"
 branch_labels = None
 depends_on = None
 
