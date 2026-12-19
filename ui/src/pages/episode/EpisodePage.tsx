@@ -42,6 +42,7 @@ import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import LinkedText from '../../components/common/LinkedText'
 import {KeepQuestionNotice} from '../../components/KeepQuestions/KeepQuestions'
 import {nameInText} from '../../lib/nameInText'
+import {placeholderImage} from '../../lib/placeholderImage'
 
 
 const OPERATION_STARTING_MESSAGE = 'This task is starting...'
@@ -274,7 +275,7 @@ export default function EpisodePage() {
     const coverUrl: string = episode.thumbnailLandscapePath
         || episode.backgroundImagePath
         || episode.thumbnailPortraitPath
-        || `https://placehold.co/960x540/png?text=${encodeURIComponent(words.episode.Singular)}+%23${episode.index}`
+        || placeholderImage(`${words.episode.Singular} #${episode.index}`, 960, 540)
 
     // When the episode was first downloaded, by any profile that still has its file.
     const firstDownloadedAt = (downloads ?? []).reduce<Date | null>((first, download) => {

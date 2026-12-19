@@ -32,7 +32,7 @@ test('A deleted collection leaves the cached list, its own caches and every page
     assert.equal(queryClient.getQueryData(['seasons', 'gone']), undefined)
     assert.equal(queryClient.getQueryData(['episodes', 'gone', 'preview', 15]), undefined)
     // The list in the browser's storage, which a reload starts from, forgets it too.
-    assert.deepEqual(JSON.parse(stored.get('wl_rq_v1:collections') ?? '[]').map((c: CollectionRead) => c.slug), ['kept'])
+    assert.deepEqual(JSON.parse(stored.get('vodloft_rq_v1:collections') ?? '[]').map((c: CollectionRead) => c.slug), ['kept'])
     for (const key of [['creator', 'artist'], ['creator', 'artist', 'episodes'], ['creators'], ['collectionsView'], ['collections']]) {
         assert.equal(queryClient.getQueryState(key)?.isInvalidated, true, JSON.stringify(key))
     }
