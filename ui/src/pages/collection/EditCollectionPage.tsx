@@ -33,6 +33,7 @@ import DialogSwitch from '../../components/common/DialogSwitch'
 import DisabledReason from '../../components/common/DisabledReason'
 import Switch from 'react-switch'
 import {useAccess} from '../../lib/access'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 import {nameInText} from '../../lib/nameInText'
 
 
@@ -74,6 +75,7 @@ export default function EditCollectionPage() {
   const [deleteFiles, setDeleteFiles] = useState(false)
   const mayDeleteFiles = !!useAccess().access?.deleteFiles
   const {data: collection} = useCollection(id)
+  useDocumentTitle(collection ? `Edit ${collection.title}` : 'Edit collection')
   // A Music collection that is one album, such as one made from an album, has no albums to group its tracks by.
   const {data: seasons} = useCollectionSeasons(id)
   const oneSeason = seasons?.length === 1
