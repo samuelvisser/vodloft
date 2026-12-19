@@ -10,6 +10,7 @@ otherwise.
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import logging
 import os
@@ -44,8 +45,19 @@ class _Staged:
     published: bool = False
 
 
+# Hidden names of a fixed, short length: a file's own name can be close to the 255 bytes a name may have, so a
+# name made from it plus a suffix would be refused. The journal records which staging file belongs to which file.
 def _private_path(path: Path) -> Path:
-    return path.with_name(f'.{path.name}.vodloft-rename-{uuid4().hex}.tmp')
+    return path.with_name(f'.vodloft-rename-{uuid4().hex}.tmp')
+
+
+def _portable_path(destination: Path) -> Path:
+    """Where a copy to another disk is written before it is published at ``destination``.
+
+    Named after the destination, so recovery after a crash finds an unfinished copy from the journal alone.
+    """
+    digest = hashlib.sha256(str(destination).encode('utf-8', 'surrogateescape')).hexdigest()[:32]
+    return destination.with_name(f'.vodloft-rename-{digest}.copy.tmp')
 
 
 def _write_journal(path: Path, record: dict) -> None:
@@ -72,7 +84,7 @@ def _move(source: Path, destination: Path, should_cancel: Callable[[], bool]) ->
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
-    portable = _private_path(destination)
+    portable = _portable_path(destination)
     try:
         if source.is_dir():
             def copy_one(src, dst):
@@ -214,9 +226,8 @@ def _roll_back(record: dict) -> bool:
         # Every source was staged; take back what was published, first all of
         # it, so a destination that is another move's source is free again.
         for source, staging, destination in moves:
-            for leftover in destination.parent.glob(f'.{destination.name}.vodloft-rename-*.tmp'):
-                if leftover in stagings:
-                    continue
+            leftover = _portable_path(destination)
+            if leftover not in stagings and leftover.exists():
                 # A copy to another disk that never finished.
                 shutil.rmtree(leftover) if leftover.is_dir() else leftover.unlink(missing_ok=True)
             if not destination.exists():

@@ -12,6 +12,7 @@ import os
 import queue
 import re
 import shutil
+import signal
 import subprocess
 import threading
 from dataclasses import dataclass
@@ -805,6 +806,8 @@ def _run(
     try:
         process = subprocess.Popen(
             argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+            # A group of its own, so stopping it also stops the ffmpeg it runs for merging and some streams.
+            start_new_session=os.name == "posix",
         )
     except OSError as exc:
         raise DownloadError(f"Could not start yt-dlp: {exc}") from exc
@@ -847,9 +850,32 @@ def _run(
         return output, marked, warnings
     finally:
         if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            _stop(process)
+
+
+def _stop(process: subprocess.Popen) -> None:
+    """Stop yt-dlp and every process it started, firmly when it does not stop within 10 seconds."""
+    if os.name == "posix":
+        _signal_group(process, signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            pass
+        # Also when yt-dlp itself stopped: an ffmpeg it started may still be busy.
+        _signal_group(process, signal.SIGKILL)
+        process.wait()
+        return
+    # taskkill /T also ends the processes it started.
+    subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True, check=False)
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _signal_group(process: subprocess.Popen, signal_number: int) -> None:
+    try:
+        os.killpg(process.pid, signal_number)
+    except ProcessLookupError:
+        pass
