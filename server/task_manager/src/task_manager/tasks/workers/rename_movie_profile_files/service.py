@@ -13,7 +13,8 @@ from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.media_types import MediaType
 from backend.types.local_media_profile_types import LocalMediaProfileType
 from backend.services.download_relocation import (
-    DownloadRelocation, number_shared_destinations, plan_download_relocation, relocate_downloads,
+    DownloadRelocation, missing_files_note, number_shared_destinations, plan_download_relocation, recovered_relocation,
+    relocate_downloads,
 )
 from task_manager.scheduler.results import TaskResult
 from task_manager.tasks.helpers.progress import update_progress
@@ -40,20 +41,24 @@ def run_rename_movie_profile_files(*, local_media_profile_id: int, progress=None
     if isinstance(planned, TaskResult):
         update_progress(progress, 100, planned.summary)
         return planned
-    moves, considered, unchanged = planned
+    moves, considered, unchanged, missing = planned
     renamed, skipped = relocate_downloads(moves, progress=progress, skip_existing=False)
-    summary = f"Renamed {renamed} file(s)" + (f"; skipped {skipped} existing destination(s)" if skipped else "")
+    summary = (
+        f"Renamed {renamed} file(s)" + (f"; skipped {skipped} existing destination(s)" if skipped else "")
+        + missing_files_note(missing)
+    )
     update_progress(progress, 100, summary)
     return TaskResult(summary=summary, data={
         "files_considered": considered, "files_renamed": renamed,
-        "files_unchanged": unchanged, "files_skipped_existing": skipped,
+        "files_unchanged": unchanged, "files_skipped_existing": skipped, "files_missing": missing,
     })
 
 
 def _plan_renames(
     session: Session, *, local_media_profile_id: int,
-) -> TaskResult | tuple[list[DownloadRelocation], int, int]:
-    """The moves to make, the number of files considered and unchanged; or the result when there is nothing to move."""
+) -> TaskResult | tuple[list[DownloadRelocation], int, int, int]:
+    """The moves to make, the number of files considered, unchanged and missing; or the result when there is nothing to
+    move. A download whose file is gone is left alone, unless its file is already at its new name."""
     profile = session.get(LocalMediaProfileBase, local_media_profile_id)
     if profile is None:
         return TaskResult(summary="Local Media Profile no longer exists")
@@ -88,16 +93,20 @@ def _plan_renames(
     planned: list[tuple[MediaDownloadBase, Path, Path]] = []
     moves: list[DownloadRelocation] = []
     unchanged = 0
+    missing = 0
     for download in downloads:
         source = resolve_media_download_file(session, download)
-        if source is None:
-            raise FileNotFoundError(
-                f"Cannot rename media download {download.id}: "
-                f"'{download.file_path}' does not exist"
-            )
-
         if not isinstance(download.media, (Video, Movie, MovieExtra)):
             raise ValueError(f"Media download {download.id} is not a movie, movie extra or video")
+        if source is None:
+            recovered = download.file_path and recovered_relocation(
+                download, media_destination(session, download, profile, Path(download.file_path)),
+            )
+            if recovered:
+                moves.append(recovered)
+            else:
+                missing += 1
+            continue
         planned.append((download, source, media_destination(session, download, profile, source)))
 
     destinations = number_shared_destinations([(source, destination) for _download, source, destination in planned])
@@ -109,12 +118,13 @@ def _plan_renames(
 
     if not moves:
         return TaskResult(
-            summary="Files already have the expected names",
+            summary="Files already have the expected names" + missing_files_note(missing),
             data={
                 "files_considered": len(downloads),
                 "files_renamed": 0,
                 "files_unchanged": unchanged,
+                "files_missing": missing,
             },
         )
 
-    return moves, len(downloads), unchanged
+    return moves, len(downloads), unchanged, missing

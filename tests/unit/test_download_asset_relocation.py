@@ -114,3 +114,26 @@ def test_a_finished_relocation_leaves_no_journal(tmp_path):
     assert journal.exists()
     transaction.finish()
     assert not journal.exists()
+
+
+def test_a_rename_that_only_changes_letter_case_moves_the_file(tmp_path):
+    from downloader.storage.relocation import PathMove, RelocationTransaction, taken_by_another
+
+    source = tmp_path / "the show" / "episode.mkv"
+    source.parent.mkdir()
+    source.write_bytes(b"media")
+    destination = tmp_path / "the show" / "Episode.mkv"
+    # On a disk that ignores letter case, such as this one on Windows or a Mac, the destination "exists": it is the
+    # source itself. Elsewhere it is free.
+    assert not taken_by_another(destination, {source})
+
+    transaction = RelocationTransaction((PathMove(source, destination),))
+    transaction.execute()
+    transaction.finish()
+
+    assert [path.name for path in destination.parent.iterdir()] == ["Episode.mkv"]
+    assert destination.read_bytes() == b"media"
+
+    other = tmp_path / "the show" / "Other.mkv"
+    other.write_bytes(b"another")
+    assert taken_by_another(other, {destination})
