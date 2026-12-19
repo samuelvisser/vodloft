@@ -345,13 +345,17 @@ def cancel_operation(
     return get_operation(operation_id)
 
 
-def cancel_task_run(run_id: int, *, reason: str) -> bool:
+def cancel_task_run(run_id: int, *, reason: str, worker_gone: bool = False) -> bool:
     """Cancel one TaskRun, including an automatic run with no TaskOperation.
 
     APScheduler cannot terminate a Python thread that is already executing, so a
     running worker is marked terminal immediately and receives a durable
     cooperative cancellation request. Its next progress checkpoint and executor
     finalization both honor that request and cannot resurrect the run.
+
+    The executor then frees what the run held once its worker returns. With
+    ``worker_gone``, for a worker that did not stop when asked and may never return,
+    that happens now.
     """
     from task_manager.scheduler.operations import refresh_operations_for_run
 
@@ -360,7 +364,7 @@ def cancel_task_run(run_id: int, *, reason: str) -> bool:
         if run is None or _task_status(run.status) not in _ACTIVE_TASK_STATUSES:
             return None
 
-        was_running = _task_status(run.status) == TaskStatus.RUNNING
+        was_running = _task_status(run.status) == TaskStatus.RUNNING and not worker_gone
         definition_id = run.definition_id
 
         meta = dict(run.meta or {})
