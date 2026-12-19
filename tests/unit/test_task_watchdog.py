@@ -393,3 +393,64 @@ def test_work_that_pauses_all_other_work_is_reported_not_canceled_when_it_stops_
         assert session.query(AttentionState).one().resolved_at is not None
     finally:
         session.close()
+
+
+def test_work_that_does_not_stop_when_canceled_is_stopped_for_good_a_timeout_later(task_database, monkeypatch):
+    import task_manager.scheduler.operation_control as operation_control
+    import task_manager.scheduler.scheduler as scheduler_module
+    from task_manager.scheduler.db import TaskOperation, TaskRun
+    from task_manager.scheduler.operation_control import OPERATION_CANCEL_REQUESTED_CONTEXT_KEY
+    from task_manager.scheduler.operations import (
+        OperationTargetSpec,
+        create_operation,
+        link_run_to_operations,
+        refresh_operations_for_run,
+    )
+    from task_manager.scheduler.types import OperationStatus, TaskStatus
+    from task_manager.scheduler.watchdog import monitor_stalled_work, reset_watchdog_state
+
+    monkeypatch.setattr(scheduler_module, "cancel_pending_operation_jobs", lambda **kwargs: 0)
+    monkeypatch.setattr(scheduler_module, "cancel_pending_task_run_jobs", lambda run_ids: 0)
+    released = []
+    monkeypatch.setattr(scheduler_module, "release_scheduled_work_pause", lambda owner_key: released.append(owner_key))
+    callbacks = []
+    monkeypatch.setattr(operation_control, "_run_terminal_callbacks", lambda found: callbacks.append(found))
+    reset_watchdog_state()
+
+    session = task_database()
+    definition = _definition(session, "watchdog_stuck_worker")
+    operation = create_operation(
+        session, kind="collection.sync", resource_type="collection", resource_id=7, title="Watchdog Show",
+        targets=[OperationTargetSpec(task_key=definition.key, resource_type="collection", resource_id=7)],
+    )
+    run = _running_task(session, definition, progress=30)
+    link_run_to_operations(session, run=run, task_key=definition.key, operation_ids=(operation.id,))
+    refresh_operations_for_run(session, run.id)
+    # Asked to stop, but its worker never reaches a point where it does.
+    operation.status = OperationStatus.RUNNING.value
+    operation.context = {**(operation.context or {}), OPERATION_CANCEL_REQUESTED_CONTEXT_KEY: True}
+    operation_id, run_id = operation.id, run.id
+    session.commit()
+    session.close()
+
+    started = datetime(2026, 9, 4, 12, 0, tzinfo=timezone.utc)
+    monitor_stalled_work(now=started, timeout_minutes=20)
+    # Stalled, and asked to stop already: it is not canceled again every minute.
+    for minutes in (20, 21, 39):
+        result = monitor_stalled_work(now=started + timedelta(minutes=minutes), timeout_minutes=20)
+        assert result.operations_canceled == 0
+    session = task_database()
+    assert session.get(TaskRun, run_id).status == TaskStatus.RUNNING
+    session.close()
+
+    stopped = monitor_stalled_work(now=started + timedelta(minutes=40), timeout_minutes=20)
+
+    assert stopped.operations_canceled == 1
+    session = task_database()
+    try:
+        assert session.get(TaskRun, run_id).status == TaskStatus.CANCELED
+        assert session.get(TaskOperation, operation_id).status == OperationStatus.CANCELED.value
+    finally:
+        session.close()
+    # What the run held is freed now, not once its worker returns.
+    assert released == [f"task-run:{run_id}"] and len(callbacks) == 1

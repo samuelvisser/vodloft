@@ -15,7 +15,7 @@ from task_manager.scheduler.db.TaskRun import (
     TASK_RUN_PROGRESS_META_KEY,
     TASK_RUN_WAIT_STATE_META_KEY,
 )
-from task_manager.scheduler.operation_control import cancel_operation, cancel_task_run
+from task_manager.scheduler.operation_control import cancel_operation, cancel_task_run, operation_cancel_requested
 from task_manager.scheduler.types import OperationStatus, TaskStatus
 
 
@@ -51,6 +51,9 @@ class _ProgressObservation:
 
 _state_lock = Lock()
 _operation_progress: dict[str, _ProgressObservation] = {}
+# When the watchdog first saw that a stalled operation was asked to stop. One that still has not stopped a
+# whole timeout later is stopped for good.
+_cancel_seen: dict[str, datetime] = {}
 _task_progress: dict[int, _ProgressObservation] = {}
 _critical_progress: dict[int, _ProgressObservation] = {}
 
@@ -96,6 +99,7 @@ def reset_watchdog_state() -> None:
     """Forget progress observations, giving running work a fresh watchdog window."""
     with _state_lock:
         _operation_progress.clear()
+        _cancel_seen.clear()
         _task_progress.clear()
         _critical_progress.clear()
 
@@ -259,11 +263,21 @@ def monitor_stalled_work(
     operation_ids = list(set(operation_ids) | stalled_operation_ids)
     task_run_ids = list(set(task_run_ids) | standalone_stalled)
 
+    from task_manager.scheduler.operations import get_operation
+
     operations_canceled = 0
+    stopping: set[str] = set()
     for operation_id in operation_ids:
         try:
-            from task_manager.scheduler.operations import get_operation
             operation = get_operation(operation_id)
+            if operation is not None and operation_cancel_requested(operation):
+                # Asked to stop already, by the watchdog or by hand: asking again changes nothing.
+                stopping.add(operation_id)
+                with _state_lock:
+                    seen = _cancel_seen.setdefault(operation_id, current_time)
+                if current_time - seen >= timeout and _stop_for_good(operation_id, configured_timeout):
+                    operations_canceled += 1
+                continue
             if operation is not None and operation.kind == "media.download":
                 from task_manager.tasks.media_download_operations import (
                     cancel_media_download_operation,
@@ -282,8 +296,14 @@ def monitor_stalled_work(
                 )
             if canceled is not None:
                 operations_canceled += 1
+                stopping.add(operation_id)
+                with _state_lock:
+                    _cancel_seen[operation_id] = current_time
         except ValueError:
             continue
+    with _state_lock:
+        for operation_id in set(_cancel_seen) - stopping:
+            _cancel_seen.pop(operation_id, None)
 
     task_runs_canceled = 0
     for run_id in task_run_ids:
@@ -359,6 +379,31 @@ def watch_critical_work(*, now: datetime | None = None, timeout_minutes: int | N
             ", ".join(running[run_id][1] for run_id in stuck), minutes,
         )
     return [running[run_id][1] for run_id in stuck]
+
+
+def _stop_for_good(operation_id: str, timeout_minutes: int) -> bool:
+    """Stop the runs of an operation that was asked to stop a whole timeout ago and still runs.
+
+    Its worker never reached a point where it stops, such as one stuck on a disk that no longer answers, and may never
+    return. Its runs end now, so its download slot is free again and the work waiting for it goes on.
+    """
+    with get_session() as session:
+        run_ids = list(session.scalars(
+            select(TaskRun.id)
+            .join(TaskOperationRun, TaskOperationRun.task_run_id == TaskRun.id)
+            .where(TaskOperationRun.operation_id == operation_id, TaskRun.status.in_(_ACTIVE_TASK_STATUSES))
+        ))
+    reason = f"Stopped: still running {timeout_minutes} minutes after it was asked to stop"
+    stopped = [run_id for run_id in run_ids if cancel_task_run(run_id, reason=reason, worker_gone=True)]
+    if stopped:
+        logger.error(
+            "Stalled-work watchdog stopped run(s) %s of operation %s, which did not stop when canceled; "
+            "its worker may still be stuck until VODLoft restarts",
+            stopped, operation_id,
+        )
+    with _state_lock:
+        _cancel_seen.pop(operation_id, None)
+    return bool(stopped)
 
 
 def install_stalled_work_watchdog() -> None:
