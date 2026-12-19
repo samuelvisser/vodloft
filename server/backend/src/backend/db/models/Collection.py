@@ -171,6 +171,10 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
         UTCDateTime(), comment="When the Collection's page was last opened",
     )
 
+    first_indexed_at: Mapped[Optional[datetime]] = mapped_column(
+        UTCDateTime(), comment="When the first search for the Collection's episodes finished; empty until then",
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), server_default=func.now()
     )

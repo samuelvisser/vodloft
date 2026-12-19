@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, replace
+from datetime import datetime, timezone
 from typing import Any, Optional, Sequence
 
 from sqlalchemy import select
@@ -182,6 +183,9 @@ def finish_index(*, collection_id: int, found: int, newest: int, progress=None) 
         # Read before the first write: every other write waits from there until the commit.
         added = _episodes_after(s, collection_id, newest) if found else []
         if collection is not None:
+            if collection.first_indexed_at is None:
+                # From now on a season the Source lists is a new one.
+                collection.first_indexed_at = datetime.now(timezone.utc)
             request_collection_custom_index_reconciliation(s, collection_id)
             _queue_collection_indexed(s, collection=collection, indexed_count=found)
         return added
