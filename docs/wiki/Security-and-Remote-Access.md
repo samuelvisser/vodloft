@@ -41,6 +41,13 @@ Treat `/config` as private data:
 
 Anyone with full control of your VODLoft instance may be able to use the media access of the accounts it is signed in with. With [[User-Accounts]], the **Members-only media** switch decides who else may use them.
 
+## Links reach your home network
+
+VODLoft opens the links people add from your server, through yt-dlp. A link to another computer on your home network,
+such as a router's page, is opened from there too, and what it answers may show in the lookup. Give accounts you do not
+fully trust only the sites they need, under **Sites … may use** in their account (see [[User-Accounts#sites]]): then
+VODLoft refuses every other address, also one a short link or redirect leads to.
+
 ## RSS feed URLs are credentials
 
 A VODLoft feed URL contains a secret token, for example:
@@ -143,10 +150,6 @@ In that case, a LAN-only or VPN-only hostname may not work even while your phone
 ## Keep the application key persistent
 
 The supplied Docker configuration stores the generated application key under `/config` (normally `/config/vodloft_secret.key`). Keep `/config` persistent and include it in backups.
-
-`/config` also holds the cookies files you uploaded for sites, the passwords and API keys you stored for sites (such
-as Dropout, Niconico or the YouTube Data API), and your sign-in to The Daily Wire. Treat a copy of it like a
-password store.
 
 Changing or losing this key can invalidate protected application/authentication data.
 
