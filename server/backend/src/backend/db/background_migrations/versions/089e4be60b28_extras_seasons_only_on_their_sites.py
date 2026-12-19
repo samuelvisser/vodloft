@@ -9,7 +9,7 @@ episodes again and renames their files and rewrites their metadata, as after epi
 leave the specials too.
 
 Revision ID: 089e4be60b28
-Revises: 301332a4f474
+Revises: 3c3460674918
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from backend.types.season_types import SeasonType
 from backend.utils.season_ordering import season_type_from_name
 
 revision = "089e4be60b28"
-down_revision = "301332a4f474"
+down_revision = "3c3460674918"
 title = "Make seasons that are no specials by their name normal seasons"
 
 logger = logging.getLogger(__name__)
