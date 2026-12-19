@@ -39,6 +39,7 @@ import type {
 
 const SUPPORT_LABELS: Record<ImportSupport, string> = {
     exact: 'Exact',
+    improved: 'Improved',
     close: 'Close',
     unsupported: 'Not supported',
 }
@@ -64,7 +65,7 @@ function formatValue(value: unknown, secret: boolean): string {
 function settingDetail(setting: ImportSetting): string {
     const parts = setting.support === 'unsupported'
         ? [...(setting.value === null || setting.value === undefined ? [] : [formatValue(setting.value, setting.secret)]), 'Not imported']
-        : [formatValue(setting.value, setting.secret), ...(setting.support === 'close' ? [SUPPORT_LABELS.close] : [])]
+        : [formatValue(setting.value, setting.secret), ...(setting.support === 'close' || setting.support === 'improved' ? [SUPPORT_LABELS[setting.support]] : [])]
     return [...parts, ...(setting.note ? [setting.note] : [])].join(' · ')
 }
 

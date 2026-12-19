@@ -80,7 +80,7 @@ class ImportOptionsAPIRequest(RequestBase):
 class ImportWarningAPIRead(ResponseBase):
     subject: str
     message: str
-    support: Literal["exact", "close", "unsupported"]
+    support: Literal["exact", "improved", "close", "unsupported"]
 
 
 class ImportPathMapAPIRead(ResponseBase):
@@ -145,7 +145,7 @@ class ImportProfileAPIRead(ResponseBase):
     local_media_profile_name: Optional[str] = None
     original_template: Optional[str] = None
     output_template: Optional[str] = None
-    support: Literal["exact", "close", "unsupported"]
+    support: Literal["exact", "improved", "close", "unsupported"]
     report: list[str]
     settings: dict[str, Any]
     custom_indexes: list[ImportCustomIndexAPIRead]
@@ -164,7 +164,7 @@ class ImportSettingAPIRead(ResponseBase):
 
     key: str
     value: Any = None
-    support: Literal["exact", "close", "unsupported"]
+    support: Literal["exact", "improved", "close", "unsupported"]
     note: Optional[str] = None
     secret: bool
     selected: bool

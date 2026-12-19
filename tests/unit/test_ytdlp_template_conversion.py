@@ -169,6 +169,18 @@ def test_pinchflat_values_become_collection_values_and_custom_indexes():
     assert report.support == "close"
 
 
+def test_what_pinchflat_left_empty_is_improved_and_costs_nothing():
+    report = convert_pinchflat("/{{ playlist_title }}/%(autonumber)s %(title)s.{{ ext }}")
+
+    improved = {part.source: part for part in report.parts if part.support == "improved"}
+    assert set(improved) == {"{{ playlist_title }}", "%(autonumber)s"}, report.lines()
+    assert "Pinchflat downloads each video on its own" in improved["%(autonumber)s"].reason
+    # Nothing is lost, so the template is improved rather than close.
+    assert report.support == "improved"
+    # The same template from yt-dlp itself is only close: there these values were written.
+    assert convert_ytdlp("/%(playlist_title)s/%(autonumber)s %(title)s.%(ext)s").support == "close"
+
+
 def test_a_playlist_names_each_video_after_its_own_channel():
     template = "/Video/{{ channel }} - {{ title }}.{{ ext }}"
 

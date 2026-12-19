@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import errno
 import socket
+import threading
+import time
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
 from typing import Any
 
 
@@ -36,17 +39,61 @@ _GAI_ERRNOS = {
     if value is not None
 }
 
+# What the host says when it has no route out at all.
 _NETWORK_TEXT_MARKERS = (
-    "temporary failure in name resolution",
     "network is unreachable",
     "network unreachable",
     "no route to host",
+)
+# What a name lookup that failed says. One unknown or expired domain says the same, so these only mean an outage when
+# well-known names cannot be looked up either.
+_RESOLVE_TEXT_MARKERS = (
+    "temporary failure in name resolution",
     "nodename nor servname provided, or not known",
     "getaddrinfo failed",
     "could not resolve host",
     "failed to resolve host",
     "failed to resolve hostname",
 )
+# Names that always resolve while the host can look names up, and how long the answer is kept.
+_WELL_KNOWN_HOSTS = ("www.google.com", "cloudflare.com", "www.microsoft.com")
+_RESOLVE_CHECK_SECONDS = 3
+_RESOLVE_KEPT_SECONDS = 30
+_resolve_lock = threading.Lock()
+_resolve_checked: tuple[float, bool] | None = None
+
+
+def _resolves(host: str) -> bool:
+    try:
+        socket.getaddrinfo(host, 443)
+        return True
+    except OSError:
+        return False
+
+
+def _names_resolve() -> bool:
+    """Whether the host can look up well-known names now, kept a little while: a failed lookup of one domain is then
+    that domain's problem, not an outage. A lookup that hangs counts as failed."""
+    global _resolve_checked
+    with _resolve_lock:
+        if _resolve_checked is not None and time.monotonic() - _resolve_checked[0] < _RESOLVE_KEPT_SECONDS:
+            return _resolve_checked[1]
+        pool = ThreadPoolExecutor(max_workers=len(_WELL_KNOWN_HOSTS), thread_name_prefix="resolve-check")
+        try:
+            futures = [pool.submit(_resolves, host) for host in _WELL_KNOWN_HOSTS]
+            deadline = time.monotonic() + _RESOLVE_CHECK_SECONDS
+            answer = False
+            for future in futures:
+                try:
+                    if future.result(timeout=max(deadline - time.monotonic(), 0)):
+                        answer = True
+                        break
+                except FutureTimeout:
+                    break
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+        _resolve_checked = (time.monotonic(), answer)
+        return answer
 
 
 def _exception_chain(error: BaseException) -> Iterator[BaseException]:
@@ -77,9 +124,12 @@ def _exception_chain(error: BaseException) -> Iterator[BaseException]:
 
 
 def message_indicates_no_internet(value: Any) -> bool:
-    """Recognize transport messages that specifically indicate local connectivity loss."""
+    """Recognize transport messages that specifically indicate local connectivity loss: no route out, or a name that
+    could not be looked up while well-known names cannot be either."""
     text = str(value or "").casefold()
-    return any(marker in text for marker in _NETWORK_TEXT_MARKERS)
+    if any(marker in text for marker in _NETWORK_TEXT_MARKERS):
+        return True
+    return any(marker in text for marker in _RESOLVE_TEXT_MARKERS) and not _names_resolve()
 
 
 def is_no_internet_error(error: BaseException | None) -> bool:
@@ -95,7 +145,10 @@ def is_no_internet_error(error: BaseException | None) -> bool:
         if isinstance(current, NoInternetConnectionError):
             return True
         if isinstance(current, socket.gaierror) and current.errno in _GAI_ERRNOS:
-            return True
+            # One domain whose name servers fail says the same.
+            if not _names_resolve():
+                return True
+            continue
         if isinstance(current, OSError) and current.errno in _NETWORK_ERRNOS:
             return True
         if message_indicates_no_internet(current):

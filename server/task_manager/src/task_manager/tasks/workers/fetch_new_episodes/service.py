@@ -13,6 +13,7 @@ from backend.db.core import run_write_transaction
 from backend.db.models import Episode, Collection
 from backend.services.thumbnails import newest_media_item_id, keep_own_pictures
 from backend.services.sites import collection_site
+from backend.types import work_weights
 from backend.types.collection_contracts import collection_contract
 from sources import Feature, get_source
 from task_manager.events.transactional import queue_event
@@ -23,8 +24,6 @@ from progress_plan import PlanTracker, StageSpec
 
 
 logger = logging.getLogger(__name__)
-# After saving the new episodes, while their missing pictures are looked for.
-_CHECKING_THUMBNAILS_PROGRESS = 95
 
 COLLECTION_INDEXED_EVENT = "collection.indexed"
 
@@ -142,7 +141,8 @@ async def _index_collection(
         media = collection_contract(collection.type).media_names_on(collection_site(collection))
         plan = PlanTracker([
             *listing_steps(s, collection),
-            StageSpec(id="pictures", code="check_pictures", label=f"Checking the pictures of the new {media.plural}", unit=media.plural),
+            # How many new pictures there are is only known once the listing is saved.
+            StageSpec(id="pictures", code="check_pictures", weight=work_weights.DEFAULT, label=f"Checking the pictures of the new {media.plural}", unit=media.plural),
         ], sink=report_plan(progress))
         s.rollback()
     try:
@@ -207,7 +207,7 @@ def _thumbnail_progress(progress):
             progress.set(100 * checked // max(1, total), done=checked, total=total)
             return
         progress.set(
-            _CHECKING_THUMBNAILS_PROGRESS, f"Checking the thumbnails of {total} new episodes: {checked} done",
+            None, f"Checking the thumbnails of {total} new episodes: {checked} done",
             meta={"thumbnails": {"checked": checked, "total": total}},
         )
 
