@@ -226,7 +226,7 @@ def create_app() -> FastAPI:
             return JSONResponse({"detail": str(error)}, status_code=error.status_code)
         return JSONResponse(
             {"detail": [
-                {"loc": ["body", field], "msg": message, "type": error.kind}
+                {"loc": ["body", *(field if isinstance(field, tuple) else (field,))], "msg": message, "type": error.kind}
                 for field, message in {error.field: str(error), **error.other_fields}.items()
             ]},
             status_code=error.status_code,

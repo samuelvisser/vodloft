@@ -53,7 +53,7 @@ def update_stream_profile_iptv(
         body: IptvStreamProfileAPIUpdate,
 ) -> IptvStreamProfileAPIRead:
     item = owned_profile(s, access, IptvStreamProfile, stream_profile_id)
-    change_profile(item, body, exclude_fields=_OWN_FIELDS)
+    change_profile(item, body, access, exclude_fields=_OWN_FIELDS)
     if body.channel_number is not None:
         item.channel_number = body.channel_number
     s.flush()

@@ -65,16 +65,20 @@ def _episode(index: int, published: datetime):
 
 
 def _profile(max_items: int):
-    return SimpleNamespace(
-        collection_id=1,
-        collection=_show(),
+    settings = SimpleNamespace(
+        site_key="dailywire",
         use_downloads=False,
         use_source_stream=True,
         preferred_format="format_1080p",
         prefer_exact_match=False,
         ep_id_type_list=["ep"],
-        media_kinds=("mp4",),
         stream_live_episodes=False,
+    )
+    return SimpleNamespace(
+        collection_id=1,
+        collection=_show(),
+        sites=[settings],
+        media_kinds=lambda _settings: ("mp4",),
         live_episode_handoff_ids=[],
         max_items=max_items,
     )

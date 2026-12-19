@@ -34,7 +34,9 @@ The switch is named after the collection's site, such as **Use YouTube stream**.
 
 This makes it possible to expose episodes you have not kept locally, including a much larger back catalog. The option is only offered for collections on a site that can stream: YouTube and The Daily Wire.
 
-A custom collection can hold links from several sites. It offers the option when at least one of its links is on a site that can stream, and is named after that site. Episodes from that site stream, while episodes from the other sites only appear in the feed once they are downloaded.
+A custom collection can hold links from several sites, and each site offers its own choices: YouTube streams and has HLS video, Vimeo only has downloads. A stream profile keeps its settings per site. A setting every site offers the same choices for shows once, near the top of the form. Where the sites differ, it shows in a folding section per site, and a setting a site has only one choice for isn't shown for it. Episodes from a site that can't stream only appear in the feed once they are downloaded.
+
+When you add a link from another site later, its section is marked **New Site** the next time you open the profile. Its episodes use the settings shown there until you save the profile.
 
 ### Use both
 

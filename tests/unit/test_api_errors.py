@@ -134,3 +134,15 @@ def test_a_validators_own_words_reach_the_form_without_pydantics_prefix() -> Non
     assert [(item["loc"], item["msg"]) for item in detail] == [
         (["body", "timezone"], "Enter a valid IANA timezone, such as Europe/Amsterdam"),
     ]
+
+
+def test_a_service_refusal_lands_on_a_field_inside_a_list() -> None:
+    from backend.app import create_app
+    from backend.services.errors import ServiceError
+
+    handler = create_app().exception_handlers[ServiceError]
+    refusal = ServiceError("Vimeo has no HLS video; choose an MP4 video output", field=("sites", 1, "videoOutputMode"))
+    response = asyncio.run(handler(None, refusal))  # type: ignore[arg-type]
+
+    assert response.status_code == 422
+    assert [item["loc"] for item in json.loads(response.body)["detail"]] == [["body", "sites", 1, "videoOutputMode"]]

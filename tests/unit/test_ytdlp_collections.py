@@ -361,9 +361,7 @@ def test_a_listed_episode_whose_playback_is_protected_is_not_downloaded(listed, 
         download_plans.prepare_download_plan(session, download.id, DownloadTracker())
 
 
-def test_a_listed_collection_bundle_is_seasonal_and_streams_only_downloads(listed, session):
-    from fastapi import HTTPException
-
+def test_a_listed_collection_bundle_is_seasonal(listed, session):
     from backend.services.errors import ServiceError
 
     from backend.api.endpoints.collections.as_bundle.service import create_collection_bundle
@@ -375,14 +373,6 @@ def test_a_listed_collection_bundle_is_seasonal_and_streams_only_downloads(liste
         "authorName": "A Channel", "authorSlug": "a-channel",
     }
     seasons = [{"slug": "s1", "name": "Season 1"}]
-    stream = {
-        "title": "A playlist", "enableProfile": True, "useDownloads": True, "useSourceStream": True,
-        "preferredFormat": "format_1080p", "epIdTypeList": ["ep"], "preferExactMatch": False,
-    }
-    with pytest.raises(HTTPException, match="downloaded files only"):
-        create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate({"collection": collection, "seasons": seasons, "streamProfile": stream}))
-    session.rollback()
-
     created = create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate({"collection": collection, "seasons": seasons}))
     # The episode identification is the one picked in the wizard.
     assert (created.source_key, created.episode_identifier, created.membership_level) == ("listed", "numbered", "FREE")

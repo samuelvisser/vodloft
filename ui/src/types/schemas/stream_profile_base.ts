@@ -3,16 +3,13 @@ import {ApiDateTimeSchema} from './datetime'
 import {RssStreamProfileReadSchema} from './rss_stream_profile'
 import {IptvStreamProfileReadSchema} from './iptv_stream_profile'
 import {WebdavStreamProfileReadSchema} from './webdav_stream_profile'
+import {StreamSiteSettingsReadSchema} from './stream_profile_site'
 
 export const StreamProfileReadSchema = z.looseObject({
     id: z.int(),
     collectionId: z.int(),
     enableProfile: z.boolean(),
-    useDownloads: z.boolean(),
-    useSourceStream: z.boolean(),
-    preferredFormat: z.string(),
-    preferExactMatch: z.boolean(),
-    epIdTypeList: z.array(z.string()),
+    sites: z.array(StreamSiteSettingsReadSchema),
     type: z.enum(['rss', 'iptv', 'webdav']),
     createdAt: ApiDateTimeSchema,
     updatedAt: ApiDateTimeSchema,

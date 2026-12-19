@@ -19,8 +19,11 @@ from sqlalchemy.orm import Session
 from backend.db.datetime_types import utc_datetime
 from backend.db.models import Episode
 from backend.db.models.stream_profile import IptvStreamProfile
-from backend.services.sites import collection_site, episode_site, with_main_type
-from backend.services.stream_episodes import get_local_download_for_episode, get_stream_items
+from backend.services.sites import collection_site, episode_site
+from backend.services.stream_episodes import (
+    get_local_download_for_episode, get_stream_items, profile_allows_episode, profile_offered_types,
+)
+from backend.services.stream_profile_sites import episode_settings
 from backend.services.stream_tokens import profiles_for_token
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.stream_profile_types import IptvBetweenLiveEpisodes
@@ -86,7 +89,7 @@ def _round_up(moment: datetime) -> datetime:
 
 
 def _upcoming_episodes(s: Session, profile: IptvStreamProfile, now: datetime) -> list[tuple[datetime, Episode]]:
-    allowed_types = with_main_type(profile.collection, profile.ep_id_type_list or [])
+    allowed_types = profile_offered_types(profile)
     if not allowed_types:
         return []
     episodes = s.scalars(
@@ -97,7 +100,9 @@ def _upcoming_episodes(s: Session, profile: IptvStreamProfile, now: datetime) ->
             episode_identifier_type_predicate(Episode.episode_identifier, allowed_types),
         )
     ).all()
-    upcoming = [(utc_datetime(episode.scheduled_date), episode) for episode in episodes]
+    upcoming = [
+        (utc_datetime(episode.scheduled_date), episode) for episode in episodes if profile_allows_episode(profile, episode)
+    ]
     return sorted(
         ((start, episode) for start, episode in upcoming if now - SLOT < start < now + GUIDE_AHEAD),
         key=lambda item: item[0],
@@ -225,7 +230,7 @@ def catch_up_programme(s: Session, profile: IptvStreamProfile, moment: datetime,
 def media_name(s: Session, profile: IptvStreamProfile, episode: Episode) -> str:
     """Which of the episode's media addresses an IPTV app plays: HLS where it can, as IPTV apps expect, and
     otherwise a downloaded MP4."""
-    if "audio" in profile.media_kinds:
+    if "audio" in profile.media_kinds(episode_settings(profile, episode)):
         return "audio.m4a"
     if (
         episode.publish_status == EpisodePublishStatus.LIVE.value

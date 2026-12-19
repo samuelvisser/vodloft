@@ -94,35 +94,35 @@ def test_a_site_that_cannot_stream_is_not_looked_up():
 
 
 def test_a_feed_on_a_site_that_cannot_stream_is_refused():
-    from backend.api.endpoints.stream_profiles.service import ensure_site_can_stream
+    from backend.db.models.stream_profile import RssStreamProfile, StreamProfileSite
+    from backend.services.errors import ServiceError
+    from backend.services.stream_profile_sites import check_site_settings
 
-    vimeo = SimpleNamespace(sharing_url="https://vimeo.com/channels/staffpicks", source_key="ytdlp", outside_videos="add")
-    youtube = SimpleNamespace(sharing_url="https://www.youtube.com/@channel-for-refusals", source_key="ytdlp", outside_videos="add")
-    mp4 = {"preferred_format": "format_1080p", "video_output_mode": "audio_mp4"}
-    with pytest.raises(HTTPException) as refused:
-        ensure_site_can_stream(vimeo, use_source_stream=True, stream_live_episodes=False, **mp4)
-    assert refused.value.status_code == 422
-    ensure_site_can_stream(youtube, use_source_stream=True, stream_live_episodes=False, **mp4)
-    ensure_site_can_stream(
-        youtube, use_source_stream=True, stream_live_episodes=False, preferred_format="format_audio_only", video_output_mode=None,
-    )
-    ensure_site_can_stream(
-        youtube, use_source_stream=True, stream_live_episodes=False, preferred_format="format_1080p",
-        video_output_mode="audio_hls",
-    )
+    vimeo = site_for("https://vimeo.com/channels/staffpicks", "ytdlp")
+    youtube = site_for("https://www.youtube.com/@channel-for-refusals", "ytdlp")
+
+    def check(site, **settings):
+        values = {
+            "use_downloads": False, "use_source_stream": True, "stream_live_episodes": False,
+            "preferred_format": "format_1080p", "video_output_mode": "audio_mp4", "ep_id_type_list": ["ep"], **settings,
+        }
+        check_site_settings(StreamProfileSite(**values), site, RssStreamProfile, ("sites", 0))
+
+    with pytest.raises(ServiceError, match="cannot stream episodes") as refused:
+        check(vimeo)
+    assert refused.value.field == ("sites", 0, "useSourceStream")
+    check(youtube)
+    check(youtube, preferred_format="format_audio_only", video_output_mode=None)
+    check(youtube, video_output_mode="audio_hls")
     # YouTube streams 360p, 720p and 1080p; downloads can have any resolution.
-    with pytest.raises(HTTPException, match="has no 480p video"):
-        ensure_site_can_stream(youtube, use_source_stream=True, stream_live_episodes=False, preferred_format="format_480p",
-                               video_output_mode="audio_hls")
-    ensure_site_can_stream(youtube, use_source_stream=False, stream_live_episodes=False, preferred_format="format_480p",
-                           video_output_mode="mp4")
+    with pytest.raises(ServiceError, match="streams no 4k video"):
+        check(youtube, preferred_format="format_4k", video_output_mode="audio_hls")
+    check(youtube, use_downloads=True, use_source_stream=False, preferred_format="format_4k", video_output_mode="mp4")
     # Without streaming, HLS comes from downloads, so any output works.
-    ensure_site_can_stream(
-        youtube, use_source_stream=False, stream_live_episodes=False, preferred_format="format_1080p", video_output_mode="mp4_hls",
-    )
-    ensure_site_can_stream(youtube, use_source_stream=True, stream_live_episodes=True, **mp4)
-    with pytest.raises(HTTPException, match="cannot stream live episodes"):
-        ensure_site_can_stream(vimeo, use_source_stream=False, stream_live_episodes=True, **mp4)
+    check(youtube, use_downloads=True, use_source_stream=False, video_output_mode="mp4_hls")
+    check(youtube, stream_live_episodes=True)
+    with pytest.raises(ServiceError, match="cannot stream live episodes"):
+        check(vimeo, use_downloads=True, use_source_stream=False, stream_live_episodes=True)
 
 
 class _Upstream:

@@ -255,7 +255,8 @@ def test_an_mp4_plays_youtubes_own_file_until_the_joined_one_is_ready(tracks_mod
     channel = SimpleNamespace(sharing_url="https://www.youtube.com/@channel", source_key="ytdlp", outside_videos="add", ytdlp_option_texts=())
 
     def profile(proxy):
-        return SimpleNamespace(collection=channel, preferred_format="format_1080p", proxy_source_stream=proxy)
+        settings = SimpleNamespace(site_key="youtube", preferred_format="format_1080p", proxy_source_stream=proxy)
+        return SimpleNamespace(collection=channel, sites=[settings])
 
     episode = SimpleNamespace(uuid="e1", slug="e1", sharing_url="https://www.youtube.com/watch?v=abc", collection=channel)
     app = FastAPI()

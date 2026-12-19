@@ -183,8 +183,8 @@ def test_hls_endpoint_falls_back_directly_to_dailywire_without_mp4_preparation(
     import backend.api.endpoints.feeds.router as feed_router
 
     profile = SimpleNamespace(
-        preferred_format="format_1080p",
-        media_kinds=("audio", "hls"),
+        sites=[SimpleNamespace(site_key="dailywire", preferred_format="format_1080p")],
+        media_kinds=lambda settings: ("audio", "hls"),
         collection=SimpleNamespace(sharing_url="https://www.dailywire.com/show/a-show", source_key="dailywire", outside_videos="add"),
     )
     episode = SimpleNamespace(

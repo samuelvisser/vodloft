@@ -10,16 +10,32 @@ from fastapi import HTTPException
 
 from backend.api.models.stream_profile import StreamAccessRead, StreamProfileAPIRead
 from backend.db.model_mapping import create_database_fields, update_database_fields
-from backend.db.models import Collection, StreamProfileBase
+from backend.api.endpoints.sources.service import site_options_read
+from backend.api.models.source import EpisodeTagAPIRead
+from backend.api.models.stream_profile_site import (
+    StreamProfileSiteOptionsRead, StreamSettingsLayoutRead, StreamSiteChoicesRead, StreamSiteOptionsRead,
+    StreamSiteSettingsRead,
+)
+from backend.db.models import Collection, IptvStreamProfile, RssStreamProfile, StreamProfileBase, StreamProfileSite, WebdavStreamProfile
+from backend.types.collection_contracts import collection_contract
+from backend.types.collection_types import CollectionType
+from backend.types.stream_profile_types import StreamProfileType
 from backend.services.stream_tokens import stream_token_holder
-from backend.services.sites import collection_stream_site
+from backend.services.sites import collection_sites, collection_words, episode_tags_named
+from backend.services.stream_profile_sites import (
+    cannot_stream_note, new_site_settings, profile_site_settings, set_profile_sites, settings_layout, site_choices,
+)
 from backend.utils.helpers import generate_stream_profile_token
 from backend.services.stream_episodes import keeps_live_episode_handoff
-from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
-from backend.types.stream_profile_types import RSS_HLS_OUTPUT_MODES
-from sources import StreamMethod
+from sources import UnknownSourceError, get_source, source_site
 
 Profile = TypeVar("Profile", bound=StreamProfileBase)
+
+_MODELS: dict[StreamProfileType, type[StreamProfileBase]] = {
+    StreamProfileType.RSS: RssStreamProfile,
+    StreamProfileType.IPTV: IptvStreamProfile,
+    StreamProfileType.WEBDAV: WebdavStreamProfile,
+}
 
 
 def get_stream_profiles_list(s: Session, access: Access, collection_slug: Optional[str] = None) -> list[StreamProfileAPIRead]:
@@ -63,34 +79,6 @@ def title_override(title: str, collection_title: str) -> Optional[str]:
     return None if normalized == collection_title else normalized
 
 
-def ensure_site_can_stream(
-        collection: Collection, *, use_source_stream: bool, stream_live_episodes: bool,
-        preferred_format: str, video_output_mode: Optional[str],
-) -> None:
-    """A feed only streams episodes that are not downloaded in a way the Site the collection streams from offers:
-    as files, as HLS video, and live. HLS video also needs the Site to stream it or keep it as a download."""
-    site = collection_stream_site(collection)
-    if use_source_stream and not site.streams:
-        raise HTTPException(
-            status_code=422,
-            detail=f"{site.name} cannot stream episodes; a feed for this collection serves downloaded files only",
-        )
-    hls_video = (
-        preferred_format != PreferredFormat.FORMAT_AUDIO_ONLY.value and video_output_mode in RSS_HLS_OUTPUT_MODES
-    )
-    # HLS video comes from the Site's stream or from downloads kept as an HLS bundle.
-    if hls_video and StreamMethod.HLS not in site.stream_methods and not site.downloads.hls_bundle:
-        raise HTTPException(status_code=422, detail=f"{site.name} has no HLS video; choose an MP4 video output")
-    if stream_live_episodes and StreamMethod.LIVE not in site.stream_methods:
-        raise HTTPException(status_code=422, detail=f"{site.name} cannot stream live episodes")
-    # A feed serves the downloaded version nearest to its format, or the Site's own stream, which only
-    # comes in the resolutions the Site streams.
-    height = PREFERRED_FORMAT_HEIGHTS.get(preferred_format)
-    heights = set(site.stream_video_heights if use_source_stream and site.stream_video_heights else site.downloads.video_heights)
-    if height is not None and height not in heights:
-        raise HTTPException(status_code=422, detail=f"{site.name} has no {preferred_format.removeprefix('format_')} video")
-
-
 def get_stream_access(s: Session, access: Access) -> StreamAccessRead:
     return StreamAccessRead.model_validate(stream_token_holder(s, access.user_id))
 
@@ -112,21 +100,23 @@ def owned_profile(s: Session, access: Access, model: type[Profile], stream_profi
     return item
 
 
+def site_rows(body: BaseModel) -> list[StreamProfileSite]:
+    """The settings per Site that a profile's request body asks for, to save with ``set_profile_sites``."""
+    return [StreamProfileSite(**site.model_dump(mode="json")) for site in body.sites]
+
+
 def new_profile(
         s: Session, access: Access, model: type[Profile], body: BaseModel, *,
-        exclude_fields: frozenset[str] = frozenset(), video_output_mode: Optional[str] = None,
+        exclude_fields: frozenset[str] = frozenset(),
 ) -> Profile:
     """A new stream profile of this type for the body's collection, with a token of its own, owned by the user."""
     collection: Optional[Collection] = s.get(Collection, body.collection_id)
     if collection is None:
         raise HTTPException(status_code=404, detail="Collection not found")
-    ensure_site_can_stream(
-        collection, use_source_stream=body.use_source_stream, stream_live_episodes=body.stream_live_episodes,
-        preferred_format=body.preferred_format, video_output_mode=video_output_mode,
-    )
-    item = create_database_fields(model, body, exclude_fields={"title", *exclude_fields})
+    item = create_database_fields(model, body, exclude_fields={"title", "sites", *exclude_fields})
     item.overwrite_collection_title = title_override(body.title, collection.title)
     item.collection = collection
+    set_profile_sites(item, collection, site_rows(body), allows_site=access.allows_site)
     item.token = generate_stream_profile_token()
     item.owner_user_id = access.user_id
     s.add(item)
@@ -134,15 +124,63 @@ def new_profile(
 
 
 def change_profile(
-        item: StreamProfileBase, body: BaseModel, *,
-        exclude_fields: frozenset[str] = frozenset(), video_output_mode: Optional[str] = None,
+        item: StreamProfileBase, body: BaseModel, access: Access, *, exclude_fields: frozenset[str] = frozenset(),
 ) -> None:
     """Give a stream profile the body's settings, as its edit page saves them."""
-    ensure_site_can_stream(
-        item.collection, use_source_stream=body.use_source_stream, stream_live_episodes=body.stream_live_episodes,
-        preferred_format=body.preferred_format, video_output_mode=video_output_mode,
-    )
-    update_database_fields(item, body, exclude_fields={"title", *exclude_fields})
+    set_profile_sites(item, item.collection, site_rows(body), allows_site=access.allows_site)
+    update_database_fields(item, body, exclude_fields={"title", "sites", *exclude_fields})
     item.overwrite_collection_title = title_override(body.title, item.collection.title)
     if not keeps_live_episode_handoff(item):
         item.live_episode_handoff_ids = []
+
+
+def stream_site_options(
+        s: Session, access: Access, profile_type: StreamProfileType, *, collection_id: Optional[int] = None,
+        source_key: Optional[str] = None, url: Optional[str] = None, collection_type: Optional[str] = None,
+        profile_id: Optional[int] = None,
+) -> StreamProfileSiteOptionsRead:
+    """What a stream profile form of this type shows for the Sites of a saved collection, or of the link a collection
+    that is not saved yet is added from: each Site's choices, where each setting goes, and what a Site without
+    settings of the profile's own starts with."""
+    model = _MODELS.get(profile_type)
+    if model is None:
+        raise HTTPException(status_code=422, detail="Choose RSS, IPTV or WebDAV")
+    if collection_id is not None:
+        collection = s.get(Collection, collection_id)
+        if collection is None or not access.allows_site(collection.site_key):
+            raise HTTPException(status_code=404, detail="Collection not found")
+        sites = [site for site in collection_sites(collection) if access.allows_site(site.key)]
+        words = collection_words(collection)
+        source = get_source(collection.source_key)
+        profile = owned_profile(s, access, model, profile_id) if profile_id is not None else None
+        if profile is not None and profile.collection_id != collection.id:
+            raise HTTPException(status_code=404, detail="Stream profile not found")
+    elif source_key and url:
+        try:
+            sites = [source_site(url, source_key)]
+            source = get_source(source_key)
+        except UnknownSourceError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        words = collection_contract(CollectionType(collection_type)).words_for(sites[0].audio_only) if collection_type else None
+        profile = None
+    else:
+        raise HTTPException(status_code=422, detail="Choose a collection, or the link of one")
+
+    def site_read(site):
+        defaults = profile_site_settings(profile, site) if profile is not None else new_site_settings(site, model)
+        tags = episode_tags_named(site.episode_tags, words) if words is not None else site.episode_tags
+        return StreamSiteOptionsRead(
+            **site_options_read(site, source).model_dump(),
+            site_icon=site.icon, site_initials=site.initials,
+            choices=StreamSiteChoicesRead.model_validate(site_choices(site, model)),
+            episode_tags=[EpisodeTagAPIRead.model_validate(tag) for tag in tags],
+            defaults=StreamSiteSettingsRead.model_validate(defaults),
+        )
+
+    return StreamProfileSiteOptionsRead(
+        sites=[site_read(site) for site in sites],
+        layout=StreamSettingsLayoutRead.model_validate(
+            settings_layout({site.key: site_choices(site, model) for site in sites}),
+        ),
+        note=cannot_stream_note(sites, model),
+    )

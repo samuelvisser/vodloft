@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import available_artifact, use_database
+from conftest import stream_site, available_artifact, use_database
 from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -60,8 +60,11 @@ def _library(s: Session, count: int):
                 download_with_countdown=False, redownload_final=False, delete_older_episodes=False,
             ))
         s.add(RssStreamProfile(
-            collection_id=collection.id, enable_profile=True, use_downloads=index % 2 == 0,
-            use_source_stream=index % 2 == 1, preferred_format="format_audio_only", prefer_exact_match=False,
+            collection_id=collection.id, enable_profile=True,
+            sites=[stream_site(
+                s, collection, use_downloads=index % 2 == 0, use_source_stream=index % 2 == 1,
+                preferred_format="format_audio_only",
+            )],
             feed_url=f"https://example.test/feed/{index}",
         ))
     s.commit()

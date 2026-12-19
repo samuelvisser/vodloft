@@ -19,6 +19,8 @@ from backend.api.models.collection_as_bundle import (
 from backend.db.models import Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.download_profile import DownloadProfile
 from backend.db.models.stream_profile import RssStreamProfile
+from backend.services.stream_profile_sites import set_profile_sites
+from ...stream_profiles.service import site_rows
 from backend.services.adoption import AdoptionError
 from backend.services.errors import NotFoundError
 from backend.services.existing_files import ExistingFilesError, request_scan
@@ -28,7 +30,6 @@ from task_manager.scheduler.requester import current_requester
 from backend.utils.season_ordering import number_initial_seasons
 from backend.types.season_types import SeasonOrigin
 
-from ...stream_profiles.service import ensure_site_can_stream
 from ...collection_local_media_profiles.service import create_collection_local_media_profile
 from backend.services.collections import add_collection, index_new_collection
 
@@ -92,18 +93,12 @@ def create_collection_bundle(
         download_profile.local_media_profile = local_media_profile
 
     if payload.stream_profile is not None:
-        ensure_site_can_stream(
-            collection, use_source_stream=payload.stream_profile.use_source_stream,
-            stream_live_episodes=payload.stream_profile.stream_live_episodes,
-            preferred_format=payload.stream_profile.preferred_format,
-            video_output_mode=payload.stream_profile.video_output_mode,
-        )
         token = generate_stream_profile_token()
         feed_url = (payload.stream_profile.feed_url or "").strip()
         stream_profile = create_database_fields(
             RssStreamProfile,
             payload.stream_profile,
-            exclude_fields={"collection_id", "feed_url", "title"},
+            exclude_fields={"collection_id", "feed_url", "title", "sites"},
         )
         normalized_title = payload.stream_profile.title.strip()
         stream_profile.overwrite_collection_title = (
@@ -115,6 +110,7 @@ def create_collection_bundle(
             or build_rss_feed_url(request_base_url(request), token=token, collection_slug=collection.slug)
         )
         stream_profile.collection = collection
+        set_profile_sites(stream_profile, collection, site_rows(payload.stream_profile))
         stream_profile.owner_user_id = current_requester.get()
         s.add(stream_profile)
 

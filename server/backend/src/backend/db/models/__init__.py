@@ -32,7 +32,7 @@ from .download_profile import DownloadProfile, DownloadProfileFilter
 from .media_download import MediaDownloadBase
 from .media_download import MediaDownloadHistory
 from .media_item import MediaItemBase
-from .stream_profile import StreamProfileBase
+from .stream_profile import StreamProfileBase, StreamProfileSite
 
 from .media_download import EpisodeMediaDownload
 from .media_download import MovieMediaDownload
