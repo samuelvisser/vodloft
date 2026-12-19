@@ -730,7 +730,7 @@ export default function CollectionPage() {
                 label: 'Indexing',
                 icon: faIcon('fass', 'list'),
                 operation: indexingOperation,
-                status: indexingOperation ? presentIndexingStatus(indexingOperation) ?? undefined : undefined,
+                status: indexingOperation ? presentIndexingStatus(indexingOperation, words.episode) ?? undefined : undefined,
               },
               {
                 label: `Changing ${words.episode.singular} identification`,
@@ -755,7 +755,7 @@ export default function CollectionPage() {
                 icon: faIcon('fass', 'arrows-rotate'),
                 operation: syncOperation,
                 starting: syncStarting,
-                status: syncOperation ? presentScanningStatus(syncOperation) ?? undefined : undefined,
+                status: syncOperation ? presentScanningStatus(syncOperation, words.episode) ?? undefined : undefined,
               },
               ...actionItems,
             ]}

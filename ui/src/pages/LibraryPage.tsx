@@ -26,7 +26,7 @@ import type {Names} from '../types/schemas/source'
 import type {CollectionReadView} from '../types/schemas/collection'
 import type {CreatorRead} from '../types/schemas/creator'
 import PageHeader, {PageHeaderAction} from '../components/common/PageHeader'
-import {wordsOf} from '../lib/collectionWords'
+import {resourceNoun, wordsOf} from '../lib/collectionWords'
 import {useSelection} from '../components/ProfileBulkEdit/useBulkSelection'
 import {BulkEditToggle, BulkTileCheck, SelectAll} from '../components/ProfileBulkEdit/BulkEditControls'
 import LibraryBulkEdit, {bulkKey, type BulkKey} from './library/LibraryBulkEdit'
@@ -42,17 +42,15 @@ type Noun = {singular: string, plural: string}
 /** What the library's creators are called: as their Sites call them when they all call them the same, such as hosts. */
 function creatorNoun(creatorNames: Names[]): Noun {
     const kinds = new Map(creatorNames.map((names) => [names.plural, names]))
-    return kinds.size === 1 ? [...kinds.values()][0] : {singular: 'creator', plural: 'creators'}
+    return kinds.size === 1 ? [...kinds.values()][0] : resourceNoun('creator')
 }
 /** Creators and collections. */
 function kindOptions(creators: Noun) {
-    return [{value: 'creator', label: capitalized(creators.plural)}, {value: 'collection', label: 'Collections'}]
+    return [{value: 'creator', label: capitalized(creators.plural)}, {value: 'collection', label: resourceNoun('collection').Plural}]
 }
-const COLLECTION_NOUN: Noun = {singular: 'collection', plural: 'collections'}
-const MEDIA_TYPE_NOUNS: Record<MediaType, Noun> = {
-    collections: COLLECTION_NOUN,
-    movies: {singular: 'movie', plural: 'movies'},
-    videos: {singular: 'video', plural: 'videos'},
+/** What the tiles of a media type are called. */
+function mediaTypeNoun(type: MediaType): Noun {
+    return resourceNoun(type === 'collections' ? 'collection' : type === 'movies' ? 'movie' : 'video')
 }
 /** A remembered chip filter: the chosen values, or empty for all of them when nothing usable is stored. */
 function loadLibraryChipFilter(storageKey: string): string[] {
@@ -359,10 +357,10 @@ export default function LibraryPage() {
     // Name what the count holds: one kind of tile when the kind filter picks one, "items" when creators and
     // collections show together.
     const creatorsNoun = creatorNoun((creators ?? []).map((creator) => creator.creatorNames))
-    const matchingNoun = activeType !== 'collections' ? MEDIA_TYPE_NOUNS[activeType]
-        : !showKindFilter ? COLLECTION_NOUN
+    const matchingNoun = activeType !== 'collections' ? mediaTypeNoun(activeType)
+        : !showKindFilter ? resourceNoun('collection')
             : activeKindFilter.length !== 1 ? {singular: 'item', plural: 'items'}
-                : activeKindFilter[0] === 'creator' ? creatorsNoun : COLLECTION_NOUN
+                : activeKindFilter[0] === 'creator' ? creatorsNoun : resourceNoun('collection')
     const resetFilters = () => {
         setSiteFilter([])
         setCollectionTypeFilter([])
@@ -479,7 +477,7 @@ export default function LibraryPage() {
                                         <span className="library-tile-author">{creatorKindText(creator)}</span>
                                         {/* Its collections come first: when the line is too narrow, the number of episodes is left out. */}
                                         <TileStats parts={[
-                                            `${creator.collectionCount} ${creator.collectionCount === 1 ? 'collection' : 'collections'}`,
+                                            wordsOf(creator.words).count(creator.collectionCount, resourceNoun('collection')),
                                             wordsOf(creator.words).count(creator.episodeCount),
                                         ]}/>
                                     </span>

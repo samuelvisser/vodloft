@@ -1,4 +1,3 @@
-import type {Noun} from '../../lib/collectionWords'
 import {useState} from 'react'
 
 import {isPublicationDelayWait} from '../../lib/downloadProgress'
@@ -7,9 +6,10 @@ import type {MediaDownloadViewRead} from '../../types/schemas/media_download'
 import {faIcon} from '../../icons/faIcon'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import type {EpisodeFilter} from '../../types/schemas/download_profile'
-import {filterSentence, plainText} from '../DownloadProfile/whichEpisodesText'
+import {filterSentence, plainText, type SentenceWords} from '../DownloadProfile/whichEpisodesText'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import {DownloadRow, useDownloadRowRequest} from '../MediaDownload/DownloadRow'
+import {collectionWords} from '../../lib/collectionWords'
 import {
     ImmediateSafeDelayConfirmDialog,
     SafeDelayConfirmDialog,
@@ -49,7 +49,7 @@ export function EpisodeDownloadRow({
     safeDelayReadyAt,
     skippedBy,
     waitsForCountdown = false,
-    season,
+    words,
     goneReason,
 }: {
     profile: LocalMediaProfileRead
@@ -63,14 +63,15 @@ export function EpisodeDownloadRow({
     skippedBy?: EpisodeFilter
     /** Whether its Download Profile downloads this episode by itself once the countdown is gone. */
     waitsForCountdown?: boolean
-    /** What the collection calls its seasons: albums in a Music collection. */
-    season?: Noun
+    /** What the collection calls its seasons and episodes: albums and tracks in a Music collection. */
+    words?: SentenceWords
     /** Why the episode can't be downloaded (again), such as its Site's retention having removed it. */
     goneReason?: string
 }) {
     const {busy, request, cancel, retry, present, isStarting} = useDownloadRowRequest(['episodeDownloads', episodeSlug])
     const starting = isStarting(download)
     const [countdownConfirm, setCountdownConfirm] = useState(false)
+    const episode = (words ?? collectionWords(null)).episode
     const [safeDelayDialog, setSafeDelayDialog] = useState<SafeDelayDialogState | null>(null)
     const [safeDelaySchedulePreferred, setSafeDelaySchedulePreferred] = useState<boolean | null>(null)
     const [safeDelaySubmitting, setSafeDelaySubmitting] = useState<'schedule' | 'immediate' | null>(null)
@@ -236,7 +237,7 @@ export function EpisodeDownloadRow({
         </button>
     ) : null
     const skippedNote = skippedBy && !download ? (
-        <span title="Which episodes on its Download Profile">Skipped by filter: {plainText(filterSentence(skippedBy, undefined, undefined, undefined, undefined, season)).replace(/^\w/, (c) => c.toLowerCase())}</span>
+        <span title="Which episodes on its Download Profile">Skipped by filter: {plainText(filterSentence(skippedBy, undefined, undefined, undefined, undefined, words)).replace(/^\w/, (c) => c.toLowerCase())}</span>
     ) : waitsForCountdown && !download ? (
         <span title="Its Download Profile does not download episodes that still contain the countdown">Waiting for the countdown to be removed</span>
     ) : kept ? <span>Marked to never be deleted automatically</span> : null
@@ -272,7 +273,7 @@ export function EpisodeDownloadRow({
         >
             <ConfirmDialog
                 open={countdownConfirm}
-                title="Download episode with countdown?"
+                title={`Download ${episode.singular} with countdown?`}
                 onDismiss={() => {
                     if (!busy) setCountdownConfirm(false)
                 }}
@@ -290,7 +291,7 @@ export function EpisodeDownloadRow({
                 }}
             >
                 <p>
-                    This episode is published, but its current media still contains the countdown shown while it was live.
+                    This {episode.singular} is published, but its current media still contains the countdown shown while it was live.
                 </p>
                 <p>
                     If you continue, VODLoft will download the current media as-is, including that countdown.
@@ -306,6 +307,7 @@ export function EpisodeDownloadRow({
                 </label>
             </ConfirmDialog>
             <SafeDelayConfirmDialog
+                episode={episode}
                 open={safeDelayDialog?.step === 'choice'}
                 isRetry={safeDelayIsRetry}
                 safeDelayReadyAt={safeDelayReadyAt}
@@ -321,6 +323,7 @@ export function EpisodeDownloadRow({
                 onImmediate={requestImmediateSafeDelayDownload}
             />
             <ImmediateSafeDelayConfirmDialog
+                episode={episode}
                 open={safeDelayDialog?.step === 'immediate'}
                 isRetry={safeDelayIsRetry}
                 busy={busy}

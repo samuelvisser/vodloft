@@ -5,15 +5,13 @@ import SiteSettingsCard from './SiteSettingsCard'
 import {
     DurationField,
     NumberField,
-    SettingsDisclosure,
     SettingsSection,
     TextField,
     ToggleField,
 } from './SettingsControls'
 import ReadMore from "../../utils/ReadMore";
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
-import {useApiKeySiteAdded, useSources} from '../../lib/queries'
-import {SourceFeature, sourceHas, sourceShown} from '../../types/schemas/source'
+import {useApiKeySiteAdded} from '../../lib/queries'
 
 const PENDING_SYSTEM_FIELDS = [
     {path: 'pendingUpcomingMinutes', label: 'Look upcoming episodes up every', max: 24 * 60,
@@ -25,12 +23,8 @@ const PENDING_SYSTEM_FIELDS = [
 ] as const
 
 export default function AutomationSettingsTab({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
-    const {data: sources} = useSources()
     // What the YouTube API quota changes is only worth saying while YouTube is added.
     const apiKeySiteAdded = useApiKeySiteAdded()
-    // Only a Source whose episodes go through a lifecycle at the source, such as The Daily Wire's countdown and
-    // processing, uses the lifecycle timing, so it shows while one of its Sites is added.
-    const lifecycleTiming = (sources ?? []).some((source) => sourceShown(source) && sourceHas(source, SourceFeature.LIVE_EPISODES))
 
     return (
         <>
@@ -300,61 +294,6 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                 />
             </SettingsSection>
 
-            {lifecycleTiming && <SettingsDisclosure
-                title="Episode lifecycle timing"
-                description="Fallback and cleanup thresholds used while an episode's state at its source is settling."
-            >
-                <DurationField
-                    id="settings-published-final"
-                    label="Final publication threshold"
-                    value={draft.episodeStatusTiming.publishedFinalAfterMinutes}
-                    backendUnit="minutes"
-                    error={errorFor('episodeStatusTiming.publishedFinalAfterMinutes')}
-                    environmentVariable={environmentVariableFor('episodeStatusTiming.publishedFinalAfterMinutes')}
-                    onChange={(value) => updateDraft((next) => {
-                        next.episodeStatusTiming.publishedFinalAfterMinutes = value
-                    })}
-                    help={
-                        <ReadMore summary={<span>Set to published final if still at published with countdown after this duration.</span>}>
-                            <p>
-                                Usually, VODLoft can determine an episode's status accurately. However, sometimes it might get stuck in <code>published
-                                with countdown</code>.
-                                If your download profiles are setup to only download <code>published final</code> episodes, this means they still skip
-                                it. This setting acts
-                                as a safety net to ensure <code>published with countdown</code> episodes eventually will always be considered <code>published
-                                final</code>,
-                                even if the conventional method of detecting this change failed.
-                            </p>
-                            <p>
-                                This duration is measured starting from the time the episode was published.
-                            </p>
-                        </ReadMore>
-                    }
-                />
-                <DurationField
-                    id="settings-dw-processing-max"
-                    label="Source processing safeguard"
-                    value={draft.episodeStatusTiming.dwProcessingMaxMinutes}
-                    backendUnit="minutes"
-                    error={errorFor('episodeStatusTiming.dwProcessingMaxMinutes')}
-                    environmentVariable={environmentVariableFor('episodeStatusTiming.dwProcessingMaxMinutes')}
-                    onChange={(value) => updateDraft((next) => {
-                        next.episodeStatusTiming.dwProcessingMaxMinutes = value
-                    })}
-                    help={
-                        <ReadMore summary={<span>Treat an episode still processing at The Daily Wire after this duration as removed from it.</span>}>
-                            <p>
-                                Usually, VODLoft can determine an episode's status accurately. However, sometimes an episode might get stuck
-                                in <code>Processing at the source</code>. Once this duration passed, VODLoft treats it like an episode The
-                                Daily Wire no longer has: without files it is deleted after a few more hours, with files it is marked Removed.
-                            </p>
-                            <p>
-                                This duration is measured starting from the time the episode was published.
-                            </p>
-                        </ReadMore>
-                    }
-                />
-            </SettingsDisclosure>}
         </>
     )
 }

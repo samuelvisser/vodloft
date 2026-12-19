@@ -16,6 +16,11 @@ import {
 import {presentDownloadProgress} from '../src/lib/downloadProgress'
 import {formatDate, formatTime} from '../src/utils/formatting'
 import type {TaskOperationRead} from '../src/types/schemas/operation'
+import {setCollectionContracts} from '../src/lib/collectionWords'
+import contracts from './fixtures/collectionContracts.json'
+
+// The rows name their episodes with the words the backend serves.
+setCollectionContracts(contracts)
 
 library.add(fas)
 

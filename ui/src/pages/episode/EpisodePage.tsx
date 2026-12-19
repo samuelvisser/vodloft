@@ -109,7 +109,7 @@ function ProfileDownloadRows({episode, downloads, downloadStateKnown, profiles, 
                         confirmSafeDelayDownload={!containsCountdown && !episode.downloadDelayPassed}
                         safeDelayReadyAt={episode.downloadDelayReadyAt}
                         skippedBy={skippedBy}
-                        season={words.season}
+                        words={words}
                         waitsForCountdown={containsCountdown && waitsForCountdown}
                         goneReason={episode.removedBy
                             ? `This ${words.episode.singular} expired on ${episode.removedBy.siteName}, so it can't be downloaded again`
