@@ -196,7 +196,8 @@ def _available(
     )
 
 
-def _newest_first(episodes: Iterable[Episode]) -> list[Episode]:
+def newest_first(episodes: Iterable[Episode]) -> list[Episode]:
+    """The episodes newest first, as the filters' date lines read them; the undated ones last, newest added first."""
     # A query result can only be read once, and it is read twice below.
     episodes = list(episodes)
     dated = [episode for episode in episodes if published_at(episode) is not None]
@@ -212,7 +213,7 @@ def collection_episodes(s: Session, collection_id: int) -> list[Episode]:
     Their metadata rows are left for whoever asks for one: the filters never read them, and in a
     large Collection they outnumber the episodes many times over.
     """
-    return _newest_first(s.scalars(
+    return newest_first(s.scalars(
         select(Episode).where(Episode.collection_id == collection_id)
         .options(selectinload(Episode.season), lazyload(Episode.meta_items))
     ))

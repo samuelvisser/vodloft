@@ -61,19 +61,13 @@ export default function EffectSteps({effects, words, renumber = true, filesFollo
             )}
             <ProfileFileSteps profiles={effects.profileFiles} renames={touched && renumber} rewrites={touched}/>
             {effects.renamed.map((files, index) => <RenamedStep key={index} files={files} alone={effects.renamed.length === 1}/>)}
-            {effects.joining > 0 && (effects.joiningDownloaded ? (
-                <Step
-                    icon={faIcon('fass', 'download')} headline={`${capitalized(videos)} get downloaded`}
-                    detail={`New ${videos}${joiningFrom ? ` from the ${joiningFrom}` : ''} join the collection. Its Download Profiles download them as they say, after saving.`}
-                    value={effects.joining}
-                />
-            ) : (
+            {effects.joining > 0 && (
                 <Step
                     icon={faIcon('fass', 'arrow-right-to-bracket')} headline={`${capitalized(videos)} join the collection`}
-                    detail={`New ${videos}${joiningFrom ? ` from the ${joiningFrom}` : ''} join the collection. Nothing downloads them: the collection has no Download Profile that is switched on.`}
+                    detail={`New ${videos}${joiningFrom ? ` from the ${joiningFrom}` : ''}. ${joiningDetail(effects)}`}
                     value={effects.joining}
                 />
-            ))}
+            )}
             {effects.leaving.count > 0 && (
                 <Step
                     icon={faIcon('fass', 'arrow-right-from-bracket')} headline={`${capitalized(videos)} leave the collection`}
@@ -117,13 +111,23 @@ export default function EffectSteps({effects, words, renumber = true, filesFollo
             ))}
             {newlyWanted.map((profile) => (
                 <Step
-                    key={`in-${profile.name}`} icon={faIcon('fass', 'download')} headline="Newly wanted"
-                    detail={`${profile.name} downloads them after this change.`}
+                    key={`in-${profile.name}`} icon={faIcon('fass', 'download')} headline={`${capitalized(videos)} get downloaded`}
+                    detail={`The Download Profile for ${profile.name} downloads them after saving, as its filters now want them.`}
                     value={profile.newlyWanted}
                 />
             ))}
         </>
     )
+}
+
+/** What happens to the videos that join, beside what the steps of the Download Profiles say. */
+function joiningDetail(effects: Effects): string {
+    const unknown = effects.joiningUnknown > 0
+        ? ` VODLoft could not look ${effects.joiningUnknown === effects.joining ? 'them' : `${effects.joiningUnknown} of them`} up yet: the Download Profiles decide about those once they are added.`
+        : ''
+    if (effects.downloads.some((profile) => profile.newlyWanted > 0)) return `What the Download Profiles download is below.${unknown}`
+    if (unknown) return unknown.trim()
+    return 'No Download Profile downloads them.'
 }
 
 /** Where the deleted files are: of the episodes that go, when the change drops episodes, and in which profiles. */

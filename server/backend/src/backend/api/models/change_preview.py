@@ -98,7 +98,7 @@ class EffectsAPIRead(ResponseBase):
     profile_files: list[ProfileFilesChangeAPIRead] = Field(default_factory=list)
     downloads: list[DownloadProfileChangeAPIRead] = Field(default_factory=list)
     joining: int = 0
-    joining_downloaded: bool = False
+    joining_unknown: int = 0
     leaving: VideosAPIRead = Field(default_factory=VideosAPIRead)
     extra: VideosAPIRead = Field(default_factory=VideosAPIRead)
     deleted_files: FilesDeletedAPIRead = Field(default_factory=FilesDeletedAPIRead)

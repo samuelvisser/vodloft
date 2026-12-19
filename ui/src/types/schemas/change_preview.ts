@@ -66,10 +66,10 @@ export const EffectsSchema = z.object({
     renamed: z.array(RenamedFilesSchema).default([]),
     profileFiles: z.array(ProfileFilesChangeSchema).default([]),
     downloads: z.array(DownloadProfileChangeSchema).default([]),
-    /** New videos that join the collection. */
+    /** New videos that join the collection. What each Download Profile downloads of them is in ``downloads``. */
     joining: z.number().default(0),
-    /** Whether a Download Profile of the collection that is switched on then downloads them. */
-    joiningDownloaded: z.boolean().default(false),
+    /** Of those, the ones VODLoft could not look up yet, so it cannot tell whether a Download Profile downloads them. */
+    joiningUnknown: z.number().default(0),
     leaving: VideosSchema.default(noVideos),
     /** Episodes that go while their video stays in another season. */
     extra: VideosSchema.default(noVideos),

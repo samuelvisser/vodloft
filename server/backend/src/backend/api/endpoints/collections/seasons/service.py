@@ -18,7 +18,11 @@ from backend.api.models.collection_seasons import (
 )
 from backend.db.models import Collection, CollectionList, CollectionListItem, Episode, LocalMediaProfileBase, MediaDownloadBase
 from backend.services.collections import reindex_collection
-from backend.services.change_preview import Busy, ChangePreview, FilesDeleted, Videos
+from backend.services.change_preview import Busy, ChangePreview, DownloadProfileChange, FilesDeleted, Videos
+from backend.services.download_profile_changes import AsPlanned, NewVideo, download_profile_changes
+from backend.services.episode_filters import collection_episodes
+from backend.services.pending_episodes import adds_pending
+from backend.types.episode_types import PENDING_EPISODE_PUBLISH_STATUSES
 from backend.services.errors import ServiceError
 from backend.services.file_moves import files_stamp
 from backend.services.new_lists import checked_new_link_seasons
@@ -26,7 +30,7 @@ from backend.services.collection_health import note_collection_health
 from backend.services.episode_identification import collection_work, queue_renumber
 from backend.services.removed_downloads import remove_left_episodes
 from backend.services.replaced_work import REPLACED_KINDS, ReplacedWork, replaced_operations
-from backend.services.list_previews import Listing, ListingState, ListToList
+from backend.services.list_previews import Listing, ListingState, ListToList, VideoToLookUp, look_up_videos, start_listings
 from backend.services.reconcile import MovesMade, list_labels, move_preview, moves_made, no_room_for
 from backend.services.link_seasons import (
     adds_outside_videos, collection_list_kinds, collection_new_lists, feed_season_ids, held_back, leaving, lists_in, moved,
@@ -53,7 +57,7 @@ from backend.types.link_season_types import (
     CollectionKind, LooseVideos, NewLinkSeasonAction, LinkSeasons, ListStatus, OutsideVideos, RepeatVideos, SourceRole,
 )
 from backend.services.source_options import ytdlp_call_options
-from sources import Feature, Names, SectionKind, get_source, sources_for
+from sources import Feature, Names, SectionKind, VideoDetails, get_source, site_for, sources_for
 
 
 class CollectionNotFoundError(LookupError):
@@ -389,6 +393,10 @@ class Listed:
     links: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     running: tuple[Listing, ...] = ()
     """The listings still running."""
+    failed: frozenset[int] = frozenset()
+    """The collection's lists that the dialog could not list."""
+    videos: Mapping[str, VideoToLookUp] = field(default_factory=dict)
+    """Each listed video by its slug, as its Source looks it up."""
 
     @classmethod
     def of(cls, found: Sequence[Listing]) -> "Listed":
@@ -397,6 +405,13 @@ class Listed:
             lists={listing.list_id: listing.slugs for listing in done if listing.list_id is not None},
             links={listing.link: listing.slugs for listing in done if listing.link is not None},
             running=tuple(listing for listing in found if listing.state is ListingState.LISTING),
+            failed=frozenset(
+                listing.list_id for listing in found if listing.state is ListingState.FAILED and listing.list_id is not None
+            ),
+            videos={
+                item.slug: VideoToLookUp(item, listing.source_key, listing.ytdlp_options)
+                for listing in done for item in listing.items if listing.source_key is not None
+            },
         )
 
 
@@ -877,28 +892,130 @@ def review_seasons(
     deleted = [episode_id for episode_id in sorted(state.gone) if episode_id in copy.downloaded]
     # Downloads that already waited to move, such as after a creator moved a video to another list, move along.
     already = sorted(copy.moves_waiting & {episode_id for group in done.groups for episode_id in group.episode_ids})
-    if adds_outside_videos(state.collection):
-        known = {episode.video_slug for episode in [*state.episodes.values(), *state.gone.values()]}
-        joining = len({slug for playlist in lists_in(state.collection) for slug in playlist.items} - known)
-    else:
-        joining = 0
+    joining = _joining(s, collection, state, listed, body.listing_token)
+    if joining.waits_for is not None:
+        return SeasonsReview(busy=Busy(joining.waits_for))
+    _still(wanted)
+    new_seasons = [season.name for season in state.ordered_seasons() if season.id < 0]
+    downloads = _downloads_after(s, collection, state, joining.found)
     return SeasonsReview(
         replaces=replaces, seasons=_seasons(state),
         causes=changed_settings(state.collection, MoveCauseOrigin.SEASONS, copy.was_settings),
         renumber_offered=moves.renumber_offered, files_follow=moves.files_follow, no_room=moves.no_room,
         effects=replace(
             moves.effects,
-            new_seasons=[season.name for season in state.ordered_seasons() if season.id < 0],
+            new_seasons=new_seasons,
             deleted_seasons=[name for season_id, name in copy.was_seasons.items() if season_id not in state.seasons],
             already_waiting=Videos(len(already), _titles(s, already)),
             leaving=Videos(len(gone), _titles(s, gone)),
             extra=Videos(len(extra), _titles(s, extra)),
             deleted_files=FilesDeleted(len(deleted), _titles(s, deleted), _profiles(s, deleted)),
-            joining=joining,
-            # A video that joins is only downloaded by a Download Profile of the collection that is switched on.
-            joining_downloaded=any(profile.enable_profile for profile in collection.download_profiles),
+            joining=joining.count,
+            joining_unknown=joining.unknown,
+            downloads=downloads,
         ),
     )
+
+
+@dataclass(frozen=True)
+class _Joining:
+    """The new videos that join the collection once saved."""
+
+    count: int = 0
+    unknown: int = 0
+    """Of those, the ones not looked up, such as without a dialog to look them up for."""
+    found: Mapping[str, VideoDetails] = field(default_factory=dict)
+    """Of those, the ones looked up, by slug: what each Download Profile downloads of them is known."""
+    waits_for: str | None = None
+    """What the review waits for before it can tell, such as the lookup of the videos."""
+
+
+def _joining(s: Session, collection: Collection, state: SeasonsState, listed: Listed, token: str | None) -> _Joining:
+    """The videos of the lists of the planner's copy that the collection does not have, which it adds once it lists
+    them again after saving, as the collection adds the videos of its lists that its own link does not list. The dialog
+    looks them up the way that listing does, so its review can tell what each Download Profile downloads of them; a
+    video its Source does not give, such as a private one, is not added. Without a dialog, nothing is looked up."""
+    if not adds_outside_videos(state.collection):
+        return _Joining()
+    known = {episode.video_slug for episode in [*state.episodes.values(), *state.gone.values()]}
+    new: dict[str, ListDraft] = {}
+    for playlist in lists_in(state.collection):
+        for slug in playlist.items:
+            if slug not in known:
+                new.setdefault(slug, playlist)
+    if not new or token is None:
+        return _Joining(len(new), len(new))
+    # A list the dialog did not list, such as one the collection had while it did not add other creators' videos, is
+    # listed now, to find its videos' links.
+    unlisted = {
+        playlist.id: playlist for slug, playlist in new.items()
+        if slug not in listed.videos and playlist.id > 0 and playlist.id not in listed.failed
+    }
+    if unlisted:
+        start_listings(collection.slug, token, [
+            ListToList(playlist.record.source_key, playlist.record.url, tuple(collection.ytdlp_option_texts), list_id=playlist.id)
+            for playlist in unlisted.values()
+        ])
+        names = [name_in_text(playlist.title) for playlist in unlisted.values()]
+        return _Joining(waits_for=(
+            f"Listing the videos of {Names.joined([Names(name, name) for name in names]).plural}, "
+            "to show exactly what saving downloads."
+        ))
+    looked_up = look_up_videos(collection.slug, token, [listed.videos[slug] for slug in new if slug in listed.videos])
+    if looked_up.running:
+        return _Joining(waits_for=f"Looking up the {looked_up.running} new videos that join, to show exactly what saving downloads.")
+    # A video its Source does not give is not added, nor is one that is not published yet where the collection waits
+    # for that.
+    pending = adds_pending(collection)
+    found = {
+        slug: details for slug, details in looked_up.details.items()
+        if details is not None and (pending or details.publish_status not in PENDING_EPISODE_PUBLISH_STATUSES)
+    }
+    # A video that could not be looked up now is tried again when the collection is listed after saving.
+    unknown = [slug for slug in new if slug not in looked_up.details]
+    return _Joining(len(found) + len(unknown), len(unknown), found)
+
+
+def _downloads_after(
+        s: Session, collection: Collection, state: SeasonsState, joining: Mapping[str, VideoDetails],
+) -> list[DownloadProfileChange]:
+    """What each Download Profile downloads, no longer wants and deletes once the collection is as the planner's copy
+    leaves it, with the videos that join placed as the listing after saving places them. Changes the copy."""
+    if not collection.download_profiles:
+        return []
+    finder = SeasonFinder(state)
+    index = max((episode.index for episode in state.episodes.values()), default=0)
+    new: dict[int, tuple[str, VideoDetails]] = {}
+    for slug, details in joining.items():
+        index += 1
+        draft = state.add_episode(EpisodeDraft(
+            id=state.new_id(), slug=slug, source_slug=slug, part_of=None,
+            season_id=finder.home_season(details.published_at).id, from_link_season=True, episode_identifier=None,
+            published_date=details.published_at, index=index, removed_from_source=False, has_files=False,
+        ))
+        new[draft.id] = (slug, details)
+    if new:
+        place(state, drop=False)
+    stored = {episode.id: episode for episode in collection_episodes(s, collection.id)}
+    sources = {slug: playlist.record.source_key for playlist in lists_in(state.collection) for slug in playlist.items}
+    after = []
+    for draft in state.episodes.values():
+        season = state.season(draft.season_id)
+        if draft.id in new:
+            slug, details = new[draft.id]
+            source_key = sources.get(slug) or collection.source_key
+            own_site = holds_only_link_seasons(collection) or source_key != collection.source_key
+            site = site_for(details.url, source_key) if own_site else collection_site(collection)
+            after.append(NewVideo.of(
+                draft.id, collection, season, source_key, site.episode_title(details.title, details.description), details,
+            ))
+        elif draft.id in stored:
+            after.append(AsPlanned(stored[draft.id], season=season))
+        elif draft.copy_of in stored:
+            # A second episode of a video, such as its copy in another season, is downloaded on its own.
+            after.append(AsPlanned(stored[draft.copy_of], id=draft.id, season=season))
+    new_seasons = [season.slug for season in state.seasons.values() if season.id < 0]
+    return download_profile_changes(s, collection, after, new_seasons=new_seasons)
 
 
 def _still(wanted: Callable[[], bool]) -> None:

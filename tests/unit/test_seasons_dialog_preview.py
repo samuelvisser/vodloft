@@ -316,6 +316,7 @@ def test_the_dialog_lists_each_list_once_and_keeps_what_it_listed_until_it_close
     import threading
     from backend.services import list_previews
     from backend.services.list_previews import ListingState, ListToList, forget_listings, listings, start_listings
+    from sources import ItemRef
 
     asked = []
     release = threading.Event()
@@ -323,7 +324,7 @@ def test_the_dialog_lists_each_list_once_and_keeps_what_it_listed_until_it_close
     def listing(wanted):
         asked.append(wanted.url)
         release.wait(5)
-        return ("a", "b")
+        return tuple(ItemRef(slug, f"https://seasons.example/watch?v={slug}") for slug in ("a", "b"))
 
     monkeypatch.setattr(list_previews, "_list", listing)
     one = ListToList("seasons", "https://seasons.example/playlist?list=PLone", list_id=1)
@@ -428,38 +429,104 @@ def test_the_season_of_a_link_of_videos_the_collection_lacks_is_made_when_saving
     assert (name, ["x"]) in [(season, slugs) for season, _number, slugs in _seasons(session)]
 
 
-@pytest.mark.parametrize("profile", [None, False, True], ids=["no profile", "profile off", "profile on"])
-def test_the_review_only_says_videos_that_join_get_downloaded_when_a_download_profile_is_on(
-    links_source, session, profile,
-):
-    from backend.api.endpoints.collections.seasons import service
+def _review_after_lookups(service, session, body, slug="creator"):
+    """The dialog's review once the dialog listed and looked up what it needs, as the dialog asks for it again while
+    the review waits."""
+    import time
+
     from backend.db.core import get_session
-    from backend.db.models import CollectionLocalMediaProfile, DownloadProfile
+    from backend.services.list_previews import listings
+
+    for _ in range(200):
+        reading = get_session()
+        try:
+            review = service.review_seasons(
+                reading, slug, body, service.Listed.of(listings(slug, body.listing_token)),
+            )
+        finally:
+            reading.close()
+        if review.busy is None:
+            return review
+        time.sleep(0.02)
+    raise AssertionError(f"The review still waits: {review.busy}")
+
+
+@pytest.mark.parametrize("profile, filters, downloads", [
+    (None, (), []),
+    ("off", (), []),
+    ("on", (), [("Videos", 0, 0, 2)]),
+    # Only the newest video: the new one from 2025 takes the place of the downloaded one from 2024, which goes.
+    ("on", ("latest",), [("Videos", 1, 0, 1)]),
+], ids=["no profile", "profile off", "profile on", "latest one"])
+def test_the_review_says_what_each_download_profile_downloads_of_the_videos_that_join(
+    links_source, session, monkeypatch, profile, filters, downloads,
+):
+    from conftest import available_artifact
+    from profile_filters import latest, with_filters
+
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.models import CollectionLocalMediaProfile, DownloadProfile, Episode
+    from backend.db.models.media_download import EpisodeMediaDownload
+    from backend.services.list_previews import ListToList, forget_listings, start_listings
 
     url = "https://seasons.example/playlist?list=PLmine"
     links_source.videos = [_video("a", 2024)]
-    links_source.outside = {"x": _video("x", 2023), "y": _video("y", 2023)}
+    links_source.outside = {"x": _video("x", 2025), "y": _video("y", 2023)}
     links_source.items = {"PLmine": ("x", "y")}
     collection = _collection(session, mode="on")
     collection.outside_videos = "add"
+    session.commit()
+    _index(session, collection, links_source)
     if profile is not None:
         session.add(CollectionLocalMediaProfile(
             id=1, slug="videos", name="Videos", preferred_format="format_1080p",
             output_template="/downloads/{{ collection_title }}/{{ episode_title }}.ext",
         ))
         session.flush()
-        session.add(DownloadProfile(collection_id=collection.id, local_media_profile_id=1, enable_profile=profile))
+        download_profile = DownloadProfile(collection_id=collection.id, local_media_profile_id=1, enable_profile=profile == "on")
+        session.add(with_filters(download_profile, *(latest(1) for _ in filters)))
+        session.flush()
+        session.add(EpisodeMediaDownload(
+            type="episode", media_item_id=session.scalar(select(Episode.id).where(Episode.source_slug == "a")),
+            local_media_profile_id=1, download_profile_id=download_profile.id, file_path="/downloads/a.mp4",
+            **available_artifact(),
+        ))
+    session.commit()
+
+    token = "dialog-token"
+    start_listings("creator", token, [ListToList("seasons", url, link=url)])
+    body = _body(session, lambda v, d: d.update(link_seasons="on", listing_token=token, added_links=[
+        {"url": url, "title": "Mine", "as_season": True},
+    ]))
+    try:
+        review = _review_after_lookups(service, session, body)
+    finally:
+        forget_listings("creator", token)
+
+    assert review.effects.joining == 2 and review.effects.joining_unknown == 0
+    assert [(x.name, x.removed, x.no_longer_wanted, x.newly_wanted) for x in review.effects.downloads] == downloads
+
+
+def test_without_a_dialog_to_look_them_up_the_review_does_not_know_what_is_downloaded_of_the_videos_that_join(
+    links_source, session,
+):
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.core import get_session
+
+    url = "https://seasons.example/playlist?list=PLmine"
+    links_source.videos = [_video("a", 2024)]
+    links_source.outside = {"x": _video("x", 2025)}
+    links_source.items = {"PLmine": ("x",)}
+    collection = _collection(session, mode="on")
+    collection.outside_videos = "add"
     session.commit()
     _index(session, collection, links_source)
 
-    body = _body(session, lambda v, d: d.update(link_seasons="on", added_links=[
-        {"url": url, "title": "Mine", "as_season": True},
-    ]))
+    body = _body(session, lambda v, d: d.update(link_seasons="on", added_links=[{"url": url, "title": "Mine", "as_season": True}]))
     reading = get_session()
     try:
-        review = service.review_seasons(reading, "creator", body, service.Listed(links={url: ("x", "y")}))
+        review = service.review_seasons(reading, "creator", body, service.Listed(links={url: ("x",)}))
     finally:
         reading.close()
 
-    assert review.effects.joining == 2
-    assert review.effects.joining_downloaded is bool(profile)
+    assert (review.effects.joining, review.effects.joining_unknown) == (1, 1)
