@@ -7,6 +7,16 @@ from urllib.error import URLError
 import pytest
 from sqlalchemy import select
 
+from config.network import _names_resolve as real_names_resolve
+
+
+@pytest.fixture(autouse=True)
+def offline(monkeypatch):
+    """No name resolves: the host is offline, unless a test says otherwise."""
+    from config import network
+
+    monkeypatch.setattr(network, "_names_resolve", lambda: False)
+
 
 def _dns_error() -> URLError:
     return URLError(
@@ -58,6 +68,30 @@ def test_no_internet_classifier_recognizes_external_process_dns_message() -> Non
 
     assert message_indicates_no_internet("ffmpeg: Failed to resolve hostname example.invalid")
     assert message_indicates_no_internet("curl: (6) Could not resolve host: example.invalid")
+
+
+def test_one_domain_that_does_not_resolve_is_not_an_outage(monkeypatch) -> None:
+    from config import network
+    from config.network import is_no_internet_error, message_indicates_no_internet
+
+    monkeypatch.setattr(network, "_names_resolve", lambda: True)
+
+    assert not is_no_internet_error(_dns_error())
+    assert not message_indicates_no_internet("curl: (6) Could not resolve host: expired.example")
+    # No route out at all is an outage whatever names resolve.
+    assert message_indicates_no_internet("[Errno 101] Network is unreachable")
+
+
+def test_a_failed_name_lookup_is_an_outage_when_well_known_names_fail_too(monkeypatch) -> None:
+    from config import network
+
+    monkeypatch.setattr(network, "_names_resolve", real_names_resolve)
+    monkeypatch.setattr(network, "_resolve_checked", None)
+    monkeypatch.setattr(network, "_resolves", lambda host: False)
+    assert network.is_no_internet_error(_dns_error())
+    monkeypatch.setattr(network, "_resolve_checked", None)
+    monkeypatch.setattr(network, "_resolves", lambda host: host == "cloudflare.com")
+    assert not network.is_no_internet_error(_dns_error())
 
 
 def test_no_internet_classifier_does_not_hide_remote_service_errors() -> None:
