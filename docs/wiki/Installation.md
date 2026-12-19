@@ -167,7 +167,8 @@ If VODLoft will be available outside your trusted local network:
 - use HTTPS;
 - enable the VODLoft administrator password;
 - make sure the hostname stored in RSS Stream Profiles is reachable by your podcast clients;
-- forward both the normal VODLoft application and `/feeds/rss/` paths;
+- forward all of VODLoft, including `/feeds/`, `/iptv/` and `/webdav/`, which apps open without signing in (see
+  [[Security-and-Remote-Access#https-reverse-proxy]]);
 - keep RSS feed URLs private, because the token in the URL is the feed credential.
 
 A VPN or private overlay network is also a good option when you do not want to expose VODLoft publicly. See [[Security-and-Remote-Access]].

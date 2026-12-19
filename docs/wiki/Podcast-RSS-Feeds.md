@@ -149,7 +149,7 @@ A remote podcast client must be able to reach both the feed and the media URLs i
 
 When using a reverse proxy:
 
-- forward the entire `/feeds/rss/` path tree, not only the `.xml` feed;
+- forward the entire `/feeds/` path tree, not only the `.xml` feed: the media are under it too;
 - use HTTPS whenever the feed travels over an untrusted network;
 - do not require the normal VODLoft web-login flow for RSS paths unless your podcast client explicitly supports the extra authentication method.
 
@@ -180,7 +180,7 @@ Try opening the same RSS URL from a device using the same network path. If it ca
 
 ### It works at home but not away from home
 
-The feed probably uses a LAN-only hostname or your remote-access path is not forwarding `/feeds/rss/`. Edit the Stream Profile URL to use the reachable hostname.
+The feed probably uses a LAN-only hostname or your remote-access path is not forwarding `/feeds/`. Edit the Stream Profile URL to use the reachable hostname.
 
 ### Video plays as audio
 
