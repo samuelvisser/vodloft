@@ -4,7 +4,7 @@ import {useForm} from 'react-hook-form'
 import {useQueryClient} from '@tanstack/react-query'
 
 import LocalMediaProfileCard from '../LocalMediaProfile/LocalMediaProfileCard'
-import LocalMediaProfileForm from '../LocalMediaProfile/LocalMediaProfileForm'
+import LocalMediaProfileForm, {buildLocalMediaProfileOnSubmit} from '../LocalMediaProfile/LocalMediaProfileForm'
 import {useLocalMediaProfileSites, useLocalMediaProfiles} from '../../lib/queries'
 import {LocalMediaProfileRead} from '../../types/schemas/local_media_profile'
 import {
@@ -13,7 +13,6 @@ import {
     VideoLocalMediaProfileCreateSchema,
 } from '../../types/schemas/video_local_media_profile'
 import {isLocalMediaProfileAvailableForSite, videoProfileKeeps} from '../../types/local_media_profile'
-import {getErrorMessageFromResponse} from '../../utils/helpers'
 import {getZodDefaults} from '../../utils/defaultZod'
 import {apiUrl} from '../../lib/api'
 
@@ -91,43 +90,29 @@ export default function OnboardingMovieProfileStep({movieTitle, onBack, onContin
         form.reset(newProfile)
     }
 
-    const submit = form.handleSubmit(async (input) => {
-        form.clearErrors('root')
-        try {
-            const data = VideoLocalMediaProfileCreateSchema.parse(input)
-            const base = apiUrl()
-            const isUpdating = selectedSlug !== null
-            const response = await fetch(
-                isUpdating
-                    ? `${base}/video-local-media-profiles/${encodeURIComponent(selectedSlug)}`
-                    : `${base}/video-local-media-profiles`,
-                {
-                    method: isUpdating ? 'PATCH' : 'POST',
-                    credentials: 'include',
-                    headers: {'Content-Type': 'application/json'},
-                    body: JSON.stringify(data),
-                },
-            )
-
-            if (!response.ok) {
-                const {error} = await getErrorMessageFromResponse(response)
-                form.setError('root', {
-                    type: 'server',
-                    message: error || 'Could not save the Local Media Profile.',
-                })
-                return
-            }
-
-            const profile = await response.json() as LocalMediaProfileRead
-            await queryClient.invalidateQueries({queryKey: ['localMediaProfiles']})
-            onContinue(profile)
-        } catch {
-            form.setError('root', {
-                type: 'server',
-                message: 'Could not save the Local Media Profile. Check the connection and try again.',
-            })
-        }
-    })
+    // A refusal lands under the field it is about, as on the profile pages, and opens that field's section.
+    const isUpdating = selectedSlug !== null
+    const submit = buildLocalMediaProfileOnSubmit<VideoLocalMediaProfileCreateIn>(
+        form,
+        (data) => fetch(
+            isUpdating
+                ? `${apiUrl()}/video-local-media-profiles/${encodeURIComponent(selectedSlug)}`
+                : `${apiUrl()}/video-local-media-profiles`,
+            {
+                method: isUpdating ? 'PATCH' : 'POST',
+                credentials: 'include',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify(data),
+            },
+        ),
+        {
+            mode: isUpdating ? 'update' : 'create',
+            onSuccess: async (profile: LocalMediaProfileRead) => {
+                await queryClient.invalidateQueries({queryKey: ['localMediaProfiles']})
+                onContinue(profile)
+            },
+        },
+    )
 
     return (
         <section className="onboarding-profile-step" aria-labelledby="onboarding-movie-profile-title">
