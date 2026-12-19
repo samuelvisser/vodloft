@@ -20,7 +20,7 @@ from backend.db.models import Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.download_profile import DownloadProfile
 from backend.db.models.stream_profile import RssStreamProfile
 from backend.services.adoption import AdoptionError
-from backend.services.errors import NotFoundError
+from backend.services.errors import NotFoundError, ServiceError
 from backend.services.existing_files import ExistingFilesError, request_scan
 from backend.utils.feed_urls import build_rss_feed_url, request_base_url
 from backend.utils.helpers import generate_stream_profile_token
@@ -78,7 +78,7 @@ def create_collection_bundle(
     download_profile: Optional[DownloadProfile] = None
     if payload.download_profile is not None:
         if local_media_profile is None:
-            raise ValueError("A local media profile is required when creating a download profile")
+            raise ServiceError("Choose a Local Media Profile to download with", field="localMediaProfile")
 
         download_profile = create_database_fields(
             DownloadProfile,

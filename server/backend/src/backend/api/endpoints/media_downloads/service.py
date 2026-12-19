@@ -100,11 +100,6 @@ def _resolve_episode_download_path(
     ))
 
 
-def get_media_downloads_list(s: Session) -> list[MediaDownloadAPIRead]:
-    items = s.query(MediaDownloadBase).order_by(MediaDownloadBase.id).all()
-    return [MediaDownloadAPIRead.model_validate(it) for it in items]
-
-
 @dataclass(frozen=True)
 class _MediaDownloadViewSource:
     """Typed sources consumed declaratively by MediaDownloadAPIReadView."""

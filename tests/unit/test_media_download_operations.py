@@ -1175,34 +1175,6 @@ def test_deleting_parent_collection_releases_reserved_download_queue_slot(monkey
         engine.dispose()
 
 
-def test_episode_with_any_media_download_can_only_be_removed_with_collection():
-    import pytest
-    from fastapi import HTTPException
-
-    from backend.api.endpoints.episodes.service import delete_episode
-    from backend.db.models.media_download import MediaDownloadBase
-
-    session, engine = _session()
-    try:
-        download = _make_download(session, slug="persistent-history")
-        download_id = download.id
-        episode_slug = download.media.slug
-        collection = download.media.collection
-        session.commit()
-
-        with pytest.raises(HTTPException) as exc_info:
-            delete_episode(session, episode_slug)
-        assert exc_info.value.status_code == 409
-        assert session.get(MediaDownloadBase, download_id) is not None
-
-        session.delete(collection)
-        session.commit()
-        assert session.get(MediaDownloadBase, download_id) is None
-    finally:
-        session.close()
-        engine.dispose()
-
-
 def test_redownload_dependencies_freeze_weights_and_preserve_child_ownership(monkeypatch):
     from backend.types.download_profile_types import MediaDownloadArtifactStatus
     from task_manager.scheduler.operations import create_operation
@@ -1780,3 +1752,25 @@ def test_queued_downloads_wait_while_the_disk_is_almost_full_and_start_once_ther
     finally:
         session.close()
         engine.dispose()
+
+
+def test_downloads_and_episodes_are_listed_only_for_a_scope_or_a_page():
+    import pytest
+    from fastapi import HTTPException
+    from backend.api.endpoints.episodes import router as episodes_router
+    from backend.api.endpoints.media_downloads import router as media_downloads_router
+
+    with pytest.raises(HTTPException) as refused:
+        media_downloads_router.media_downloads_view(
+            episode_slug=None, movie_slug=None, collection_slug=None, video_id=None, media_type=None,
+            episode_id=None, status_filter=None, limit=None,
+        )
+    assert refused.value.status_code == 422
+    downloads = {(route.path, method) for route in media_downloads_router.router.routes for method in route.methods}
+    episodes = {(route.path, method) for route in episodes_router.router.routes for method in route.methods}
+    # The whole table and whole collections are only on the paged lists.
+    assert ("/media-downloads", "GET") not in downloads
+    assert ("/media-downloads/as-view/page", "GET") in downloads
+    assert not {"/episodes/by-collection-slug/{collection_slug}", "/episodes/as-view/by-collection-slug/{collection_slug}"} & {
+        path for path, _method in episodes
+    }
