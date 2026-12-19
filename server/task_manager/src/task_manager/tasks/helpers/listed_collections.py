@@ -75,7 +75,7 @@ from backend.services.link_seasons import (
 )
 from backend.services.episode_numbering import Numbering, identify
 from backend.services.metadata_refresh import new_item_metadata_is_final
-from backend.services.pending_episodes import follows_pending, site_follows_pending
+from backend.services.pending_episodes import adds_pending
 from backend.services.removed_downloads import back_at_source, left_source
 from backend.types.episode_types import PENDING_EPISODE_PUBLISH_STATUSES, EpisodePublishStatus
 from backend.types.media_types import MediaType
@@ -113,11 +113,6 @@ def _episode_slug(s: Session, collection: Collection, source_slug: str) -> str:
     """The Source's own slug, unless an episode of another collection already has it."""
     taken = s.scalar(select(func.count()).select_from(Episode).where(Episode.slug == source_slug))
     return f"{collection.slug}-{source_slug}" if taken else source_slug
-
-
-def adds_pending(collection: Collection) -> bool:
-    """Whether upcoming and live videos of the collection are added before they are published."""
-    return follows_pending(collection.source_key) and site_follows_pending(collection.site_key)
 
 
 def known_episode_slugs(s: Session, collection: Collection) -> frozenset[str]:

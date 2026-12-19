@@ -21,7 +21,7 @@ from enum import Enum
 from progress_plan import PlanSnapshot, PlanTracker, StageSpec
 
 from backend.services.source_options import ytdlp_call_options
-from sources import get_source
+from sources import ItemRef, VideoDetails, get_source
 
 logger = logging.getLogger(__name__)
 
@@ -60,24 +60,53 @@ class Listing:
     list_id: int | None
     link: str | None
     state: ListingState
-    slugs: tuple[str, ...] = ()
+    items: tuple[ItemRef, ...] = ()
     """The videos it lists, in its order, once listed."""
+    source_key: str | None = None
+    ytdlp_options: tuple[str, ...] = ()
+    """How it was listed, which is how its videos are looked up."""
+
+    @property
+    def slugs(self) -> tuple[str, ...]:
+        return tuple(item.slug for item in self.items)
 
     @property
     def count(self) -> int:
-        return len(self.slugs)
+        return len(self.items)
+
+
+@dataclass(frozen=True)
+class VideoToLookUp:
+    """A listed video that is new to the collection, to look up at its Source the way it was listed."""
+
+    item: ItemRef
+    source_key: str
+    ytdlp_options: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class LookedUp:
+    """What the dialog's lookups found so far: each video's details by its slug, None for one its Source does not give,
+    such as a private video; and how many are still being looked up. A video whose lookup failed is in neither."""
+
+    details: dict[str, VideoDetails | None]
+    running: int = 0
 
 
 @dataclass
 class _Dialog:
     jobs: dict[tuple[int | None, str | None], Future]
     asked: float
+    listed_by: dict[tuple[int | None, str | None], ListToList] = field(default_factory=dict)
+    """How each list was listed."""
     reviews: int = 0
     """How many reviews the dialog asked for: only the latest is still wanted."""
     kept: dict = field(default_factory=dict)
     """What the dialog's previews and reviews read of the collection, kept for the next one."""
     saving: dict | None = None
     """The plan of the save the dialog runs now, or ran last, as ``{"main_activity", "stages"}``."""
+    looked_up: dict[str, Future] = field(default_factory=dict)
+    """The lookup of each video the dialog looked up, by its slug: one lookup holds a few videos."""
 
 
 _lock = threading.Lock()
@@ -92,9 +121,14 @@ def _executor() -> ThreadPoolExecutor:
     return _pool
 
 
-def _list(wanted: ListToList) -> tuple[str, ...]:
+def _list(wanted: ListToList) -> tuple[ItemRef, ...]:
     with ytdlp_call_options(wanted.source_key, *wanted.ytdlp_options):
-        return tuple(item.slug for item in get_source(wanted.source_key).list_items(wanted.url))
+        return tuple(get_source(wanted.source_key).list_items(wanted.url))
+
+
+def _look_up(source_key: str, ytdlp_options: tuple[str, ...], items: list[ItemRef]) -> dict[str, VideoDetails | None]:
+    with ytdlp_call_options(source_key, *ytdlp_options):
+        return get_source(source_key).item_details(items)
 
 
 def _forget_old(now: float) -> None:
@@ -114,6 +148,7 @@ def start_listings(collection_slug: str, token: str, wanted: list[ListToList]) -
                 continue
             # It runs in a copy of this context, which tells the Source's pacing whose requests they are.
             dialog.jobs[one.key] = _executor().submit(contextvars.copy_context().run, _list, one)
+            dialog.listed_by[one.key] = one
 
 
 def listings(collection_slug: str, token: str | None) -> list[Listing]:
@@ -126,6 +161,7 @@ def listings(collection_slug: str, token: str | None) -> list[Listing]:
             return []
         dialog.asked = time.monotonic()
         jobs = dict(dialog.jobs)
+        listed_by = dict(dialog.listed_by)
     found: list[Listing] = []
     for (list_id, link), job in jobs.items():
         if not job.done():
@@ -134,8 +170,44 @@ def listings(collection_slug: str, token: str | None) -> list[Listing]:
             logger.info("Could not list %s for the Seasons dialog: %s", link or f"list {list_id}", error)
             found.append(Listing(list_id, link, ListingState.FAILED))
         else:
-            found.append(Listing(list_id, link, ListingState.LISTED, slugs=job.result()))
+            how = listed_by[(list_id, link)]
+            found.append(Listing(
+                list_id, link, ListingState.LISTED, items=job.result(), source_key=how.source_key,
+                ytdlp_options=how.ytdlp_options,
+            ))
     return found
+
+
+def look_up_videos(collection_slug: str, token: str | None, wanted: list[VideoToLookUp]) -> LookedUp:
+    """Look each of ``wanted`` up in the background, unless this dialog looked it up already or is looking it up now,
+    and say what the dialog's lookups of them found so far. Without a dialog, nothing is looked up."""
+    if token is None:
+        return LookedUp({})
+    now = time.monotonic()
+    with _lock:
+        _forget_old(now)
+        dialog = _dialogs.setdefault((collection_slug, token), _Dialog({}, now))
+        dialog.asked = now
+        new: dict[tuple[str, tuple[str, ...]], list[ItemRef]] = {}
+        for one in wanted:
+            if one.item.slug not in dialog.looked_up:
+                new.setdefault((one.source_key, one.ytdlp_options), []).append(one.item)
+        for (source_key, options), items in new.items():
+            # One lookup per Source: a Source looks many videos up at once where its Site allows it.
+            job = _executor().submit(contextvars.copy_context().run, _look_up, source_key, options, items)
+            for item in items:
+                dialog.looked_up.setdefault(item.slug, job)
+        jobs = {one.item.slug: dialog.looked_up[one.item.slug] for one in wanted}
+    details: dict[str, VideoDetails | None] = {}
+    running = 0
+    for slug, job in jobs.items():
+        if not job.done():
+            running += 1
+        elif (error := job.exception()) is not None:
+            logger.info("Could not look up %s for the Seasons dialog: %s", slug, error)
+        elif slug in job.result():
+            details[slug] = job.result()[slug]
+    return LookedUp(details, running)
 
 
 def newest_review(collection_slug: str, token: str | None) -> Callable[[], bool]:
@@ -207,5 +279,5 @@ def forget_listings(collection_slug: str, token: str) -> None:
 
 __all__ = [
     "Listing", "ListingState", "ListToList", "forget_listings", "kept_for_dialog", "listings", "newest_review", "saving",
-    "saving_plan", "start_listings",
+    "saving_plan", "start_listings", "look_up_videos", "VideoToLookUp", "LookedUp",
 ]
