@@ -768,6 +768,8 @@ class ItemRef:
     """When VODLoft saw the item's live stream end, which tells how long the Site has been processing it since."""
     season_name: str | None = None
     """The name of the item's season."""
+    locked: bool = False
+    """Whether VODLoft has the item as one that needs access, such as a membership, which a Source may check again."""
 
 
 @dataclass(frozen=True)

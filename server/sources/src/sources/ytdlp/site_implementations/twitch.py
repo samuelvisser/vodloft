@@ -158,7 +158,11 @@ class TwitchImplementation(OtherSitesImplementation):
     def playlists(self, root: str) -> list[SectionRef]:
         """The collections a channel lists, newest first."""
         try:
-            listing = runner.run_json("--flat-playlist", "--ignore-errors", f"{root}/videos?filter=collections", cookies=sites.cookies_for(root))
+            # A page Twitch refuses part way still leaves the collections of the pages before it.
+            listing = runner.run_json(
+                "--flat-playlist", "--ignore-errors", f"{root}/videos?filter=collections", cookies=sites.cookies_for(root),
+                partial=True,
+            )
         except runner.YtDlpError as exc:
             logger.info("Not listing the collections of %s: %s", root, exc)
             return []

@@ -977,7 +977,7 @@ def test_ytdlp_lists_a_playlist_in_its_order_and_a_single_video_as_itself(monkey
         ]},
         "https://www.youtube.com/watch?v=one": {"id": "one", "extractor_key": "Youtube", "webpage_url": "https://www.youtube.com/watch?v=one"},
     }
-    monkeypatch.setattr(runner, "run_json", lambda *args, cookies=None: listings[args[-1]])
+    monkeypatch.setattr(runner, "run_json", lambda *args, cookies=None, **_kwargs: listings[args[-1]])
     source = get_source("ytdlp")
 
     assert [item.slug for item in source.list_items("https://www.youtube.com/playlist?list=PLx")] == ["b2", "a1"]
