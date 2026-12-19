@@ -51,7 +51,9 @@ def test_retry_movie_release_metadata_can_recover_from_transient_error(monkeypat
         ),
     )
 
-    result = movie_service.retry_movie_release_metadata(session, "retry-movie")
+    result = movie_service.store_retried_release(
+        session, "retry-movie", movie_service.retry_release_lookup(session, "retry-movie"),
+    )
 
     assert result.release_date == date(2020, 9, 10)
     assert result.release_date_lookup_status == "matched"
@@ -84,7 +86,9 @@ def test_retry_movie_release_metadata_persists_another_transient_error(monkeypat
         ),
     )
 
-    result = movie_service.retry_movie_release_metadata(session, "retry-movie")
+    result = movie_service.store_retried_release(
+        session, "retry-movie", movie_service.retry_release_lookup(session, "retry-movie"),
+    )
 
     assert result.release_date is None
     assert result.release_date_lookup_status == "error"
@@ -107,7 +111,9 @@ def test_retry_movie_release_metadata_is_only_available_for_error_status():
     session.commit()
 
     with pytest.raises(HTTPException) as exc_info:
-        movie_service.retry_movie_release_metadata(session, "retry-movie")
+        movie_service.store_retried_release(
+            session, "retry-movie", movie_service.retry_release_lookup(session, "retry-movie"),
+        )
 
     assert exc_info.value.status_code == 409
 

@@ -6,7 +6,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from backend.db.core import run_write_transaction
+from backend.db.core import write_when_changed
 from backend.db.models import Episode, Collection, CollectionLocalMediaProfile
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.services.custom_indexes import ensure_episode_custom_indexes_ready
@@ -40,10 +40,10 @@ def run_rename_collection_profile_files(
     season_folders: bool = True,
     progress=None,
 ) -> TaskResult:
-    """Plan the renames in a short write transaction, then move the files outside it. Without ``season_folders`` each
+    """Plan the renames, then move the files outside any transaction. Without ``season_folders`` each
     file keeps its folder and only its name changes."""
     update_progress(progress, 0, "Planning file renames")
-    planned = run_write_transaction(lambda session: _plan_renames(
+    planned = write_when_changed(lambda session: _plan_renames(
         session, collection_id=collection_id, local_media_profile_id=local_media_profile_id,
         episode_ids=episode_ids, expected_sources=expected_sources, season_folders=season_folders,
     ))
@@ -75,7 +75,8 @@ def _plan_renames(
     """The moves to make, the number of files considered, unchanged and missing; or the result when there is nothing to
     move. A download whose file is gone is left alone, unless its file is already at its new name.
 
-    Finding where the files are now can update their records, so this runs in a write transaction.
+    It looks at every file, so it first runs on a read session: finding a file updates its record in a transaction of
+    its own, and only custom indexes that still had to be made make it run again in a write transaction.
     """
     profile = session.get(CollectionLocalMediaProfile, local_media_profile_id)
     if profile is None:

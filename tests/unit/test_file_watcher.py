@@ -485,6 +485,9 @@ def test_retrying_a_download_without_its_own_file_keeps_the_file_at_its_path(tmp
     session.commit()
 
     prepare_media_download_artifact(session, download)
+    # The files go once the transaction commits.
+    assert leftover.exists()
+    session.commit()
 
     assert path.read_bytes() == b"another download's video"
     assert not leftover.exists()

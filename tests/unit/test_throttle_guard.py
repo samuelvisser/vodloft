@@ -180,3 +180,39 @@ def test_a_site_starts_only_its_daily_number_of_automatic_downloads(throttled_do
         return dispatch_queued_media_download_operations(w)
 
     assert run_write_transaction(manual) == 1
+
+
+def test_the_downloads_a_throttling_site_holds_back_share_one_wakeup(throttled_download, monkeypatch):
+    from backend.db.core import run_write_transaction
+    from backend.db.models.media_download import MediaDownloadBase
+    from backend.services.throttle_guard import THROTTLE_PAUSE
+    from task_manager.scheduler.types import OperationSource, OperationStatus
+    from task_manager.tasks import media_download_operations
+    from test_media_download_operations import _make_download
+
+    factory, download_id = throttled_download
+    with factory() as session:
+        others = [_make_download(session, slug=f"more-{number}") for number in range(3)]
+        for download in others:
+            download.media.collection.site_key = "youtube"
+        session.commit()
+        ids = [download.id for download in others]
+    _throttle(download_id)
+    wakeups: list[datetime] = []
+    monkeypatch.setattr(
+        media_download_operations, "_schedule_delayed_media_download_dispatch",
+        lambda *, run_at: wakeups.append(run_at),
+    )
+
+    def queue_and_dispatch(w):
+        operations = [
+            media_download_operations.create_media_download_operation(
+                w, w.get(MediaDownloadBase, media_download_id), source=OperationSource.SYSTEM.value,
+            )
+            for media_download_id in ids
+        ]
+        dispatched = media_download_operations.dispatch_queued_media_download_operations(w)
+        return dispatched, [operation.status for operation in operations]
+
+    assert run_write_transaction(queue_and_dispatch) == (0, [OperationStatus.WAITING.value] * 3)
+    assert wakeups == [NOW + THROTTLE_PAUSE]
