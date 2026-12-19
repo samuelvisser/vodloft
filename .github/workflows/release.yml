@@ -11,6 +11,10 @@ on:
         required: true
         type: string
 
+env:
+  # Stays at the top of the draft's notes until its Debian packages and apt index are attached.
+  PACKAGES_PENDING: "> **Do not publish yet:** the Debian packages and the apt index are still being built. This line goes away once they are attached to this release."
+
 permissions:
   contents: write
   # The Debian packages take their UI from the release's container image.
@@ -86,6 +90,9 @@ jobs:
           # Every release says how to upgrade to exactly this version. GitHub adds its
           # generated notes (the full changelog) after these.
           {
+            # apt reads the newest published release, so a draft published before its packages are attached
+            # breaks apt for everyone. The last job removes this line once they are.
+            printf '%s\n\n' "$PACKAGES_PENDING"
             printf '## Upgrading\n\n'
             python release.py upgrade-steps --version "${RELEASE_TAG#v}"
             # apt's repository is the latest release, which a pre-release never is.
@@ -220,3 +227,22 @@ jobs:
           cd apt
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             vodloft_*.deb Packages Packages.gz Release InRelease Release.gpg vodloft-archive-keyring.gpg
+
+      - name: Say the release is ready to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        shell: bash
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          python - "$RUNNER_TEMP/notes.md" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          notes = Path(sys.argv[1])
+          pending = os.environ["PACKAGES_PENDING"]
+          text = notes.read_text()
+          notes.write_text(text.replace(pending + "\n\n", "").replace(pending, ""))
+          PY
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
