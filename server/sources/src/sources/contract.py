@@ -1545,6 +1545,11 @@ class Source(ABC):
         as yt-dlp does."""
         return self.sites
 
+    def collection_link(self, url: str) -> str:
+        """The link a collection of this link is kept by, such as a YouTube channel's Videos tab for the channel's own
+        link; the link itself when it is one already."""
+        return url
+
     def collection_ref(self, url: str) -> str | None:
         """The id one of this Source's ``sites`` gives the collection at the link, told from the
         link alone, or None when it is not a collection's link. A Source that names Sites implements it."""

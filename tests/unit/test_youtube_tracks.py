@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from sources import MediaStream, MediaTracks, site_for
-from sources.ytdlp.source import tracks_of
+from sources.ytdlp.site_implementations.youtube_streams import tracks_of
 
 
 def _format(format_id, *, vcodec="none", acodec="none", ext="mp4", height=None, tbr=None, **extra):

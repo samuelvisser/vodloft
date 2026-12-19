@@ -1,6 +1,8 @@
 """Bandcamp and SoundCloud artists as creators: their albums are the sections, and their collections hold music."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from progress_plan import PlanTracker
@@ -32,7 +34,7 @@ def soundcloud_page(monkeypatch):
 def _implementation(url):
     """The yt-dlp implementation of the link's Site, reading feeds as the Source would."""
     site = sites.site_for(url)
-    return IMPLEMENTATIONS.get(site.key, OtherSitesImplementation)(site, lambda link: runner.run_json(link))
+    return IMPLEMENTATIONS.get(site.key, OtherSitesImplementation)(site, SimpleNamespace(info=lambda link: runner.run_json(link)))
 
 
 @pytest.mark.parametrize(("url", "root"), [
@@ -129,7 +131,7 @@ def test_a_collection_of_a_soundcloud_artists_music_is_named_and_pictured_by_the
     from sources.ytdlp.source import YtDlpSource
 
     source = YtDlpSource()
-    monkeypatch.setattr(source, "_info", lambda url, *args, **kwargs: {
+    monkeypatch.setattr(source, "info", lambda url, *args, **kwargs: {
         "_type": "playlist", "id": "flume", "title": "Flume (All)", "webpage_url": url,
     })
     details = source.collection_details("https://soundcloud.com/flume")
@@ -143,7 +145,7 @@ def test_an_album_of_a_soundcloud_artist_keeps_its_own_name_and_picture(monkeypa
     from sources.ytdlp.source import YtDlpSource
 
     source = YtDlpSource()
-    monkeypatch.setattr(source, "_info", lambda url, *args, **kwargs: {
+    monkeypatch.setattr(source, "info", lambda url, *args, **kwargs: {
         "_type": "playlist", "id": "palaces", "title": "Palaces (All)", "webpage_url": url,
     })
     details = source.collection_details("https://soundcloud.com/flume/sets/palaces")
@@ -156,7 +158,7 @@ def test_a_soundcloud_artists_link_is_named_and_pictured_by_the_artist_when_look
     from sources.ytdlp.source import YtDlpSource
 
     source = YtDlpSource()
-    monkeypatch.setattr(source, "_info", lambda url, *args, **kwargs: {
+    monkeypatch.setattr(source, "info", lambda url, *args, **kwargs: {
         "_type": "playlist", "id": "flume", "title": "Flume (All)", "webpage_url": url,
     })
     link = source.resolve("https://soundcloud.com/flume")
@@ -186,7 +188,7 @@ def test_new_tracks_are_looked_up_in_one_run_and_those_with_drm_are_marked(monke
     source = YtDlpSource()
     monkeypatch.setattr(source, "_from_entry", lambda entry: pytest.fail("looked up on its own"))
 
-    found = list(source._from_entries([{"url": link} for link in links]))
+    found = list(source.from_entries([{"url": link} for link in links]))
 
     assert [details.title for details in found] == ["Track 0", "Track 1", "Track 2"]
     assert len(runs) == 2
@@ -200,7 +202,7 @@ def test_a_soundcloud_set_is_an_album_or_a_playlist_as_soundcloud_says(monkeypat
     from sources.ytdlp.source import YtDlpSource
 
     source = YtDlpSource()
-    monkeypatch.setattr(source, "_info", lambda url, *args, **kwargs: {
+    monkeypatch.setattr(source, "info", lambda url, *args, **kwargs: {
         "_type": "playlist", "id": "palaces", "title": "Palaces", "webpage_url": url, "album_type": album_type,
     })
 
@@ -211,7 +213,7 @@ def test_only_a_soundcloud_set_has_a_type_of_list(monkeypatch):
     from sources.ytdlp.source import YtDlpSource
 
     source = YtDlpSource()
-    monkeypatch.setattr(source, "_info", lambda url, *args, **kwargs: {
+    monkeypatch.setattr(source, "info", lambda url, *args, **kwargs: {
         "_type": "playlist", "id": "flume", "title": "Flume (All)", "webpage_url": url,
     })
 
