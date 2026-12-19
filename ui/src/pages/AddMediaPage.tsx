@@ -375,7 +375,8 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
                             </p>
                         ) : collectionsUnsupported ? (
                             <p role="alert">
-                                VODLoft cannot add creators or playlists from {link.source.name} yet. Paste the link to one video instead.
+                                VODLoft cannot add {kindNames(link.source, 'creator')?.plural} or {kindNames(link.source, 'collection')?.plural} from
+                                {link.source.name} yet. Paste the link to one {kindNames(link.source, 'video')?.singular} instead.
                             </p>
                         ) : (
                             <p role="alert">

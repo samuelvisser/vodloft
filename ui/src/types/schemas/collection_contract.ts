@@ -28,5 +28,7 @@ export const CollectionContractSchema = z.object({
 export const CollectionContractsSchema = z.object({
     words: CollectionWordsSchema,
     types: z.array(CollectionContractSchema),
+    /** What VODLoft calls the kinds of things in the Library, such as collections and movies, by kind. */
+    resourceNames: z.record(z.string(), NamesSchema),
 })
 export type CollectionContracts = z.infer<typeof CollectionContractsSchema>

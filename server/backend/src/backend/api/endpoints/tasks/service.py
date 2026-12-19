@@ -2,28 +2,18 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from hashlib import blake2b
-from typing import Literal, Optional
+from typing import Literal
 
 from sqlalchemy import String, and_, case, cast, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from backend.api.pagination import InvalidCursorError, KeysetField, decode_cursor, encode_cursor, keyset_after
-from backend.api.models.tasks import (
-    TaskDefinitionRead,
-    TaskLedgerEntryRead,
-    TaskLedgerPageRead,
-    TaskRunRead,
-    TaskScheduleCreate,
-    TaskScheduleRead,
-    TaskTriggerRead,
-)
+from backend.api.models.tasks import TaskDefinitionRead, TaskLedgerEntryRead, TaskLedgerPageRead
 
-from backend.db.core import get_session, run_write_transaction
+from backend.db.core import get_session
 from backend.services.media_download_collection import stored_sort_text
-from task_manager.scheduler.db import TaskDefinition, TaskRun, TaskSchedule
-from task_manager.scheduler.executor import trigger_now as exec_trigger_now
+from task_manager.scheduler.db import TaskDefinition, TaskRun
 from task_manager.scheduler.findings import finds_things, found_nothing
-from task_manager.scheduler.scheduler import remove_job, schedule_job
 from task_manager.scheduler.types import ResourceType, TaskStatus
 
 TaskLedgerOrder = Literal["workflow", "started_at", "finished_at", "created_at"]
@@ -40,95 +30,6 @@ def list_definitions() -> list[TaskDefinitionRead]:
             TaskDefinitionRead.model_validate(item)
             for item in s.scalars(select(TaskDefinition)).all()
         ]
-    finally:
-        s.close()
-
-
-def create_schedule(body: TaskScheduleCreate) -> TaskScheduleRead:
-    return run_write_transaction(lambda s: _create_schedule(s, body))
-
-
-def _create_schedule(s: Session, body: TaskScheduleCreate) -> TaskScheduleRead:
-    definition = s.scalar(
-        select(TaskDefinition).where(TaskDefinition.key == body.definition_key)
-    )
-    if definition is None:
-        raise ValueError(f"Unknown task definition {body.definition_key!r}")
-
-    schedule = TaskSchedule(
-        definition=definition,
-        resource_type=body.resource_type,
-        resource_id=body.resource_id,
-        trigger=body.trigger,
-        trigger_args=body.trigger_args,
-        active=True,
-        max_retries=body.max_retries,
-    )
-    s.add(schedule)
-    s.flush()
-    schedule.scheduler_job_id = schedule_job(
-        schedule_id=schedule.id,
-        def_key=definition.key,
-        resource_type=body.resource_type,
-        resource_id=body.resource_id,
-        trigger=body.trigger,
-        trigger_args=body.trigger_args,
-    )
-    return TaskScheduleRead.model_validate(schedule)
-
-
-def delete_schedule(schedule_id: int) -> None:
-    def work(s: Session) -> None:
-        schedule = s.get(TaskSchedule, schedule_id)
-        if schedule is not None:
-            s.delete(schedule)
-
-    run_write_transaction(work)
-    remove_job(schedule_id)
-
-
-def list_schedules(
-    resource_type: Optional[str] = None,
-    resource_id: Optional[int] = None,
-) -> list[TaskScheduleRead]:
-    s = get_session()
-    try:
-        stmt = select(TaskSchedule).options(joinedload(TaskSchedule.definition))
-        if resource_type is not None:
-            stmt = stmt.where(TaskSchedule.resource_type == resource_type)
-        if resource_id is not None:
-            stmt = stmt.where(TaskSchedule.resource_id == resource_id)
-        return [
-            TaskScheduleRead.model_validate(item)
-            for item in s.scalars(stmt).all()
-        ]
-    finally:
-        s.close()
-
-
-def list_runs(
-    resource_type: Optional[str] = None,
-    resource_id: Optional[int] = None,
-    status: Optional[str] = None,
-    definition_key: str | None = None,
-) -> list[TaskRunRead]:
-    s = get_session()
-    try:
-        stmt = (
-            select(TaskRun)
-            .join(TaskDefinition, TaskDefinition.id == TaskRun.definition_id)
-            .options(joinedload(TaskRun.definition))
-            .order_by(TaskRun.started_at.desc())
-        )
-        if resource_type is not None:
-            stmt = stmt.where(TaskRun.resource_type == resource_type)
-        if resource_id is not None:
-            stmt = stmt.where(TaskRun.resource_id == resource_id)
-        if status is not None:
-            stmt = stmt.where(TaskRun.status == status)
-        if definition_key is not None:
-            stmt = stmt.where(TaskDefinition.key == definition_key)
-        return [TaskRunRead.model_validate(run) for run in s.scalars(stmt).all()]
     finally:
         s.close()
 
@@ -433,20 +334,3 @@ def list_ledger(
     finally:
         s.close()
 
-
-def trigger_now(
-    definition_key: str,
-    resource_type: str,
-    resource_id: Optional[int],
-    max_retries: Optional[int] = None,
-    **kwargs,
-) -> TaskTriggerRead:
-    return TaskTriggerRead(
-        job_id=exec_trigger_now(
-            def_key=definition_key,
-            resource_type=resource_type,
-            resource_id=resource_id,
-            max_retries=max_retries,
-            **kwargs,
-        )
-    )

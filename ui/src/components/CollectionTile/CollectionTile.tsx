@@ -66,8 +66,8 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
                     )}
                     {collection.id !== undefined && (
                         <CollectionIndexingProgress
-                            collectionId={collection.id} collectionSlug={collection.slug}
-                            pollForStart={collection.episodeCount === 0} className="library-collection-indexing"
+                            collectionId={collection.id} episode={wordsFor(collection).episode}
+                            className="library-collection-indexing"
                         />
                     )}
                 </span>

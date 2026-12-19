@@ -52,7 +52,7 @@ const STORAGE_KEY = 'vodloft.collectionContracts'
 type Contract = Record<MediaKind, CollectionWords> & {
     downloadsBySeason: boolean, creatorNames: BackendNames | null, profileScope: string, profileScopes: string[],
 }
-let contracts: {fallback: CollectionWords, types: Map<string, Contract>} | undefined
+let contracts: {fallback: CollectionWords, types: Map<string, Contract>, resources: Record<string, BackendNames>} | undefined
 
 /** Keep the collection contracts the backend gave, which every function here names things from. */
 export function setCollectionContracts(loaded: CollectionContracts) {
@@ -62,7 +62,15 @@ export function setCollectionContracts(loaded: CollectionContracts) {
             video: wordsOf(type.words), audio: wordsOf(type.audioWords), downloadsBySeason: type.downloadsBySeason, creatorNames: type.creatorNames,
             profileScope: type.profileScope, profileScopes: type.profileScopes,
         }])),
+        resources: loaded.resourceNames,
     }
+}
+
+/** What VODLoft calls a kind of thing in the Library, such as a collection, movie or creator. */
+export function resourceNoun(kind: 'collection' | 'movie' | 'video' | 'creator' | 'episode'): Noun {
+    const names = contracts?.resources[kind]
+    if (!names) throw new Error(`No name for ${kind}`)
+    return noun(names)
 }
 
 /** Keep what each collection type calls its seasons and episodes, from the public config, before anything renders.
