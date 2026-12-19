@@ -2,6 +2,8 @@
 that fails; and the short links its apps share, which lead to its own pages."""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from sources import LinkKind
@@ -154,7 +156,7 @@ def test_a_share_link_from_the_app_is_the_page_it_leads_to(monkeypatch):
         "https://soundcloud.com/forkingandcountry?ref=clipboard&p=i&c=0&si=F286EC&utm_source=clipboard"))
 
     site = sites.site_for(SHARE_LINK)
-    implementation = IMPLEMENTATIONS[site.key](site, runner.run_json)
+    implementation = IMPLEMENTATIONS[site.key](site, SimpleNamespace(info=runner.run_json))
 
     assert site.key == "soundcloud"
     page = implementation.full_link(SHARE_LINK)
@@ -166,4 +168,4 @@ def test_a_share_link_that_leads_off_soundcloud_is_left_as_it_is(monkeypatch):
     monkeypatch.setattr(other_sites.requests, "head", lambda url, **kwargs: _Redirect("https://example.com/elsewhere"))
     site = sites.site_for(SHARE_LINK)
 
-    assert IMPLEMENTATIONS[site.key](site, runner.run_json).full_link(SHARE_LINK) == SHARE_LINK
+    assert IMPLEMENTATIONS[site.key](site, SimpleNamespace(info=runner.run_json)).full_link(SHARE_LINK) == SHARE_LINK

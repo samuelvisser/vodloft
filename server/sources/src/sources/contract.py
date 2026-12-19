@@ -768,6 +768,8 @@ class ItemRef:
     """When VODLoft saw the item's live stream end, which tells how long the Site has been processing it since."""
     season_name: str | None = None
     """The name of the item's season."""
+    locked: bool = False
+    """Whether VODLoft has the item as one that needs access, such as a membership, which a Source may check again."""
 
 
 @dataclass(frozen=True)
@@ -1542,6 +1544,11 @@ class Source(ABC):
         """Every Site this Source has a contract of its own for: its ``sites``, unless it tells more Sites apart,
         as yt-dlp does."""
         return self.sites
+
+    def collection_link(self, url: str) -> str:
+        """The link a collection of this link is kept by, such as a YouTube channel's Videos tab for the channel's own
+        link; the link itself when it is one already."""
+        return url
 
     def collection_ref(self, url: str) -> str | None:
         """The id one of this Source's ``sites`` gives the collection at the link, told from the

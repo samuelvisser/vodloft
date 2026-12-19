@@ -216,6 +216,10 @@ classes in `sources/ytdlp/site_implementations/`, one per Site, registered in `I
 subclasses `OtherSitesImplementation`, the generic one, which reads every feed by its path.
 - `YtDlpSource` finds the link's Site and hands the work to its implementation. What one Site does differently
   belongs in that Site's implementation, not in a check of the Site in the Source.
+- Where a Site has a quicker way than yt-dlp, such as YouTube's Data API and RSS feeds, its implementation overrides
+  the hook (`list_episodes`, `latest_items`, `refresh_metadata` and the like) and answers None to leave the work to
+  yt-dlp. It does what it leaves to yt-dlp through the Source it is given (`YtDlp`), and keeps what it looked up
+  itself: the Source makes each Site's own implementation once.
 - An implementation answers the contract's types by key: its `feed_types` and `list_keys` together are the keys of
   its Site's `section_types`, which `test_ytdlp_site_contracts.py` checks.
 - Settings that follow a type, such as what a channel collection does with a new list, are stored by Site and type key.

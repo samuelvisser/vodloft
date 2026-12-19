@@ -433,10 +433,10 @@ def _download_profile_wanted(plan: CollectionPlan) -> dict[str, object]:
 
 def _normalise_url(url: str) -> str:
     try:
-        from sources.ytdlp.source import collection_url
+        from sources import sources_for
 
-        url = collection_url(url)
-    except Exception:  # noqa: BLE001  (a link yt-dlp can't read is compared as written)
+        url = next((source.collection_link(url) for source in sources_for(url)), url)
+    except Exception:  # noqa: BLE001  (a link no Source can read is compared as written)
         pass
     return url.strip().rstrip("/").lower().removeprefix("https://").removeprefix("http://").removeprefix("www.")
 

@@ -93,6 +93,9 @@ def test_a_pending_check_takes_the_daily_wires_number_while_the_episode_stays_li
     )
 
     class FakeClient:
+        def __init__(self, *, access_token=None):
+            pass
+
         def get_episode_details(self, slug, *, require_member_exclusive):
             assert slug == episode.slug
             assert require_member_exclusive is False
