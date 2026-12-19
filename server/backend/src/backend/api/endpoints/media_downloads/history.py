@@ -115,6 +115,8 @@ def _presentation(entry: MediaDownloadHistory) -> tuple[str, str, str | None]:
             "pending",
             f"Try {attempt} of {THROTTLED_TRIES}; tried again after a pause" if attempt else None,
         )
+    if action == MediaDownloadHistoryAction.RETRIES_STOPPED:
+        return "Automatic retries stopped", "error", "It failed every time for a week. Retry tries it again."
     if action == MediaDownloadHistoryAction.ACCESS_CHECK_REQUESTED:
         return "Check for access requested", "pending", None
     if action == MediaDownloadHistoryAction.CANCEL_REQUESTED:

@@ -17,7 +17,7 @@ from backend.types.episode_types import EpisodePublishStatus
 from backend.services.notifications.emitters import episode_deleted
 from backend.services.episode_filters import EpisodeSelection, evaluate, is_date_line, retention_downloads, retention_removes, wanted_episodes
 from backend.types.media_types import MediaType
-from backend.services.media_download_history import record_media_download_history
+from backend.services.media_download_history import automatic_retry_at, gives_up_retrying, record_media_download_history
 from backend.services.download_options import effective_filename_mode
 from backend.utils.output_template import resolve_episode_output_path
 from task_manager.tasks.media_download_operations import (
@@ -274,6 +274,18 @@ def ensure_episode_download(
             "Not downloading media download %s again: the folder of its missing file '%s' is gone too",
             existing.id, existing.file_path,
         )
+        s.flush()
+        return DownloadAction(existing.id, False)
+
+    if gives_up_retrying(s, existing.id):
+        # It failed every time for a week: only Retry tries it again.
+        existing.automatic_retry_suppressed = True
+        record_media_download_history(s, existing.id, MediaDownloadHistoryAction.RETRIES_STOPPED)
+        s.flush()
+        return DownloadAction(existing.id, False)
+
+    if automatic_retry_at(s, existing.id) is not None:
+        # It keeps failing: it waits longer after each failed try (automatic_retry_at).
         s.flush()
         return DownloadAction(existing.id, False)
 
