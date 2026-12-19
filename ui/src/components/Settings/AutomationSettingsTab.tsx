@@ -5,7 +5,6 @@ import SiteSettingsCard from './SiteSettingsCard'
 import {
     DurationField,
     NumberField,
-    SettingsDisclosure,
     SettingsSection,
     TextField,
     ToggleField,

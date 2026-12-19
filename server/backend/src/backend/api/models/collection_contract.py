@@ -42,3 +42,5 @@ class CollectionContractsAPIRead(ResponseBase):
 
     words: CollectionWordsAPIRead
     types: list[CollectionContractAPIRead]
+    resource_names: dict[str, NamesAPIRead]
+    """What VODLoft calls the kinds of things in the Library, such as collections and movies, by kind."""
