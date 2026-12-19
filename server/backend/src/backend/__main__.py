@@ -134,6 +134,19 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help="Also make the user an administrator, to recover from a lockout",
     )
 
+    downloads_parser = subparsers.add_parser("downloads", help="The files in the download folder")
+    _add_database_options(downloads_parser)
+    downloads_subparsers = downloads_parser.add_subparsers(
+        dest="downloads_command", required=True, help="Download folder operation",
+    )
+    give_parser = downloads_subparsers.add_parser(
+        "give-to",
+        help="Give the files VODLoft wrote as another user to this user; the container does this as root",
+    )
+    give_parser.add_argument("--user", type=int, required=True, help="The user VODLoft runs as now")
+    give_parser.add_argument("--group", type=int, required=True, help="The group VODLoft runs as now")
+    give_parser.add_argument("--from-user", type=int, required=True, help="The user VODLoft wrote the files as")
+
     subparsers.add_parser("stop", help="Stop all running backend-api processes")
     return parser.parse_args(argv)
 
@@ -361,6 +374,29 @@ def _handle_background_migration_command(args: argparse.Namespace) -> None:
     )
 
 
+def _handle_downloads_command(args: argparse.Namespace) -> None:
+    from backend.db import get_session
+    from backend.services.download_ownership import give_downloads_to
+
+    _configure_database_for_args(args)
+    require_database_current()
+    root = Path(get_settings().download_settings.download_root).expanduser()
+    with get_session() as session:
+        try:
+            change = give_downloads_to(
+                session, root, user=args.user, group=args.group, previous_user=args.from_user,
+            )
+        finally:
+            session.rollback()
+    print(f"Gave {change.files} file(s) and {change.folders} folder(s) VODLoft wrote to user {args.user}")
+    for folder in change.kept_folders:
+        print(f"Kept the owner of {folder}: it holds files VODLoft did not write. VODLoft may not be able to write in it.")
+    for problem in change.failed:
+        print(f"Could not change the owner of {problem}", file=sys.stderr)
+    if change.failed:
+        sys.exit(1)
+
+
 def _handle_users_command(args: argparse.Namespace) -> None:
     from getpass import getpass
 
@@ -431,6 +467,10 @@ def main(argv: Optional[list[str]] = None) -> None:
 
         if args.command == "users":
             _handle_users_command(args)
+            return
+
+        if args.command == "downloads":
+            _handle_downloads_command(args)
             return
 
         if args.command in {"background-migrations", "migrate"}:
