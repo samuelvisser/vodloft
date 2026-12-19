@@ -47,6 +47,9 @@ def remove_download_artifacts(
                 Path(file_path + ".rawts.part"),
                 Path(file_path + ".thumbnail.part"),
                 Path(file_path + ".metadata.part"),
+                # A video converted to sound downloads to this first.
+                Path(file_path + ".rawmedia"),
+                Path(file_path + ".rawmedia.part"),
             )
             for path in paths:
                 try:
@@ -57,6 +60,17 @@ def remove_download_artifacts(
                     # An in-flight writer can briefly keep a file open on some hosts.
                     # The worker calls this helper again after observing cancellation.
                     logger.warning("Could not remove canceled download artifact '%s'", path, exc_info=True)
+
+            # The folder yt-dlp downloads in.
+            work = Path(file_path + ".ytdlp")
+            try:
+                shutil.rmtree(work)
+            except FileNotFoundError:
+                pass
+            except OSError:
+                if raise_on_error:
+                    raise
+                logger.warning("Could not remove yt-dlp's download folder '%s'", work, exc_info=True)
 
             if base_path.suffix.lower() == ".m3u8":
                 asset_root = hls_asset_root(base_path)

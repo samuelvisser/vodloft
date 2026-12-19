@@ -19,11 +19,9 @@ from backend.services.media_download_history import record_media_download_histor
 from backend.services.download_options import effective_filename_mode
 from backend.utils.output_template import resolve_episode_output_path
 from task_manager.tasks.media_download_operations import (
-    dispatch_queued_media_download_operations,
     get_active_media_download_operation,
     media_downloads_with_an_operation,
     prepare_media_download_artifact,
-    remaining_media_download_budget,
 )
 from task_manager.tasks.workers.file_watcher.service import (
     media_download_file_is_as_recorded,
@@ -169,11 +167,6 @@ class DownloadAction:
     is_redownload: bool = False
     prepare_existing_artifact: bool | None = None
 
-    @property
-    def needs_trigger(self) -> bool:
-        """Compatibility name for callers while execution is operation-backed."""
-        return self.needs_operation
-
 
 def ensure_episode_download(
         s: Session,
@@ -277,16 +270,6 @@ def ensure_episode_download(
     existing.file_path = target_path
     s.flush()
     return DownloadAction(existing.id, True)
-
-
-def remaining_download_budget(s: Session) -> int:
-    """Compatibility wrapper: concurrency is now calculated from active TaskRuns."""
-    return remaining_media_download_budget(s)
-
-
-def trigger_next_pending_downloads(s: Session, *, budget: Optional[int] = None) -> int:
-    """Compatibility wrapper: pending downloads are durable queued operations."""
-    return dispatch_queued_media_download_operations(s, budget=budget)
 
 
 @dataclass(frozen=True)

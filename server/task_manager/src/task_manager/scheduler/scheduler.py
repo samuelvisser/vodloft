@@ -176,7 +176,7 @@ def _execute_task_job(**kwargs) -> None:
             # failure visible without asking APScheduler to dump the whole causal
             # traceback for an expected authentication/media-availability state.
             logger.warning(
-                "Task %s could not access Daily Wire media: %s",
+                "Task %s could not reach its media at the site: %s",
                 kwargs.get("def_key", "unknown"),
                 exc,
             )

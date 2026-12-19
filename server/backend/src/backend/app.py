@@ -187,13 +187,10 @@ def create_app() -> FastAPI:
 
     app = FastAPI(
         title="VODLoft API",
-        summary="Internal API for VODLoft",
+        summary="The VODLoft API",
         version=settings.app_version,
         lifespan=application_lifespan,
     )
-
-    # Allow the React dev server to call the API during development (with credentials)
-    # Configure allowed origins via VL_CORS_ORIGINS (comma-separated). Defaults include common Vite dev hosts.
 
     # Exception handlers
     app.add_exception_handler(IntegrityError, integrity_error_handler)
@@ -236,8 +233,6 @@ def create_app() -> FastAPI:
     # in itself and the public config the login page reads. Who it is, and what
     # they may do, travels on request.state.access to the routes' requires(...).
     @app.middleware("http")
-
-
     async def _auth_guard(request: Request, call_next):
         try:
             # Allow CORS preflight requests to pass through without auth
@@ -277,12 +272,15 @@ def create_app() -> FastAPI:
             return await call_next(request)
 
     # Added after the auth guard so it wraps it: its 401 and 403 answers get CORS headers too.
+    # The pages that may call the API with the user's sign-in from another address, from VL_CORS_ORIGINS
+    # (comma-separated). Unset, that is the Vite dev server, which calls the backend on its own port during
+    # development. The Docker image and the Debian package set it empty: their UI is served from the API's address.
     import os
-    origins_env = os.environ.get("VL_CORS_ORIGINS", "").strip()
-    if origins_env:
-        allow_origins = [o.strip() for o in origins_env.split(",") if o.strip()]
-    else:
+    origins_env = os.environ.get("VL_CORS_ORIGINS")
+    if origins_env is None:
         allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    else:
+        allow_origins = [o.strip() for o in origins_env.split(",") if o.strip()]
     app.add_middleware(
         CORSMiddleware,
         allow_origins=allow_origins,
