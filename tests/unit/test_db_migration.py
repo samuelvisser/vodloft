@@ -2255,6 +2255,14 @@ def test_collections_listed_before_remember_that_their_first_search_finished(mig
                 "VALUES (:id, 'collection.index', 'ui', 'collection', :collection, 'Index', :status)"
             ), {"id": operation_id, "collection": collection_id, "status": status})
 
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        indexed = dict(connection.execute(text(
+            "SELECT id, first_indexed_at IS NOT NULL FROM collections ORDER BY id"
+        )).all())
+    assert indexed == {1: 1, 2: 1, 3: 0}
+
 
 def test_a_migration_that_fails_part_way_on_sqlite_leaves_the_database_as_it_was(migration_database, monkeypatch):
     _database_path, engine = migration_database
@@ -2330,17 +2338,10 @@ def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database)
                 "INSERT INTO task_runs (id, definition_id, resource_type, resource_id, status, attempt_count, max_retries) "
                 "VALUES (:id, :id, 'SYSTEM', 0, 'FAILED', 1, 0)"
             ), {"id": definition_id})
->>>>>>> origin/claude/migration-fixes
 
     command.upgrade(config, HEAD_REVISION)
 
     with engine.connect() as connection:
-        indexed = dict(connection.execute(text(
-            "SELECT id, first_indexed_at IS NOT NULL FROM collections ORDER BY id"
-        )).all())
-    assert indexed == {1: 1, 2: 1, 3: 0}
-
-
         assert connection.execute(text("SELECT key FROM task_definitions")).scalars().all() == ["file_watcher"]
         assert connection.execute(text("SELECT id FROM task_runs")).scalars().all() == [3]
 
