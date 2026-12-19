@@ -456,9 +456,17 @@ These advanced settings control the application key used to protect stored sensi
 
 | Setting | Environment variable | Default | What it does |
 | --- | --- | --- | --- |
-| `crypto.secretKey` | `VL_CRYPTO__SECRET_KEY` | unset | Advanced option for supplying key material directly. Prefer a managed secret/file instead of committing this to YAML. |
-| `crypto.secretKeyFile` | `VL_CRYPTO__SECRET_KEY_FILE` | unset | Explicit file containing the application key. |
+| `crypto.secretKey` | `VL_CRYPTO__SECRET_KEY` | unset | Advanced option for supplying the key directly. It must be a generated key (see below). Prefer a managed secret/file instead of committing this to YAML. |
+| `crypto.secretKeyFile` | `VL_CRYPTO__SECRET_KEY_FILE` | unset | Explicit file containing the application key. It must hold a generated key (see below). |
 | `crypto.defaultSecretFile` | `VL_CRYPTO__DEFAULT_SECRET_FILE` | `<project>/data/vodloft_secret.key`; Docker seed `/config/vodloft_secret.key` | Generated-key location used when no explicit key is configured. |
+
+VODLoft only accepts a generated key: 32 random bytes written in URL-safe base64, 44 characters long. A password or
+other text of your own is refused, and VODLoft does not start until the setting or file holds a generated key. To
+make one yourself, run:
+
+```bash
+python3 -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())"
+```
 
 Keep the Docker `/config` directory persistent so the generated key survives container recreation. Changing key files can make previously protected authentication data unreadable.
 

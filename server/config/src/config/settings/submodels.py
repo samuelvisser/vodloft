@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import binascii
 import os
 import re
 import tempfile
@@ -105,14 +107,37 @@ class TimeoutSettings(SubmodelBase):
     )
 
 
+def is_generated_key(text: str) -> bool:
+    """Whether ``text`` is a generated key: 32 random bytes in URL-safe base64, as Fernet makes them."""
+    try:
+        return len(base64.urlsafe_b64decode(text.encode("ascii"))) == 32 and len(text) == 44
+    except (binascii.Error, UnicodeEncodeError, ValueError):
+        return False
+
+
 class CryptoSettings(SubmodelBase):
-    secret_key: Optional[str] = Field(default=None, description="Literal secret key material for Fernet (base64 or raw text)")
+    secret_key: Optional[str] = Field(default=None, description="A generated key (32 random bytes in URL-safe base64)")
     secret_key_file: Optional[Path] = Field(default=None, description="Path to a file containing the secret key")
     default_secret_file: Path = Field(..., description="Default path if no explicit key or file is provided", frozen=True)
 
     _validate_secret_key_file = field_validator(
         "secret_key_file", mode="before"
     )(_validate_non_empty_path)
+
+    @field_validator("secret_key")
+    @classmethod
+    def _validate_secret_key(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        value = value.strip()
+        if not is_generated_key(value):
+            raise ValueError(
+                "must be a generated key: 32 random bytes in URL-safe base64, such as "
+                "python -c \"import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).decode())\" prints. "
+                "Text of your own is not accepted"
+            )
+        return value
+
     _validate_default_secret_file = field_validator(
         "default_secret_file", mode="before"
     )(_validate_non_empty_path)

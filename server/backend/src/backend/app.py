@@ -114,6 +114,9 @@ async def application_lifespan(app: FastAPI):
 
     settings = get_settings()
     sys.setswitchinterval(_THREAD_SWITCH_INTERVAL_SECONDS)
+    # A secret key file that holds no generated key stops VODLoft here, not at the first sign-in.
+    from backend.security.crypto import get_fernet
+    get_fernet()
 
     # Snapshot file/environment metadata and run settings diagnostics once at
     # startup. Settings GET requests then serve this in-memory state; config.yml
