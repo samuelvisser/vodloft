@@ -34,6 +34,7 @@ from backend.types.collection_types import CollectionType, EpisodeIdentifier, Ep
 from backend.api.endpoints.media_downloads.service import create_new_episode_download
 from config import get_settings
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
+from backend.services.collection_file_moves import move_after_settings_change, naming_settings, preview_settings_change
 from backend.services.metadata_refresh import refreshes_metadata
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.episode import episode_identifier_type_predicate
@@ -303,14 +304,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
         )
     if body.type is not None and body.type != collection.type:
         _check_profiles_suit_type(collection, CollectionType(body.type))
-    left_out = {
-        name for name in (
-            "membership_level", "type", "ytdlp_options", "cookies_mode", "split_chapters", "show_seasons", "episode_order",
-            "check_frequency",
-            "check_cron",
-        )
-        if getattr(body, name) is None
-    } | {name for name in ("genre", "content_rating") if name not in body.model_fields_set}
+    naming = naming_settings(collection)
     link = (body.sharing_url or "").strip() or None
     if link is None and not holds_only_link_seasons(collection):
         raise ServiceError(
@@ -318,7 +312,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
             field="sharing_url",
         )
     moved = link != collection.sharing_url
-    update_database_fields(collection, body, exclude_fields=(left_out | {"sharing_url"}))
+    _apply_settings(collection, body)
     if moved:
         collection.sharing_url = link
         # The type of list was the old link's.
@@ -348,6 +342,8 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
         place_collection(s, collection)
     s.flush()
     request_collection_custom_index_reconciliation(s, collection.id)
+    # A new name, for one, moves the files an output template names by it, as the Edit page showed before saving.
+    move_after_settings_change(s, collection, naming)
 
     queue_event(s, "collection.updated", {
         "resource_id": collection.id,
@@ -356,6 +352,32 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
     })
 
     return CollectionAPIRead.model_validate(collection)
+
+
+def _apply_settings(collection: Collection, body: CollectionAPIUpdate) -> None:
+    """Give the collection the settings of ``body``, apart from its link; a setting left out stays as it is."""
+    left_out = {
+        name for name in (
+            "membership_level", "type", "ytdlp_options", "cookies_mode", "split_chapters", "show_seasons", "episode_order",
+            "check_frequency",
+            "check_cron",
+        )
+        if getattr(body, name) is None
+    } | {name for name in ("genre", "content_rating") if name not in body.model_fields_set}
+    update_database_fields(collection, body, exclude_fields=(left_out | {"sharing_url", "fingerprint"}))
+
+
+def preview_collection_update(s: Session, collection_slug: str, body: CollectionAPIUpdate) -> ChangePreview:
+    """What saving ``body`` does to the collection's downloaded files, such as moving those a new name renames.
+    Changes the collection in ``s`` to work it out: the caller rolls it back."""
+    collection = _collection_or_404(s, collection_slug)
+    return preview_settings_change(s, [collection], lambda: _apply_settings(collection, body))
+
+
+def check_collection_update(s: Session, collection_slug: str, body: CollectionAPIUpdate) -> None:
+    """Refuse the save when it would now move other files than the preview the user agreed to showed. Changes the
+    collection in ``s`` to work it out: the caller rolls it back."""
+    check_unchanged(body.fingerprint, preview_collection_update(s, collection_slug, body))
 
 
 def _check_profiles_suit_type(collection: Collection, collection_type: CollectionType) -> None:

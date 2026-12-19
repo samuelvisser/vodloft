@@ -75,7 +75,7 @@ from backend.services.link_seasons import (
 )
 from backend.services.episode_numbering import Numbering, identify
 from backend.services.metadata_refresh import new_item_metadata_is_final
-from backend.services.pending_episodes import follows_pending, site_follows_pending
+from backend.services.pending_episodes import adds_pending
 from backend.services.removed_downloads import back_at_source, left_source
 from backend.types.episode_types import PENDING_EPISODE_PUBLISH_STATUSES, EpisodePublishStatus
 from backend.types.media_types import MediaType
@@ -115,14 +115,14 @@ def _episode_slug(s: Session, collection: Collection, source_slug: str) -> str:
     return f"{collection.slug}-{source_slug}" if taken else source_slug
 
 
-def adds_pending(collection: Collection) -> bool:
-    """Whether upcoming and live videos of the collection are added before they are published."""
-    return follows_pending(collection.source_key) and site_follows_pending(collection.site_key)
-
-
 def known_episode_slugs(s: Session, collection: Collection) -> frozenset[str]:
-    """The videos the collection has."""
-    return frozenset(s.scalars(select(Episode.video_slug).where(Episode.collection_id == collection.id)))
+    """The videos the collection has, but for those its Site no longer has: a listing that has one again brings it
+    back, and its Home page question goes with it."""
+    return frozenset(s.scalars(select(Episode.video_slug).where(Episode.collection_id == collection.id)).all()) - frozenset(
+        s.scalars(select(Episode.video_slug).where(
+            Episode.collection_id == collection.id, Episode.removed_from_source.is_(True),
+        )).all()
+    )
 
 
 def splits_chapters(collection: Collection) -> bool:
@@ -448,6 +448,11 @@ def add_listed_episodes(
         return 0
 
     known = set(s.scalars(select(Episode.video_slug).where(Episode.collection_id == collection.id, Episode.video_slug.in_(listed))))
+    for episode in s.scalars(select(Episode).where(
+        Episode.collection_id == collection.id, Episode.removed_from_source.is_(True), Episode.video_slug.in_(listed),
+    )):
+        # Its Site lists it again, such as after the creator took it down for a while.
+        back_at_source(episode)
     renamed = _renamed_pending(s, collection, [details for slug, details in listed.items() if slug not in known])
     if renamed is not None:
         known.add(renamed)

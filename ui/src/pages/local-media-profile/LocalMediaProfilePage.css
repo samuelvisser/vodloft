@@ -113,12 +113,12 @@ a.local-media-profile-stat:hover {
 
 
 /* A titled group of properties below the details, such as what the profile saves besides the media. */
-.local-media-profile-section {
+.local-media-profile-group {
     display: grid;
     gap: 10px;
 }
 
-.local-media-profile-section-title {
+.local-media-profile-group-title {
     margin: 0;
     font-size: 1rem;
     font-weight: 700;

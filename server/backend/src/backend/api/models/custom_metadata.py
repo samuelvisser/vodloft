@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Optional
+
 from collections.abc import Mapping
 
 from pydantic import AliasChoices, Field, field_validator, model_validator
@@ -40,6 +42,9 @@ class CustomMetadataAPIUpdate(RequestBase):
 
     custom_metadata: dict[str, str] = Field(default_factory=dict)
     removed_fields: list[str] = Field(default_factory=list)
+    fingerprint: Optional[str] = None
+    """The fingerprint of the preview of the save the user agreed to, such as of the files a new value moves; the save
+    is refused when it would now do something else. Left out, it is not checked."""
 
     @field_validator("custom_metadata")
     @classmethod

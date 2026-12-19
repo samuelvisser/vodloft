@@ -223,8 +223,10 @@
 }
 .seasons-dialog-box-head h4 { margin: 0; font-size: .9375rem; }
 .seasons-dialog-box-head .seasons-dialog-muted { font-size: .8125rem; }
-.seasons-dialog-with-switch { display: flex; align-items: flex-start; gap: .625rem; }
-.seasons-dialog-with-switch > :first-child { flex: none; margin-top: 2px; }
+/* It takes the room beside the fold button and no more, so its text wraps inside the box. */
+.seasons-dialog-with-switch { display: flex; align-items: flex-start; gap: .625rem; flex: 1 1 auto; min-width: 0; }
+/* The switch, where the box has one: a box without one starts with its name, which must still wrap. */
+.seasons-dialog-with-switch > :first-child:not(.seasons-dialog-box-name) { flex: none; margin-top: 2px; }
 .seasons-dialog-kind {
     display: flex;
     align-items: center;

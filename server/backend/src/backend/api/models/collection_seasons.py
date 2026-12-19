@@ -170,18 +170,20 @@ class CollectionSeasonsAPIRead(ResponseBase):
     playlists: list[CollectionListAPIRead]
 
 
-class WaitingSeasonAPIRead(ResponseBase):
+class NewListSeasonAPIRead(ResponseBase):
     list_id: int
-    title: str
-    """The name its season gets: its list's title."""
+    link: Optional[str] = None
+    """For a link the user adds: the link as they gave it, by which the user names its season before saving."""
+    season_id: int
+    """The season saving makes for it, by its id in ``seasons``."""
 
 
 class SeasonsPreviewAPIRead(ResponseBase):
     seasons: list[CollectionSeasonAPIRead]
     """The collection's seasons as saving the dialog leaves them, in their order."""
-    waiting: list[WaitingSeasonAPIRead] = Field(default_factory=list)
-    """The lists that become a season of their own once VODLoft has listed their videos, which it does after saving:
-    the preview shows their season without fetching a list that may be long."""
+    list_seasons: list[NewListSeasonAPIRead] = Field(default_factory=list)
+    """The new seasons of lists, which saving makes at once, also for a list whose videos VODLoft has yet to look up:
+    it fills once it has."""
 
 
 class MovedEpisodesAPIRead(ResponseBase):
@@ -218,6 +220,8 @@ class AddedLinkAPIIn(RequestBase):
     title: str = Field(default="", max_length=1000)
     as_season: bool = True
     """A season of its own; otherwise its videos are part of the collection."""
+    season_name: Optional[str] = Field(default=None, min_length=1, max_length=200)
+    """The name the user gives its season of its own; None names it after the link."""
 
 
 class CollectionSeasonsAPIUpdate(RequestBase):
@@ -301,7 +305,6 @@ class SeasonsReviewAPIRead(ChangePreviewAPIRead):
     go."""
 
     seasons: list[CollectionSeasonAPIRead] = Field(default_factory=list)
-    waiting: list[WaitingSeasonAPIRead] = Field(default_factory=list)
     renumber_offered: bool = False
     """Whether the collection can number its episodes again after the move: not when it numbers them by date."""
     files_follow: bool = False
