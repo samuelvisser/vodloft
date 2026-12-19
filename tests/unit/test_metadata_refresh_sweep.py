@@ -335,8 +335,9 @@ def client(session, monkeypatch):  # noqa: F811
 def test_the_settings_list_each_site_with_the_settings_it_shows_and_starts_with(client, session):
     from backend.db.models import Site
 
-    session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
-    session.add(Site(key="generic:vimeo.com", name="vimeo.com", domains=["vimeo.com"]))
+    # In the order VODLoft saw them, as site_record numbers them.
+    session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"], position=1))
+    session.add(Site(key="generic:vimeo.com", name="vimeo.com", domains=["vimeo.com"], position=2))
     session.commit()
 
     body = client.get("/api/v1/settings/sites").json()

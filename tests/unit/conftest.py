@@ -353,6 +353,17 @@ def pytest_runtest_teardown(item):
         scheduler.shutdown_scheduler(wait=True)
 
 
+def add_sites(session, *keys: str) -> None:
+    """The rows of these Sites, as VODLoft makes them the first time it sees a Site (``site_record``). A test that adds
+    a collection, creator account or video with a ``site_key`` of its own needs them: PostgreSQL checks that key."""
+    from backend.db.models import Site
+
+    for key in keys:
+        if session.get(Site, key) is None:
+            session.add(Site(key=key, name=key, domains=[]))
+    session.flush()
+
+
 def use_database(engine) -> None:
     """Point VODLoft's own sessions, such as the ones ``run_write_transaction`` opens, at a test's engine."""
     from backend.db import core
