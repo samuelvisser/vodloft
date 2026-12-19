@@ -144,7 +144,7 @@ def test_a_daily_wire_host_link_is_recognised(monkeypatch):
 
 def _resolve(client, body):
     """The last line /resolve sends: the link it found, or what went wrong."""
-    response = client.post("/api/v1/resolve", json=body)
+    response = client.post("/api/v1/sources/resolve", json=body)
     assert response.status_code == 200, response.text
     return json.loads(response.text.strip().splitlines()[-1])
 
@@ -156,7 +156,7 @@ def _resolved(client, body):
 
 
 def test_resolve_stops_at_the_first_source_that_recognises_the_link(client):
-    lines = [json.loads(line) for line in client.post("/api/v1/resolve", json={"url": "stub.example/watch/clip-1"}).text.splitlines()]
+    lines = [json.loads(line) for line in client.post("/api/v1/sources/resolve", json={"url": "stub.example/watch/clip-1"}).text.splitlines()]
     # The plan of the lookup comes first, as it goes, then the link.
     assert lines[0]["plan"]["stages"][0]["label"] == "Finding the service the link comes from"
     assert lines[-2]["plan"]["stages"][-1]["id"] == "check_library"
@@ -177,7 +177,7 @@ def test_resolve_stops_at_the_first_source_that_recognises_the_link(client):
 
 def test_resolve_explains_an_unrecognised_link(client, monkeypatch):
     monkeypatch.setattr(registry, "_sources", {"stub": StubSource()})
-    response = client.post("/api/v1/resolve", json={"url": "https://nothing.example/x"})
+    response = client.post("/api/v1/sources/resolve", json={"url": "https://nothing.example/x"})
     assert response.status_code == 422
     assert "No Source recognises" in response.json()["detail"]
 
@@ -303,7 +303,7 @@ def test_a_preferred_source_is_asked_first(client, stub_sources):
 
     picked = _resolved(client, {"url": "https://stub.example/watch/clip-1", "sourceKey": "catch_all"})
     assert picked["source"]["id"] == "catch_all"
-    assert client.post("/api/v1/resolve", json={"url": "https://stub.example/x", "sourceKey": "nope"}).status_code == 422
+    assert client.post("/api/v1/sources/resolve", json={"url": "https://stub.example/x", "sourceKey": "nope"}).status_code == 422
 
 
 def test_the_preferred_source_per_site_is_saved(client):
@@ -379,7 +379,7 @@ def test_a_quick_first_look_comes_before_the_link(client, monkeypatch):
 
     monkeypatch.setattr(stub, "preview", preview)
     monkeypatch.setattr(stub, "resolve", resolve)
-    lines = [json.loads(line) for line in client.post("/api/v1/resolve", json={"url": "https://stub.example/watch/clip-1"}).text.splitlines()]
+    lines = [json.loads(line) for line in client.post("/api/v1/sources/resolve", json={"url": "https://stub.example/watch/clip-1"}).text.splitlines()]
     first_look = next(line["preview"] for line in lines if "preview" in line)
     # What the link is, so Add media can go on with it before the full lookup is done.
     assert first_look.pop("source")["id"] == "stub"

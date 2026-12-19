@@ -555,11 +555,7 @@ export async function changeSiteApi(
         headers: action === 'save' ? {'Content-Type': 'application/json'} : undefined,
         body: action === 'save' ? JSON.stringify({values}) : undefined,
     })
-    if (response.status === 422) {
-        const body = await response.json().catch(() => null)
-        const detail = body?.detail
-        if (typeof detail?.message === 'string') throw new ApiKeyRejectedError(detail.message, detail.fixUrl ?? null)
-    }
+    if (response.status === 422) await throwApiKeyRejection(response)
     if (!response.ok) throw await responseError(response)
     return SiteAuthenticationReadSchema.parse(await response.json())
 }
@@ -758,6 +754,13 @@ export class ApiKeyRejectedError extends Error {
     }
 }
 
+/** Throw the refusal of an API key or a Site's API values, an item of the API's error list, with where to fix it. */
+async function throwApiKeyRejection(response: Response): Promise<void> {
+    const body = await response.clone().json().catch(() => null)
+    const item = Array.isArray(body?.detail) ? body.detail[0] : null
+    if (typeof item?.msg === 'string') throw new ApiKeyRejectedError(item.msg, item.ctx?.fixUrl ?? null)
+}
+
 /** Save and test a new key ('save'), test the stored one ('test') or remove it ('remove'). */
 export async function changeSourceApiKey(
     sourceId: string, action: 'save' | 'test' | 'remove', key?: string,
@@ -769,11 +772,7 @@ export async function changeSourceApiKey(
         headers: action === 'save' ? {'Content-Type': 'application/json'} : undefined,
         body: action === 'save' ? JSON.stringify({key}) : undefined,
     })
-    if (response.status === 422) {
-        const body = await response.json().catch(() => null)
-        const detail = body?.detail
-        if (typeof detail?.message === 'string') throw new ApiKeyRejectedError(detail.message, detail.fixUrl ?? null)
-    }
+    if (response.status === 422) await throwApiKeyRejection(response)
     if (!response.ok) throw await responseError(response)
     return ApiStatusReadSchema.parse(await response.json())
 }
@@ -887,7 +886,7 @@ export function useMediaLinks(urls: string[]) {
         queryKey: ['mediaLinks', urls] as const,
         enabled,
         queryFn: async ({signal}) => {
-            const response = await fetch(`${apiUrl()}/media-links`, {
+            const response = await fetch(`${apiUrl()}/sources/media-links`, {
                 method: 'POST',
                 credentials: 'include',
                 headers: {'Content-Type': 'application/json'},
@@ -909,7 +908,7 @@ export function useWorkingMediaLinks(urls: string[]): Set<string> {
         queries: urls.map((url) => ({
             queryKey: ['mediaLinkCheck', url] as const,
             queryFn: async ({signal}: {signal: AbortSignal}) => {
-                const response = await fetch(`${apiUrl()}/media-links/check`, {
+                const response = await fetch(`${apiUrl()}/sources/media-links/check`, {
                     method: 'POST',
                     credentials: 'include',
                     headers: {'Content-Type': 'application/json'},
@@ -1154,7 +1153,7 @@ export async function resolveLink(
     url: string, signal?: AbortSignal, sourceKey?: string,
     {onPlan = () => {}, onPreview = () => {}}: {onPlan?: (steps: ProgressStep[]) => void, onPreview?: (preview: LinkFirstLookRead) => void} = {},
 ): Promise<ResolvedLinkRead> {
-    const response = await fetch(`${apiUrl()}/resolve`, {
+    const response = await fetch(`${apiUrl()}/sources/resolve`, {
         method: 'POST',
         credentials: 'include',
         headers: {'Content-Type': 'application/json'},
