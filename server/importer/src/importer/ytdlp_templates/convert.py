@@ -385,7 +385,7 @@ class _Converter:
             weaken("unsupported", f"left out: {exc.reason}")
             report.add(field_.source, "", support, "; ".join(reasons))
             return None
-        if not always and field_.conversion in "sS" and default:
+        if not always and field_.conversion in "sS" and default and field_.width is None:
             node = nodes.Or(node, _const(default))
         if field_.conversion == "S" and "#" in field_.flags:
             weaken("close", "VODLoft cleans this value with the filename mode of its settings, not always as Restricted")
@@ -537,6 +537,9 @@ class _Converter:
             if precision is not None:
                 value = nodes.Getitem(value, nodes.Slice(None, _const(precision), None), "load")
             if width is not None:
+                if not always and default:
+                    # A padded value is never empty, so the placeholder goes in before the padding.
+                    value = nodes.Or(value, _const(default))
                 value = _filter(_const(f"%{flags}{width}s"), "format", value)
             return value
         if conversion in "dif":

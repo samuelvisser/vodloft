@@ -410,7 +410,7 @@ def join_in_background(source: Source, episode: EpisodeRef, height: int) -> None
             with _guard:
                 _joining.discard(key)
 
-    threading.Thread(target=run, name="rss-join-mp4", daemon=True).start()
+    threading.Thread(target=run, name="stream-join-mp4", daemon=True).start()
 
 
 def joined_mp4_response(path: Path, *, filename: str) -> FileResponse:

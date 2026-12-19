@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import exists, func, or_, select, true, update
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.services.check_frequency import check_suggestion
@@ -34,7 +34,7 @@ from backend.types.collection_types import CollectionType, EpisodeIdentifier, Ep
 from backend.api.endpoints.media_downloads.service import create_new_episode_download
 from config import get_settings
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
-from backend.services.metadata_refresh import refreshes_metadata
+from backend.services.metadata_refresh import sweeps_metadata
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.episode import episode_identifier_type_predicate
 from backend.utils.episode_download_scope import EpisodeDownloadScope
@@ -194,6 +194,7 @@ def _queue_collection_download_maintenance(
 def get_collections_list(s: Session) -> list[CollectionAPIRead]:
     collections = (
         s.query(Collection)
+        .options(selectinload(Collection.creator), selectinload(Collection.lists))
         .order_by(Collection.title.asc())
         .all()
     )
@@ -435,7 +436,7 @@ def request_collection_metadata_refresh(
     )
     if collection is None:
         raise HTTPException(status_code=404, detail="Collection not found")
-    if not refreshes_metadata(collection.source_key):
+    if not sweeps_metadata(collection.source_key):
         raise HTTPException(
             status_code=409,
             detail=f"The episodes of {name_in_text(collection.title)} are kept up to date by the daily catalogue refresh",
@@ -528,7 +529,11 @@ def request_collection_download_all(
         )
     else:
         if body.season_ids:
-            raise HTTPException(status_code=422, detail="Podcast downloads cannot filter by season")
+            raise HTTPException(
+                status_code=422,
+                detail=f"{name_in_text(collection.title)} downloads its newest {collection_words(collection).episode.plural}, "
+                f"not by {collection_words(collection).season.singular}",
+            )
         if body.download_days_in_past:
             cutoff = datetime.now(timezone.utc) - timedelta(days=body.download_days_in_past)
             statement = statement.where(or_(published_at.is_(None), published_at >= cutoff))

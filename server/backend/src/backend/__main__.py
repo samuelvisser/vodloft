@@ -65,7 +65,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     for command_name, help_text in (
         ("init", "Initialize a new or empty database at the latest schema"),
         ("upgrade", "Apply all pending database migrations"),
-        ("current", "Collection the current and latest database revisions"),
+        ("current", "Show the current and latest database revisions"),
         ("history", "Show the Alembic migration history"),
         ("check", "Verify the DB is current and ORM metadata matches migrations"),
         ("seed", "Seed the database with demo data"),
@@ -112,7 +112,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help="Background migration operation",
     )
     for command_name, help_text in (
-        ("current", "Collection the current and latest background migration revisions"),
+        ("current", "Show the current and latest background migration revisions"),
         ("history", "Show the ordered background migration history"),
         ("check", "Verify the background migration chain and stored revision"),
     ):

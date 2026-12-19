@@ -85,7 +85,7 @@ def test_scheduler_suppresses_expected_external_failures(monkeypatch, caplog) ->
 
     monkeypatch.setattr(executor_module, "execute_task", unavailable)
     _execute_task_job(def_key="download_episode", resource_type="media_download", resource_id=1)
-    assert "could not access Daily Wire media" in caplog.text
+    assert "could not reach its media at the site" in caplog.text
     assert "Could not refresh signed media URL" in caplog.text
 
     def broken(**_kwargs) -> None:

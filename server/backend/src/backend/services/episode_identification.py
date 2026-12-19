@@ -175,11 +175,13 @@ def _plan(state: SeasonsState, identification: EpisodeIdentifier) -> dict[int, s
         else:
             moving[episode.id] = numbering
     if identification is EpisodeIdentifier.SEASONAL:
+        words = collection_words(collection)
         for episode in episodes:
             season = state.season(episode.season_id)
             if episode.id in moving and season.season_type != SeasonType.EXTRA.value and season.season_number < 1:
                 raise ServiceError(
-                    f"Season {season.name} has no season number, so its episodes can't be numbered by season",
+                    f"{words.season.singular.capitalize()} {season.name} has no {words.season.singular} number, so its "
+                    f"{words.episode.plural} can't be numbered by {words.season.singular}",
                     field=_FIELD,
                 )
 
@@ -210,6 +212,8 @@ class CollectionWork:
 
     title: str
     downloads: bool
+    episodes: str
+    """What the collection calls its episodes, such as Tracks, at the start of a sentence."""
     """Its episodes are downloading or waiting to download, rather than VODLoft working on its episodes or files,
     such as listing it again after a change."""
     operation_id: str | None = None
@@ -219,7 +223,7 @@ class CollectionWork:
         """Why ``doing`` it can't start now."""
         if self.downloads:
             return (
-                f"Episodes of {name_in_text(self.title)} are downloading or waiting to download. "
+                f"{self.episodes} of {name_in_text(self.title)} are downloading or waiting to download. "
                 f"Let them finish, or cancel them, before {doing}."
             )
         return f"VODLoft is still working on {name_in_text(self.title)}. Try again once that is done."
@@ -228,7 +232,7 @@ class CollectionWork:
         """What a preview that waits for the work says while it waits."""
         if self.downloads:
             return (
-                f"Episodes of {name_in_text(self.title)} are downloading or waiting to download. The changes "
+                f"{self.episodes} of {name_in_text(self.title)} are downloading or waiting to download. The changes "
                 "show here once they are done, or once you cancel them."
             )
         return (
@@ -253,7 +257,9 @@ def collection_work(
             TaskOperation.status.in_(_ACTIVE),
         ).limit(1)
     )
-    return CollectionWork(collection.title, downloads=False, operation_id=work) if work is not None else None
+    if work is None:
+        return None
+    return CollectionWork(collection.title, downloads=False, episodes=_episodes_word(collection), operation_id=work)
 
 
 def _downloading(s: Session, collection: Collection) -> CollectionWork | None:
@@ -267,7 +273,12 @@ def _downloading(s: Session, collection: Collection) -> CollectionWork | None:
             ),
         ).limit(1)
     )
-    return CollectionWork(collection.title, downloads=True) if downloads is not None else None
+    return CollectionWork(collection.title, downloads=True, episodes=_episodes_word(collection)) if downloads is not None else None
+
+
+def _episodes_word(collection: Collection) -> str:
+    """What the collection calls its episodes, at the start of a sentence."""
+    return collection_words(collection).episode.plural.capitalize()
 
 
 def collection_busy(s: Session, collection: Collection, doing: str) -> str | None:
@@ -552,7 +563,10 @@ def request_identification_change(
     """Start numbering the collection's episodes another way, as an operation whose progress the collection page
     shows. Refuses what would go wrong before anything changes. ``s`` is a write transaction's session."""
     if EpisodeIdentifier(collection.episode_identifier) is identification:
-        raise ServiceError(f"{name_in_text(collection.title)} already numbers its episodes this way", field=_FIELD)
+        raise ServiceError(
+            f"{name_in_text(collection.title)} already numbers its {collection_words(collection).episode.plural} this way",
+            field=_FIELD,
+        )
     busy = _busy(s, collection)
     if busy is not None:
         raise ServiceError(busy, field=_FIELD)

@@ -22,14 +22,17 @@ downloadSettings:
   # the container is recreated.
   downloadRoot: /downloads
 
-  # Stage downloads locally before publishing the completed media.
-  downloadMode: temporary
-
+  # A few settings people often change, shown with their defaults. Remove the #
+  # to set one; left commented, a later change of the default still applies.
+  #
+  # Stage downloads locally before publishing the completed media: direct or temporary.
+  # downloadMode: temporary
+  #
   # Thumbnail handling: no_thumbnail, embed, sidecar, or embed_and_sidecar.
-  thumbnailMode: embed
-
+  # thumbnailMode: embed
+  #
   # Media metadata handling: no_metadata, embed, nfo, or embed_and_nfo.
-  metadataMode: embed
-
+  # metadataMode: embed
+  #
   # Filename compatibility: unrestricted, windows, or restricted.
-  filenameRestrictionMode: windows
+  # filenameRestrictionMode: windows
