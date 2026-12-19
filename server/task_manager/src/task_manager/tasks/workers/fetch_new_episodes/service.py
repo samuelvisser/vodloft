@@ -14,6 +14,7 @@ from backend.db.models import Episode, Collection
 from backend.services.thumbnails import newest_media_item_id, keep_own_pictures
 from backend.services.sites import collection_site
 from backend.types.collection_contracts import collection_contract
+from config.network import is_no_internet_error
 from sources import Feature, get_source
 from task_manager.events.transactional import queue_event
 from ._helpers import get_collections
@@ -49,6 +50,8 @@ class CollectionEpisodeScanResult:
 class FetchNewEpisodesResult:
     collections: tuple[CollectionEpisodeScanResult, ...]
     dry_run: bool = False
+    # The titles of the collections that could not be scanned.
+    failed: tuple[str, ...] = ()
 
     @property
     def episodes_found(self) -> int:
@@ -61,16 +64,18 @@ class FetchNewEpisodesResult:
     def summary(self) -> str:
         if self.dry_run:
             return "Dry-run episode scan completed"
-        if self.collections_scanned == 1:
+        if self.collections_scanned == 1 and not self.failed:
             only = self.collections[0]
             return f"Episode scan finished for {only.collection_title}: {only.episodes_found} new {'episode' if only.episodes_found == 1 else 'episodes'} found"
-        return f"Episode scan finished for {self.collections_scanned} collections: {self.episodes_found} new {'episode' if self.episodes_found == 1 else 'episodes'} found"
+        text = f"Episode scan finished for {self.collections_scanned} collections: {self.episodes_found} new {'episode' if self.episodes_found == 1 else 'episodes'} found"
+        return f"{text}; could not scan {', '.join(self.failed)}" if self.failed else text
 
     def as_data(self) -> dict[str, Any]:
         return {
             "episodes_found": self.episodes_found,
             "collections_scanned": self.collections_scanned,
             "collections": [collection.as_dict() for collection in self.collections],
+            "failed": list(self.failed),
         }
 
 
@@ -91,6 +96,7 @@ async def run_fetch_new_episodes(
     scan (see ``index_listed_collection``)."""
 
     collections: Sequence[Collection] = get_collections(s, collection_id=collection_id, collection_slug=collection_slug)
+    one = collection_id is not None or bool(collection_slug)
     if quick_checked is not None and collection_id is None and not collection_slug:
         collections = [collection for collection in collections if get_source(collection.source_key).has(Feature.QUICK_CHECK) == quick_checked]
     if collection_id is None and not collection_slug:
@@ -100,16 +106,28 @@ async def run_fetch_new_episodes(
     # A scan of one collection shows its steps; a scan of many how far it is with all of them.
     alone = len(collection_ids) == 1
     completed: list[CollectionEpisodeScanResult] = []
+    failed: list[str] = []
     for current_collection_id in collection_ids:
         collection = s.get(Collection, current_collection_id)
         if collection is None:
             continue
+        title = collection.title
+        try:
+            completed.append(await _index_collection(
+                s, collection=collection, dry_run=dry_run, initial_index=initial_index,
+                by_user=by_user, progress=progress, planned=alone,
+            ))
+        except Exception as exc:
+            # A scan of one collection fails, and is tried again. In a scan of all of them, one that cannot be listed
+            # (a channel that was removed, a Site that refuses for a while) waits for the next scan, and the others go
+            # on; without an internet connection none of them can, so that still fails the scan.
+            if one or is_no_internet_error(exc):
+                raise
+            logger.warning("Could not scan %s for new episodes: %s", title, exc)
+            failed.append(title)
+            continue
         full_scan_done(current_collection_id)
-        completed.append(await _index_collection(
-            s, collection=collection, dry_run=dry_run, initial_index=initial_index,
-            by_user=by_user, progress=progress, planned=alone,
-        ))
-    return FetchNewEpisodesResult(collections=tuple(completed), dry_run=dry_run)
+    return FetchNewEpisodesResult(collections=tuple(completed), dry_run=dry_run, failed=tuple(failed))
 
 
 async def _index_collection(
