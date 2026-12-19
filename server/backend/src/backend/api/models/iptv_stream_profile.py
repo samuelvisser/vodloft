@@ -28,7 +28,7 @@ class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
     @model_validator(mode="after")
     def _live_needs_video(self):
         if self.stream_live_episodes and self.audio_only:
-            raise ValueError("Live episode streaming requires a video preferred format")
+            raise FieldValueError("stream_live_episodes", "Live episode streaming requires a video preferred format")
         return self
 
     @model_validator(mode="after")

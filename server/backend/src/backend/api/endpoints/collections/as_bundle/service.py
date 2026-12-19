@@ -56,7 +56,7 @@ def create_collection_bundle(
     collection = create_database_fields(Collection, payload.collection)
     add_collection(s, collection, added_by_id=added_by_id)
 
-    # The Add Show flow supplies seasons as part of the initial bundle, before the
+    # The Add collection flow supplies seasons as part of the initial bundle, before the
     # fetch-new-episodes worker runs. Normalize them here so their persistent
     # indices are correct from the moment they are first stored.
     seasons: list[Season] = []

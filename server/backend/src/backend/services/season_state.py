@@ -268,9 +268,6 @@ class SeasonsState:
 
     # Episodes
 
-    def live_episodes(self) -> list[EpisodeDraft]:
-        return list(self.episodes.values())
-
     def in_index_order(self) -> list[EpisodeDraft]:
         return sorted(self.episodes.values(), key=lambda episode: (episode.index, episode.id))
 
