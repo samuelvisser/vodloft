@@ -106,19 +106,47 @@ def test_jordan_peterson_keeps_internal_order_but_classifies_extras_by_name():
         "Extras 1",
         "2025",
     ]
-    assert season_type_from_name("Extras 1", extras_season=True).value == "extra"
-    assert season_type_from_name("2025", extras_season=True).value == "normal"
+    assert season_type_from_name("Extras 1", specials_names=(r"(?i)\bextras?\b",)).value == "extra"
+    assert season_type_from_name("2025", specials_names=(r"(?i)\bextras?\b",)).value == "normal"
 
 
-def test_a_season_called_extras_is_a_normal_season_on_a_site_without_extras_seasons():
+def test_a_season_named_extra_or_extras_starts_as_specials_on_every_site():
     from backend.utils.season_ordering import number_initial_seasons
     from sources import site_for
 
-    assert site_for("https://www.dailywire.com/show/the-ben-shapiro-show", "dailywire").extras_season
-    youtube = site_for("https://www.youtube.com/@veritasium", "ytdlp")
-    assert not youtube.extras_season
-    assert season_type_from_name("Extras", extras_season=youtube.extras_season).value == "normal"
+    youtube = site_for("https://www.youtube.com/@veritasium", "ytdlp").specials_names
+    assert season_type_from_name("Extras", specials_names=youtube).value == "extra"
+    assert season_type_from_name(" extra ", specials_names=youtube).value == "extra"
+    assert season_type_from_name("Specials", specials_names=youtube).value == "extra"
+    assert season_type_from_name("special", specials_names=youtube).value == "extra"
+    assert season_type_from_name("Christmas Specials", specials_names=youtube).value == "normal"
+    # Only the whole name: a playlist called Extra History is a season like the rest.
+    assert season_type_from_name("Extra History", specials_names=youtube).value == "normal"
+    # A collection type without specials, such as Music, has none at all.
+    assert season_type_from_name("Extras", specials_names=None).value == "normal"
     seasons = [SimpleNamespace(name="Extras", slug="extras"), SimpleNamespace(name="Tutorials", slug="tutorials")]
-    assert [(season.name, number) for season, _index, _type, number in number_initial_seasons(seasons, extras_season=False)] == [
-        ("Extras", 1), ("Tutorials", 2),
+    assert [(season.name, number) for season, _index, _type, number in number_initial_seasons(seasons, specials_names=youtube)] == [
+        ("Extras", 0), ("Tutorials", 1),
     ]
+
+
+def test_the_daily_wire_keeps_its_extras_seasons_as_specials_by_its_contract():
+    from sources import site_for
+
+    daily_wire = site_for("https://www.dailywire.com/show/the-ben-shapiro-show", "dailywire").specials_names
+    assert season_type_from_name("Bonus Extras", specials_names=daily_wire).value == "extra"
+    assert season_type_from_name("Extra History", specials_names=daily_wire).value == "extra"
+    assert season_type_from_name("Season 3", specials_names=daily_wire).value == "normal"
+    # A Site's own pattern minds case unless it says otherwise.
+    assert season_type_from_name("Bonus Extras", specials_names=(r"\bExtras\b",)).value == "extra"
+    assert season_type_from_name("bonus extras", specials_names=(r"\bExtras\b",)).value == "normal"
+
+
+def test_music_has_no_specials():
+    from backend.services.sites import specials_names_on
+    from backend.types.collection_types import CollectionType
+    from sources import site_for
+
+    youtube = site_for("https://www.youtube.com/@veritasium", "ytdlp")
+    assert specials_names_on(youtube, CollectionType.MUSIC.value) is None
+    assert specials_names_on(youtube, CollectionType.SERIES.value) == ()

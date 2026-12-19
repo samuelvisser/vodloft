@@ -16,6 +16,8 @@ class CollectionWordsAPIRead(ResponseBase):
     """The word for being in one of its seasons, such as on for a track on an album."""
     numbered_in_season: bool = False
     """An episode is named by its number in its season alone, as an album's tracks are: Track 3, not S01E03."""
+    specials: NamesAPIRead | None = None
+    """What it calls a season of specials, season 0 in media servers; None for a type that has none, such as Music."""
 
 
 class CollectionContractAPIRead(ResponseBase):

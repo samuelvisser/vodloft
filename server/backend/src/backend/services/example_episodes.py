@@ -38,6 +38,7 @@ from backend.utils.output_template import episode_output_template_values
 from backend.utils.season_ordering import number_initial_seasons
 from backend.services.source_options import ytdlp_call_options
 from sources import VideoDetails, get_source, site_for
+from backend.services.sites import specials_names_on
 
 EXAMPLE_SOURCE_PREFIX = "new-episode:"
 """Starts the id of an example in the output template preview, which sends all of its values along."""
@@ -149,7 +150,7 @@ def _add(s: Session, form: ExampleCollection, videos: list[VideoDetails]) -> tup
     s.add(collection)
     seasons: dict[str, Season] = {}
     site = site_for(form.url, form.source_key)
-    for season_in, index, season_type, number in number_initial_seasons(list(form.seasons), extras_season=site.extras_season):
+    for season_in, index, season_type, number in number_initial_seasons(list(form.seasons), specials_names=specials_names_on(site, form.type)):
         seasons[season_in.slug] = Season(
             collection=collection, index=index, slug=season_in.slug, name=season_in.name,
             season_type=season_type.value, season_number=number, origin=SeasonOrigin.SITE.value,
