@@ -15,7 +15,7 @@ from sources import (
 )
 from sources import ytdlp_runner as runner
 from sources.ytdlp import YtDlpSource
-from sources.ytdlp.source import collection_url
+from sources.ytdlp.site_implementations.youtube import collection_url
 from conftest import use_database
 from backend.services.sites import _site_of
 
@@ -275,7 +275,7 @@ def test_ytdlp_counts_what_its_listing_lists(lookups):
             {"id": slug, "ie_key": "Youtube", "url": f"https://www.youtube.com/watch?v={slug}"} for slug in slugs
         ]}
     counts = []
-    unseen = source._unseen_entries(channel, frozenset({"v1"}), None, lambda done, total: counts.append((done, total)))
+    unseen = source.unseen_entries(channel, frozenset({"v1"}), None, lambda done, total: counts.append((done, total)))
 
     assert list(unseen) == ["v2", "s1"]
     # Each tab counts on from the ones before it, and the last report says how many there were in all.
@@ -732,7 +732,8 @@ def test_a_youtube_download_profile_marks_sponsors_and_adds_your_own_options(lis
 
 
 def test_a_creators_collection_lists_only_the_feeds_placed_in_it():
-    from sources.ytdlp.source import YtDlpSource, _feeds
+    from sources.ytdlp.site_implementations.youtube import _feeds
+    from sources.ytdlp.source import YtDlpSource
     from sources.ytdlp.youtube_api import mapping
 
     url = "https://www.youtube.com/@artist/videos"

@@ -127,7 +127,7 @@ def test_a_youtube_link_says_what_it_is_from_the_link_alone(monkeypatch):
 
     asked = []
     monkeypatch.setattr(
-        "sources.ytdlp.source.requests.get", lambda url, params, timeout: asked.append(params["url"]) or _OEmbed(url),
+        "sources.ytdlp.site_implementations.youtube.requests.get", lambda url, params, timeout: asked.append(params["url"]) or _OEmbed(url),
     )
     source = YtDlpSource()
 
