@@ -16,7 +16,7 @@ services:
     volumes:
       # App config (keep to retain over container restarts)
       - ./config:/config
-      # Downloaded shows/podcasts.
+      # Downloaded episodes, videos and movies.
       - ./downloads:/downloads
     environment:
       - TZ=UTC
