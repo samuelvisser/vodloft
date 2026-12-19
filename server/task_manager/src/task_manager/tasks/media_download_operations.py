@@ -193,24 +193,18 @@ def forget_media_download_artifact(
     """Record that the download has no file any more, and return the files the caller removes after the commit."""
     removal = None
     if remove_existing_artifacts:
-        resolved_path = None
-        if download.artifact_status != MediaDownloadArtifactStatus.ABSENT.value:
-            resolved_path = resolve_media_download_file(session, download)
         artifact_status_before_removal = download.artifact_status
-        if resolved_path is not None:
-            removed_path = str(resolved_path)
-            removal = ArtifactRemoval(removed_path, tuple(asset.path for asset in download.assets))
+        removal = artifact_removal(session, download)
+        if removal is not None and not removal.keep_media_file:
             record_media_download_history(
                 session,
                 download.id,
                 MediaDownloadHistoryAction.ARTIFACT_REMOVED,
                 metadata={
-                    "file_path": removed_path,
+                    "file_path": removal.file_path,
                     "previous_artifact_status": artifact_status_before_removal,
                 },
             )
-        else:
-            removal = attempt_leftovers(session, download)
 
     download.artifact_status = MediaDownloadArtifactStatus.ABSENT.value
     download.artifact_error = None
@@ -226,6 +220,17 @@ def forget_media_download_artifact(
     if isinstance(download, EpisodeMediaDownload):
         download.downloaded_publish_status = None
     return removal
+
+
+def artifact_removal(session: Session, download: MediaDownloadBase) -> ArtifactRemoval | None:
+    """The files of a download, found through any rename since, that go when it gives up its file: its own
+    media file and sidecars, or only what an earlier attempt left behind when it has no file of its own."""
+    resolved_path = None
+    if download.artifact_status != MediaDownloadArtifactStatus.ABSENT.value:
+        resolved_path = resolve_media_download_file(session, download)
+    if resolved_path is None:
+        return attempt_leftovers(session, download)
+    return ArtifactRemoval(str(resolved_path), tuple(asset.path for asset in download.assets))
 
 
 def remove_attempt_leftovers(session: Session, download: MediaDownloadBase) -> None:

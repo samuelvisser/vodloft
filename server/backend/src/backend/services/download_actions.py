@@ -25,7 +25,7 @@ from task_manager.tasks.media_download_operations import (
     dispatch_queued_media_download_operations,
     get_active_media_download_operation,
     ArtifactRemoval,
-    forget_media_download_artifact,
+    artifact_removal,
     is_media_download_publication_delay_wait,
     prepare_media_download_artifact,
 )
@@ -315,6 +315,8 @@ def delete_media_download_action(
 ) -> bool:
     """Remove one download and all of its owned files after stopping active work.
 
+    The files go first, and the download only once they are all gone: a download whose files could not all be
+    removed stays, so it can be deleted again, instead of leaving files on disk that nothing knows of.
     The reason goes into the Episode deleted notification.
     """
     cancel_media_download_action(
@@ -323,17 +325,20 @@ def delete_media_download_action(
         missing_ok=missing_ok,
     )
 
-    def delete(s: Session) -> ArtifactRemoval | None | bool:
-        download = s.get(MediaDownloadBase, media_download_id)
-        if download is None:
-            if missing_ok:
-                return False
-            raise DownloadActionError("missing", "Media download not found")
+    def refuse_while_active(s: Session) -> None:
         if get_active_media_download_operation(s, media_download_id) is not None:
             raise DownloadActionError(
                 "conflict",
                 "This download still has an active operation; try again after it stops",
             )
+
+    def find_files(s: Session) -> tuple[ArtifactRemoval | None, bool] | bool:
+        download = s.get(MediaDownloadBase, media_download_id)
+        if download is None:
+            if missing_ok:
+                return False
+            raise DownloadActionError("missing", "Media download not found")
+        refuse_while_active(s)
 
         # An ABSENT record has not claimed an output file yet. Do not remove
         # some other file that happens to occupy its planned destination.
@@ -353,34 +358,38 @@ def delete_media_download_action(
                     "A file exists at this not-downloaded item's destination",
                 )
 
-        # Resolve tracked renames to find the media, temporary output and
-        # sidecars to remove once the row (and its durable action history) is gone.
+        # Resolve tracked renames to find the media, temporary output and sidecars. Reconciling a rename
+        # writes, so this is a write transaction, but it does not change the download otherwise.
         had_file = download.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value
-        path = download.file_path
-        removal = forget_media_download_artifact(s, download)
+        return artifact_removal(s, download), had_file
+
+    def forget(s: Session, had_file: bool) -> None:
+        download = s.get(MediaDownloadBase, media_download_id)
+        if download is None:
+            return
+        refuse_while_active(s)
         if had_file and isinstance(download.media, Episode):
-            episode_deleted(s, download.media, path=path, reason=reason)
+            episode_deleted(s, download.media, path=download.file_path, reason=reason)
         # Unlike Delete unavailable, the episode is not dismissed: a Download
         # Profile that still covers it may download it again, which can be
-        # the reason for deleting it.
+        # the reason for deleting it. Its history and assets go with it.
         s.delete(download)
-        return removal
 
     with serialize_download_attempt(media_download_id):
-        removal = run_write_transaction(delete)
-        if removal is False:
+        found = run_write_transaction(find_files)
+        if found is False:
             return False
+        removal, had_file = found
         if removal is not None:
-            # After the commit: a commit that failed after the files were gone would leave a download
-            # without its file, which a Download Profile would download again.
+            # Outside the transaction, so the writer is not held while the files go.
             try:
                 removal.remove(raise_on_error=True)
             except OSError as exc:
-                # A removal failure must not silently leave an orphan on disk.
                 raise DownloadActionError(
                     "conflict",
-                    f"The download was deleted, but not all of its files could be removed: {exc}",
+                    f"Not all of the download's files could be removed, so it was kept: {exc}",
                 ) from exc
+        run_write_transaction(lambda s: forget(s, had_file))
     return True
 
 

@@ -1577,6 +1577,61 @@ def test_delete_media_download_action_keeps_record_if_file_cleanup_fails(tmp_pat
         assert exc_info.value.kind == "conflict"
         assert "Permission denied" in str(exc_info.value)
         assert media.read_bytes() == b"protected data"
+        session.expire_all()
+        assert session.get(MediaDownloadBase, download_id) is not None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_delete_media_download_action_keeps_media_file_if_a_sidecar_cannot_go(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from pathlib import Path
+
+    import pytest
+
+    from backend.db.models.media_download import MediaDownloadBase
+    from backend.services import download_actions
+
+    session, engine = _session()
+    try:
+        download = _make_download(session, slug="delete-sidecar-failure")
+        media = tmp_path / "episode.m4a"
+        media.write_bytes(b"completed audio")
+        artwork = tmp_path / "episode.jpg"
+        artwork.write_bytes(b"artwork")
+        leftover = tmp_path / "episode.m4a.part"
+        leftover.write_bytes(b"temporary data")
+        mark_artifact_available(download, media)
+        download.file_path = str(media)
+        download.set_asset_path("artwork", "thumbnail", str(artwork))
+        download_id = download.id
+        session.commit()
+
+        @contextmanager
+        def test_db_session():
+            yield session
+
+        monkeypatch.setattr(download_actions, "db_session", test_db_session)
+
+        unlink = Path.unlink
+
+        def locked_artwork(path, *args, **kwargs):
+            if path == artwork:
+                raise PermissionError("Permission denied")
+            return unlink(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "unlink", locked_artwork)
+
+        with pytest.raises(download_actions.DownloadActionError) as exc_info:
+            download_actions.delete_media_download_action(download_id)
+        assert exc_info.value.kind == "conflict"
+        assert "so it was kept" in str(exc_info.value)
+        # The media file goes last, so the download that is kept still has it.
+        assert media.read_bytes() == b"completed audio"
+        assert artwork.exists()
+        assert not leftover.exists()
+        session.expire_all()
         assert session.get(MediaDownloadBase, download_id) is not None
     finally:
         session.close()
