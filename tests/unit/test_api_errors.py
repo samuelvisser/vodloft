@@ -109,6 +109,29 @@ def test_model_validator_field_errors_land_on_their_field() -> None:
     ]
 
 
+def test_a_stream_profile_refusal_lands_on_the_field_that_fixes_it() -> None:
+    from fastapi.exceptions import RequestValidationError
+    from pydantic import ValidationError
+    import pytest
+
+    from backend.api.errors import validation_error_handler
+    from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
+
+    with pytest.raises(ValidationError) as invalid:
+        RssStreamProfileAPICreate.model_validate({
+            "collectionId": 1, "title": "Show", "enableProfile": True, "useDownloads": False, "useSourceStream": True,
+            "preferredFormat": "format_audio_only", "preferExactMatch": False, "streamLiveEpisodes": True,
+        })
+    errors = [{**error, "loc": ("body", *error["loc"])} for error in invalid.value.errors()]
+
+    response = asyncio.run(validation_error_handler(None, RequestValidationError(errors)))  # type: ignore[arg-type]
+    detail = json.loads(response.body)["detail"]
+
+    assert [(item["loc"], item["msg"]) for item in detail] == [
+        (["body", "streamLiveEpisodes"], "Live episode streaming requires a video preferred format"),
+    ]
+
+
 def test_a_validators_own_words_reach_the_form_without_pydantics_prefix() -> None:
     from fastapi.exceptions import RequestValidationError
     from pydantic import BaseModel, ValidationError, field_validator

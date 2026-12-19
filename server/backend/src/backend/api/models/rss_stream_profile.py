@@ -4,6 +4,7 @@ from typing import Literal, Optional
 
 from pydantic import Field, model_validator
 
+from backend.services.errors import FieldValueError
 from backend.api.models.stream_profile_fields import StreamProfileFieldsIn, StreamProfileFieldsOut
 from backend.types.local_media_profile_types import PreferredFormat
 from backend.types.stream_profile_types import (
@@ -26,24 +27,18 @@ class _RssStreamProfileAPIBaseIn(StreamProfileFieldsIn):
     @model_validator(mode="after")
     def _validate_video_output(self):
         if self.audio_only and self.video_output_mode is not None:
-            raise ValueError(
-                "Audio-only Stream Profiles cannot have a video output mode"
-            )
+            raise FieldValueError("video_output_mode", "Audio-only Stream Profiles cannot have a video output mode")
         if not self.audio_only and self.video_output_mode is None:
-            raise ValueError(
-                "Video Stream Profiles require a video output mode"
-            )
+            raise FieldValueError("video_output_mode", "Video Stream Profiles require a video output mode")
 
         if self.stream_live_episodes and self.audio_only:
-            raise ValueError(
-                "Live episode streaming requires a video preferred format"
-            )
+            raise FieldValueError("stream_live_episodes", "Live episode streaming requires a video preferred format")
         if (
             self.stream_live_episodes
             and self.video_output_mode not in RSS_HLS_OUTPUT_MODES
         ):
-            raise ValueError(
-                "Live episode streaming requires an HLS video podcast output mode"
+            raise FieldValueError(
+                "stream_live_episodes", "Live episode streaming requires an HLS video podcast output mode",
             )
         return self
 

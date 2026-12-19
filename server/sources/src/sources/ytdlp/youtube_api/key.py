@@ -6,12 +6,12 @@ same way and never shown, logged or put in a URL.
 from __future__ import annotations
 
 import json
-import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+from ... import cookies
 from ... import ytdlp_runner as runner
 
 _lock = threading.Lock()
@@ -40,10 +40,7 @@ def load() -> str | None:
 
 
 def save(key: str) -> None:
-    path = _key_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(key)
-    os.chmod(path, 0o600)
+    cookies.store(_key_path(), key)
     clear_problem()
 
 

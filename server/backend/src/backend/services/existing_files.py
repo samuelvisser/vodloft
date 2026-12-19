@@ -226,9 +226,10 @@ def _episode_facts(session: Session, collection: Collection, profile: LocalMedia
         values = episode_output_template_values(episode)
         expected: str | None = None
         try:
+            # With an extension, the path is cleaned and shortened as a downloaded file's is.
             path = resolve_episode_output_path(
                 profile.output_template, episode=episode, local_media_profile=profile,
-                filename_mode=effective_filename_mode(profile),
+                filename_mode=effective_filename_mode(profile), extension="ext",
             )
             expected = virtual_path(path).removesuffix(".ext")
         except (CustomIndexNotReadyError, ValueError, OSError):
@@ -363,7 +364,7 @@ def _collection_folders(session: Session, scan: ExistingFileScan, collection: Co
             try:
                 expected.append(resolve_episode_output_path(
                     profile.output_template, episode=episode, local_media_profile=profile,
-                    filename_mode=effective_filename_mode(profile),
+                    filename_mode=effective_filename_mode(profile), extension="ext",
                 ))
             except (CustomIndexNotReadyError, ValueError, OSError):
                 continue

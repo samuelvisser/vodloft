@@ -726,6 +726,9 @@ def _metadata_templates(sub: Subscription, layout: _Layout, warnings: list[Impor
         if converted is None or report.support == "unsupported":
             warnings.append(ImportWarning(override, f"VODLoft can't convert {original}, so it keeps the site's text"))
             continue
+        if report.support != "exact":
+            # What it converted nearly the same, such as a release date read as the upload date.
+            warnings.append(ImportWarning(override, "; ".join(report.lines()[1:]), report.support))
         templates[setting] = converted.removeprefix("/").removesuffix(".ext")
     return templates
 

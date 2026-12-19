@@ -50,9 +50,7 @@ def remove_download_artifacts(
             # The worker calls this helper again after observing cancellation.
             logger.warning("Could not remove %s '%s'", label, path, exc_info=True)
 
-    def remove_bundle(directory: Path, marker: Path) -> None:
-        if not marker.is_file():
-            return
+    def remove_folder(directory: Path, label: str) -> None:
         try:
             shutil.rmtree(directory)
         except FileNotFoundError:
@@ -60,7 +58,11 @@ def remove_download_artifacts(
         except OSError:
             if raise_on_error:
                 raise
-            logger.warning("Could not remove HLS download assets '%s'", directory, exc_info=True)
+            logger.warning("Could not remove %s '%s'", label, directory, exc_info=True)
+
+    def remove_bundle(directory: Path, marker: Path) -> None:
+        if marker.is_file():
+            remove_folder(directory, "HLS download assets")
 
     base_path = Path(file_path) if file_path else None
     # An unresolved ``.ext`` path names no file of this download.
@@ -68,8 +70,13 @@ def remove_download_artifacts(
     is_hls = owns_path and base_path.suffix.lower() == ".m3u8"
 
     if owns_path:
-        for suffix in (".part", ".rawts", ".rawts.part", ".thumbnail.part", ".metadata.part"):
+        # A video converted to sound downloads to .rawmedia first.
+        for suffix in (
+            ".part", ".rawts", ".rawts.part", ".thumbnail.part", ".metadata.part", ".rawmedia", ".rawmedia.part",
+        ):
             unlink(Path(file_path + suffix), "canceled download artifact")
+        # The folder yt-dlp downloads in.
+        remove_folder(Path(file_path + ".ytdlp"), "yt-dlp's download folder")
         if is_hls:
             asset_root = hls_asset_root(base_path)
             remove_bundle(Path(f"{asset_root}.part"), Path(f"{asset_root}.part") / ".vodloft-hls-bundle")

@@ -4,7 +4,7 @@ from typing import Sequence
 
 from sqlalchemy.orm import Session, aliased
 from backend.services.link_seasons import numbered_in_list_order
-from backend.services.metadata_refresh import refreshes_metadata
+from backend.services.metadata_refresh import sweeps_metadata
 from sqlalchemy import and_, case, func, or_, select
 
 from fastapi import HTTPException
@@ -460,7 +460,7 @@ def request_episode_metadata_refresh(
     )
     if episode is None:
         raise HTTPException(status_code=404, detail="Episode not found")
-    if not refreshes_metadata(episode.source_key):
+    if not sweeps_metadata(episode.source_key):
         raise HTTPException(
             status_code=409,
             detail="This episode is kept up to date by the daily catalogue refresh",

@@ -94,6 +94,10 @@ if [ "$PUID" != 0 ] || [ "$PGID" != 0 ]; then
 fi
 echo "[entrypoint] Running VODLoft as user $PUID and group $PGID"
 
+# The UI is served from the API's own address, so no other page may call the API with
+# the user's sign-in, unless VL_CORS_ORIGINS names it.
+export VL_CORS_ORIGINS="${VL_CORS_ORIGINS-}"
+
 # The UI fetches /config.json at startup for the API base URL. Regenerate it
 # on every boot so it always matches how this container is being served,
 # while still allowing an override via API_URL.
