@@ -59,6 +59,9 @@ def _sweep(monkeypatch, error):
     from task_manager.tasks.workers.monitor_pending_episode import pending_checks
 
     class FakeClient:
+        def __init__(self, *, access_token=None):
+            pass
+
         def get_episode_details(self, slug, *, require_member_exclusive):
             raise error
 
