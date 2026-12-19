@@ -211,10 +211,10 @@ class CollectionWork:
 
     title: str
     downloads: bool
-    episodes: str
-    """What the collection calls its episodes, such as Tracks, at the start of a sentence."""
     """Its episodes are downloading or waiting to download, rather than VODLoft working on its episodes or files,
     such as listing it again after a change."""
+    episodes: str
+    """What the collection calls its episodes, such as Tracks, at the start of a sentence."""
     operation_id: str | None = None
     """The task that works on it, when that is not downloading, so a preview that waits can show how far it is."""
 

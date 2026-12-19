@@ -93,8 +93,6 @@ def test_embed_thumbnail_uses_attached_picture_stream_for_audio(tmp_path, monkey
 
 
 def test_sidecar_uses_media_basename_and_does_not_overwrite(tmp_path):
-    import pytest
-
     from downloader.storage.publication import PublicationJournal
 
     thumbnail = tmp_path / "source.jpg"
@@ -107,14 +105,15 @@ def test_sidecar_uses_media_basename_and_does_not_overwrite(tmp_path):
     assert result == str(sidecar)
     assert sidecar.read_bytes() == b"image"
 
-    with pytest.raises(FileExistsError):
-        PublicationJournal(tmp_path, media).publish(thumbnail, ".jpg", progress=lambda _: None, should_cancel=lambda: False)
+    # A file already there keeps its name; the new sidecar is left out.
+    thumbnail.write_bytes(b"other image")
+    assert PublicationJournal(tmp_path, media).publish(
+        thumbnail, ".jpg", progress=lambda _: None, should_cancel=lambda: False,
+    ) is None
     assert sidecar.read_bytes() == b"image"
 
 
-def test_sidecar_refuses_external_empty_file_without_deleting_it(tmp_path):
-    import pytest
-
+def test_sidecar_leaves_out_an_external_empty_file_without_deleting_it(tmp_path):
     from downloader.storage.publication import PublicationJournal
 
     thumbnail = tmp_path / "source.jpg"
@@ -124,8 +123,9 @@ def test_sidecar_refuses_external_empty_file_without_deleting_it(tmp_path):
     sidecar = tmp_path / "episode.jpg"
     sidecar.touch()
 
-    with pytest.raises(FileExistsError):
-        PublicationJournal(tmp_path, media).publish(thumbnail, ".jpg", progress=lambda _: None, should_cancel=lambda: False)
+    assert PublicationJournal(tmp_path, media).publish(
+        thumbnail, ".jpg", progress=lambda _: None, should_cancel=lambda: False,
+    ) is None
 
     assert sidecar.exists()
     assert sidecar.stat().st_size == 0

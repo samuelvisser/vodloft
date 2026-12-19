@@ -101,7 +101,7 @@ def test_a_release_candidate_moves_no_channel_tag(monkeypatch):
     monkeypatch.setattr(release_tool, "push_release_tags", lambda *_args: None)
     monkeypatch.setattr(release_tool, "run", lambda *args, **_kwargs: calls.append(args))
 
-    release_tool.publish_release(argparse.Namespace(skip_container=False, yes=True))
+    release_tool.publish_release(argparse.Namespace(skip_container=False, yes=True, skip_tests_check=True))
 
     assert [call for call in calls if call[0] == "./deploy.sh"] == [("./deploy.sh", "1.0.0rc1")]
 
