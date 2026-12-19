@@ -38,7 +38,7 @@ async def auth_status(request: Request) -> AuthResponse:
     raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Not authenticated")
 
 
-def _sign_in(data: LoginInput, response: Response, address: str | None) -> None:
+def _sign_in(data: LoginInput, request: Request, response: Response, address: str | None) -> None:
     username = (data.username or "").strip()
     wait = login_throttle.wait_seconds(username, address)
     if wait:
@@ -62,7 +62,7 @@ def _sign_in(data: LoginInput, response: Response, address: str | None) -> None:
     if user is not None:
         run_write_transaction(lambda s: users.record_sign_in(s.get(User, user_id)), concurrent=True)
         login_throttle.record_success(username, address)
-        set_session_cookie(response, user_id=user_id, session_version=session_version)
+        set_session_cookie(response, request, user_id=user_id, session_version=session_version)
         return
 
     # The environment password: the only sign-in without accounts, and the way
@@ -71,13 +71,13 @@ def _sign_in(data: LoginInput, response: Response, address: str | None) -> None:
         login_throttle.record_failure(username, address)
         raise _login_error("password", "Incorrect password")
     login_throttle.record_success(username, address)
-    set_session_cookie(response, recovery=accounts)
+    set_session_cookie(response, request, recovery=accounts)
 
 
 @router.post("/login", status_code=status.HTTP_204_NO_CONTENT)
 async def password_login(data: LoginInput, request: Request, response: Response) -> None:
     address = request.client.host if request.client else None
-    await run_in_threadpool(_sign_in, data, response, address)
+    await run_in_threadpool(_sign_in, data, request, response, address)
     # Do not return a new Response object; returning here allows FastAPI to
     # use the provided 'response' with the Set-Cookie header attached.
     return
@@ -114,5 +114,5 @@ def change_password(body: PasswordChangeInput, request: Request, response: Respo
         return user.session_version
 
     session_version = run_write_transaction(work)
-    set_session_cookie(response, user_id=access.user_id, session_version=session_version)
+    set_session_cookie(response, request, user_id=access.user_id, session_version=session_version)
     return
