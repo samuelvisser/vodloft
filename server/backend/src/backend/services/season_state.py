@@ -78,7 +78,7 @@ class EpisodeDraft:
     went_live_date: datetime | None = None
     scheduled_date: datetime | None = None
     created_at: datetime | None = None
-    source_number: str | None = None
+    site_number: str | None = None
     """The Source's own episode number, such as The Daily Wire's, which its numbering follows."""
     copy_of: int | None = None
     """For an episode the planner makes of a video in another season: the episode it copies."""
@@ -174,14 +174,14 @@ class SeasonsState:
                 from_link_season=row.from_link_season, episode_identifier=row.episode_identifier,
                 published_date=row.published_date, index=row.index, removed_from_source=row.removed_from_source,
                 has_files=row.id in with_files, went_live_date=row.went_live_date, scheduled_date=row.scheduled_date,
-                created_at=row.created_at, source_number=row.source_number,
+                created_at=row.created_at, site_number=row.site_number,
             )
             for row in s.execute(
                 select(
                     Episode.id, Episode.slug, Episode.source_slug, Episode.part_of, Episode.season_id,
                     Episode.from_link_season, Episode.episode_identifier, Episode.published_date, Episode.index,
                     Episode.removed_from_source, Episode.went_live_date, Episode.scheduled_date, Episode.created_at,
-                    Episode.source_number,
+                    Episode.site_number,
                 ).where(Episode.collection_id == record.id).order_by(Episode.id)
             )
         }

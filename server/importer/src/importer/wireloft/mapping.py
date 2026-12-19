@@ -255,7 +255,7 @@ def _episodes(data: WireLoftData) -> list[RecordPlan]:
         episode_meta = meta.get(episode_id, {})
         own, assignments = _split_episode_metadata(episode_meta)
         values = {name: row[name] for name in _EPISODE_FIELDS}
-        values["source_number"] = values.pop("dw_episode_number")
+        values["site_number"] = values.pop("dw_episode_number")
         values["publish_status"] = _publish_status(values["publish_status"])
         values.update(uuid=item["uuid"], type=item["type"], source_key=SOURCE,
                       source_slug=episode_meta.get(_SOURCE_SLUG_KEY) or row["slug"])
