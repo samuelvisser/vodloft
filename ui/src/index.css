@@ -2556,6 +2556,7 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .keep-question-copy strong, .keep-question-copy small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .keep-question-copy small { margin-top: 3px; color: var(--muted); font-size: 12px; white-space: normal; }
 .keep-question-actions, .keep-questions-all { display: flex; gap: 8px; flex-shrink: 0; }
+.keep-questions-more { display: block; width: 100%; margin-bottom: 10px; }
 .keep-questions-all { justify-content: flex-end; padding-top: 10px; border-top: 1px solid rgba(100,116,139,.22); }
 /* An episode's page asks the same question, in the blue of Needs you. */
 .notice.keep-notice { border-color: rgba(59,130,246,.4); background: rgba(59,130,246,.07); }

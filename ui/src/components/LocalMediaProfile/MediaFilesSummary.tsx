@@ -1,6 +1,8 @@
 import type {ReactNode} from 'react'
 
 import {useLibraryDefaults} from '../../lib/settings'
+import {useLocalMediaProfileSites} from '../../lib/queries'
+import {profileSitesWithSetting} from '../../types/local_media_profile'
 import type {LocalMediaProfileRead} from '../../types/schemas/local_media_profile'
 import {SITE_DESCRIPTION_TEMPLATE, SITE_TITLE_TEMPLATE} from '../../types/schemas/collection_local_media_profile'
 import OpaqueOutputTemplateCode from './OpaqueOutputTemplateCode'
@@ -45,10 +47,14 @@ export default function MediaFilesSummary({profile}: {profile: LocalMediaProfile
     const thumbnail = thumbnailFollows ? defaults?.thumbnailMode : profile.thumbnailMode
     const metadata = metadataFollows ? defaults?.metadataMode : profile.metadataMode
     const collection = profile.type === 'collection' ? profile : null
+    const {data: sites} = useLocalMediaProfileSites()
+    const withChapters = profileSitesWithSetting(sites, profile.type, profile.siteKeys, profile.includeUpcomingSites, 'chapters')
+    const keepsChapters = profile.keepChapters && (withChapters.sites.length > 0 || withChapters.upcoming)
 
     const inside: Saved[] = [
         ...(isInside(THUMBNAIL, thumbnail) ? [{key: 'thumbnail', label: 'thumbnail', fromSettings: thumbnailFollows}] : []),
         ...(isInside(METADATA, metadata) ? [{key: 'metadata', label: 'metadata', fromSettings: metadataFollows}] : []),
+        ...(keepsChapters ? [{key: 'chapters', label: 'chapters'}] : []),
     ]
     // "Kodi-safe music video NFO file", from the words the edit form uses.
     const nfoKind = collection?.episodeNfo === 'music_video' ? 'music video ' : ''

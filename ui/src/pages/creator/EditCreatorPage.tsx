@@ -21,6 +21,9 @@ import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import {nameInText} from '../../lib/nameInText'
 import OptionsEditor from '../../components/common/OptionsEditor/OptionsEditor'
 import ReadMore from '../../utils/ReadMore'
+import SettingsMoveDialog from '../../components/ReconcileDialog/SettingsMoveDialog'
+import {wordsOf} from '../../lib/collectionWords'
+import {useSettingsMove} from '../../lib/useSettingsMove'
 
 export default function EditCreatorPage() {
     const {slug} = useParams()
@@ -36,6 +39,8 @@ export default function EditCreatorPage() {
         defaultValues: getZodDefaults(CreatorUpdateSchema),
     })
     const {register, reset, watch, setValue, formState: {errors, isSubmitting, isDirty}} = form
+    // The Move dialog, for a new name that moves the downloaded files of the creator's collections.
+    const move = useSettingsMove()
 
     useEffect(() => {
         if (!creator) return
@@ -47,19 +52,24 @@ export default function EditCreatorPage() {
     if (error) return <section className="view"><div className="form-error-card" role="alert">{error.message}</div></section>
     if (!creator) return <section className="view"><p>Loading…</p></section>
 
-    const onSubmit = buildServerAwareSubmit<CreatorUpdateIn, CreatorUpdateOut>(form, (data) => fetch(
-        `${apiUrl()}/creators/${encodeURIComponent(creator.slug)}`, {
+    const bodyOf = (data: CreatorUpdateOut) => ({
+        title: data.title, genre: data.genre || null, contentRating: data.contentRating || null,
+        ...(creator.takesYtdlpOptions ? {ytdlpOptions: data.ytdlpOptions} : {}),
+    })
+    const onSubmit = buildServerAwareSubmit<CreatorUpdateIn, CreatorUpdateOut>(form, async (data) => {
+        const url = `${apiUrl()}/creators/${encodeURIComponent(creator.slug)}`
+        if (!(await move.ready(`${url}/preview`, bodyOf(data)))) return
+        return fetch(url, {
             method: 'PATCH',
             credentials: 'include',
             headers: {'Content-Type': 'application/json'},
-            body: JSON.stringify({
-                title: data.title, genre: data.genre || null, contentRating: data.contentRating || null,
-                ...(creator.takesYtdlpOptions ? {ytdlpOptions: data.ytdlpOptions} : {}),
-            }),
-        },
-    ), {
+            body: JSON.stringify({...bodyOf(data), ...move.fingerprint()}),
+        })
+    }, {
         fallbackField: 'title',
         onSuccess: async (page) => {
+            if (move.preview) toast.success(`${capitalized(creator.creatorNames.singular)} saved, moving the downloads`)
+            move.close()
             queryClient.setQueryData(['creator', slug], CreatorPageReadSchema.parse(page))
             // The creator's collections take its name as their author.
             await Promise.all([
@@ -71,6 +81,13 @@ export default function EditCreatorPage() {
             navigate(`/creator/${creator.slug}`)
         },
     })
+
+    const onSaveAndMove = async () => {
+        move.agree()
+        await onSubmit()
+        // A refused save shows why under the name.
+        move.close()
+    }
 
     const onConfirmDelete = async () => {
         const query = withCollections ? '?deleteCollections=true' : ''
@@ -171,6 +188,17 @@ export default function EditCreatorPage() {
                     </button>
                 </div>
             </form>
+
+            <SettingsMoveDialog
+                open={move.preview !== null}
+                what={`the downloads of ${nameInText(creator.title)}`}
+                words={wordsOf(creator.words)}
+                preview={move.preview}
+                saving={isSubmitting}
+                error={null}
+                onSave={onSaveAndMove}
+                onDismiss={() => { if (!isSubmitting) move.close() }}
+            />
 
             <ConfirmDialog
                 open={deleting}

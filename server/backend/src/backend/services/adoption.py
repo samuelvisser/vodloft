@@ -40,6 +40,8 @@ from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.types.media_types import MediaType
 from config import get_settings
+from downloader import media_chapters
+from downloader.models import Chapter
 from downloader.storage.identity import ArtifactIdentity, inspect_artifact
 
 DOWNLOADS_PREFIX = "/downloads/"
@@ -67,6 +69,8 @@ class FoundFile:
     identity: ArtifactIdentity
     modified_at: datetime
     assets: tuple[FoundAsset, ...]
+    chapters: tuple[Chapter, ...] | None = None
+    """The chapters the file holds; None when they could not be read."""
 
 
 @dataclass(frozen=True)
@@ -166,7 +170,8 @@ def find_file(path: Path) -> FoundFile:
         except (OSError, ValueError):
             continue
     modified_at = datetime.fromtimestamp(path.stat().st_mtime, tz=timezone.utc)
-    return FoundFile(path, identity, modified_at, tuple(assets))
+    chapters = media_chapters(str(path), ffmpeg_path=get_settings().download_settings.ffmpeg_path)
+    return FoundFile(path, identity, modified_at, tuple(assets), chapters)
 
 
 def adopt(
@@ -215,6 +220,7 @@ def adopt(
     download.artifact_status = MediaDownloadArtifactStatus.AVAILABLE.value
     download.artifact_error = None
     download.downloaded_bytes = identity.size_bytes
+    download.chapters = None if found.chapters is None else [chapter._asdict() for chapter in found.chapters]
     download.mark_downloaded(found.modified_at)
     if isinstance(download, EpisodeMediaDownload) and isinstance(media, Episode):
         download.downloaded_publish_status = media.publish_status

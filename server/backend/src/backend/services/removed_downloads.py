@@ -17,15 +17,17 @@ retention: VODLoft expected it to go, so Home does not ask about its downloads. 
 any other Site, until it reaches that age: then it counts as removed by the retention after all, and Home stops asking
 about it.
 
-A video a collection only had because one of its link seasons listed it, which the creator then took out of that
-playlist, is asked about the same way. Don't keep then removes it from the collection, files and all.
+A downloaded video that leaves its collection on its own is asked about the same way, but is not marked removed from
+its Site, which still has it: one the collection only had because one of its link seasons listed it, which the creator
+then took out of that playlist, or a second copy of a video the collection no longer keeps in every season it is in.
+Don't keep then removes it from the collection, files and all.
 """
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 from typing import Iterable
 
-from sqlalchemy import and_, select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.orm import Session
 
 from backend.db.models import EpisodeMediaDownload, Episode
@@ -108,16 +110,18 @@ def _open(download) -> bool:
     )
 
 
-def awaits_keep_answer(download, *, removed_from_source: bool, removed_by_retention: bool) -> bool:
-    """Whether the Home page asks about this download, so retention must leave it alone. It never asks about media
-    the Site's own retention removed."""
-    return removed_from_source and not removed_by_retention and _open(download)
+def awaits_keep_answer(
+    download, *, removed_from_source: bool, removed_by_retention: bool, left_collection: bool = False,
+) -> bool:
+    """Whether the Home page asks about this download, so retention must leave it alone: its Site no longer has its
+    episode, or the episode left its collection on its own. It never asks about media the Site's own retention
+    removed."""
+    return ((removed_from_source and not removed_by_retention) or left_collection) and _open(download)
 
 
 def _awaiting():
     return and_(
-        Episode.removed_from_source.is_(True),
-        ~Episode.removed_by_retention,
+        or_(and_(Episode.removed_from_source.is_(True), ~Episode.removed_by_retention), Episode.left_collection.is_(True)),
         EpisodeMediaDownload.kept.is_(False),
         EpisodeMediaDownload.removal_answered_at.is_(None),
         EpisodeMediaDownload.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value,
@@ -151,12 +155,12 @@ def answer_keep_question(s: Session, episode_ids: Iterable[int], *, keep: bool) 
             download.kept = True
     s.flush()
     if not keep:
-        _remove_left(s, {download.media.collection_id for download in downloads if download.media.from_link_season})
+        _remove_left(s, {download.media.collection_id for download in downloads if download.media.left_collection})
     return len(downloads)
 
 
 def _remove_left(s: Session, collection_ids: set[int]) -> None:
-    """Let the videos that left these collections' link seasons go, now that the user doesn't keep their files."""
+    """Let the videos that left these collections go, now that the user doesn't keep their files."""
     for collection_id in sorted(collection_ids):
         remove_left_episodes(s, collection_id)
 

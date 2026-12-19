@@ -10,6 +10,9 @@ waits any more.
 Downloads can also wait without a recorded change, such as after an older VODLoft placed them differently; the
 collection then stores none, and the dialog says what its settings make its seasons instead.
 
+The collection's own settings on its Edit page, such as its name, can name its files too. Those move as soon as the
+change is saved (``backend.services.collection_file_moves``), so they are shown before saving and never stored.
+
 A new origin is a ``MoveCauseOrigin`` with a reader in ``READERS``, and its words in the UI's Move dialog.
 """
 from __future__ import annotations
@@ -46,8 +49,25 @@ def _seasons_settings(collection: Collection) -> Settings:
     return settings
 
 
+def _collection_settings(collection: Collection) -> Settings:
+    """The collection's own settings that an output template can name its files by: its name, author and custom
+    metadata on its Edit page, and the creator it is grouped under."""
+    from backend.utils.custom_metadata import get_custom_metadata
+    from backend.utils.output_template import creator_output_template_values
+
+    creator = creator_output_template_values(collection.creator)
+    return {
+        ("title", None): (collection.title, None),
+        ("author_name", None): (collection.author_name, None),
+        **{(field, None): (creator[field], None) for field in ("creator_title", "creator_handle", "creator_kind")},
+        # Its custom metadata, each field by its name, which a template names as meta_collection_<name>.
+        **{(f"metadata.{key}", None): (str(value), None) for key, value in get_custom_metadata(collection).items()},
+    }
+
+
 READERS: dict[MoveCauseOrigin, Callable[[Collection], Settings]] = {
     MoveCauseOrigin.SEASONS: _seasons_settings,
+    MoveCauseOrigin.COLLECTION: _collection_settings,
 }
 
 

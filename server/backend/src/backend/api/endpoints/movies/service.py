@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from backend.services.change_preview import ChangePreview, check_unchanged
+from backend.services.movie_file_moves import moving_movie_files, preview_movie_change
 from backend.utils.helpers import name_in_text
 from typing import Optional
 
@@ -220,9 +222,26 @@ def update_movie(s: Session, movie_slug: str, body: MovieAPIUpdate) -> MovieAPIR
     if item is None:
         raise HTTPException(status_code=404, detail="Movie not found")
 
-    update_database_fields(item, body)
-    s.flush()
+    # The files a Video profile names by what changed, such as the title, move right away.
+    with moving_movie_files(item):
+        update_database_fields(item, body, exclude_fields={"fingerprint"})
+        s.flush()
     return MovieAPIRead.model_validate(item)
+
+
+def preview_movie_update(s: Session, movie_slug: str, body: MovieAPIUpdate) -> ChangePreview:
+    """What saving ``body`` does to the downloaded files of the movie and its extras, such as moving those a new title
+    renames. Changes the movie in ``s`` to work it out: the caller rolls it back."""
+    item = s.query(Movie).filter(Movie.slug == movie_slug).one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Movie not found")
+    return preview_movie_change(s, item, lambda: update_database_fields(item, body, exclude_fields={"fingerprint"}))
+
+
+def check_movie_update(s: Session, movie_slug: str, body: MovieAPIUpdate) -> None:
+    """Refuse the save when it would now move other files than the preview the user agreed to showed. Changes the
+    movie in ``s`` to work it out: the caller rolls it back."""
+    check_unchanged(body.fingerprint, preview_movie_update(s, movie_slug, body))
 
 
 def delete_movie(s: Session, movie_slug: str) -> MovieAPIRead:

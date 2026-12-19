@@ -42,7 +42,10 @@ from backend.services.source_options import ytdlp_call_options
 from backend.services.video_cache import (
     get_cached_mp4_path, joined_key, joins_mp4, mark_used, mp4_cache_path, room_for_new_videos, stream_height,
 )
-from .upstream import NO_CACHE_HEADERS, LinkCache, first_range, look_up_at_site, seconds_until_expiry, stream_bytes
+from .upstream import (
+    NO_CACHE_HEADERS, LinkCache, StoredLinkCache, first_range, look_up_at_site, read_stored, seconds_until_expiry,
+    stored_tracks, stream_bytes, tracks_from_stored, write_stored,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -79,7 +82,9 @@ def _kept_for(tracks: MediaTracks | None) -> float:
     return seconds_until_expiry(stream.expires_at for stream in (*tracks.video, tracks.audio))
 
 
-_tracks: LinkCache[str, MediaTracks | None] = LinkCache(_kept_for)
+_tracks: LinkCache[str, MediaTracks | None] = StoredLinkCache(
+    "tracks", _kept_for, encode=stored_tracks, decode=tracks_from_stored,
+)
 _guard = threading.Lock()
 
 
@@ -312,22 +317,48 @@ def track_playlist_response(source: Source, episode: EpisodeRef, name: str, *, h
 
 _joining: set[str] = set()
 _joins = threading.Semaphore(2)
+# Kept across a restart of VODLoft, like the links: an app may play on through one.
 _file_streamed: dict[str, float] = {}
+_file_streamed_lock = threading.Lock()
+_file_streamed_loaded = False
+_FILE_STREAMED_STORED = "file-streamed"
+# How often a playing episode's time is stored; it only needs to be roughly right within ``_SAME_FILE_SECONDS``.
+_FILE_STREAMED_STORE_SECONDS = 5 * 60
+
+
+def _load_file_streamed() -> None:
+    global _file_streamed_loaded
+    if _file_streamed_loaded:
+        return
+    _file_streamed_loaded = True
+    stored = read_stored(_FILE_STREAMED_STORED)
+    if isinstance(stored, dict):
+        for uuid, at in stored.items():
+            if isinstance(at, (int, float)):
+                _file_streamed.setdefault(uuid, float(at))
 
 
 def joined_mp4(episode_uuid: str, height: int) -> Path | None:
     """The joined MP4 file of the episode at this resolution, when it is ready and no app is still
     playing the Site's MP4 file of it."""
-    if time.time() - _file_streamed.get(episode_uuid, 0) < _SAME_FILE_SECONDS:
+    with _file_streamed_lock:
+        _load_file_streamed()
+        streamed_at = _file_streamed.get(episode_uuid, 0)
+    if time.time() - streamed_at < _SAME_FILE_SECONDS:
         return None
     return get_cached_mp4_path(joined_key(episode_uuid, height))
 
 
 def note_file_streamed(episode_uuid: str) -> None:
     now = time.time()
-    _file_streamed[episode_uuid] = now
-    for other in [other for other, at in _file_streamed.items() if now - at >= _SAME_FILE_SECONDS]:
-        _file_streamed.pop(other, None)
+    with _file_streamed_lock:
+        _load_file_streamed()
+        stored_at = _file_streamed.get(episode_uuid, 0)
+        _file_streamed[episode_uuid] = now
+        for other in [other for other, at in _file_streamed.items() if now - at >= _SAME_FILE_SECONDS]:
+            _file_streamed.pop(other, None)
+        if now - stored_at >= _FILE_STREAMED_STORE_SECONDS:
+            write_stored(_FILE_STREAMED_STORED, _file_streamed)
 
 
 def _feed_pipe(track: MediaStream, pipe: Path, process: subprocess.Popen) -> None:

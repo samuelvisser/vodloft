@@ -30,7 +30,7 @@ from .service import (
     count_collection_locked,
     check_collection_locked,
     record_collection_opened,
-    preview_collection_identification,
+    preview_collection_identification, preview_collection_update, check_collection_update,
     change_collection_identification, check_identification, preview_collection_download_delete,
     request_collection_metadata_rewrite,
 )
@@ -424,14 +424,35 @@ def collection_sync_log(
         return CollectionSyncLogAPIRead(items=scans, total=total)
 
 
+@router.post(
+    "/{collection_slug}/preview", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=ChangePreviewAPIRead,
+)
+def collection_update_preview(collection_slug: str, body: CollectionAPIUpdate):
+    """What saving these settings does to the collection's downloaded files, such as moving those a new name renames,
+    and which settings cause it. Changes nothing."""
+    with db_session() as s:
+        try:
+            return ChangePreviewAPIRead.model_validate(preview_collection_update(s, collection_slug, body))
+        finally:
+            s.rollback()
+
+
 @router.patch("/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead)
 def collection_update(collection_slug: str, body: CollectionAPIUpdate):
     """
     Update an existing show's metadata.
 
     Partially updates show information with the provided fields.
-    Only specified fields remain unchanged.
+    Only specified fields remain unchanged. Downloaded files that a changed setting, such as the name, renames move
+    to their new paths right away.
     """
+    if body.fingerprint is not None:
+        with db_session() as s:
+            try:
+                check_collection_update(s, collection_slug, body)
+            finally:
+                s.rollback()
+
     def work(s):
         return update_collection(s, collection_slug, body)
 
