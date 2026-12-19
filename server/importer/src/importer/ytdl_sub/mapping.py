@@ -590,7 +590,7 @@ def _download_profile(sub: Subscription, url: str, auto_subtitles: str, warnings
             limits["download_until"] = until.isoformat()
     output = sub.config.get("output_options") or {}
     if output.get("keep_files_after"):
-        limits["delete_older_episodes"] = True
+        _keep_files_after(_render(sub, output["keep_files_after"]), limits, warnings)
     keep = _render(sub, output["keep_max_files"]) if output.get("keep_max_files") is not None else None
     if keep and keep.isdigit() and int(keep) > 0:
         if limits["download_days_in_past"]:
@@ -611,6 +611,54 @@ def _download_profile(sub: Subscription, url: str, auto_subtitles: str, warnings
         **_chapters(sub, warnings),
         **limits,
     }
+
+
+def _keep_files_after(keep: str, limits: dict[str, object], warnings: list[ImportWarning]) -> None:
+    """ytdl-sub's keep_files_after as VODLoft's deleting of older episodes.
+
+    VODLoft deletes what falls outside the episodes it downloads, so it only deletes when that keeps at least the files
+    ytdl-sub kept: never a file ytdl-sub would have left alone.
+    """
+    days, exact = _days(keep)
+    starting = _absolute(keep)
+    if not days and starting is None:
+        warnings.append(ImportWarning("keep_files_after", f"VODLoft can't read the date {keep}, so it deletes nothing"))
+        return
+    downloaded_days = limits["download_days_in_past"]
+    downloaded_from = date.fromisoformat(limits["download_starting_from"]) if limits["download_starting_from"] else None
+    if not downloaded_days and downloaded_from is None:
+        # Nothing limits the downloads, so what ytdl-sub keeps is what VODLoft downloads and keeps.
+        if days:
+            limits["download_days_in_past"] = days
+            if not exact:
+                warnings.append(ImportWarning("keep_files_after", f"{keep} becomes the last {days} days", "close"))
+        else:
+            limits["download_starting_from"] = starting.isoformat()
+        warnings.append(ImportWarning(
+            "keep_files_after", "VODLoft downloads only the episodes it keeps, where ytdl-sub downloaded older ones and "
+                                "deleted them", "close",
+        ))
+        limits["delete_older_episodes"] = True
+        return
+    # How much longer ytdl-sub kept files than VODLoft downloads them: above 0 it kept older files too.
+    if days and downloaded_days:
+        longer = days - downloaded_days
+    elif starting is not None and downloaded_from is not None:
+        longer = (downloaded_from - starting).days
+    else:
+        longer = None
+    if longer is None or longer > 0:
+        warnings.append(ImportWarning(
+            "keep_files_after", f"VODLoft only deletes episodes older than the ones it downloads, so it deletes nothing "
+                                f"and keeps the files ytdl-sub kept after {keep}",
+        ))
+        return
+    if longer < 0:
+        warnings.append(ImportWarning(
+            "keep_files_after", f"VODLoft only deletes episodes older than the ones it downloads, so it keeps more than "
+                                f"the files ytdl-sub kept after {keep}", "close",
+        ))
+    limits["delete_older_episodes"] = True
 
 
 def _metadata_value(sub: Subscription, name: str, default: str) -> str | None:

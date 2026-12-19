@@ -53,7 +53,7 @@ from backend.services.episode_filters import set_profile_filters
 from backend.services.import_filters import filters_from_plan
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.utils.feed_urls import build_rss_feed_url
-from downloader.storage.identity import inspect_artifact
+from downloader.storage.identity import ArtifactIdentity, inspect_artifact
 
 if TYPE_CHECKING:
     from backend.db.models import ImportLink
@@ -92,6 +92,47 @@ class RecordResult:
 
     def add(self, kind: str, subject: str, message: str) -> None:
         self.entries.append({"kind": kind, "subject": subject, "message": message})
+
+
+@dataclass
+class RecordFiles:
+    """The files the downloads of a plan say are there, read before the write transaction, which every other write
+    waits for; and the HLS bundles the transaction adopted, whose marker is renamed once it is committed."""
+
+    identities: dict[Path, ArtifactIdentity] = field(default_factory=dict)
+    adopted_bundles: set[Path] = field(default_factory=set)
+
+    @classmethod
+    def read(cls, plan: ImportPlan) -> RecordFiles:
+        files = cls()
+        for record in plan.records:
+            if record.kind != "download" or record.values.get("artifact_status") != _AVAILABLE:
+                continue
+            path = _reachable(record.values.get("file_path"))
+            if path is not None and path not in files.identities:
+                try:
+                    files.identities[path] = inspect_artifact(path)
+                except OSError:
+                    continue  # Read again in the transaction, which reports it.
+        return files
+
+    def identity(self, path: Path) -> ArtifactIdentity:
+        found = self.identities.get(path)
+        return found if found is not None else inspect_artifact(path)
+
+    def rename_markers(self) -> None:
+        for master in sorted(self.adopted_bundles):
+            _rename_hls_marker(master)
+
+
+def _reachable(virtual: object) -> Path | None:
+    if not virtual:
+        return None
+    try:
+        path = real_path(str(virtual))
+    except AdoptionError:
+        return None
+    return path if path.is_file() else None
 
 
 def _hash(value: object) -> str:
@@ -141,8 +182,9 @@ class _Unresolved(LookupError):
 class _Applier:
     def __init__(self, session: Session, plan: ImportPlan, profiles: dict[str, LocalMediaProfileBase | None],
                  links: dict[tuple[str, str], "ImportLink"], run, skip_collections: set[str],
-                 feed_base_url: str | None) -> None:
+                 feed_base_url: str | None, files: RecordFiles) -> None:
         self.session = session
+        self.files = files
         self.feed_base_url = feed_base_url
         self.plan = plan
         self.profiles = profiles
@@ -315,7 +357,10 @@ class _Applier:
             changed.append(attribute)
         self.session.flush()
         self._metadata(existing, record)
-        self._remember(record, existing.id, {name: getattr(existing, name) for name in values})
+        # A kept change keeps the hash of what the import wrote, so the next run sees it was changed too.
+        remembered = {name: getattr(existing, name) for name in values if name not in kept}
+        remembered.update({name: values[name] for name in kept if written is None or name not in written})
+        self._remember(record, existing.id, remembered)
         if (record.kind, record.external_id) in self.created:
             return  # A second part of a record this run created, such as a movie's trailer.
         if link is None:
@@ -384,20 +429,14 @@ class _Applier:
         self._remember(record, download.id, {"file_path": download.file_path})
 
     def _reachable(self, virtual: object) -> Path | None:
-        if not virtual:
-            return None
-        try:
-            path = real_path(str(virtual))
-        except AdoptionError:
-            return None
-        return path if path.is_file() else None
+        return _reachable(virtual)
 
     def _adopt(self, download: MediaDownloadBase, record: RecordPlan, path: Path) -> None:
-        identity = inspect_artifact(path)
+        identity = self.files.identity(path)
         stored = (record.values.get("artifact_size_bytes"), record.values.get("artifact_fingerprint"))
         same = stored == (identity.size_bytes, identity.fingerprint)
         if path.suffix.lower() == ".m3u8":
-            _rename_hls_marker(path)
+            self.files.adopted_bundles.add(path)
         download.file_path = str(path)
         download.artifact_stat_dev, download.artifact_stat_ino = identity.stat_dev, identity.stat_ino
         download.artifact_size_bytes, download.artifact_fingerprint = identity.size_bytes, identity.fingerprint
@@ -447,10 +486,13 @@ def _rename_hls_marker(master: Path) -> None:
 def apply_records(
     session: Session, plan: ImportPlan, profiles: dict[str, LocalMediaProfileBase | None],
     links: dict[tuple[str, str], "ImportLink"], run, *, skip_collections: set[str] | None = None,
-    feed_base_url: str | None = None,
+    feed_base_url: str | None = None, files: RecordFiles | None = None,
 ) -> RecordResult:
-    """Create or link every record of ``plan``, in its order."""
-    applier = _Applier(session, plan, profiles, links, run, skip_collections or set(), feed_base_url)
+    """Create or link every record of ``plan``, in its order. ``files`` are the plan's files as read before the
+    transaction; without them, each is read when it is adopted."""
+    files = files if files is not None else RecordFiles()
+    files.adopted_bundles.clear()  # A transaction that is tried again adopts them again.
+    applier = _Applier(session, plan, profiles, links, run, skip_collections or set(), feed_base_url, files)
     for record in plan.records:
         applier.apply(record)
     session.flush()
