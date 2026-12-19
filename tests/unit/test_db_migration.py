@@ -39,7 +39,7 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
-HEAD_REVISION = "c304d5b54c31"
+HEAD_REVISION = "4bfcea42a91c"
 
 
 @pytest.fixture
@@ -187,10 +187,12 @@ def test_existing_database_upgrade_does_not_run_initial_seed(migration_database)
     from backend.db.migrations import get_alembic_config
 
     command.upgrade(get_alembic_config(), VODLOFT_0_1_0_REVISION)
-    with engine.connect() as connection:
+    with engine.begin() as connection:
         assert connection.execute(text(
             "SELECT COUNT(*) FROM local_media_profiles"
         )).scalar_one() == 0
+        # It was in use: its onboarding is done.
+        connection.execute(text("UPDATE settings SET onboarding_completed = 1"))
 
     upgrade_database()
 
@@ -202,6 +204,72 @@ def test_existing_database_upgrade_does_not_run_initial_seed(migration_database)
         assert connection.execute(text(
             "SELECT background_migration_version FROM settings"
         )).scalar_one() is None
+
+
+def test_a_first_start_that_stopped_before_its_seed_is_seeded_on_the_next(migration_database):
+    _database_path, engine = migration_database
+    from backend.db import initial_seed
+    from backend.db.migrations import upgrade_database
+
+    def stopped():
+        raise KeyboardInterrupt
+
+    original = initial_seed.seed_initial_database
+    initial_seed.seed_initial_database = stopped
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            upgrade_database()
+    finally:
+        initial_seed.seed_initial_database = original
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 0
+
+    upgrade_database()
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 1
+        assert connection.execute(text("SELECT COUNT(*) FROM local_media_profiles")).scalar_one() == 2
+    # Seeded once: a later start leaves it as it is.
+    upgrade_database()
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT COUNT(*) FROM local_media_profiles")).scalar_one() == 2
+
+
+def test_databases_in_use_count_as_seeded(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "c304d5b54c31")
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE settings SET background_migration_version = 'f6a1c3d8b427'"))
+    command.upgrade(config, HEAD_REVISION)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 1
+
+
+def test_schedules_no_longer_keep_a_time_zone_of_their_own(migration_database):
+    _database_path, engine = migration_database
+    import json
+
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "ad6c8a25effc")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
+            "VALUES (1, 'file_watcher', 'File watcher', '[]', 0)"
+        ))
+        for schedule_id, args in ((1, {"hour": 3, "timezone": "Europe/Amsterdam"}), (2, {"minutes": 5})):
+            connection.execute(text(
+                "INSERT INTO task_schedules (id, definition_id, resource_type, resource_id, trigger, trigger_args, active) "
+                "VALUES (:id, 1, 'collection', 1, 'cron', :args, 1)"
+            ), {"id": schedule_id, "args": json.dumps(args)})
+    command.upgrade(config, HEAD_REVISION)
+    with engine.connect() as connection:
+        stored = dict(connection.execute(text("SELECT id, trigger_args FROM task_schedules ORDER BY id")).all())
+    assert {key: json.loads(value) for key, value in stored.items()} == {1: {"hour": 3}, 2: {"minutes": 5}}
 
 
 def test_collections_migration_renames_shows_and_their_stored_values(migration_database):

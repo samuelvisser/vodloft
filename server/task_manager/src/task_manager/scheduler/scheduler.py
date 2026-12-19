@@ -185,9 +185,8 @@ def _execute_task_job(**kwargs) -> None:
 
 
 def get_trigger(name: str, args: dict):
+    # Every schedule runs in VODLoft's own time zone.
     trigger_args = dict(args)
-    # Legacy: remove timezone from trigger, we use the VODLoft TZ timezone
-    trigger_args.pop("timezone", None)
     app_timezone = get_settings().timezone
 
     if name == "cron":

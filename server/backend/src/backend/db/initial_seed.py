@@ -143,11 +143,19 @@ def _mark_background_migrations_done(session: Session) -> None:
     session.execute(update(Settings).values(background_migration_version=get_background_migration_head_revision()))
 
 
+def _mark_seeded(session: Session) -> None:
+    """The seed ran: a database is seeded once, in the same transaction as the seed, whenever it stopped before."""
+    from backend.db.models import Settings
+
+    session.execute(update(Settings).values(initial_seed_done=True))
+
+
 _INITIAL_SEED_STEPS: tuple[Callable[[Session], None], ...] = (
     _seed_sites,
     _seed_local_media_profiles,
     _seed_notification_rules,
     _mark_background_migrations_done,
+    _mark_seeded,
 )
 
 

@@ -609,7 +609,8 @@ def _refresh_loaded_operation(operation: TaskOperation) -> TaskOperation:
         operation.finished_at = operation.finished_at or datetime.now(timezone.utc)
         return operation
 
-    # Preserve older terminal cancellations that predate the marker too.
+    # A canceled operation stays canceled, also one whose runs were canceled without the operation being asked to stop,
+    # whatever becomes of its runs later.
     if operation.status == OperationStatus.CANCELED.value and operation.finished_at is not None:
         return operation
 
