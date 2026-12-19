@@ -140,7 +140,10 @@ class Effects:
     """What the change does to each Local Media Profile's files: renamed, and their metadata written again."""
     downloads: list[DownloadProfileChange] = field(default_factory=list)
     joining: int = 0
-    """New videos that join the collection, which its Download Profiles then download."""
+    """New videos that join the collection."""
+    joining_downloaded: bool = False
+    """Whether a Download Profile of the collection that is switched on then downloads the videos that join, as its
+    filters say. Without one, they only join."""
     leaving: Videos = field(default_factory=Videos)
     """Videos that leave the collection."""
     extra: Videos = field(default_factory=Videos)
@@ -164,7 +167,7 @@ class Effects:
             "moved": _size(moved),
             "renumbered": _size(len(self.renumbered)),
             "renamed": _size(sum(files.count for files in self.renamed)),
-            "joining": _size(self.joining),
+            "joining": [_size(self.joining), self.joining_downloaded],
             "leaving": _size(self.leaving.count),
         }
         text = json.dumps(agreed, sort_keys=True)

@@ -426,3 +426,40 @@ def test_the_season_of_a_link_of_videos_the_collection_lacks_is_made_when_saving
     _index(session, session.get(Collection, collection.id), links_source)
 
     assert (name, ["x"]) in [(season, slugs) for season, _number, slugs in _seasons(session)]
+
+
+@pytest.mark.parametrize("profile", [None, False, True], ids=["no profile", "profile off", "profile on"])
+def test_the_review_only_says_videos_that_join_get_downloaded_when_a_download_profile_is_on(
+    links_source, session, profile,
+):
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.core import get_session
+    from backend.db.models import CollectionLocalMediaProfile, DownloadProfile
+
+    url = "https://seasons.example/playlist?list=PLmine"
+    links_source.videos = [_video("a", 2024)]
+    links_source.outside = {"x": _video("x", 2023), "y": _video("y", 2023)}
+    links_source.items = {"PLmine": ("x", "y")}
+    collection = _collection(session, mode="on")
+    collection.outside_videos = "add"
+    if profile is not None:
+        session.add(CollectionLocalMediaProfile(
+            id=1, slug="videos", name="Videos", preferred_format="format_1080p",
+            output_template="/downloads/{{ collection_title }}/{{ episode_title }}.ext",
+        ))
+        session.flush()
+        session.add(DownloadProfile(collection_id=collection.id, local_media_profile_id=1, enable_profile=profile))
+    session.commit()
+    _index(session, collection, links_source)
+
+    body = _body(session, lambda v, d: d.update(link_seasons="on", added_links=[
+        {"url": url, "title": "Mine", "as_season": True},
+    ]))
+    reading = get_session()
+    try:
+        review = service.review_seasons(reading, "creator", body, service.Listed(links={url: ("x", "y")}))
+    finally:
+        reading.close()
+
+    assert review.effects.joining == 2
+    assert review.effects.joining_downloaded is bool(profile)

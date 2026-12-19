@@ -61,13 +61,19 @@ export default function EffectSteps({effects, words, renumber = true, filesFollo
             )}
             <ProfileFileSteps profiles={effects.profileFiles} renames={touched && renumber} rewrites={touched}/>
             {effects.renamed.map((files, index) => <RenamedStep key={index} files={files} alone={effects.renamed.length === 1}/>)}
-            {effects.joining > 0 && (
+            {effects.joining > 0 && (effects.joiningDownloaded ? (
                 <Step
                     icon={faIcon('fass', 'download')} headline={`${capitalized(videos)} get downloaded`}
                     detail={`New ${videos}${joiningFrom ? ` from the ${joiningFrom}` : ''} join the collection. Its Download Profiles download them as they say, after saving.`}
                     value={effects.joining}
                 />
-            )}
+            ) : (
+                <Step
+                    icon={faIcon('fass', 'arrow-right-to-bracket')} headline={`${capitalized(videos)} join the collection`}
+                    detail={`New ${videos}${joiningFrom ? ` from the ${joiningFrom}` : ''} join the collection. Nothing downloads them: the collection has no Download Profile that is switched on.`}
+                    value={effects.joining}
+                />
+            ))}
             {effects.leaving.count > 0 && (
                 <Step
                     icon={faIcon('fass', 'arrow-right-from-bracket')} headline={`${capitalized(videos)} leave the collection`}

@@ -895,6 +895,8 @@ def review_seasons(
             extra=Videos(len(extra), _titles(s, extra)),
             deleted_files=FilesDeleted(len(deleted), _titles(s, deleted), _profiles(s, deleted)),
             joining=joining,
+            # A video that joins is only downloaded by a Download Profile of the collection that is switched on.
+            joining_downloaded=any(profile.enable_profile for profile in collection.download_profiles),
         ),
     )
 
