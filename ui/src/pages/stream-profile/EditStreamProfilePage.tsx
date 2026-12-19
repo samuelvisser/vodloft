@@ -13,7 +13,8 @@ import {isStreamProfileType, STREAM_PROFILE_TYPES} from '../../components/Stream
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import {faIcon} from '../../icons/faIcon'
 import {downloadedEpisodeTypes} from '../../components/DownloadProfile/episodeFilters'
-import {apiUrl} from '../../lib/api'
+import {apiUrl, errorDetail} from '../../lib/api'
+import {toast} from '../../lib/toast'
 import UnsavedChangesBar from '../../components/FormDraft/UnsavedChangesBar'
 import {
     clearStreamProfileDraft,
@@ -127,7 +128,11 @@ export default function EditStreamProfilePage() {
                 if (type === 'rss') form.setValue('feedUrl', updated.feedUrl, {shouldDirty: false})
                 await qc.invalidateQueries({queryKey: ['streamProfile', id]})
                 await qc.invalidateQueries({queryKey: ['streamProfilesView']})
+            } else {
+                toast.error(`Could not make a new address: ${await errorDetail(res)}`)
             }
+        } catch {
+            toast.error('Could not make a new address: no answer from VODLoft')
         } finally {
             setRegenerating(false)
         }

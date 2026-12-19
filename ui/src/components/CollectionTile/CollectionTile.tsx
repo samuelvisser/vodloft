@@ -76,10 +76,10 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
     )
     if (selection) {
         return (
-            <div className={`library-tile bulk-tile${selection.chosen ? ' is-selected' : ''}`} role="listitem" onClick={selection.onToggle}>
+            <div className={`library-tile bulk-tile${selection.chosen ? ' is-selected' : ''}`} onClick={selection.onToggle}>
                 {content}
             </div>
         )
     }
-    return <Link className="library-tile" to={`/collection/${collection.slug}`} role="listitem">{content}</Link>
+    return <Link className="library-tile" to={`/collection/${collection.slug}`}>{content}</Link>
 }
