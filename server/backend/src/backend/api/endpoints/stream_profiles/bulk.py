@@ -21,7 +21,7 @@ from backend.api.models.webdav_stream_profile import WebdavStreamProfileAPIRead,
 from backend.api.profile_bulk import in_order, offered_changes, reason_of, skipped, summarize
 from backend.db.models.stream_profile import StreamProfileBase
 from backend.security.access import Access
-from backend.services.sites import collection_site
+from backend.services.sites import collection_stream_site
 from backend.services.stream_profile_owners import owned_by
 from backend.types.local_media_profile_types import PreferredFormat
 from backend.types.stream_profile_types import StreamProfileType
@@ -58,7 +58,7 @@ _PROFILE_TYPES = {
 
 def _offers(profile: StreamProfileBase, name: str) -> bool:
     """Whether the profile has the setting, as its edit page shows it."""
-    site = collection_site(profile.collection)
+    site = collection_stream_site(profile.collection)
     video = profile.preferred_format != PreferredFormat.FORMAT_AUDIO_ONLY.value
     if name == "use_downloads":
         return profile.streams_from_site

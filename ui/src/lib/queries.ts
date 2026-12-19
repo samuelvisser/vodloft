@@ -1478,16 +1478,25 @@ export function useWaitingForCountdown(collectionId?: number, enabled = true) {
     })
 }
 
+type SiteOptionsParams = {
+    collectionId?: number
+    sourceKey?: string
+    url?: string | null
+    /** For a saved collection's stream profiles: the Site they stream from, which for a collection with links of
+     * several Sites is the first of them that streams. */
+    stream?: boolean
+}
+
 /** Choices only some sites offer, for a saved Collection or for the link of one that is being added. */
 /** What a collection's Site offers. Add collection's first page starts it for the collection it shows, so the next
  * page shows only the choices the Site has, without first showing them all. */
-export function siteOptionsQuery({collectionId, sourceKey, url}: {collectionId?: number; sourceKey?: string; url?: string | null}) {
+export function siteOptionsQuery({collectionId, sourceKey, url, stream = false}: SiteOptionsParams) {
     return queryOptions({
-        queryKey: ['siteOptions', collectionId, sourceKey, url] as const,
+        queryKey: ['siteOptions', collectionId, sourceKey, url, stream] as const,
         enabled: collectionId !== undefined || (!!sourceKey && !!url),
         queryFn: ({signal}) => fetchParsed(
             collectionId !== undefined
-                ? `${apiUrl()}/download-profiles/site-options/${collectionId}`
+                ? `${apiUrl()}/${stream ? 'stream-profiles' : 'download-profiles'}/site-options/${collectionId}`
                 : `${apiUrl()}/sources/${encodeURIComponent(sourceKey ?? '')}/site-options?url=${encodeURIComponent(url ?? '')}`,
             SiteOptionsSchema,
             signal,
@@ -1496,7 +1505,7 @@ export function siteOptionsQuery({collectionId, sourceKey, url}: {collectionId?:
     })
 }
 
-export function useSiteOptions(params: {collectionId?: number; sourceKey?: string; url?: string | null}) {
+export function useSiteOptions(params: SiteOptionsParams) {
     return useQuery(siteOptionsQuery(params))
 }
 

@@ -46,7 +46,7 @@ from backend.types.episode_types import EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS
 from backend.types.stream_profile_types import StreamMediaKind, StreamProfileType
 from backend.services.collection_cookies import uses_cookies
-from backend.services.sites import collection_site
+from backend.services.sites import episode_site
 from downloader import hls_asset_root
 from sources import Feature, StreamMethod, get_source
 from task_manager.tasks.workers.file_watcher.service import resolve_media_download_file
@@ -122,7 +122,7 @@ def _profile_stream_height(profile, site) -> int | None:
 def _site_video_mp4(source, profile, episode, request: Request) -> Response:
     """The episode's MP4 from a Site whose episodes are listed, such as YouTube: joined from its tracks
     when the feed's resolution needs that and it is ready, and otherwise the Site's own MP4 with sound."""
-    site = collection_site(profile.collection)
+    site = episode_site(episode)
     height = _profile_stream_height(profile, site)
     head_only = request.method == "HEAD"
     filename = f"{episode.slug}.mp4"
@@ -143,8 +143,8 @@ def _site_video_mp4(source, profile, episode, request: Request) -> Response:
     return _temporary_stream_redirect(stream.url, head_only=head_only)
 
 
-def _not_streamed(profile, media: str) -> HTTPException:
-    site = collection_site(profile.collection)
+def _not_streamed(episode, media: str) -> HTTPException:
+    site = episode_site(episode)
     reason = "this feed does not stream episodes" if site.streams else f"{site.name} cannot stream episodes"
     return HTTPException(status_code=404, detail=f"No local {media} is available and {reason}")
 
@@ -258,7 +258,7 @@ def episode_audio(profile_type: str, token: str, episode_slug: str, request: Req
             )
 
         if not can_stream_from_source(profile, episode):
-            raise _not_streamed(profile, "audio")
+            raise _not_streamed(episode, "audio")
 
         source = get_source(episode.source_key)
         if source.has(Feature.PAGE_STREAMS) and episode.publish_status == EpisodePublishStatus.LIVE.value:
@@ -306,7 +306,7 @@ def episode_video_mp4(profile_type: str, token: str, episode_slug: str, request:
             )
 
         if not can_stream_from_source(profile, episode):
-            raise _not_streamed(profile, "MP4 video")
+            raise _not_streamed(episode, "MP4 video")
 
         source = get_source(episode.source_key)
         if source.has(Feature.PAGE_STREAMS):
@@ -370,8 +370,8 @@ def episode_video_hls(profile_type: str, token: str, episode_slug: str, request:
             )
 
         if not can_stream_from_source(profile, episode):
-            raise _not_streamed(profile, "HLS video")
-        site = collection_site(profile.collection)
+            raise _not_streamed(episode, "HLS video")
+        site = episode_site(episode)
         if StreamMethod.HLS not in site.stream_methods:
             raise HTTPException(status_code=404, detail=f"{site.name} cannot stream episodes as HLS")
         source = get_source(episode.source_key)
@@ -417,11 +417,11 @@ def episode_live(profile_type: str, token: str, episode_slug: str, name: str, re
         episode = get_stream_episode(session, profile, episode_slug)
         _save_feed_state(session)
         if not can_stream_from_source(profile, episode):
-            raise _not_streamed(profile, "live video")
+            raise _not_streamed(episode, "live video")
         source = get_source(episode.source_key)
         if not source.has(Feature.PAGE_STREAMS):
             raise HTTPException(status_code=404, detail="No such playlist")
-        site = collection_site(profile.collection)
+        site = episode_site(episode)
         proxy = profile.proxy_source_stream or not site.stream_proxy_choice
         episode_ref = _episode_ref(episode)
 
@@ -447,11 +447,11 @@ def episode_track(profile_type: str, token: str, episode_slug: str, name: str, r
         episode = get_stream_episode(s, profile, episode_slug)
         _save_feed_state(s)
         if not can_stream_from_source(profile, episode):
-            raise _not_streamed(profile, "HLS video")
+            raise _not_streamed(episode, "HLS video")
         source = get_source(episode.source_key)
         if not source.has(Feature.PAGE_STREAMS):
             raise HTTPException(status_code=404, detail="No such track")
-        site = collection_site(profile.collection)
+        site = episode_site(episode)
         proxy = profile.proxy_source_stream or not site.stream_proxy_choice
         episode_ref = _episode_ref(episode)
 

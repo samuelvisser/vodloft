@@ -101,6 +101,18 @@ def collection_site(collection: Collection) -> SourceSite:
     return _site_of(first.url, first.source_key or collection.source_key) if first is not None else NO_SITE
 
 
+def collection_stream_site(collection: Collection) -> SourceSite:
+    """The Site a collection's stream profiles stream from: the collection's own. A collection that holds the links of
+    several Sites streams from the first of its links' Sites that streams, so a profile can stream that Site's episodes
+    and serve the others from their downloads; each episode streams from its own Site (``episode_site``)."""
+    site = collection_site(collection)
+    if collection.outside_videos != OutsideVideos.ONLY or site.streams:
+        return site
+    links = sorted(collection.lists, key=lambda link: link.id or 0)
+    sites = (_site_of(link.url, link.source_key or collection.source_key) for link in links)
+    return next((link_site for link_site in sites if link_site.streams), site)
+
+
 def collection_creator_names(collection: Collection) -> Names:
     """What the collection's Site calls the creator behind it, such as host on The Daily Wire, or artist when the
     collection is a Music collection."""

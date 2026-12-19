@@ -22,7 +22,7 @@ from backend.db.models.user import User
 from backend.services import users
 from backend.services.episode_filters import filters_allow_new_episode
 from backend.services.errors import NotFoundError, ServiceError
-from backend.services.sites import collection_site, with_main_type
+from backend.services.sites import collection_stream_site, episode_site, with_main_type
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
@@ -290,7 +290,7 @@ def _profile_allows_episode(profile: StreamProfileBase, episode: Episode) -> boo
 def _profile_streams_live_hls(profile: StreamProfileBase) -> bool:
     return (
         bool(profile.stream_live_episodes)
-        and StreamMethod.LIVE in collection_site(profile.collection).stream_methods
+        and StreamMethod.LIVE in collection_stream_site(profile.collection).stream_methods
         and "hls" in profile.media_kinds
     )
 
@@ -336,7 +336,7 @@ def _can_stream_live_episode(
         profile: StreamProfileBase,
         episode: Episode,
 ) -> bool:
-    if not _profile_streams_live_hls(profile):
+    if not _profile_streams_live_hls(profile) or StreamMethod.LIVE not in episode_site(episode).stream_methods:
         return False
     if profile.use_source_stream:
         return True
@@ -354,12 +354,13 @@ def can_stream_from_source(
         profile: StreamProfileBase,
         episode: Episode,
 ) -> bool:
-    """Whether the profile may stream the episode straight from its Source, when it is not downloaded. The Site only
-    has the whole video, so never a part of a split video."""
+    """Whether the profile may stream the episode straight from its Source, when it is not downloaded: only from a
+    Site that streams, which in a collection of several Sites' links is not every episode's. The Site only has the
+    whole video, so never a part of a split video."""
     if episode.part_of is not None:
         return False
     if profile.use_source_stream:
-        return collection_site(profile.collection).streams
+        return episode_site(episode).streams
     if not keeps_live_episode_handoff(profile):
         return False
     if episode.publish_status == EpisodePublishStatus.LIVE.value:
@@ -573,8 +574,7 @@ def get_stream_entries(
         if episode.publish_status in _UNAVAILABLE_PUBLISH_STATUSES:
             return
 
-        # The Site only has the whole video, so a part of a split video is only served from its own file.
-        streams = profile.use_source_stream and episode.part_of is None
+        streams = profile.use_source_stream and can_stream_from_source(profile, episode)
         if collect and (streams or _has_required_local_media(profile, local)):
             items.append(StreamEntry(episode, relevant_local, local))
 
@@ -681,7 +681,7 @@ def get_stream_episode(
 
     if local is None:
         local = _local_media(s, profile, _episode_downloads(s, profile, episode.id))
-    if _has_required_local_media(profile, local) or profile.use_source_stream:
+    if _has_required_local_media(profile, local) or (profile.use_source_stream and can_stream_from_source(profile, episode)):
         return episode
 
     raise ServiceError("No media available for this episode", status_code=404)

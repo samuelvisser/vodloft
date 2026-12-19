@@ -12,7 +12,7 @@ from backend.api.models.stream_profile import StreamAccessRead, StreamProfileAPI
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.db.models import Collection, StreamProfileBase
 from backend.services.stream_tokens import stream_token_holder
-from backend.services.sites import collection_site
+from backend.services.sites import collection_stream_site
 from backend.utils.helpers import generate_stream_profile_token
 from backend.services.stream_episodes import keeps_live_episode_handoff
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
@@ -67,9 +67,9 @@ def ensure_site_can_stream(
         collection: Collection, *, use_source_stream: bool, stream_live_episodes: bool,
         preferred_format: str, video_output_mode: Optional[str],
 ) -> None:
-    """A feed only streams episodes that are not downloaded in a way the collection's Site offers:
+    """A feed only streams episodes that are not downloaded in a way the Site the collection streams from offers:
     as files, as HLS video, and live. HLS video also needs the Site to stream it or keep it as a download."""
-    site = collection_site(collection)
+    site = collection_stream_site(collection)
     if use_source_stream and not site.streams:
         raise HTTPException(
             status_code=422,

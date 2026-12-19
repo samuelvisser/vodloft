@@ -10,13 +10,13 @@ from fastapi import Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.services.sites import collection_site, episode_site, main_tag_of_type
+from backend.services.sites import collection_stream_site, episode_site, main_tag_of_type
 from backend.services.thumbnails import is_own_thumbnail
 from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
 from backend.db.datetime_types import utc_datetime
 from backend.db.models import Episode, RssStreamProfile
 from backend.db.models.media_download import EpisodeMediaDownload
-from backend.services.stream_episodes import StreamEntry, download_kind, get_stream_entries, media_version
+from backend.services.stream_episodes import StreamEntry, can_stream_from_source, download_kind, get_stream_entries, media_version
 from backend.types.download_profile_types import EpIdType
 from backend.types.episode_types import EpisodeExtraType, EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
@@ -363,7 +363,7 @@ def _joined_mp4_height(profile: RssStreamProfile) -> Optional[int]:
         or profile.video_output_mode not in RSS_MP4_OUTPUT_MODES
     ):
         return None
-    site = collection_site(profile.collection)
+    site = collection_stream_site(profile.collection)
     height = stream_height(site, PREFERRED_FORMAT_HEIGHTS.get(profile.preferred_format))
     return height if joins_mp4(site, height) else None
 
@@ -384,6 +384,7 @@ def _join_newest_ahead(
         entry.episode for entry in items
         if (entry.download is None or download_kind(entry.download) != "mp4")
         and entry.episode.publish_status != EpisodePublishStatus.LIVE.value
+        and can_stream_from_source(profile, entry.episode)
     ]
     for episode in waiting[:NEWEST_EPISODES_JOINED_AHEAD]:
         join_in_background(source, EpisodeRef(episode.uuid, episode.sharing_url, use_cookies, profile.collection.ytdlp_option_texts), height)
@@ -475,7 +476,7 @@ def render_rss_feed(
 
     joined_height = _joined_mp4_height(profile)
     preferred_height = PREFERRED_FORMAT_HEIGHTS.get(profile.preferred_format)
-    video_height = stream_height(collection_site(collection), preferred_height) or preferred_height
+    video_height = stream_height(collection_stream_site(collection), preferred_height) or preferred_height
     if joined_height is not None:
         _join_newest_ahead(profile, items, joined_height)
     for entry in items:

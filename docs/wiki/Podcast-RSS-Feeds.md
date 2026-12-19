@@ -34,6 +34,8 @@ The switch is named after the collection's site, such as **Use YouTube stream**.
 
 This makes it possible to expose episodes you have not kept locally, including a much larger back catalog. The option is only offered for collections on a site that can stream: YouTube and The Daily Wire.
 
+A custom collection can hold links from several sites. It offers the option when at least one of its links is on a site that can stream, and is named after that site. Episodes from that site stream, while episodes from the other sites only appear in the feed once they are downloaded.
+
 ### Use both
 
 When both options are enabled, VODLoft prefers a suitable local download and streams from the site when no acceptable local file exists.
