@@ -149,14 +149,16 @@ def first_frame(url: str) -> bytes | None:
     with tempfile.TemporaryDirectory(prefix="vodloft-frame-") as directory:
         clip = Path(directory) / "start.mp4"
         try:
-            result = subprocess.run(
-                [
-                    *runner.command(cookies=cookies_for(url)), "--no-playlist", "--no-progress", "--ffmpeg-location", ffmpeg_program,
-                    "-f", _FRAME_FORMAT, "--download-sections", f"*0-{_FRAME_SECONDS}",
-                    "--merge-output-format", "mp4", "-o", str(clip), "--", url,
-                ],
-                capture_output=True, text=True, timeout=_FRAME_TIMEOUT_SECONDS, check=False,
-            )
+            with runner.signed_in_with(cookies_for(url)) as cookies:
+                result = subprocess.run(
+                    [
+                        *runner.command(cookies=cookies), "--no-playlist", "--no-progress",
+                        "--ffmpeg-location", ffmpeg_program,
+                        "-f", _FRAME_FORMAT, "--download-sections", f"*0-{_FRAME_SECONDS}",
+                        "--merge-output-format", "mp4", "-o", str(clip), "--", url,
+                    ],
+                    capture_output=True, text=True, timeout=_FRAME_TIMEOUT_SECONDS, check=False,
+                )
         except subprocess.TimeoutExpired:
             logger.warning("Not taking a frame of %s, because yt-dlp took too long", url)
             return None

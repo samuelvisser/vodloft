@@ -16,14 +16,16 @@ import subprocess
 import sys
 import tempfile
 import threading
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 import requests
 
 from config.settings.base import get_config_path
 from downloader.ytdlp import error_message
+from sources.cookies import cookie_lines
 from sources.ytdlp_options import current_call_options
 
 RELEASE_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp"
@@ -80,20 +82,75 @@ def command(*, cookies: Path | None = None, warnings: bool = False) -> tuple[str
     return (*program(), *options)
 
 
-def run_json(*args: str, cookies: Path | None = None) -> dict:
-    """Run yt-dlp with ``-J`` and return the info it prints, signed in with the ``cookies`` file when one is given."""
+_cookies_lock = threading.Lock()
+
+
+@contextmanager
+def signed_in_with(cookies: Path | None) -> Iterator[Path | None]:
+    """A copy of the ``cookies`` file for one run of yt-dlp, and what that run renewed kept in the file afterwards.
+
+    yt-dlp writes its cookies back into the file it was given when it ends, by emptying the file and writing it
+    again. Runs at the same time would read that half-written file and run signed out, so each gets a copy of its
+    own. The file takes the copy's cookies when the run changed them and nothing else changed the file meanwhile."""
+    if cookies is None:
+        yield None
+        return
     try:
-        result = subprocess.run(
-            [*command(cookies=cookies), "--no-progress", "-J", *args], capture_output=True, text=True,
-            timeout=LOOKUP_TIMEOUT_SECONDS, check=False,
-        )
+        original = cookies.read_bytes()
+    except OSError:
+        # yt-dlp says what is wrong with the file.
+        yield cookies
+        return
+    with tempfile.TemporaryDirectory(prefix="vodloft-cookies-") as directory:
+        own = Path(directory) / "cookies.txt"
+        own.write_bytes(original)
+        os.chmod(own, 0o600)
+        yield own
+        _keep_renewed(cookies, original, own)
+
+
+def _keep_renewed(cookies: Path, original: bytes, own: Path) -> None:
+    try:
+        renewed = own.read_bytes()
+    except OSError:
+        return
+    if renewed == original or not cookie_lines(renewed.decode(errors="replace")):
+        return
+    with _cookies_lock:
+        try:
+            if cookies.read_bytes() != original:
+                # The user uploaded new cookies, or another run kept what it renewed.
+                return
+        except OSError:
+            return
+        # Written beside the file and moved over it, so a run that reads it meanwhile never sees half a file.
+        temporary = cookies.with_name(f"{cookies.name}.{os.getpid()}.tmp")
+        temporary.write_bytes(renewed)
+        os.chmod(temporary, 0o600)
+        os.replace(temporary, cookies)
+
+
+def run_json(*args: str, cookies: Path | None = None, partial: bool = False) -> dict:
+    """Run yt-dlp with ``-J`` and return the info it prints, signed in with the ``cookies`` file when one is given.
+
+    With ``partial``, for a run with ``--ignore-errors``, what yt-dlp printed counts even though it ended with an
+    error: it still prints what it found before a page that failed, but ends with an error whenever one was
+    reported."""
+    try:
+        with signed_in_with(cookies) as own:
+            result = subprocess.run(
+                [*command(cookies=own), "--no-progress", "-J", *args], capture_output=True, text=True,
+                timeout=LOOKUP_TIMEOUT_SECONDS, check=False,
+            )
     except subprocess.TimeoutExpired as exc:
         raise YtDlpError("yt-dlp took too long to look up this link") from exc
-    if result.returncode != 0:
+    if result.returncode != 0 and not (partial and result.stdout.strip()):
         raise YtDlpError(error_message(result.stderr))
     try:
         info = json.loads(result.stdout)
     except json.JSONDecodeError as exc:
+        if result.returncode != 0:
+            raise YtDlpError(error_message(result.stderr)) from exc
         raise YtDlpError("yt-dlp returned no information for this link") from exc
     if not isinstance(info, dict):
         raise YtDlpError("yt-dlp returned no information for this link")
@@ -107,6 +164,11 @@ def run_listing(
     ``--flat-playlist`` gives them, read as yt-dlp lists them page by page. ``listed`` hears how many it listed so
     far. The run may go on for as long as yt-dlp keeps listing: only a pause of ``LOOKUP_TIMEOUT_SECONDS`` without
     a new entry ends it."""
+    with signed_in_with(cookies) as own:
+        return _listing(args, own, listed)
+
+
+def _listing(args: tuple[str, ...], cookies: Path | None, listed: Callable[[int], None] | None) -> list[dict]:
     process = subprocess.Popen(
         [*command(cookies=cookies), "--no-progress", "--flat-playlist", "--lazy-playlist", "-j", *args],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -156,10 +218,11 @@ def run_json_lines(
     could look up, and the error of each it couldn't by the video's id; it goes on past a link it can't. One run
     saves starting yt-dlp for every link. Each info's ``original_url`` is the link it was given."""
     try:
-        result = subprocess.run(
-            [*command(cookies=cookies), "--no-progress", "--ignore-errors", "-j", *args], capture_output=True,
-            text=True, timeout=timeout, check=False,
-        )
+        with signed_in_with(cookies) as own:
+            result = subprocess.run(
+                [*command(cookies=own), "--no-progress", "--ignore-errors", "-j", *args], capture_output=True,
+                text=True, timeout=timeout, check=False,
+            )
     except subprocess.TimeoutExpired as exc:
         raise YtDlpError("yt-dlp took too long to look up these links") from exc
     infos = []

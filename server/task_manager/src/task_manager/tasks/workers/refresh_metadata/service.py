@@ -151,6 +151,7 @@ def _watched_episode(episode: Episode) -> _Watched:
         episode.video_slug, episode.sharing_url, membership=collection.membership_level,
         live_ended_at=episode.safe_live_ended if live else None,
         season_name=episode.season.name if episode.season is not None else None,
+        locked=_locked(episode),
     )
     return _Watched(
         Episode, episode.id, episode.source_key, _site_name(site), ref, best_effort_published_date(episode),
@@ -173,9 +174,14 @@ def _watched(s: Session, source_keys: list[str]) -> Iterator[_Watched]:
     )
     for video in videos:
         yield _Watched(
-            Video, video.id, video.source_key, _site_name(video.site), ItemRef(video.slug, video.sharing_url),
+            Video, video.id, video.source_key, _site_name(video.site),
+            ItemRef(video.slug, video.sharing_url, locked=_locked(video)),
             video.published_at, site_refresh_offsets(video.site_key), video.metadata_refreshed_at,
         )
+
+
+def _locked(media) -> bool:
+    return media.access is not None or media.access_refused_at is not None
 
 
 @dataclass

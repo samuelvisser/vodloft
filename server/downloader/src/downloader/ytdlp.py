@@ -675,6 +675,7 @@ def download_ytdlp(
     work = Path(dest_path + ".ytdlp")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    command = _with_own_cookies(command, work)
     argv = [
         *command,
         "--no-playlist", "--newline", "--progress", "--no-mtime",
@@ -767,6 +768,7 @@ def download_ytdlp_hls_bundle(
     work = Path(master_path + ".ytdlp")
     shutil.rmtree(work, ignore_errors=True)
     work.mkdir(parents=True)
+    command = _with_own_cookies(command, work)
     argv = [
         *command,
         "--no-playlist", "--newline", "--progress", "--no-mtime",
@@ -819,6 +821,26 @@ def download_ytdlp_hls_bundle(
         return DownloadResult(path=master_path, bytes_downloaded=size, subtitles=written, sponsorblock=segments, chapters=kept_chapters)
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+def _with_own_cookies(command: tuple[str, ...], work: Path) -> tuple[str, ...]:
+    """The command with a copy of its cookies file in the download's work folder.
+
+    yt-dlp writes its cookies back into the file it was given when it ends, by emptying the file and writing it
+    again. A lookup that reads the file in that moment would run signed out, and write that back too, so a download
+    never gets the file other runs read."""
+    if "--cookies" not in command:
+        return command
+    index = command.index("--cookies") + 1
+    if index >= len(command):
+        return command
+    own = work / "cookies.txt"
+    try:
+        shutil.copyfile(command[index], own)
+    except OSError as exc:
+        raise DownloadError(f"Could not read the cookies file: {exc}") from exc
+    os.chmod(own, 0o600)
+    return (*command[:index], str(own), *command[index + 1:])
+
 
 def _withheld_formats(warnings: list[str]) -> bool:
     """Whether yt-dlp warned that the site held back formats the video has."""

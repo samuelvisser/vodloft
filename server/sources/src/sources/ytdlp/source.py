@@ -1291,8 +1291,10 @@ class YtDlpSource(Source):
         been refused this time, so the video stays as it is, unless yt-dlp says it is
         for members.
 
-        The API cannot tell a members-only video, so a video it answered is looked
-        up with yt-dlp as well, for the access it needs.
+        The API cannot tell a members-only video, so a video it answered that VODLoft has as
+        locked is looked up with yt-dlp as well, to see whether it is open now. Each lookup
+        starts yt-dlp and is a request to YouTube, so the others keep the access they have:
+        the collection's listing and a download find a video that became members-only.
         """
         details: dict[str, VideoDetails] = {}
         missing: list[ItemRef] = []
@@ -1317,6 +1319,8 @@ class YtDlpSource(Source):
                         missing.append(ref)
                     elif not mapping.is_pending(item):
                         details[ref.slug] = mapping.video(item, short=False)
+                        if not ref.locked:
+                            continue
                         try:
                             access = _access(self._pending_info(ref.url))
                         except runner.YtDlpError as exc:

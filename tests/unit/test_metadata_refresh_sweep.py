@@ -1,6 +1,7 @@
 """The metadata refresh sweep looks new uploads up again on their Site's schedule."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -459,21 +460,25 @@ def _refusing(monkeypatch, slug: str) -> None:
     monkeypatch.setattr(runner, "run_json", run_json)
 
 
-def test_with_a_key_ytdlp_says_which_youtube_videos_are_for_members(youtube, lookups, monkeypatch):
-    answers, _ = lookups
-    youtube.videos["v1"] = _video_item("v1")
-    youtube.videos["v2"] = _video_item("v2")
+def test_with_a_key_ytdlp_checks_only_the_youtube_videos_vodloft_has_as_locked(youtube, lookups, monkeypatch):
+    answers, calls = lookups
+    for slug in ("v1", "v2", "v3"):
+        youtube.videos[slug] = _video_item(slug)
     answers[("--no-playlist", "https://www.youtube.com/watch?v=v1")] = {
         "id": "v1", "extractor_key": "Youtube", "title": "v1", "availability": "subscriber_only",
     }
     _refusing(monkeypatch, "v2")
+    refs = [replace(ref, locked=ref.slug != "v3") for ref in _refs("v1", "v2", "v3")]
 
-    refresh = YtDlpSource().refresh_metadata(_refs("v1", "v2"))
+    refresh = YtDlpSource().refresh_metadata(refs)
 
     # The API still gives the details; yt-dlp only adds the access.
     assert refresh.details["v1"].access == "members" and refresh.details["v1"].description == "About v1"
     assert refresh.details["v2"].access is None
     assert refresh.refused == {"v2": "members"}
+    # A video VODLoft has as open keeps that: looking each one up would start yt-dlp for every video.
+    assert refresh.details["v3"].access is None and "v3" not in refresh.open
+    assert not any("v=v3" in str(call) for call in calls)
 
 
 def test_without_a_key_a_refused_lookup_says_the_video_is_for_members(lookups, monkeypatch):

@@ -77,7 +77,7 @@ def test_lookups_pass_the_sites_cookies_file_to_yt_dlp(monkeypatch):
     cookies.store_site_cookies("twitch", [TWITCH])
     asked = []
 
-    def run_json(*args, cookies=None):
+    def run_json(*args, cookies=None, **_kwargs):
         asked.append((args[-1], cookies))
         return {"id": "1", "title": "A stream", "webpage_url": args[-1], "extractor_key": "TwitchVod"}
 
