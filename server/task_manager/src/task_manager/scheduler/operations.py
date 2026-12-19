@@ -521,6 +521,11 @@ def refresh_operation(session: Session, operation_id: str) -> TaskOperation | No
     return refreshed.get(operation_id)
 
 
+def refresh_operations(session: Session, operation_ids: Iterable[str]) -> None:
+    """Refresh several operations, and each parent they share once."""
+    _refresh_operation_tree(session, operation_ids)
+
+
 def _refresh_operation_tree(
         session: Session,
         operation_ids: Iterable[str],

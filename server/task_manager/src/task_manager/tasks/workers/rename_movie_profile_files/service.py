@@ -6,7 +6,7 @@ from backend.services.media_paths import media_destination
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
-from backend.db.core import run_write_transaction
+from backend.db.core import write_when_changed
 from backend.db.models import LocalMediaProfileBase, Movie, MovieExtra, Video
 from backend.db.models.media_download import MediaDownloadBase
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
@@ -32,9 +32,10 @@ _PROFILE_MEDIA_TYPES = {
 
 
 def run_rename_movie_profile_files(*, local_media_profile_id: int, progress=None) -> TaskResult:
-    """Plan the renames in a short write transaction, then move the files outside it."""
+    """Plan the renames, then move the files outside any transaction. Planning looks at every file, so it runs on a
+    read session, and again in a write transaction only when it has something to store."""
     update_progress(progress, 0, "Planning file renames")
-    planned = run_write_transaction(
+    planned = write_when_changed(
         lambda session: _plan_renames(session, local_media_profile_id=local_media_profile_id)
     )
     if isinstance(planned, TaskResult):
