@@ -105,9 +105,20 @@ cat > /usr/share/nginx/html/config.json <<EOF
 {"API_URL": "${API_URL:-/api}"}
 EOF
 
+# VL_DEMO_MODE makes this VODLoft the public demo: it downloads nothing, and starts over from its saved starting
+# state on every whole hour, which `backend-api demo serve` takes care of, upgrading the database each time.
+case "${VL_DEMO_MODE:-}" in
+    1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]) demo=true ;;
+    *) demo=false ;;
+esac
+
 run_supervised() {
     echo "[entrypoint] Starting VODLoft backend on 127.0.0.1:5001"
-    "${as_user[@]}" backend-api run --host 127.0.0.1 --port 5001 &
+    if [ "$demo" = true ]; then
+        "${as_user[@]}" backend-api demo serve --host 127.0.0.1 --port 5001 &
+    else
+        "${as_user[@]}" backend-api run --host 127.0.0.1 --port 5001 &
+    fi
     backend_pid=$!
 
     echo "[entrypoint] Starting nginx on :80 (UI + /api proxy)"
@@ -130,8 +141,10 @@ run_supervised() {
 }
 
 if [ "$#" -eq 0 ]; then
-    echo "[entrypoint] Applying database migrations"
-    "${as_user[@]}" backend-api db upgrade
+    if [ "$demo" = false ]; then
+        echo "[entrypoint] Applying database migrations"
+        "${as_user[@]}" backend-api db upgrade
+    fi
     give_downloads_to
     run_supervised
 else

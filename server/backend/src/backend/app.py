@@ -19,6 +19,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from sqlalchemy.exc import IntegrityError
 
+from backend.api.demo_refusals import demo_refusal
 from backend.api.versions import CURRENT_API_PREFIX, api_version_of
 from backend.api.errors import (
     collection_already_added_handler, integrity_error_handler, source_request_error_handler, validation_error_handler,
@@ -32,6 +33,7 @@ from backend.security.access import LinkNotAllowed
 from backend.services.errors import ServiceError
 from task_manager.scheduler.requester import current_requester
 from config import get_settings
+from config.demo import demo_mode
 from config.network import NO_INTERNET_CONNECTION_MESSAGE, is_no_internet_error
 
 
@@ -248,6 +250,8 @@ def create_app() -> FastAPI:
                     return JSONResponse({"detail": "Not authenticated"}, status_code=401)
                 if access.must_change_password and not path.startswith("/auth/"):
                     return JSONResponse({"detail": "Choose a new password first."}, status_code=403)
+                if demo_mode() and (refusal := demo_refusal(request.method, path)) is not None:
+                    return JSONResponse({"detail": refusal}, status_code=403)
                 request.state.access = access
                 # Operations created while handling this request remember who asked.
                 current_requester.set(access.user_id)

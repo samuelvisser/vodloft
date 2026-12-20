@@ -1,0 +1,28 @@
+"""VODLoft's demo mode: a public VODLoft that downloads nothing and starts over every hour.
+
+Only the environment turns it on (``VL_DEMO_MODE=true``), never a setting, so nobody can turn it off from the
+demo's own pages.
+"""
+from __future__ import annotations
+
+import os
+from datetime import datetime, timedelta, timezone
+from functools import cache
+
+DEMO_MODE_VARIABLE = "VL_DEMO_MODE"
+
+RESET_INTERVAL = timedelta(hours=1)
+"""How often the demo starts over, on the hour."""
+
+
+@cache
+def demo_mode() -> bool:
+    """Whether this VODLoft is the public demo. It is read once: the environment does not change while it runs."""
+    return os.environ.get(DEMO_MODE_VARIABLE, "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def next_reset(now: datetime | None = None) -> datetime:
+    """When the demo starts over next: the next whole hour, in UTC."""
+    now = now or datetime.now(timezone.utc)
+    hour = now.replace(minute=0, second=0, microsecond=0)
+    return hour + RESET_INTERVAL

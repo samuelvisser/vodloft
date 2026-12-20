@@ -33,6 +33,7 @@
 - [[User-Accounts]]
 - [[Security-and-Remote-Access]]
 - [[Backups-and-Upgrades]]
+- [[Running-a-Demo]]
 - [[Troubleshooting]]
 
 ---

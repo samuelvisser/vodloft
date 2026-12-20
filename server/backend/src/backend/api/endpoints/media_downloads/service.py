@@ -277,6 +277,8 @@ def _load_media_items_for_view(
                     Video.site_key,
                     Video.access,
                     Video.access_refused_at,
+                    Video.removed_from_source,
+                    Video.retention_due_at,
                     Video.access_check_at,
                     raiseload=True,
                 ),

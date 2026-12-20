@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from sources import FREE_LEVEL
 from backend.services.collection_cookies import uses_cookies
+from backend.services.demo import simulated_in_demo
 from backend.services.playback import resolve_playback
 from backend.services.local_media_profile_sites import format_for_site
 from backend.services.sites import episode_site, video_site
@@ -220,6 +221,8 @@ def prepare_download_plan(session: Session, media_download_id: int, tracker: Dow
             video_fallback_for_audio=audio_only, cancellation=tracker.is_canceled,
         )
 
+    # The demo downloads nothing: a short test file stands in for the media.
+    source = simulated_in_demo(source)
     tracker.ensure_active()
     tracker.preparing("plan_outputs")
     session.expire_all()

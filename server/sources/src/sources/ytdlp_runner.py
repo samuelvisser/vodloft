@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterator
 
 import requests
 
+from config.demo import demo_mode
 from config.settings.base import get_config_path
 from downloader.ytdlp import error_message
 from sources.cookies import cookie_lines
@@ -77,6 +78,10 @@ def command(*, cookies: Path | None = None, warnings: bool = False) -> tuple[str
         options += ["--js-runtimes", f"deno:{deno}"]
     # The user's own options that change how yt-dlp reaches a site, for the Collection the work is for.
     options += current_call_options()
+    if demo_mode():
+        # The public demo looks up only the sites yt-dlp knows: the generic extractor would read any address
+        # a visitor gives, also one on the demo server's own network.
+        options += ["--use-extractors", "default,-generic"]
     if cookies is not None:
         options += ["--cookies", str(cookies)]
     return (*program(), *options)

@@ -14,6 +14,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 import requests
 
+from config.demo import demo_mode
 from ..contract import link_host
 from . import sites
 
@@ -36,7 +37,11 @@ _NOT_PLAYERS = re.compile(r"\.(?:css|js|mjs|json|png|jpe?g|gif|svg|webp|avif|ico
 
 def embedded_link(url: str) -> str | None:
     """The link of the one video, or other page with media, that the page at ``url`` plays from another site; None
-    when it plays none, or more than one, so VODLoft never picks one of several for the user."""
+    when it plays none, or more than one, so VODLoft never picks one of several for the user.
+
+    The public demo reads no page of a site it does not know, just as it leaves yt-dlp's generic extractor out."""
+    if demo_mode():
+        return None
     page = _page(url)
     if page is None:
         return None

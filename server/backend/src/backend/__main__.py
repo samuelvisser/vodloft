@@ -147,6 +147,15 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     give_parser.add_argument("--group", type=int, required=True, help="The group VODLoft runs as now")
     give_parser.add_argument("--from-user", type=int, required=True, help="The user VODLoft wrote the files as")
 
+    demo_parser = subparsers.add_parser("demo", help="The public demo (VL_DEMO_MODE), which starts over every hour")
+    demo_subparsers = demo_parser.add_subparsers(dest="demo_command", required=True)
+    serve_parser = demo_subparsers.add_parser(
+        "serve", help="Run the demo from its starting state, and start it over on every whole hour",
+    )
+    serve_parser.add_argument("--host", default="127.0.0.1", help="Host to bind when running server")
+    serve_parser.add_argument("--port", type=int, default=5001, help="Port to bind when running server")
+    demo_subparsers.add_parser("save", help="Make what the demo holds now the state it starts over from")
+
     subparsers.add_parser("stop", help="Stop all running backend-api processes")
     return parser.parse_args(argv)
 
@@ -397,6 +406,23 @@ def _handle_downloads_command(args: argparse.Namespace) -> None:
         sys.exit(1)
 
 
+def _handle_demo_command(args: argparse.Namespace) -> None:
+    from config.demo import DEMO_MODE_VARIABLE, demo_mode
+    from backend.demo_start import DemoError, save_start, serve
+
+    if not demo_mode():
+        print(f"This VODLoft is not the demo: {DEMO_MODE_VARIABLE} is not set", file=sys.stderr)
+        sys.exit(1)
+    try:
+        if args.demo_command == "save":
+            print(f"Saved the demo's starting state in {save_start()}")
+            return
+        sys.exit(serve(args.host, args.port))
+    except DemoError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+
+
 def _handle_users_command(args: argparse.Namespace) -> None:
     from getpass import getpass
 
@@ -471,6 +497,10 @@ def main(argv: Optional[list[str]] = None) -> None:
 
         if args.command == "downloads":
             _handle_downloads_command(args)
+            return
+
+        if args.command == "demo":
+            _handle_demo_command(args)
             return
 
         if args.command in {"background-migrations", "migrate"}:

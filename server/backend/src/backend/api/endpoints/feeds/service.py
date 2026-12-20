@@ -10,6 +10,7 @@ from fastapi import Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from config.demo import demo_mode
 from backend.services.sites import collection_site, episode_site, main_tag_of_type
 from backend.services.thumbnails import is_own_thumbnail
 from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
@@ -372,7 +373,9 @@ def _join_newest_ahead(
         profile: RssStreamProfile, items: list[StreamEntry], height: int,
 ) -> None:
     """Start joining the MP4 files of the feed's newest episodes that are not downloaded as MP4, so
-    they are ready before anyone plays them."""
+    they are ready before anyone plays them. The demo streams nothing from a Site, so it joins nothing."""
+    if demo_mode():
+        return
     try:
         source = get_source(profile.collection.source_key)
     except UnknownSourceError:

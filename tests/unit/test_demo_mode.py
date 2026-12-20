@@ -1,0 +1,290 @@
+"""The public demo (VL_DEMO_MODE): it downloads nothing, refuses what reaches beyond it, and starts over."""
+from __future__ import annotations
+
+import json
+import shutil
+import sqlite3
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from backend.api.demo_refusals import demo_refusal
+from config import demo as demo_config
+from config import get_settings
+from config.registry import reload_settings
+from downloader.plan import ResolvedDownloadSource, build_download_plan
+from downloader.simulated import simulate_download
+
+needs_ffmpeg = pytest.mark.skipif(
+    not shutil.which("ffmpeg") or not shutil.which("ffprobe"), reason="FFmpeg and ffprobe make the demo's test files",
+)
+
+
+@pytest.fixture
+def demo(monkeypatch):
+    demo_config.demo_mode.cache_clear()
+    monkeypatch.setenv(demo_config.DEMO_MODE_VARIABLE, "true")
+    yield
+    demo_config.demo_mode.cache_clear()
+
+
+@pytest.fixture
+def not_demo(monkeypatch):
+    demo_config.demo_mode.cache_clear()
+    monkeypatch.delenv(demo_config.DEMO_MODE_VARIABLE, raising=False)
+    yield
+    demo_config.demo_mode.cache_clear()
+
+
+def _probe(path: Path) -> dict:
+    result = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_format", "-show_streams", "-of", "json", str(path)],
+        capture_output=True, text=True, check=True, timeout=30,
+    )
+    return json.loads(result.stdout)
+
+
+def test_only_the_environment_turns_the_demo_on(monkeypatch):
+    for value, expected in (("true", True), ("1", True), ("ON", True), ("false", False), ("", False)):
+        demo_config.demo_mode.cache_clear()
+        monkeypatch.setenv(demo_config.DEMO_MODE_VARIABLE, value)
+        assert demo_config.demo_mode() is expected
+    demo_config.demo_mode.cache_clear()
+
+
+def test_the_demo_starts_over_on_the_next_whole_hour():
+    from datetime import datetime, timezone
+
+    now = datetime(2026, 12, 20, 13, 42, 7, tzinfo=timezone.utc)
+    assert demo_config.next_reset(now) == datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc)
+    assert demo_config.next_reset(now.replace(minute=0, second=0)) == datetime(2026, 12, 20, 14, 0, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("PUT", "/settings"),
+    ("POST", "/auth/password"),
+    ("POST", "/users"),
+    ("PATCH", "/users/3"),
+    ("PUT", "/users/settings"),
+    ("PUT", "/sources/authentication/youtube/cookies"),
+    ("PUT", "/sources/authentication/twitch/account"),
+    ("PUT", "/sources/ytdlp/api/key"),
+    ("POST", "/sources/ytdlp/program/update"),
+    ("POST", "/notifications/destinations"),
+    ("POST", "/notifications/destinations/4/test"),
+    ("POST", "/push/subscribe"),
+    ("POST", "/onboarding/start-fresh"),
+])
+def test_the_demo_refuses_what_reaches_beyond_it(method: str, path: str):
+    assert demo_refusal(method, path)
+
+
+@pytest.mark.parametrize(("method", "path"), [
+    ("GET", "/settings"),
+    ("POST", "/settings/cron/verify_downloads/run"),
+    ("GET", "/users"),
+    ("POST", "/collections"),
+    ("POST", "/quick-downloads"),
+    ("POST", "/videos/1/downloads"),
+    ("PUT", "/notifications/rules/2"),
+    ("POST", "/auth/login"),
+])
+def test_the_demo_allows_everything_else(method: str, path: str):
+    assert demo_refusal(method, path) is None
+
+
+def _ytdlp_source(**changes) -> ResolvedDownloadSource:
+    return ResolvedDownloadSource(**{
+        "url": "https://example.com/watch", "format_downloaded": "up to 1080p", "use_hls": False,
+        "remux_to_mp4": False, "extension": "mp4", "audio_only": False,
+        "ytdlp_command": ("yt-dlp", "-f", "bv*+ba"), **changes,
+    })
+
+
+def test_a_download_outside_the_demo_is_real(not_demo):
+    from backend.services.demo import simulated_in_demo
+
+    source = _ytdlp_source()
+    assert simulated_in_demo(source) is source
+
+
+def test_a_download_in_the_demo_is_simulated_in_its_own_format(demo, tmp_path):
+    from backend.services.demo import simulated_in_demo
+
+    source = simulated_in_demo(_ytdlp_source(extension="mkv"))
+    assert source.simulated
+    assert source.ytdlp_command == ()
+    assert source.extension == "mkv"
+    # A simulated download plans like any other, without yt-dlp's subtitles or info file.
+    build_download_plan(source=source, requested_destination=tmp_path / "video.mkv", download_mode="temporary", temporary_root=tmp_path)
+
+
+def test_a_simulated_download_can_not_also_run_another_program(tmp_path):
+    from downloader import DownloadError
+
+    with pytest.raises(DownloadError):
+        build_download_plan(
+            source=_ytdlp_source(simulated=True), requested_destination=tmp_path / "video.mp4",
+            download_mode="temporary", temporary_root=tmp_path,
+        )
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize(("extension", "audio_only", "codecs"), [
+    ("mp4", False, {"h264", "aac"}),
+    ("webm", False, {"vp8", "opus"}),
+    ("m4a", True, {"aac"}),
+    ("mp3", True, {"mp3"}),
+])
+def test_a_simulated_download_ends_with_a_file_that_plays(tmp_path, extension, audio_only, codecs):
+    progress = []
+    destination = tmp_path / f"video.{extension}"
+    result = simulate_download(
+        "https://example.com/watch", str(destination), extension=extension, audio_only=audio_only,
+        transfer_seconds=0.05, progress=progress.append, should_cancel=lambda: False,
+    )
+    assert result.path == str(destination)
+    assert result.bytes_downloaded == destination.stat().st_size
+    assert progress[-1].bytes_downloaded == progress[-1].total_bytes == result.bytes_downloaded
+    details = _probe(destination)
+    assert {stream["codec_name"] for stream in details["streams"]} == codecs
+    assert float(details["format"]["duration"]) == pytest.approx(30, abs=1)
+    assert sorted(path.name for path in tmp_path.iterdir()) == [destination.name]
+
+
+@needs_ffmpeg
+def test_a_simulated_hls_bundle_is_complete(tmp_path):
+    from downloader import missing_hls_bundle_files
+
+    master = tmp_path / "video.m3u8"
+    simulate_download("https://example.com/watch", str(master), extension="m3u8", audio_only=False, transfer_seconds=0.05)
+    assert missing_hls_bundle_files(master) == []
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["video.m3u8", "video.m3u8.assets"]
+
+
+@needs_ffmpeg
+def test_a_canceled_simulated_download_leaves_nothing(tmp_path):
+    from downloader import DownloadCanceled
+
+    destination = tmp_path / "video.mp4"
+    with pytest.raises(DownloadCanceled):
+        simulate_download(
+            "https://example.com/watch", str(destination), extension="mp4", audio_only=False,
+            transfer_seconds=1, should_cancel=lambda: destination.with_suffix(".mp4.simulated").exists(),
+        )
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_demo_leaves_ytdlp_generic_extractor_out(demo):
+    from sources import ytdlp_runner
+
+    command = ytdlp_runner.command()
+    assert command[command.index("--use-extractors") + 1] == "default,-generic"
+
+
+def test_ytdlp_keeps_its_generic_extractor_outside_the_demo(not_demo):
+    from sources import ytdlp_runner
+
+    assert "--use-extractors" not in ytdlp_runner.command()
+
+
+def test_the_demo_reads_no_page_for_a_player(demo, monkeypatch):
+    from sources.ytdlp import embedded
+
+    monkeypatch.setattr(embedded, "_page", lambda url: pytest.fail("the demo read a page"))
+    assert embedded.embedded_link("http://192.168.1.1/") is None
+
+
+@pytest.fixture
+def demo_install(demo, tmp_path, monkeypatch):
+    """A demo with its own config and download folders."""
+    config, downloads = tmp_path / "config", tmp_path / "downloads"
+    config.mkdir()
+    downloads.mkdir()
+    (config / "config.yml").write_text("logLevel: INFO\n", encoding="utf-8")
+    # config.yml is read from where VODLoft found it when it started, so the folders come from the environment.
+    monkeypatch.setenv("VL_DOWNLOAD_SETTINGS__DOWNLOAD_ROOT", str(downloads))
+    monkeypatch.setenv("VL_DOWNLOAD_SETTINGS__TEMPORARY_DOWNLOAD_ROOT", str(tmp_path / "temporary"))
+    monkeypatch.setenv("VL_DOWNLOAD_SETTINGS__LOCK_ROOT", str(config / "locks"))
+    monkeypatch.setenv("VL_CONFIG_FILE", str(config / "config.yml"))
+    monkeypatch.setenv("VL_DATABASE_PATH", str(config / "vodloft.db"))
+    monkeypatch.delenv("VL_DATABASE_URL", raising=False)
+    reload_settings()
+    assert get_settings().download_settings.download_root == downloads
+    yield config, downloads
+    monkeypatch.undo()
+    reload_settings()
+
+
+def _write_database(path: Path, value: str) -> None:
+    with sqlite3.connect(path) as database:
+        database.execute("CREATE TABLE IF NOT EXISTS visits (what TEXT)")
+        database.execute("DELETE FROM visits")
+        database.execute("INSERT INTO visits VALUES (?)", (value,))
+
+
+def _read_database(path: Path) -> list[str]:
+    with sqlite3.connect(path) as database:
+        return [row[0] for row in database.execute("SELECT what FROM visits")]
+
+
+def test_the_demo_starts_over_from_its_saved_state(demo_install):
+    from backend.demo_start import restore_start, save_start
+
+    config, downloads = demo_install
+    _write_database(config / "vodloft.db", "start")
+    (config / "thumbnails").mkdir()
+    (config / "thumbnails" / "show.jpg").write_bytes(b"artwork")
+    (config / "logs").mkdir()
+    (downloads / "Show").mkdir()
+    (downloads / "Show" / "episode.mp4").write_bytes(b"video")
+    save_start()
+
+    # A visitor changes everything.
+    _write_database(config / "vodloft.db", "visitor")
+    (config / "vodloft.db-wal").write_bytes(b"")
+    (config / "thumbnails" / "show.jpg").write_bytes(b"other artwork")
+    (config / "cookies").mkdir()
+    (config / "logs" / "vodloft.log").write_text("what happened", encoding="utf-8")
+    (downloads / "Show" / "episode.mp4").unlink()
+    (downloads / "Other").mkdir()
+    (downloads / "Other" / "video.mp4").write_bytes(b"other video")
+
+    restore_start()
+
+    assert _read_database(config / "vodloft.db") == ["start"]
+    assert not (config / "vodloft.db-wal").exists()
+    assert (config / "thumbnails" / "show.jpg").read_bytes() == b"artwork"
+    assert not (config / "cookies").exists()
+    assert (config / "config.yml").is_file()
+    # The demo's own logs stay.
+    assert (config / "logs" / "vodloft.log").read_text(encoding="utf-8") == "what happened"
+    assert sorted(path.relative_to(downloads).as_posix() for path in downloads.rglob("*")) == ["Show", "Show/episode.mp4"]
+
+
+def test_a_demo_saved_before_it_had_a_database_starts_new(demo_install):
+    from backend.demo_start import restore_start, save_start
+
+    config, _downloads = demo_install
+    save_start()
+    _write_database(config / "vodloft.db", "visitor")
+    restore_start()
+    assert not (config / "vodloft.db").exists()
+
+
+def test_the_demo_needs_a_starting_state(demo_install):
+    from backend.demo_start import DemoError, restore_start
+
+    with pytest.raises(DemoError):
+        restore_start()
+
+
+def test_the_demo_never_empties_a_download_folder_that_holds_its_config(demo_install, monkeypatch):
+    from backend.demo_start import DemoError, save_start
+
+    config, _downloads = demo_install
+    monkeypatch.setenv("VL_DOWNLOAD_SETTINGS__DOWNLOAD_ROOT", str(config.parent))
+    reload_settings()
+    with pytest.raises(DemoError):
+        save_start()

@@ -1,0 +1,173 @@
+"""The public demo's starting state, and the loop that brings the demo back to it every hour.
+
+The starting state is a copy of the config folder (with the SQLite database) and of the download folder, kept in
+the config folder as ``demo-start``. ``backend-api demo serve`` runs VODLoft from it until the next whole hour,
+stops VODLoft, puts the starting state back, and starts VODLoft again. ``backend-api demo save`` makes what the demo
+holds now its starting state, such as after adding the collections every visitor should find.
+"""
+from __future__ import annotations
+
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+from config import get_settings, reload_settings
+from config.demo import next_reset
+from config.settings.base import get_config_path
+
+START_FOLDER = "demo-start"
+
+# What stays in the config folder when the demo starts over: the demo's own secrets, its logs, the yt-dlp it
+# updated to and that program's caches belong to the server, not to what visitors did.
+_KEPT = frozenset((START_FOLDER, "keyring", "logs", "home", "yt-dlp", ".downloads-owner", "locks"))
+
+_STOP_SECONDS = 30
+"""How long VODLoft gets to stop before it is killed."""
+
+
+class DemoError(RuntimeError):
+    """The demo can not start over, and says why."""
+
+
+def config_folder() -> Path:
+    return get_config_path().parent
+
+
+def start_folder() -> Path:
+    return config_folder() / START_FOLDER
+
+
+def _database() -> Path:
+    settings = get_settings()
+    if settings.database_url:
+        raise DemoError("The VODLoft demo runs on SQLite: it starts over from a copy of its database file")
+    return Path(settings.database_path)
+
+
+def _database_files(database: Path) -> set[str]:
+    """The names of the database file and SQLite's files beside it, which are copied as one database."""
+    return {database.name, *(database.name + suffix for suffix in ("-wal", "-shm", "-journal"))}
+
+
+def _download_root() -> Path:
+    root = Path(get_settings().download_settings.download_root).resolve()
+    config = config_folder().resolve()
+    if root == Path(root.anchor) or root == config or config.is_relative_to(root) or root.is_relative_to(config):
+        raise DemoError(f"The demo empties its download folder when it starts over, which {root} can not be")
+    return root
+
+
+def _clear(folder: Path, *, keep: frozenset[str] = frozenset()) -> None:
+    """Remove everything in ``folder`` but the names in ``keep``."""
+    if not folder.is_dir():
+        return
+    for entry in folder.iterdir():
+        if entry.name in keep:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.rmtree(entry)
+        else:
+            entry.unlink()
+
+
+def _copy_folder(source: Path, target: Path, *, skip: frozenset[str] = frozenset()) -> None:
+    target.mkdir(parents=True, exist_ok=True)
+    for entry in source.iterdir():
+        if entry.name in skip:
+            continue
+        if entry.is_dir() and not entry.is_symlink():
+            shutil.copytree(entry, target / entry.name, symlinks=True)
+        else:
+            shutil.copy2(entry, target / entry.name, follow_symlinks=False)
+
+
+def save_start() -> Path:
+    """Make what the demo holds now its starting state. The database is copied with SQLite's own backup, so this
+    works while the demo runs."""
+    database, downloads = _database(), _download_root()
+    staging = config_folder() / f"{START_FOLDER}.part"
+    shutil.rmtree(staging, ignore_errors=True)
+    _copy_folder(config_folder(), staging / "config", skip=_KEPT | _database_files(database) | {staging.name})
+    if database.is_file():
+        with sqlite3.connect(database) as live, sqlite3.connect(staging / "database.db") as copy:
+            live.backup(copy)
+    if downloads.is_dir():
+        _copy_folder(downloads, staging / "downloads")
+    shutil.rmtree(start_folder(), ignore_errors=True)
+    staging.rename(start_folder())
+    return start_folder()
+
+
+def restore_start() -> None:
+    """Put the starting state back. VODLoft must not be running. A starting state saved before VODLoft made its
+    database starts as a new VODLoft."""
+    saved = start_folder()
+    if not (saved / "config").is_dir():
+        raise DemoError(f"The demo has no starting state in {saved}: run 'backend-api demo save' first")
+    database = _database()
+    settings = get_settings().download_settings
+    _clear(config_folder(), keep=_KEPT | {f"{START_FOLDER}.part"})
+    for name in _database_files(database):
+        (database.parent / name).unlink(missing_ok=True)
+    _copy_folder(saved / "config", config_folder())
+    if (saved / "database.db").is_file():
+        database.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(saved / "database.db", database)
+    # The starting state's own config.yml may name other folders.
+    reload_settings()
+    downloads = _download_root()
+    downloads.mkdir(parents=True, exist_ok=True)
+    _clear(downloads)
+    if (saved / "downloads").is_dir():
+        _copy_folder(saved / "downloads", downloads)
+    for folder in (settings.temporary_download_root, settings.lock_root):
+        _clear(Path(folder))
+
+
+def _backend(*arguments: str) -> list[str]:
+    return [sys.executable, "-m", "backend", *arguments]
+
+
+def serve(host: str, port: int) -> int:
+    """Run the demo, starting it over on every whole hour. Returns VODLoft's exit status when it stops by itself."""
+    _database()
+    if not (start_folder() / "config").is_dir():
+        # The first start: what this VODLoft holds now, usually nothing at all, is where the demo starts from.
+        subprocess.run(_backend("db", "upgrade"), check=True)
+        save_start()
+        print(f"[demo] Saved the demo's starting state in {start_folder()}", flush=True)
+
+    running: subprocess.Popen | None = None
+
+    def stop(*_args) -> None:
+        if running is not None and running.poll() is None:
+            running.terminate()
+            try:
+                running.wait(_STOP_SECONDS)
+            except subprocess.TimeoutExpired:
+                running.kill()
+        sys.exit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    while True:
+        print("[demo] Starting the demo over", flush=True)
+        restore_start()
+        subprocess.run(_backend("db", "upgrade"), check=True)
+        reset_at = next_reset()
+        running = subprocess.Popen(_backend("run", "--host", host, "--port", str(port)))
+        while running.poll() is None and datetime.now(timezone.utc) < reset_at:
+            time.sleep(min(5.0, max(0.1, (reset_at - datetime.now(timezone.utc)).total_seconds())))
+        if running.poll() is not None:
+            return running.returncode
+        running.terminate()
+        try:
+            running.wait(_STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            running.kill()
+            running.wait()

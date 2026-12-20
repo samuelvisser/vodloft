@@ -46,6 +46,9 @@ from backend.types.episode_types import EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS
 from backend.types.stream_profile_types import StreamMediaKind, StreamProfileType
 from backend.services.collection_cookies import uses_cookies
+from backend.services.demo import SAMPLE_FILES, SampleKind, sample_file, sample_folder
+from backend.utils.feed_urls import request_base_url
+from config.demo import demo_mode
 from backend.services.sites import collection_site
 from downloader import hls_asset_root
 from sources import Feature, StreamMethod, get_source
@@ -143,6 +146,28 @@ def _site_video_mp4(source, profile, episode, request: Request) -> Response:
     return _temporary_stream_redirect(stream.url, head_only=head_only)
 
 
+def _media_type(path: Path) -> str | None:
+    suffix = path.suffix.lower()
+    if suffix == ".m3u8":
+        return "application/x-mpegURL"
+    if suffix == ".ts":
+        return "video/mp2t"
+    if suffix == ".vtt":
+        return "text/vtt"
+    return mimetypes.guess_type(path.name)[0]
+
+
+def _demo_sample(request: Request, kind: SampleKind) -> Response:
+    """The demo plays its sample in place of the Site's video: it streams nothing from a Site."""
+    return _temporary_stream_redirect(
+        f"{request_base_url(request)}/feeds/demo/{SAMPLE_FILES[kind]}", head_only=request.method == "HEAD",
+    )
+
+
+def _not_in_demo() -> HTTPException:
+    return HTTPException(status_code=404, detail="The VODLoft demo streams nothing from a Site")
+
+
 def _not_streamed(profile, media: str) -> HTTPException:
     site = collection_site(profile.collection)
     reason = "this feed does not stream episodes" if site.streams else f"{site.name} cannot stream episodes"
@@ -192,6 +217,27 @@ def _local_file(s, profile, episode, *, kind: StreamMediaKind, version: str | No
     if keeps_site_stream(profile, episode, version):
         return None
     return _resolved_download_path(s, get_local_download_for_episode(s, profile, episode, kind=kind))
+
+
+@router.api_route("/demo/{asset_path:path}", methods=["GET", "HEAD"])
+def demo_sample(asset_path: str):
+    """The demo's sample video, sound and HLS bundle, which its feeds play in place of a Site's video."""
+    if not demo_mode():
+        raise HTTPException(status_code=404, detail="Not found")
+    kind = next((kind for kind, name in SAMPLE_FILES.items() if name == asset_path), None)
+    if kind is not None:
+        candidate = sample_file(kind)
+    else:
+        sample_file("hls")
+        root = hls_asset_root(sample_folder() / SAMPLE_FILES["hls"]).resolve()
+        # The bundle's master lists its playlists under hls/, as a downloaded bundle's does.
+        candidate = (root / asset_path.removeprefix("hls/")).resolve()
+        if not asset_path.startswith("hls/") or not candidate.is_relative_to(root) or not candidate.is_file():
+            raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(
+        candidate, filename=candidate.name, content_disposition_type="inline",
+        media_type=_media_type(candidate), headers=_NO_CACHE_HEADERS,
+    )
 
 
 @router.api_route("/rss/{token}/{collection_slug}.xml", methods=["GET", "HEAD"])
@@ -259,6 +305,8 @@ def episode_audio(profile_type: str, token: str, episode_slug: str, request: Req
 
         if not can_stream_from_source(profile, episode):
             raise _not_streamed(profile, "audio")
+        if demo_mode():
+            return _demo_sample(request, "audio")
 
         source = get_source(episode.source_key)
         if source.has(Feature.PAGE_STREAMS) and episode.publish_status == EpisodePublishStatus.LIVE.value:
@@ -307,6 +355,8 @@ def episode_video_mp4(profile_type: str, token: str, episode_slug: str, request:
 
         if not can_stream_from_source(profile, episode):
             raise _not_streamed(profile, "MP4 video")
+        if demo_mode():
+            return _demo_sample(request, "video")
 
         source = get_source(episode.source_key)
         if source.has(Feature.PAGE_STREAMS):
@@ -374,6 +424,8 @@ def episode_video_hls(profile_type: str, token: str, episode_slug: str, request:
         site = collection_site(profile.collection)
         if StreamMethod.HLS not in site.stream_methods:
             raise HTTPException(status_code=404, detail=f"{site.name} cannot stream episodes as HLS")
+        if demo_mode():
+            return _demo_sample(request, "hls")
         source = get_source(episode.source_key)
         if source.has(Feature.PAGE_STREAMS) and episode.publish_status == EpisodePublishStatus.LIVE.value:
             if request.method != "HEAD":
@@ -418,6 +470,8 @@ def episode_live(profile_type: str, token: str, episode_slug: str, name: str, re
         _save_feed_state(session)
         if not can_stream_from_source(profile, episode):
             raise _not_streamed(profile, "live video")
+        if demo_mode():
+            raise _not_in_demo()
         source = get_source(episode.source_key)
         if not source.has(Feature.PAGE_STREAMS):
             raise HTTPException(status_code=404, detail="No such playlist")
@@ -448,6 +502,8 @@ def episode_track(profile_type: str, token: str, episode_slug: str, name: str, r
         _save_feed_state(s)
         if not can_stream_from_source(profile, episode):
             raise _not_streamed(profile, "HLS video")
+        if demo_mode():
+            raise _not_in_demo()
         source = get_source(episode.source_key)
         if not source.has(Feature.PAGE_STREAMS):
             raise HTTPException(status_code=404, detail="No such track")
@@ -486,13 +542,7 @@ def episode_hls_asset(
         if not candidate.is_relative_to(root) or not candidate.is_file():
             raise HTTPException(status_code=404, detail="HLS asset not found")
 
-    media_type = mimetypes.guess_type(candidate.name)[0]
-    if candidate.suffix.lower() == ".m3u8":
-        media_type = "application/x-mpegURL"
-    elif candidate.suffix.lower() == ".ts":
-        media_type = "video/mp2t"
-    elif candidate.suffix.lower() == ".vtt":
-        media_type = "text/vtt"
+    media_type = _media_type(candidate)
 
     return FileResponse(
         candidate,

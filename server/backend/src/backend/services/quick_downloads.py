@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from backend.services import quick_download_history
+from backend.services.demo import simulated_in_demo
 from backend.services.playback import resolve_playback
 from backend.services.media_access import link_access
 from backend.utils.filenames import clean_value
@@ -398,7 +399,7 @@ def prepare_quick_download_plan(request: QuickDownloadRequest, folder: Path, tra
     download_settings, quick_settings = settings.download_settings, settings.quick_download
     source = get_source(request.source_key)
     rules = QuickRules.from_settings()
-    resolved = _resolve_source(source, request, tracker, rules)
+    resolved = simulated_in_demo(_resolve_source(source, request, tracker, rules))
     tracker.ensure_active()
     check_quick_rules(source, request.url, request.choice, rules, size_bytes=resolved.expected_bytes)
     ensure_free_space(
