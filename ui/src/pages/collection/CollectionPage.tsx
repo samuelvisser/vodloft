@@ -28,6 +28,7 @@ import {PreferredFormatReg} from '../../types/local_media_profile'
 import {getEpisodePreviewTotal, loadEpisodePreviewFromStorage} from '../../lib/cache'
 import SimpleSelect from '../../components/common/SimpleSelect'
 import CollectionDownloadAllDialog from './CollectionDownloadAllDialog'
+import {CollectionSearchButton, CollectionSearchField} from './CollectionSearch'
 import {AddToCreatorDialog, RemoveFromCreatorDialog} from './CollectionCreatorDialogs'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import './CollectionPage.css'
@@ -122,6 +123,13 @@ function preferredFormatLabel(value?: string | null) {
   return label === 'Audio Only' ? 'Audio' : label
 }
 
+/** Whether every word of the search is in the title, as the server matches it. */
+function titleMatches(title: string, search: string) {
+  const lower = title.toLowerCase()
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word))
+}
+
+const SEARCH_DELAY_MS = 300
 const EPISODE_SKELETON_COUNT = 12
 const OPERATION_WAITING_MESSAGE = 'Operation is waiting, it should resume soon.'
 /** The season picker's entry, and the address's `season`, for every episode together. */
@@ -161,6 +169,28 @@ export default function CollectionPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const reconciling = searchParams.get('move') === '1'
   const seasonParam = searchParams.get('season')
+  // The search is kept in the address, so going back to the page from an episode shows the same results.
+  const searchParam = searchParams.get('search') ?? ''
+  const [searchState, setSearchState] = useState(() => ({slug: id, text: searchParam, open: searchParam !== ''}))
+  let searchView = searchState
+  if (searchState.slug !== id) {
+    searchView = {slug: id, text: searchParam, open: searchParam !== ''}
+    setSearchState(searchView)
+  }
+  const searchText = searchView.text
+  const searchOpen = searchView.open
+  const search = searchParam.trim()
+  const searching = search !== ''
+  useEffect(() => {
+    if (searchText.trim() === searchParam.trim()) return
+    const timer = window.setTimeout(() => setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (searchText.trim()) next.set('search', searchText.trim())
+      else next.delete('search')
+      return next
+    }, {replace: true}), searchText.trim() ? SEARCH_DELAY_MS : 0)
+    return () => window.clearTimeout(timer)
+  }, [searchText, searchParam, setSearchParams])
   const setReconciling = (open: boolean) => setSearchParams((current) => {
     const next = new URLSearchParams(current)
     if (open) next.set('move', '1')
@@ -291,6 +321,7 @@ export default function CollectionPage() {
     seasonId: episodeSeasonId,
     episodeTypes,
     hideLocked: !showLocked,
+    search,
     enabled: Boolean(collection) && (!showingSeasons || selectedSeasonId !== null),
   })
 
@@ -306,13 +337,14 @@ export default function CollectionPage() {
     const ofTypes = cachedPreviewEpisodes.filter((episode) => (
       (!typeFiltered || (episode.episodeType !== null && episodeTypeFilter.has(episode.episodeType)))
       && (showLocked || !episode.access || episode.accessGranted)
+      && (!searching || titleMatches(episode.title, search))
     ))
     if (!bySeason) return ofTypes
     if (selectedSeasonId === null) return []
     return ofTypes
       .filter((episode) => episode.seasonId === selectedSeasonId)
       .sort((a, b) => newestFirst ? b.index - a.index : a.index - b.index)
-  }, [cachedPreviewEpisodes, bySeason, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, newestFirst])
+  }, [cachedPreviewEpisodes, bySeason, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, searching, search, newestFirst])
   const fetchedEpisodes = useMemo(
     () => episodePagesData?.pages.flatMap((page) => page.items) ?? [],
     [episodePagesData],
@@ -713,7 +745,25 @@ export default function CollectionPage() {
             <ActionMenu items={actionItems}/>
               </>
             )}
+            {!searchOpen && (
+              <CollectionSearchButton
+                label={`Search ${words.episode.plural}`}
+                onOpen={() => setSearchState({slug: id, text: '', open: true})}
+              />
+            )}
           </div>
+
+          {searchOpen && (
+            <CollectionSearchField
+              label={`Search ${words.episode.plural}`}
+              value={searchText}
+              onChange={(text) => setSearchState({slug: id, text, open: true})}
+              onClose={() => setSearchState({slug: id, text: '', open: false})}
+              count={searching && displayedTotal && !episodesPlaceholder
+                ? `${displayedTotal} ${displayedTotal === 1 ? countNouns.singular : countNouns.plural}`
+                : undefined}
+            />
+          )}
 
           {can('library', 'manage') && (
             <ExistingFilesBanner
@@ -882,7 +932,7 @@ export default function CollectionPage() {
 
         {indexingOperation && (showingSeasons
           ? !seasonViewLoading && seasons.length === 0
-          : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden) ? (
+          : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden && !searching) ? (
           // Nothing to show yet because the collection is still being listed for the first time.
           <div className="collection-season-empty" role="status">{nameInText(collection.title)} is still indexing. Please come back later.</div>
         ) : showingSeasons && !seasonViewLoading && seasons.length === 0 ? (
@@ -897,9 +947,11 @@ export default function CollectionPage() {
               </div>
             ))}
           </div>
-        ) : (typeFiltered || lockedHidden) && visibleItems.length === 0 && episodePagesData !== undefined ? (
+        ) : (typeFiltered || lockedHidden || searching) && visibleItems.length === 0 && episodePagesData !== undefined && !episodesPlaceholder ? (
           <div className="collection-season-empty" role="status">
-            {typeFiltered
+            {searching
+              ? `No ${typeFiltered ? `${words.episode.plural} of the selected types` : words.episode.plural}${bySeason ? ` in this ${words.season.singular}` : ''} match “${search}”.`
+              : typeFiltered
               ? `No ${lockedHidden ? 'unlocked ' : ''}${words.episode.plural} of the selected types${bySeason ? ` in this ${words.season.singular}` : ''}.`
               : `Every ${words.episode.singular}${bySeason ? ` in this ${words.season.singular}` : ''} is locked. Turn on Locked to show them.`}
           </div>
