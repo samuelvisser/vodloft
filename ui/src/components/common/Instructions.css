@@ -13,6 +13,6 @@
 /* The box is the frame, so the code in it has none of its own. */
 .code-box .read-only-output-template-code-editor { border: 0; padding-right: 32px; background: none; }
 .code-box .read-only-output-template-code-editor :is(.cm-editor, .cm-gutters) { background: none; }
-.health-suggestion .instructions { margin-top: 6px; }
-.refused-error { display: grid; gap: 6px; }
+.health-suggestion .instructions { margin-top: 12px; }
+.refused-error { display: grid; gap: 14px; }
 .refused-error .form-error { color: #ef4444; }
