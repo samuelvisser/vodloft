@@ -142,7 +142,7 @@ async def _index_collection(
         media = collection_contract(collection.type).media_names_on(collection_site(collection))
         plan = PlanTracker([
             *listing_steps(s, collection),
-            StageSpec(id="pictures", code="check_pictures", label=f"Checking the pictures of the new {media.plural}", unit=media.plural),
+            StageSpec(id="pictures", code="check_pictures", label=f"Checking the thumbnails of the new {media.plural}", unit=media.plural),
         ], sink=report_plan(progress))
         s.rollback()
     try:
