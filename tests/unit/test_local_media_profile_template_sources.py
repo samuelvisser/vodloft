@@ -78,6 +78,7 @@ def _add_episode(
         duration=100.0,
         publish_status="published_final",
         sharing_url=f"https://example.test/{collection.slug}/{index}",
+        site_key=collection.site_key,
         published_date=datetime(2026, 9, 1, 12, 0, 0, tzinfo=timezone.utc) + timedelta(days=index),
     )
     session.add(episode)

@@ -24,7 +24,7 @@ from backend.db.core import get_session
 from backend.db.models import CreatorTier, Episode, Video
 from backend.db.models.media_item import MediaItemBase
 from backend.services.creator_tiers import site_tier, tier_row
-from backend.services.sites import collection_site, episode_site_key, video_site
+from backend.services.sites import episode_site_key, video_site
 
 CHECK_GAPS = (
     timedelta(days=1), timedelta(days=2), timedelta(days=4),
@@ -69,7 +69,7 @@ def link_access(source_key: str, url: str, key: str | None) -> Access | None:
 def media_site_key(media: MediaItemBase) -> str | None:
     """The key of the Site the media is on, told from its link while VODLoft has not stored it yet."""
     if isinstance(media, Episode):
-        return episode_site_key(media) or collection_site(media.collection).key
+        return episode_site_key(media)
     if isinstance(media, Video):
         return media.site_key or video_site(media).key
     return None

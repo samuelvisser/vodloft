@@ -21,7 +21,7 @@ from backend.db.models import Collection, CreatorAccount, Episode, LocalMediaPro
 from backend.security.access import Access
 from backend.types.download_profile_types import EpIdType
 from backend.types.collection_contracts import DEFAULT_WORDS, CollectionWords, collection_contract
-from backend.types.link_season_types import CollectionKind, OutsideVideos
+from backend.types.link_season_types import CollectionKind
 from backend.types.resource_names import CUSTOM_COLLECTION_NAMES
 from backend.services.errors import ServiceError
 from backend.services.local_media_profile_sites import add_upcoming_site
@@ -189,19 +189,20 @@ def episode_tags_named(tags: Iterable[EpisodeTag], words: CollectionWords) -> tu
 
 
 def episode_site(episode: Episode) -> SourceSite:
-    """The Site an episode's video is on. Only a collection that holds what its link seasons have can hold links of
-    several Sites, so there each episode is on its own Site; everywhere else it is on the collection's."""
+    """The Site an episode's video is on. That is mostly its collection's, but a custom collection holds links of
+    several Sites, and a list of a collection can come through another Source: there each episode is on its own."""
     collection = episode.collection
-    if collection.outside_videos == OutsideVideos.ONLY and episode.sharing_url:
-        return _site_of(episode.sharing_url, episode.source_key)
-    return collection_site(collection)
+    if (
+        collection.sharing_url is not None and episode.site_key == collection.site_key
+        and episode.source_key == collection.source_key
+    ):
+        return collection_site(collection)
+    return _site_of(episode.sharing_url, episode.source_key)
 
 
 def episode_site_key(episode: Episode) -> Optional[str]:
-    """The key of the Site an episode is on, as ``episode_site`` tells it, from the stored key where it can."""
-    if episode.collection.outside_videos == OutsideVideos.ONLY:
-        return episode_site(episode).key or None
-    return episode.collection.site_key
+    """The key of the Site an episode is on, told from its link while VODLoft has not stored it yet."""
+    return episode.site_key or episode_site(episode).key or None
 
 
 def video_site(video: Video) -> SourceSite:
@@ -232,6 +233,11 @@ def _site_of(url: str, source_key: str) -> SourceSite:
 def place_video(s: Session, video: Video) -> None:
     """Give a video the Site its link is on."""
     video.site_key = site_record(s, site_for(video.sharing_url, video.source_key)).key
+
+
+def place_episode(s: Session, episode: Episode) -> None:
+    """Give an episode the Site its link is on."""
+    episode.site_key = site_record(s, site_for(episode.sharing_url, episode.source_key)).key
 
 
 def preferred_sources(s: Session) -> dict[str, str]:
@@ -341,23 +347,17 @@ def add_site(s: Session, site: SourceSite) -> Site:
 
 
 def sites_in_use(s: Session) -> set[str]:
-    """The keys of the Sites VODLoft has something from: a collection, a video, a creator, a movie, or an episode
-    of a collection that holds the links of several Sites."""
+    """The keys of the Sites VODLoft has something from: a collection, a video, a creator, a movie, or an episode,
+    which a custom collection can have from several Sites."""
     keys = set(s.scalars(union(
         select(Collection.site_key).where(Collection.site_key.is_not(None)),
         select(Video.site_key).where(Video.site_key.is_not(None)),
+        select(Episode.site_key).where(Episode.site_key.is_not(None)),
         select(CreatorAccount.site_key),
     )))
     keys.update(
         _site_of(url, source_key).key
         for url, source_key in s.execute(select(Movie.sharing_url, Movie.source_key).where(Movie.sharing_url.is_not(None)).distinct())
-    )
-    keys.update(
-        _site_of(url, source_key).key
-        for url, source_key in s.execute(
-            select(Episode.sharing_url, Episode.source_key).join(Episode.collection)
-            .where(Collection.outside_videos == OutsideVideos.ONLY).distinct()
-        )
     )
     return keys
 

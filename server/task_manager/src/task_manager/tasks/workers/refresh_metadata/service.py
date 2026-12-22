@@ -140,11 +140,9 @@ def _site_name(site: Optional[Site]) -> str:
 
 
 def _watched_episode(episode: Episode) -> _Watched:
-    # In a collection of links from several Sites, each episode follows its own Site.
+    # Each episode follows its own Site, which in a collection of links from several Sites is not the collection's.
     site_key = episode_site_key(episode)
-    site = episode.collection.site
-    if site_key != episode.collection.site_key:
-        site = object_session(episode).get(Site, site_key) if site_key else None
+    site = episode.site if site_key == episode.site_key else object_session(episode).get(Site, site_key)
     collection = episode.collection
     live = get_source(episode.source_key).has(Feature.LIVE_EPISODES)
     ref = ItemRef(
