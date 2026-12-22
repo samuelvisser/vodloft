@@ -27,7 +27,7 @@ RELEASE_REVISIONS = (
     ("0.10.0", "4c7e19a2b6d0"),
     ("0.10.1", "c41e7d09b2a8"),
     ("1.0.0", "53ccf2a15914"),
-    ("1.0.0rc2", "f84458809710"),
+    ("1.0.0rc2", "5cbc956a5e2c"),
 )
 VODLOFT_0_1_0_REVISION = "f4abb559e3ab"
 VODLOFT_0_5_0_REVISION = "817515eb8209"
