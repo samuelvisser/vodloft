@@ -301,6 +301,8 @@ def test_looking_up_the_new_videos_is_a_step_of_its_own_after_the_listing(listed
         if state(snapshot, "lookups").done is not None
     ]
     assert counts[0] == (0, 2) and (2, 2) in counts
+    # The step's label says the videos are new, so its count does not say so again.
+    assert {state(snapshot, "lookups").unit for snapshot in looking if state(snapshot, "lookups").total} == {""}
     # Once it knows how many videos it looks up, the step weighs them.
     assert state(snapshots[-1], "lookups").weight == 2 * 5.0
     final = state(snapshots[-1], "lookups")
