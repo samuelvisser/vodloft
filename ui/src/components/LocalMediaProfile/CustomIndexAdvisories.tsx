@@ -65,7 +65,7 @@ export default function CustomIndexAdvisories({template, indexingValues, onApply
                     </p>
                     {suggestion && (
                         <Instructions
-                            title={<>Suggested change for <code>{key}</code></>}
+                            title={`VODLoft found a solution for ‘${key}’`}
                             intro={kind === 'episode_index'
                                 ? <>Use the existing collection-wide episode index. The <code>int</code> filter preserves numeric formatting and
                                     arithmetic.</>
