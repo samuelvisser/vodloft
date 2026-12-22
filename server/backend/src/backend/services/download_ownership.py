@@ -220,10 +220,9 @@ def report_unchangeable(
     return open_state(
         session, kind, _SUBJECT, title=f"VODLoft can't change {count} {'it adopted' if adopted else 'it downloaded'}",
         body=(
-            f"VODLoft runs as user {os.geteuid()}, which may not rename, update or delete {named}. "
-            + ("They stay as they are, also when a Download Profile deletes older episodes. "
-               "Dismiss this if you keep them read-only on purpose." if adopted else
-               "This goes away by itself once VODLoft may change them.")
+            f"VODLoft runs as user {os.geteuid()}, which may not rename, update or delete {named}."
+            + (" They stay as they are, also when a Download Profile deletes older episodes. "
+               "Dismiss this if you keep them read-only on purpose." if adopted else "")
         ),
         data={"files": [file.as_data() for file in remembered], "access": file_access(remembered)},
     )
