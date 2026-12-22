@@ -14,16 +14,16 @@ from config.settings.submodels import DownloadMode, FileChanges, FilenameRestric
 
 def file_changes() -> FileChanges:
     """What VODLoft may do to a file once it is downloaded. Ask it a question (``deletes``, ``renames``,
-    ``modifies``), never which mode it is."""
+    ``moves``, ``rewrites``), never which mode it is."""
     return FileChanges(get_settings().download_settings.file_changes)
 
 
 def may_give_path(source: str | Path, destination: str | Path) -> bool:
-    """Whether VODLoft may give a downloaded file this new path now: anywhere when it modifies files, only a new name
+    """Whether VODLoft may give a downloaded file this new path now: anywhere when it moves files, only a new name
     in the same folder when it renames them, and never otherwise. What a preview shows and what saving moves both
     ask this."""
     rules = file_changes()
-    return rules.modifies or (rules.renames and Path(source).parent == Path(destination).parent)
+    return rules.moves or (rules.renames and Path(source).parent == Path(destination).parent)
 
 
 class FileChangeNotAllowed(RuntimeError):
@@ -44,9 +44,9 @@ def ensure_allowed(allowed: bool, action: str, path: str | Path) -> None:
 def effective_download_mode(local_media_profile) -> DownloadMode:
     """Resolve a Local Media Profile override against the current system default.
 
-    Where VODLoft may not modify files, a download is always made in the temporary folder
+    Where VODLoft may not write into files, a download is always made in the temporary folder
     (``DownloadSettings.system_download_mode``)."""
-    if not file_changes().modifies:
+    if not file_changes().rewrites:
         return DownloadMode.TEMPORARY
     system_mode = DownloadMode(get_settings().download_settings.download_mode)
     profile_mode = LocalMediaProfileStorageMode(

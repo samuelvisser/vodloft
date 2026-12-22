@@ -586,7 +586,7 @@ def test_a_commented_setting_is_uncommented_when_the_ui_saves_it(tmp_path, monke
 
     text = config_path.read_text(encoding="utf-8")
     assert "  # Stage downloads locally before publishing the completed media: direct or temporary.\n" \
-        "  downloadMode: \"direct\"\n  #\n  # Thumbnail handling" in text
+        "  downloadMode: \"direct\"\n  #\n  # What VODLoft may do to a file once it is downloaded" in text
     assert "# downloadMode" not in text
     assert text.count("downloadMode") == 1
     assert "  # thumbnailMode: embed\n" in text

@@ -305,9 +305,9 @@ def refused_change(
     outside any transaction, and never raises, so what the work failed with is not lost."""
     try:
         refused: dict[Path, int] = {}
-        # Where VODLoft doesn't modify downloaded files, it only deletes and renames them, which needs their folder,
+        # Where VODLoft doesn't write into downloaded files, it only deletes, renames and moves them, which needs their folder,
         # not the files: only a refusal the disk gave counts then, not whose the files are.
-        looks_at_files = file_changes().modifies
+        looks_at_files = file_changes().rewrites
         for download_id, paths in downloads.items():
             files = [
                 file for path in paths
@@ -331,9 +331,9 @@ def refused_change(
 
 def check_adopted(paths: Iterable[Path]) -> None:
     """Have Home say right away which of the files that were just adopted VODLoft cannot change, instead of when it
-    first needs to. Runs outside any transaction, after the one that adopted them. Where VODLoft does not modify
+    first needs to. Runs outside any transaction, after the one that adopted them. Where VODLoft does not write into
     downloaded files, it never needs to: deleting and renaming a file within its folder need the folder, not the file."""
-    if not file_changes().modifies:
+    if not file_changes().rewrites:
         return
     named = sorted({str(path) for path in paths})
     downloads: dict[int, list[Path]] = {}
@@ -391,13 +391,13 @@ def access_refused_since(session: Session, since: datetime, *, delete: bool) -> 
 def file_changes_changed(session: Session) -> None:
     """After the user chose what VODLoft may do to downloaded files. ``session`` is a write transaction's.
 
-    Where it does not modify them, Home no longer says which files it cannot change, as it needs to change none.
+    Where it does not write into them, Home no longer says which files it cannot change, as it needs to change none.
     Where it does, the files that waited for new info get it. Home asks whether to keep removed videos only where
     VODLoft may delete their files."""
     from backend.services.attention_checks import keep_questions
     from task_manager.scheduler.transactional import queue_task_after_commit
 
-    if file_changes().modifies:
+    if file_changes().rewrites:
         queue_task_after_commit(session, def_key="update_outdated_files", resource_type="system", resource_id=0)
     else:
         for adopted in (False, True):
@@ -407,7 +407,7 @@ def file_changes_changed(session: Session) -> None:
 
 def changeable_again() -> list[bool]:
     """Of the files Home says VODLoft cannot change, those it downloaded (False) and those it adopted (True), the ones
-    it can now all change. Looks at those files only. Where VODLoft does not modify downloaded files, it needs to
+    it can now all change. Looks at those files only. Where VODLoft does not write into downloaded files, it needs to
     change none of them."""
     session = get_session()
     try:
@@ -415,7 +415,7 @@ def changeable_again() -> list[bool]:
     finally:
         session.rollback()
         session.close()
-    if not file_changes().modifies:
+    if not file_changes().rewrites:
         return [adopted for adopted, files in reported.items() if files]
     return [
         adopted for adopted, files in reported.items() if files and all(_can_change_all(file.path) for file in files)

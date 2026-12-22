@@ -266,8 +266,9 @@ def remove_folders_left_empty(folders: Iterable[Path], *, keep: Iterable[Path] =
     itself, VODLoft's own folders and the ``keep`` paths always stay; see ``downloader.storage.empty_folders``
     for what makes it impossible to remove a folder that still holds a file.
     """
-    if not file_changes().deletes:
-        # A folder is part of what VODLoft leaves as it is where it may not delete.
+    rules = file_changes()
+    if not (rules.deletes or rules.moves):
+        # A folder that files left goes with deleting or moving them; where VODLoft may do neither, it stays.
         return []
     download_settings = get_settings().download_settings
     own = [Path(getattr(download_settings, setting)) for setting in _OWN_FOLDER_SETTINGS]

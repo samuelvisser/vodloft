@@ -399,7 +399,7 @@ def _artwork(download: MediaDownloadBase, *, embeddable: bool) -> dict | None:
 def rewrite_metadata(rewrite: MetadataRewrite, *, should_cancel=None) -> MetadataWritten:
     """Write one download's media, NFO and thumbnail, apart from what a file VODLoft knew nothing of has already. Runs
     outside any transaction: writing the media copies the whole file."""
-    ensure_allowed(file_changes().modifies, "write new metadata into", rewrite.media_path)
+    ensure_allowed(file_changes().rewrites, "write new metadata into", rewrite.media_path)
     ffmpeg_path = get_settings().download_settings.ffmpeg_path
     hls = rewrite.media_path.suffix.lower() == _HLS
     tags = rewrite.tags is not None and not (

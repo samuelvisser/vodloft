@@ -203,7 +203,7 @@ export default function CollectionPage() {
   const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
   const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
   const fileRules = useFileChangeRules()
-  const modifiesFiles = fileRules.modifies
+  const rewritesFiles = fileRules.rewrites
   const [downloadAllConfirm, setDownloadAllConfirm] = useState(false)
   const [creatorDialog, setCreatorDialog] = useState<'add' | 'remove' | null>(null)
   const [syncLogOpen, setSyncLogOpen] = useState(false)
@@ -640,7 +640,7 @@ export default function CollectionPage() {
       icon: faIcon('fass', 'circle-user') as [string, string],
       onSelect: () => setCreatorDialog('add'),
     }] : []),
-    ...(refreshesInfo || (modifiesFiles && downloadLocalMediaProfiles.length > 0) ? [{
+    ...(refreshesInfo || (rewritesFiles && downloadLocalMediaProfiles.length > 0) ? [{
       // Without a lookup at the Site, it only writes what VODLoft knows into the files.
       label: refreshesInfo ? `Refresh info from ${openOnName}` : 'Write new metadata into files',
       icon: faIcon('fass', 'clipboard-list') as [string, string],

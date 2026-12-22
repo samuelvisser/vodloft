@@ -390,7 +390,7 @@ def _handle_downloads_command(args: argparse.Namespace) -> None:
     _configure_database_for_args(args)
     require_database_current()
     root = Path(get_settings().download_settings.download_root).expanduser()
-    if not file_changes().modifies:
+    if not file_changes().rewrites:
         # Set not to modify downloaded files, VODLoft needs to change none of them, and gives none away either:
         # deleting a file and renaming it within its folder need the folder, not the file.
         print("VODLoft doesn't modify downloaded files, so it needs to own none of them: their owners stay as they are")

@@ -12,9 +12,9 @@ def run_update_outdated_files() -> TaskResult:
     """Plan from a read, then update each file outside any transaction. A video whose downloads an operation is
     working on stays marked, for the next run, which its next refresh or VODLoft's next start begins.
 
-    Where VODLoft may not modify downloaded files, every video stays marked: choosing Modify files again starts this
+    Where VODLoft may not write into downloaded files, every video stays marked: choosing Modify files again starts this
     task (``download_ownership.file_changes_changed``)."""
-    if not file_changes().modifies:
+    if not file_changes().rewrites:
         return TaskResult(summary="Update files with new info: VODLoft doesn't modify downloaded files, so they wait")
     session = get_session()
     try:

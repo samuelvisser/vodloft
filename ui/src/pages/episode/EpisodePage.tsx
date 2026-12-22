@@ -163,7 +163,7 @@ function EpisodePageSkeleton() {
 }
 
 export default function EpisodePage() {
-    const modifiesFiles = useFileChangeRules().modifies
+    const rewritesFiles = useFileChangeRules().rewrites
     const {id: collectionId, episodeId} = useParams()
     const startOperation = useStartOperation()
     const [metadataRefreshStarting, setMetadataRefreshStarting] = useState(false)
@@ -356,7 +356,7 @@ export default function EpisodePage() {
                         )}
                         <ActionMenu
                             items={[
-                                ...(refreshesInfo || (modifiesFiles && refreshProfiles.length > 0) ? [{
+                                ...(refreshesInfo || (rewritesFiles && refreshProfiles.length > 0) ? [{
                                     // Without a lookup at the Site, it only writes what VODLoft knows into the files.
                                     label: refreshesInfo ? `Refresh info from ${siteLabel}` : 'Write new metadata into files',
                                     description: detailsChecked,

@@ -43,7 +43,7 @@ export default function MetadataRefreshDialogue({
         if (open) setWriteFiles(true)
     }, [open])
     // Where VODLoft leaves downloaded files as they are, only VODLoft itself is updated.
-    const hasFiles = useFileChangeRules().modifies && localMediaProfiles.length > 0
+    const hasFiles = useFileChangeRules().rewrites && localMediaProfiles.length > 0
     // Without a lookup there is only the files to write.
     const writes = hasFiles && (writeFiles || !refreshes)
     return (

@@ -283,7 +283,7 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
     onRunStatus?: (run: ImportRun) => void
 }) {
     const queryClient = useQueryClient()
-    const modifiesFiles = useFileChangeRules().modifies
+    const movesFiles = useFileChangeRules().moves
     const [options, setOptions] = useState<ImportOptions>(DEFAULT_OPTIONS)
     const [preview, setPreview] = useState<ImportPreview | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -625,8 +625,8 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
                 </div>
             )}
 
-            {/* Where VODLoft leaves downloaded files as they are, it renames none of them. */}
-            {!preview.records && modifiesFiles && (
+            {/* Where VODLoft may not move downloaded files, it renames none of them into their new place. */}
+            {!preview.records && movesFiles && (
                 <div className="settings-field settings-toggle-field settings-field--wide">
                     <div className="settings-toggle-field__control">
                         <div>

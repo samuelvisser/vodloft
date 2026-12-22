@@ -606,16 +606,16 @@ def test_a_preview_shows_no_file_changes_with_download_only(download_only):
     assert (preview.effects.deleted_files.count, preview.effects.downloads[0].removed) == (0, 0)
 
 
-@pytest.mark.parametrize(("mode", "deletes", "renames", "modifies"), [
-    ("download_only", False, False, False),
-    ("allow_retention", True, True, False),
-    ("modify_files", True, True, True),
+@pytest.mark.parametrize(("mode", "deletes", "renames", "moves", "rewrites"), [
+    ("download_only", False, False, False, False),
+    ("allow_retention", True, True, False, False),
+    ("modify_files", True, True, True, True),
 ])
-def test_each_mode_answers_what_vodloft_may_do(mode, deletes, renames, modifies):
+def test_each_mode_answers_what_vodloft_may_do(mode, deletes, renames, moves, rewrites):
     from config.settings.submodels import FileChanges
 
     rules = FileChanges(mode)
-    assert (rules.deletes, rules.renames, rules.modifies) == (deletes, renames, modifies)
+    assert (rules.deletes, rules.renames, rules.moves, rules.rewrites) == (deletes, renames, moves, rewrites)
 
 
 @pytest.mark.parametrize("mode", ["download_only", "allow_retention"])
@@ -691,3 +691,18 @@ def test_without_modify_files_whose_files_are_does_not_count(tmp_path, monkeypat
     finally:
         session.close()
         engine.dispose()
+
+
+@pytest.mark.parametrize(("mode", "removed"), [
+    ("download_only", False), ("allow_retention", True), ("modify_files", True),
+])
+def test_a_folder_files_left_goes_where_vodloft_deletes_or_moves_them(tmp_path, monkeypatch, mode, removed):
+    from backend.services.download_relocation import remove_folders_left_empty
+    from config import get_settings
+
+    _file_changes(monkeypatch, mode)
+    monkeypatch.setattr(get_settings().download_settings, "download_root", tmp_path)
+    emptied = tmp_path / "Show" / "Season 1"
+    emptied.mkdir(parents=True)
+    remove_folders_left_empty([emptied])
+    assert emptied.exists() is not removed

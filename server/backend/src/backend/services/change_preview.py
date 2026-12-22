@@ -154,9 +154,20 @@ class Effects:
     def allowed_by(self, rules: FileChanges) -> Effects:
         """These effects without what the Downloaded files setting (``rules``) does not let VODLoft do to downloaded
         files: a file only gets the new path it may be given, and the others keep theirs, as a new place then only
-        applies to new downloads. No metadata is written into files, and nothing is deleted where it may not delete."""
-        if rules.modifies:
+        applies to new downloads. No metadata is written into files where it may not write into them, and nothing is
+        deleted where it may not delete."""
+        if rules.moves and rules.rewrites and rules.deletes:
             return self
+        profile_files = [
+            replace(
+                change,
+                # How many of a profile's renames stay in their folder is not known here: they count only where files
+                # may move.
+                files_renamed=change.files_renamed if rules.moves else 0,
+                metadata_rewritten=change.metadata_rewritten if rules.rewrites else 0,
+            )
+            for change in self.profile_files
+        ]
         return replace(
             self,
             moved=[replace(part, **_given_paths(part.files, part.files_moved, "files_moved")) for part in self.moved],
@@ -164,7 +175,7 @@ class Effects:
                 renamed for files in self.renamed
                 if (renamed := replace(files, **_given_paths(files.files, files.count, "count"))).count
             ],
-            profile_files=[],
+            profile_files=[change for change in profile_files if change.files_renamed or change.metadata_rewritten],
             **({} if rules.deletes else {
                 "deleted_files": FilesDeleted(),
                 "downloads": [replace(change, removed=0) for change in self.downloads],
@@ -227,11 +238,10 @@ class ChangePreview:
         # Every kind of change builds its preview here, so each shows only what the Downloaded files setting lets
         # VODLoft do; saving asks the same questions where it touches files.
         rules = file_changes()
-        if rules.modifies:
-            return
         object.__setattr__(self, "effects", self.effects.allowed_by(rules))
-        # Files stay on their disk, so none needs room on another.
-        object.__setattr__(self, "no_room", None)
+        if not rules.moves:
+            # Files stay on their disk, so none needs room on another.
+            object.__setattr__(self, "no_room", None)
 
     @property
     def fingerprint(self) -> str:

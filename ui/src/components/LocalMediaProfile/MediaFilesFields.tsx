@@ -169,7 +169,7 @@ function PlainCheck({form, name, id, label, description}: {
 export default function MediaFilesFields({form, mode}: {form: UseFormReturn<any>; mode: LocalMediaProfileType}) {
     const {control, formState: {errors}} = form
     const {data: defaults} = useLibraryDefaults()
-    const modifiesFiles = useFileChangeRules().modifies
+    const rewritesFiles = useFileChangeRules().rewrites
     const [metadataMode, showNfo] = useWatch({control, name: ['metadataMode', 'showNfo']}) as [string | undefined, boolean | undefined]
     const [collectionScope, preferredFormat] = useWatch({control, name: ['collectionScope', 'preferredFormat']}) as [string | undefined, string | undefined]
     // A profile for Music that downloads video calls each one a music video.
@@ -310,7 +310,7 @@ export default function MediaFilesFields({form, mode}: {form: UseFormReturn<any>
                 id="local-media-download-mode"
                 label="While downloading"
                 registry={downloadModeReg}
-                disabledOptions={modifiesFiles ? undefined : {direct: NOT_MODIFIED_REASON}}
+                disabledOptions={rewritesFiles ? undefined : {direct: NOT_MODIFIED_REASON}}
                 systemLabel={defaults ? DOWNLOAD_MODE_LABELS[defaults.downloadMode] : 'Loading system setting…'}
                 help={(
                     <ReadMore summary="Where a download is written until it is complete.">
