@@ -28,6 +28,7 @@ RELEASE_REVISIONS = (
     ("0.10.1", "c41e7d09b2a8"),
     ("1.0.0", "53ccf2a15914"),
     ("1.0.0rc2", "5cbc956a5e2c"),
+    ("1.0.0rc3", "63c37d1837f0"),
 )
 VODLOFT_0_1_0_REVISION = "f4abb559e3ab"
 VODLOFT_0_5_0_REVISION = "817515eb8209"
@@ -39,10 +40,8 @@ VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
-VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
+VODLOFT_1_0_0RC2_REVISION = "5cbc956a5e2c"
 HEAD_REVISION = "63c37d1837f0"
-# The last revision before stream profiles kept their Site-dependent settings per Site.
-BEFORE_STREAM_PROFILE_SITES_REVISION = "436d957b40cf"
 
 
 @pytest.fixture
@@ -243,7 +242,7 @@ def test_databases_in_use_count_as_seeded(migration_database):
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "c304d5b54c31")
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text("UPDATE settings SET background_migration_version = 'f6a1c3d8b427'"))
     command.upgrade(config, HEAD_REVISION)
@@ -258,7 +257,7 @@ def test_schedules_no_longer_keep_a_time_zone_of_their_own(migration_database):
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "ad6c8a25effc")
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
@@ -826,7 +825,7 @@ def test_the_daily_wire_profiles_move_to_its_own_resolutions_and_duplicates_merg
                 "preferred_format, prefer_exact_match) VALUES (:id, 'rss', :collection, 1, :token, 1, 0, 'format_4k', 0)"
             ), {"id": stream_id, "collection": collection_id, "token": f"t{stream_id}"})
 
-    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
 
     with engine.connect() as connection:
         formats = dict(connection.execute(text("SELECT id, preferred_format FROM local_media_profiles")).all())
@@ -900,7 +899,7 @@ def test_feeds_of_sites_without_hls_video_move_to_mp4(migration_database):
                 "INSERT INTO stream_profiles_rss (id, feed_url, max_items, video_output_mode) VALUES (:id, :url, 0, :mode)"
             ), {"id": stream_id, "url": f"https://example.test/{stream_id}", "mode": mode})
 
-    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
 
     with engine.connect() as connection:
         # YouTube and The Daily Wire have HLS video; Vimeo and NPO Start do not.
@@ -1260,7 +1259,7 @@ def test_stream_profiles_keep_their_feed_settings_when_every_type_shares_them(mi
                 "live_episode_handoff_ids) VALUES (:id, 'https://example.test/feed', :max_items, :live, :proxy, :handoffs)"
             ), {"id": profile_id, "max_items": max_items, "live": live, "proxy": proxy, "handoffs": handoffs})
 
-    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
 
     with engine.begin() as connection:
         rows = connection.execute(text(
@@ -2383,12 +2382,12 @@ def test_the_episode_number_its_site_writes_is_called_site_number(migration_data
     with engine.connect() as connection:
         assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
 
-    command.upgrade(config, VODLOFT_SITE_NUMBER_REVISION)
+    command.upgrade(config, HEAD_REVISION)
     with engine.connect() as connection:
         columns = {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
     assert "site_number" in columns and "source_number" not in columns
 
-    command.downgrade(config, VODLOFT_1_0_0_REVISION)
+    command.downgrade(config, VODLOFT_1_0_0RC2_REVISION)
     with engine.connect() as connection:
         assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
 
@@ -2398,7 +2397,7 @@ def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database)
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_SITE_NUMBER_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         for definition_id, key in ((1, "debug_ep_details"), (2, "trigger_task_worker"), (3, "file_watcher")):
             connection.execute(text(
@@ -2422,7 +2421,7 @@ def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "4bfcea42a91c")
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO sites (key, name, domains, position) VALUES ('mytube', 'MyTube', '[\"mytube.example\"]', 9)"
@@ -2463,7 +2462,7 @@ def test_stream_profiles_keep_their_settings_for_their_collections_site(migratio
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         connection.execute(text("INSERT OR IGNORE INTO sites (key, name, domains) VALUES ('youtube', 'YouTube', '[]'), ('vimeo', 'Vimeo', '[]')"))
