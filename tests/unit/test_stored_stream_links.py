@@ -12,7 +12,7 @@ import pytest
 def stream_cache(monkeypatch, tmp_path):
     from backend.api.endpoints.feeds import upstream
 
-    settings = SimpleNamespace(download_settings=SimpleNamespace(stream_cache_root=str(tmp_path)))
+    settings = SimpleNamespace(download_settings=SimpleNamespace(stream_cache_folder=str(tmp_path)))
     monkeypatch.setattr(upstream, "get_settings", lambda: settings)
     return tmp_path
 

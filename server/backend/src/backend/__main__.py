@@ -382,6 +382,7 @@ def _handle_background_migration_command(args: argparse.Namespace) -> None:
 def _handle_downloads_command(args: argparse.Namespace) -> None:
     from backend.db import get_session
     from backend.db.core import run_write_transaction
+    from backend.services.download_options import modifies_files
     from backend.services.download_ownership import (
         RefusedFile, give_downloads_to, report_unchangeable, unchangeable_downloads,
     )
@@ -389,9 +390,10 @@ def _handle_downloads_command(args: argparse.Namespace) -> None:
     _configure_database_for_args(args)
     require_database_current()
     root = Path(get_settings().download_settings.download_root).expanduser()
-    if not get_settings().download_settings.change_downloaded_files:
-        # Set to leave downloaded files alone, VODLoft needs to change none of them, and gives none away either.
-        print("VODLoft does not change downloaded files: it leaves their owners as they are")
+    if not modifies_files():
+        # Set not to modify downloaded files, VODLoft needs to change none of them, and gives none away either:
+        # deleting a file and renaming it within its folder need the folder, not the file.
+        print("VODLoft does not modify downloaded files: it leaves their owners as they are")
         return
 
     if args.downloads_command == "give-to":

@@ -5,7 +5,6 @@ import {Link, useNavigate} from 'react-router-dom'
 import {z} from 'zod'
 
 import {FileAccessInstructions} from '../common/FileAccessInstructions'
-import {deleteDownload, mayDeleteDownloads} from '../../lib/deleteDownload'
 import {faIcon} from '../../icons/faIcon'
 import {can} from '../../lib/access'
 import {groupCreatorSuggestion, putOffAttention, setHealthCheck} from '../../lib/queries'
@@ -99,28 +98,16 @@ function PutOffButtons({state, busy, run}: {state: AttentionRead} & Pick<ReturnT
 }
 
 /** Files VODLoft may not change, with the steps that give it access: a problem for its own downloads, a tip for
- *  adopted files. Or files it left for the person to delete, with the steps that do, after which Delete removes their
- *  downloads in VODLoft too. */
+ *  adopted files. */
 export function FileAccessCard({state}: {state: AttentionRead}) {
     const {busy, error, run} = useAnswer()
-    const queryClient = useQueryClient()
-    const access = FileAccess.parse(state.data.access)
-    const deleteAll = async () => {
-        for (const id of access.deletes ?? []) {
-            const refused = await deleteDownload(queryClient, id)
-            if (refused) throw new Error(refused.error)
-        }
-    }
-    const onDelete = access.deletes?.length && mayDeleteDownloads()
-        ? () => run('delete', deleteAll)
-        : undefined
     return (
         <div className={`${alertClass(SEVERITY_LEVELS[state.severity])} health-suggestion`}>
             <FontAwesomeIcon icon={linkFor(state).icon}/>
             <span>
                 <strong>{state.title}</strong>
                 <small className="health-suggestion-detail">{state.body}</small>
-                <FileAccessInstructions access={access} onDelete={onDelete}/>
+                <FileAccessInstructions access={FileAccess.parse(state.data.access)}/>
                 {error && <small className="form-error" role="alert">{error}</small>}
                 {state.mayPutOff && (
                     <span className="health-suggestion-actions"><PutOffButtons state={state} busy={busy} run={run}/></span>

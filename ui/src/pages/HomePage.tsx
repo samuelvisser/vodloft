@@ -243,7 +243,6 @@ export default function HomePage() {
                                 return <CreatorSuggestionCard key={state.id} state={state}/>
                             case 'downloads_not_ours':
                             case 'adopted_not_ours':
-                            case 'files_to_delete':
                                 return <FileAccessCard key={state.id} state={state}/>
                             default:
                                 return <AttentionAlert key={state.id} state={state}/>

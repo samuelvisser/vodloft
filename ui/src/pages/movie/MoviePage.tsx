@@ -1,6 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
 import LeftFilesNote from '../../components/common/LeftFilesNote'
-import {useLeavesFilesAlone} from '../../lib/leftFiles'
+import {useDeletesFiles} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import {addedByLabel, can} from '../../lib/access'
@@ -185,7 +185,7 @@ export default function MoviePage() {
     const [confirmDelete, setConfirmDelete] = useState(false)
     const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
     const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
-    const leavesFilesAlone = useLeavesFilesAlone()
+    const downloadOnly = !useDeletesFiles()
     const [deleting, setDeleting] = useState(false)
     const [retryingMetadata, setRetryingMetadata] = useState(false)
     const [refreshingExtrasStarting, setRefreshingExtrasStarting] = useState(false)
@@ -764,7 +764,7 @@ export default function MoviePage() {
                 <p>
                     Delete every downloaded file for "{movie.title}", including the main movie and movie extras.
                 </p>
-                {leavesFilesAlone ? <LeftFilesNote/> : (
+                {downloadOnly ? <LeftFilesNote/> : (
                     <RedownloadSwitch
                         label="Re-download the deleted files"
                         checked={redownloadAfterDelete}

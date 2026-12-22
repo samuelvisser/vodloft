@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import LeftFilesNote from '../../components/common/LeftFilesNote'
-import {LEFT_ALONE_REASON, useLeavesFilesAlone} from '../../lib/leftFiles'
+import {DOWNLOAD_ONLY_REASON, useDeletesFiles} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
@@ -59,7 +59,7 @@ export default function LocalMediaProfilePage() {
     const [renameConfirm, setRenameConfirm] = useState(false)
     const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
     const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
-    const leavesFilesAlone = useLeavesFilesAlone()
+    const downloadOnly = !useDeletesFiles()
     const [deleteProfileConfirm, setDeleteProfileConfirm] = useState(false)
     const [deletingProfile, setDeletingProfile] = useState(false)
     const [operationControlBusy, setOperationControlBusy] = useState<string | null>(null)
@@ -257,9 +257,9 @@ export default function LocalMediaProfilePage() {
             label: 'Rename all managed files',
             separatorBefore: true,
             icon: faIcon('fass', 'file-pen'),
-            disabled: leavesFilesAlone || Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
+            disabled: downloadOnly || Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
                 || statistics.managedMediaCount === 0,
-            disabledReason: leavesFilesAlone ? LEFT_ALONE_REASON : renameOperation
+            disabledReason: downloadOnly ? DOWNLOAD_ONLY_REASON : renameOperation
                 ? 'A file rename operation is running for this profile.'
                 : deleteDownloadsOperation
                     ? 'A delete downloads operation is running for this profile.'
@@ -473,7 +473,7 @@ export default function LocalMediaProfilePage() {
                     Delete every downloaded file managed by "{profile.name}". MediaDownload
                     records remain attached to the profile so their history is preserved.
                 </p>
-                {leavesFilesAlone ? <LeftFilesNote/> : (
+                {downloadOnly ? <LeftFilesNote/> : (
                     <RedownloadSwitch
                         label="Re-download the deleted files"
                         checked={redownloadAfterDelete}

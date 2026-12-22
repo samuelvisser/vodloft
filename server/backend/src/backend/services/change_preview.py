@@ -17,9 +17,10 @@ from __future__ import annotations
 
 import hashlib
 import json
+from pathlib import Path
 from dataclasses import dataclass, field, replace
 
-from backend.services.download_options import changes_downloaded_files
+from backend.services.download_options import deletes_files, modifies_files
 from backend.services.errors import ServiceError
 from backend.types.move_cause_types import MoveCause
 from sources import Names
@@ -175,6 +176,17 @@ class Effects:
         return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def _in_place(files: list[MovedFile], count: int, renames: bool, counted: str) -> dict:
+    """Of these files, which ``count`` counts, the ones that keep their folder, which are only renamed; none when
+    VODLoft renames nothing."""
+    kept = [
+        file for file in files
+        if renames and file.to_path is not None and Path(file.from_path).parent == Path(file.to_path).parent
+    ]
+    # The list holds only the newest few hundred: the others count as the listed ones do.
+    return {"files": kept, counted: len(kept) if not files or len(files) >= count else round(count * len(kept) / len(files))}
+
+
 def _size(count: int) -> int:
     """How big a count is, by its order of size: 0 for none, 1 for up to nine, 2 for dozens, 3 for hundreds."""
     return len(str(count)) if count else 0
@@ -195,13 +207,26 @@ class ChangePreview:
     """Why saving is refused: the files moving to another disk do not fit there."""
 
     def __post_init__(self) -> None:
-        if not changes_downloaded_files():
-            # VODLoft leaves downloaded files where they are and as they are: a change only applies to new downloads.
-            object.__setattr__(self, "effects", replace(
-                self.effects, moved=[replace(part, files_moved=0, files=[]) for part in self.effects.moved],
-                renamed=[], profile_files=[],
-            ))
-            object.__setattr__(self, "no_room", None)
+        if modifies_files():
+            return
+        # Files stay in their folder and as they are: a change of place only applies to new downloads. Allow retention
+        # still renames a file within its folder and deletes; Download only does neither.
+        deletes = deletes_files()
+        effects = self.effects
+        object.__setattr__(self, "effects", replace(
+            effects,
+            moved=[replace(part, **_in_place(part.files, part.files_moved, deletes, "files_moved")) for part in effects.moved],
+            renamed=[
+                renamed for files in effects.renamed
+                if (renamed := replace(files, **_in_place(files.files, files.count, deletes, "count"))).count
+            ],
+            profile_files=[],
+            **({} if deletes else {
+                "deleted_files": FilesDeleted(),
+                "downloads": [replace(change, removed=0) for change in effects.downloads],
+            }),
+        ))
+        object.__setattr__(self, "no_room", None)
 
     @property
     def fingerprint(self) -> str:

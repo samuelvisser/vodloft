@@ -24,6 +24,7 @@ from config.settings.settings import AppSettings
 from config.settings.site_settings import DownloadProfileDefaults, SiteSettingValues
 from config.settings.submodels import (
     DownloadMode,
+    FileChanges,
     SpeedLimitMode,
     FilenameRestrictionMode,
     MetadataMode,
@@ -97,7 +98,7 @@ SettingFieldPath = Literal[
     "downloadSettings.downloadTimeoutSeconds",
     "downloadSettings.downloadRoot",
     "downloadSettings.downloadMode",
-    "downloadSettings.changeDownloadedFiles",
+    "downloadSettings.fileChanges",
     "downloadSettings.thumbnailMode",
     "downloadSettings.metadataMode",
     "downloadSettings.downloadCollectionAssets",
@@ -212,7 +213,7 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "downloadSettings.downloadTimeoutSeconds",
     "downloadSettings.downloadRoot",
     "downloadSettings.downloadMode",
-    "downloadSettings.changeDownloadedFiles",
+    "downloadSettings.fileChanges",
     "downloadSettings.thumbnailMode",
     "downloadSettings.metadataMode",
     "downloadSettings.downloadCollectionAssets",
@@ -398,7 +399,7 @@ class DownloadSettingsValue(_SettingsValueModel):
     download_timeout_seconds: int = Field(ge=1)
     download_root: Path
     download_mode: DownloadMode
-    change_downloaded_files: bool
+    file_changes: FileChanges
     thumbnail_mode: ThumbnailMode
     metadata_mode: MetadataMode
     download_collection_assets: bool
@@ -608,6 +609,12 @@ class SettingsValues(_SettingsValueModel):
         return document
 
 
+class FileChangesAPIUpdate(RequestBase):
+    """What VODLoft may do to downloaded files from now on, as chosen where it says it may not change some of them."""
+
+    file_changes: Literal[FileChanges.DOWNLOAD_ONLY, FileChanges.ALLOW_RETENTION]
+
+
 class SettingsAPIUpdate(RequestBase):
     values: SettingsValues
     changed_fields: list[SettingFieldPath] = Field(min_length=1)
@@ -724,8 +731,8 @@ class LibraryDefaultsAPIRead(ResponseBase):
     """The few settings library pages show next to their own choices, for people without Settings."""
 
     download_mode: DownloadMode
-    change_downloaded_files: bool
-    """Off when VODLoft leaves files alone once they are downloaded."""
+    file_changes: FileChanges
+    """What VODLoft may do to a file once it is downloaded."""
     thumbnail_mode: ThumbnailMode
     metadata_mode: MetadataMode
     download_collection_assets: bool

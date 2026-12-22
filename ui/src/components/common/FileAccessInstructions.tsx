@@ -4,10 +4,11 @@ import {useQueryClient} from '@tanstack/react-query'
 import {apiFetch, responseError} from '../../lib/api'
 import {can} from '../../lib/access'
 import {accessSteps, deleteSteps} from '../../lib/fileAccess'
-import {CHANGE_FILES_LINK, CHANGE_FILES_PLACE, CHANGE_FILES_SETTING} from '../../lib/leftFiles'
+import {FILE_CHANGES_LINK, FILE_CHANGES_NAMES, FILE_CHANGES_PLACE, FILE_CHANGES_SETTING} from '../../lib/fileChanges'
 import {faIcon} from '../../icons/faIcon'
 import type {FileAccess, Refusal} from '../../types/schemas/file_access'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
+import ChoiceBar from './ChoiceBar'
 import Instructions from './Instructions'
 
 /** What the user can do about files VODLoft may not change, such as adopted ones that belong to another user: give it
@@ -33,19 +34,41 @@ export function FileAccessInstructions({access, onDelete}: {access: FileAccess, 
     )
 }
 
-/** For a download folder where VODLoft may add files but not change them: it stops changing files once they are
- *  downloaded, after the person read what that means. */
+type Restricted = 'allow_retention' | 'download_only'
+
+const RESTRICTED: Record<Restricted, string[]> = {
+    allow_retention: [
+        'It still deletes files, such as older episodes a Download Profile no longer keeps, and replaces a file with a '
+        + 'better version.',
+        'It renames a file only within its folder. A new folder or new metadata only applies to new downloads: files '
+        + 'that are there stay where they are, as they are.',
+    ],
+    download_only: [
+        'It only adds new files: it never deletes, replaces, renames or changes one, and hides the settings that would.',
+        'A new name, folder or metadata only applies to new downloads. A download you delete in VODLoft leaves its '
+        + 'files on disk.',
+        'Its caches stay inside the container, where it can clean them up.',
+    ],
+}
+
+/** For a download folder where VODLoft may add files but not change them: it stops modifying files once they are
+ *  downloaded, after the person read what that means and chose whether it still deletes them. */
 function LeaveFilesAloneButton() {
     const queryClient = useQueryClient()
     const [open, setOpen] = useState(false)
     const [busy, setBusy] = useState(false)
     const [error, setError] = useState<string | null>(null)
+    const [choice, setChoice] = useState<Restricted>('allow_retention')
 
     const leave = async () => {
         setBusy(true)
         setError(null)
         try {
-            const response = await apiFetch('/settings/leave-downloaded-files', {method: 'POST'})
+            const response = await apiFetch('/settings/file-changes', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({fileChanges: choice}),
+            })
             if (!response.ok) throw await responseError(response)
             await Promise.all([
                 queryClient.invalidateQueries({queryKey: ['libraryDefaults']}),
@@ -78,20 +101,26 @@ function LeaveFilesAloneButton() {
                 }}
             >
                 <p>
-                    VODLoft then never changes a file once it is downloaded, for a download folder where it may add
-                    files but not change them:
+                    VODLoft then never modifies a file once it is downloaded, for a download folder where it may add
+                    files but not change them. It always downloads to the temporary folder first, and puts each file
+                    in its folder once.
                 </p>
+                <p>Should VODLoft still delete files?</p>
+                <ChoiceBar
+                    ariaLabel="What VODLoft may still do"
+                    value={choice}
+                    onChange={setChoice}
+                    disabled={busy}
+                    options={(['allow_retention', 'download_only'] as const).map((value) => ({
+                        value, label: FILE_CHANGES_NAMES[value],
+                    }))}
+                />
                 <ul>
-                    <li>It always downloads to the temporary folder first, and puts each file in its folder once.</li>
-                    <li>
-                        A new name, folder or metadata only applies to new downloads. Files that are there keep theirs,
-                        and nothing is downloaded again over them.
-                    </li>
-                    <li>Where it would delete a file, it shows you how to delete it yourself.</li>
+                    {RESTRICTED[choice].map((line) => <li key={line}>{line}</li>)}
                 </ul>
                 <p>
-                    You can change this again at any time with {CHANGE_FILES_SETTING} in{' '}
-                    <Link to={CHANGE_FILES_LINK} onClick={() => setOpen(false)}>{CHANGE_FILES_PLACE}</Link>.
+                    You can change this again at any time with {FILE_CHANGES_SETTING} in{' '}
+                    <Link to={FILE_CHANGES_LINK} onClick={() => setOpen(false)}>{FILE_CHANGES_PLACE}</Link>.
                 </p>
                 {error && <p className="error" role="alert">{error}</p>}
             </ConfirmDialog>

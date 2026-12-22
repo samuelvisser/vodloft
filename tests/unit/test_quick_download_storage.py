@@ -202,7 +202,7 @@ def test_startup_recovery_and_the_scheduled_sweep_use_the_quick_folder(tmp_path,
 
     recovery = download_recovery.recover_download_filesystem(SimpleNamespace(
         download_root=tmp_path / "downloads", temporary_download_root=tmp_path / "staging",
-        quick_download_root=temporary_root,
+        quick_download_folder=temporary_root,
     ))
     assert recovery.quick_downloads == 1
     assert [found.id for found in list_quick_folders(temporary_root)] == [ready]

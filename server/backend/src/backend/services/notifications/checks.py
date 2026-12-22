@@ -18,7 +18,7 @@ from backend.services.attention import (
     Found, is_open, open_state, remind_open_states, resolve_others, resolve_state, sync_states,
 )
 from backend.services.disk_space import read_only_disks
-from backend.services.download_ownership import changeable_again, left_files_still_there, report_left, report_unchangeable
+from backend.services.download_ownership import changeable_again, report_unchangeable
 from backend.services.health import disk_almost_full, disk_space
 from config import get_settings
 from sources import all_sources
@@ -109,12 +109,6 @@ def downloads_changeable_check(session: Session, changeable: list[bool]) -> None
         report_unchangeable(session, (), adopted=adopted)
 
 
-def left_files_check(session: Session, left: list | None) -> None:
-    """``left`` is what ``left_files_still_there()`` returned: Home lists only the files the user did not delete yet."""
-    if left is not None:
-        report_left(session, left)
-
-
 def sources_with_problems() -> list[tuple[object, list | None]]:
     """Each Source with the problems it reports, or None when it could not be asked. Asking may go out to the
     Source."""
@@ -193,8 +187,7 @@ def run_checks(*, now: datetime | None = None, include_sources: bool = False, in
     if include_slow:
         asks += [
             (lambda: now, failing_tasks), (disk_space, disk_check), (read_only_disks, read_only_check),
-            (changeable_again, downloads_changeable_check),
-            (left_files_still_there, left_files_check), (latest_release, update_check), (lambda: now, remind_open_states),
+            (changeable_again, downloads_changeable_check), (latest_release, update_check), (lambda: now, remind_open_states),
         ]
     for ask, check in asks:
         try:

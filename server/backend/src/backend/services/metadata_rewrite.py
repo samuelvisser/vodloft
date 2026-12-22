@@ -157,7 +157,7 @@ class MetadataRewriteCounts:
     """Files whose format takes no tags, while the profile embeds them."""
     files_failed: int = 0
     files_left: int = 0
-    """Files left as they are, as VODLoft does not change downloaded files."""
+    """Files left as they are, as VODLoft does not modify downloaded files."""
     files_refused: int = 0
     """Files VODLoft may not change; not among the ones that failed."""
     files_refused_adopted: int = 0
@@ -198,7 +198,7 @@ class MetadataRewriteCounts:
         if self.nfos_removed:
             parts.append(f"removed {self.nfos_removed} NFO file(s)")
         if self.files_left:
-            return f"{title}: VODLoft doesn't change downloaded files, so it left {self.files_left} file(s) as they are"
+            return f"{title}: VODLoft doesn't modify downloaded files, so it left {self.files_left} file(s) as they are"
         if not parts:
             parts.append("nothing to rewrite")
         summary = f"{title}: " + " and ".join(parts)

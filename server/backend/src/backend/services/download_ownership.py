@@ -8,9 +8,6 @@ entrypoint, which runs as root, calls ``give_downloads_to`` after such a change.
 Later nothing looks at every file. Work that is refused a change to a download calls ``refused_change``, and Home
 then says so about those files until ``changeable_again`` finds that VODLoft can change them all.
 
-Where VODLoft may not change files at all (``changes_downloaded_files``), it never tries: ``left_to_delete`` names the
-files it would have deleted, for the user to delete, and Home lists them until they are gone.
-
 Only what VODLoft wrote itself changes owner: the files of its downloads, their sidecars and HLS bundles, and the
 collection artwork it saved, each only while it still belongs to the earlier user. A download an import adopted keeps
 its owner, and so does anything else in the download folder. A folder changes owner only when everything in it is
@@ -36,7 +33,7 @@ from backend.db.core import get_session, write_when_changed
 from backend.db.models import AttentionState, CollectionLocalAsset
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase, MediaDownloadHistory
 from backend.services.attention import open_data, open_state, resolve_state
-from backend.services.download_options import changes_downloaded_files
+from backend.services.download_options import modifies_files
 from backend.types.happenings import Happening
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from downloader import hls_asset_root
@@ -186,10 +183,9 @@ class RefusedFile:
         }
 
 
-def file_access(files: Collection[RefusedFile], *, delete: bool = False, then: str | None = None) -> dict[str, Any]:
+def file_access(files: Collection[RefusedFile], *, delete: bool = False) -> dict[str, Any]:
     """What the UI makes the commands from that give VODLoft access to exactly these files, or with ``delete``, that
-    delete them: who wanted them gone needs no access for VODLoft first. ``then`` is what the user does next, when
-    that is not to delete the downloads again in VODLoft."""
+    delete them: who wanted them gone needs no access for VODLoft first."""
     owners = {file.owner for file in files}
     owner = owners.pop() if len(owners) == 1 else None
     container = _in_container()
@@ -207,7 +203,6 @@ def file_access(files: Collection[RefusedFile], *, delete: bool = False, then: s
         ),
         "bundles": sorted({str(file.path) for file in files if file.bundle}),
         **({} if group is None else {"group": group}),
-        **({} if then is None else {"then": then}),
     }
 
 
@@ -264,19 +259,9 @@ NO_PERMISSION = "VODLoft has no permission to"
 """How everything that says so to the user starts, which is how a finished action's toast knows to show the steps that
 give VODLoft access."""
 
-LEFT_TO_YOU = "VODLoft doesn't change downloaded files, so delete"
-"""How everything starts that names files VODLoft left for the user to delete, because it may not change files
-(``changes_downloaded_files``). A finished action's toast knows by it to show the steps that delete them."""
-
-
-def _named(files: Sequence[RefusedFile]) -> str:
-    return str(files[0].path) if len(files) == 1 else f"{len(files)} files, such as {files[0].path}"
-
 
 def refused_files(action: str, count: int, adopted: int) -> str:
     """That VODLoft may not do ``action`` to this many files, for an action that went on with the others."""
-    if action == "delete" and not changes_downloaded_files():
-        return f"{LEFT_TO_YOU} {'1 file' if count == 1 else f'{count:,} files'} yourself"
     text = f"{NO_PERMISSION} {action} {'1 file' if count == 1 else f'{count:,} files'}"
     if not adopted:
         return text
@@ -285,18 +270,17 @@ def refused_files(action: str, count: int, adopted: int) -> str:
     return f"{text}, {adopted:,} of which it adopted"
 
 
+class KeptFilesError(PermissionError):
+    """In Download only, VODLoft does not replace a file it downloaded. The message is for the user."""
+
+    def __init__(self, path: str | Path) -> None:
+        super().__init__(f"VODLoft only downloads new files, so it doesn't replace {path}.")
+
+
 class FilesRefusedError(PermissionError):
     """VODLoft may not change files it was asked to. The message is for the user."""
 
-    def __init__(
-        self, action: str, files: Sequence[RefusedFile], *, adopted: int, left: bool = False, then: str | None = None,
-    ) -> None:
-        if left:
-            # VODLoft did not try: it leaves the files alone, and the user deletes them.
-            super().__init__(f"{LEFT_TO_YOU} {_named(files)} yourself.")
-            self.adopted = 0
-            self.access = file_access(files, delete=True, then=then)
-            return
+    def __init__(self, action: str, files: Sequence[RefusedFile], *, adopted: int) -> None:
         one = len(files) == 1
         if adopted == len(files):
             why = (
@@ -307,7 +291,7 @@ class FilesRefusedError(PermissionError):
             why = f"{adopted} of them were adopted. They may belong to another user or be read-only."
         else:
             why = f"{'It' if one else 'They'} may belong to another user."
-        super().__init__(f"{NO_PERMISSION} {action} {_named(files)}. {why}")
+        super().__init__(f"{NO_PERMISSION} {action} {files[0].path if one else f'{len(files)} files, such as {files[0].path}'}. {why}")
         self.adopted = adopted
         self.access = file_access(files, delete=action == "delete")
 
@@ -342,77 +326,11 @@ def refused_change(
         return None
 
 
-def left_to_delete(
-    files: Iterable[tuple[int | None, Path]], *, then: str | None = None, tell_home: bool = True,
-) -> FilesRefusedError | None:
-    """Where VODLoft may not change downloaded files: of these files, each of the download it belongs to (None when
-    it no longer is a download's), the ones that are still there, which VODLoft leaves for the user to delete.
-
-    Returns the refusal that says so, with the steps that delete them, for the caller to raise; None when none of them
-    are there any more. With ``tell_home`` Home lists them until they are gone, which must then run outside any
-    transaction."""
-    named: set[Path] = set()
-    found: dict[Path, int | None] = {}
-    for download_id, path in files:
-        for part in (path, *([hls_asset_root(path)] if path.suffix.lower() == ".m3u8" else [])):
-            named.add(part)
-            if part.exists() and part not in found:
-                found[part] = download_id
-    refused = [RefusedFile.look_at(path, download_id) for path, download_id in found.items()]
-    if tell_home:
-        # The ones the user deleted already leave the list.
-        write_when_changed(lambda session: _update_left(session, refused, named))
-    if not refused:
-        return None
-    return FilesRefusedError("delete", refused, adopted=0, left=True, then=then)
-
-
-def _update_left(session: Session, refused: Sequence[RefusedFile], named: set[Path]) -> None:
-    known = _left(session)
-    if refused or any(file.path in named for file in known):
-        report_left(session, [*refused, *(file for file in known if file.path not in named)])
-
-
-def _left(session: Session) -> list[RefusedFile]:
-    """The files Home says VODLoft left for the user to delete."""
-    data = open_data(session, Happening.FILES_TO_DELETE, _SUBJECT)
-    return [] if data is None else [RefusedFile.from_data(file) for file in data["files"]]
-
-
-def report_left(session: Session, files: Collection[RefusedFile]) -> AttentionState | None:
-    """Have Home list the files VODLoft left for the user to delete, or no longer when there are none."""
-    if not files:
-        resolve_state(session, Happening.FILES_TO_DELETE, _SUBJECT)
-        return None
-    remembered = list(files)[:_REMEMBERED + 1]
-    count = f"more than {_REMEMBERED} files" if len(files) > _REMEMBERED else "1 file" if len(files) == 1 else f"{len(files)} files"
-    return open_state(
-        session, Happening.FILES_TO_DELETE, _SUBJECT, title=f"{count[0].upper()}{count[1:]} for you to delete",
-        body=(
-            "VODLoft doesn't change downloaded files, so it left "
-            f"{remembered[0].path if len(files) == 1 else f'files such as {remembered[0].path}'} for you to delete."
-        ),
-        data={"files": [file.as_data() for file in remembered], "access": file_access(remembered, delete=True)},
-    )
-
-
-def left_files_still_there() -> list[RefusedFile] | None:
-    """Of the files Home says VODLoft left for the user to delete, the ones that are still there; None when Home lists
-    none."""
-    session = get_session()
-    try:
-        files = _left(session)
-    finally:
-        session.rollback()
-        session.close()
-    return [file for file in files if file.path.exists()] if files else None
-
-
 def check_adopted(paths: Iterable[Path]) -> None:
     """Have Home say right away which of the files that were just adopted VODLoft cannot change, instead of when it
-    first needs to. Runs outside any transaction, after the one that adopted them. Where VODLoft does not change
-    downloaded files, it never needs to."""
-    if not changes_downloaded_files():
+    first needs to. Runs outside any transaction, after the one that adopted them. Where VODLoft does not modify
+    downloaded files, it never needs to: deleting and renaming a file within its folder need the folder, not the file."""
+    if not modifies_files():
         return
     named = sorted({str(path) for path in paths})
     downloads: dict[int, list[Path]] = {}
@@ -462,26 +380,22 @@ def _reported(session: Session, adopted: bool) -> list[RefusedFile]:
 
 
 def access_refused_since(session: Session, since: datetime, *, delete: bool) -> dict[str, Any] | None:
-    """The ``file_access`` of the files VODLoft was refused since then, or with ``delete`` also left for the user to
-    delete; None when there are none."""
-    files = [
-        file for found in (_reported(session, False), _reported(session, True), *([_left(session)] if delete else []))
-        for file in found if file.at >= since
-    ]
+    """The ``file_access`` of the files VODLoft was refused since then; None when there are none."""
+    files = [file for adopted in (False, True) for file in _reported(session, adopted) if file.at >= since]
     return file_access(files, delete=delete) if files else None
 
 
-def files_left_alone_changed(session: Session) -> None:
-    """After VODLoft was set to leave downloaded files alone, or to change them again: while it leaves them alone, Home
-    no longer says which files it cannot change, as it needs to change none."""
-    if not changes_downloaded_files():
+def file_changes_changed(session: Session) -> None:
+    """After the user chose what VODLoft may do to downloaded files: where it does not modify them, Home no longer says
+    which files it cannot change, as it needs to change none."""
+    if not modifies_files():
         for adopted in (False, True):
             resolve_state(session, _kind(adopted), _SUBJECT)
 
 
 def changeable_again() -> list[bool]:
     """Of the files Home says VODLoft cannot change, those it downloaded (False) and those it adopted (True), the ones
-    it can now all change. Looks at those files only. Where VODLoft does not change downloaded files, it needs to
+    it can now all change. Looks at those files only. Where VODLoft does not modify downloaded files, it needs to
     change none of them."""
     session = get_session()
     try:
@@ -489,7 +403,7 @@ def changeable_again() -> list[bool]:
     finally:
         session.rollback()
         session.close()
-    if not changes_downloaded_files():
+    if not modifies_files():
         return [adopted for adopted, files in reported.items() if files]
     return [
         adopted for adopted, files in reported.items() if files and all(_can_change_all(file.path) for file in files)

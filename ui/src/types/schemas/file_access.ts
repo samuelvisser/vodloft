@@ -18,9 +18,6 @@ export const FileAccess = z.object({
     /** Outside a container, the group that has all of the files, when VODLoft could change them as a member of it, and
      *  the name of the user VODLoft runs as. */
     group: z.object({name: z.string(), user: z.string()}).optional(),
-    /** What to do once the files are deleted, when that is not to delete the downloads in VODLoft, such as to
-     *  download one again. */
-    then: z.string().optional(),
 })
 export type FileAccess = z.infer<typeof FileAccess>
 

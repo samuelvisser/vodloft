@@ -24,6 +24,7 @@ import {PreferredFormatReg} from '../../types/local_media_profile'
 import {formatBytes} from '../../utils/formatting'
 import '../local-media-profile/LocalMediaProfilePage.css'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
+import {useDeletesFiles} from '../../lib/fileChanges'
 
 const OPERATION_KIND = 'download_profile.delete_out_of_scope'
 
@@ -34,6 +35,8 @@ export default function DownloadProfilePage() {
     const navigate = useNavigate()
     const {data: profile, isLoading, error} = useDownloadProfileView(profileId)
     useDocumentTitle(profile ? `Download Profile · ${profile.collectionTitle}` : 'Download Profile')
+    // Download only deletes no file, whatever the profile says.
+    const retains = useDeletesFiles()
     const {data: statistics, error: statisticsError, refetch: refetchStatistics, isFetching: counting} = useDownloadProfileStatistics(profileId)
     const {data: localMediaProfiles} = useLocalMediaProfiles()
     const {data: seasons} = useCollectionSeasons(profile?.collectionSlug)
@@ -70,9 +73,9 @@ export default function DownloadProfilePage() {
     const seasonLabel = (slug: string) => seasons?.find((season) => season.slug === slug)?.name ?? slug
     const seasonSlugs = seasons ? [...seasons].sort((a, b) => a.index - b.index).map((season) => season.slug) : undefined
     const sentence = (filter: DownloadProfileRead['filters'][number]) => plainText(
-        filterSentence(filter, typeLabel, seasonLabel, profile.deleteOlderEpisodes, undefined, words, seasonSlugs),
+        filterSentence(filter, typeLabel, seasonLabel, retains && profile.deleteOlderEpisodes, undefined, words, seasonSlugs),
     )
-    const filterText = (index: number) => leftOutByText(profile.filters[index], typeLabel, seasonLabel, profile.deleteOlderEpisodes, words)
+    const filterText = (index: number) => leftOutByText(profile.filters[index], typeLabel, seasonLabel, retains && profile.deleteOlderEpisodes, words)
     const outside = statistics ? statistics.outOfScope + statistics.outOfScopeKept : 0
     // Counting walks the filters over every episode of the Collection, which takes a while on a busy server.
     const counted = (value: number | string | undefined) => value !== undefined ? value : (
@@ -221,12 +224,12 @@ export default function DownloadProfilePage() {
                             ) : 'Every episode'}
                         </dd>
                     </div>
-                    <div>
+                    {retains && <div>
                         <dt>Delete older episodes</dt>
                         <dd>{!profile.deleteOlderEpisodes ? 'No' : profile.retentionIncludesManual
                             ? 'Yes, when a date line leaves them out, manual downloads too'
                             : 'Yes, when a date line leaves them out'}</dd>
-                    </div>
+                    </div>}
                 </dl>
             </article>
 

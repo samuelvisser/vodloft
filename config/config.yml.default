@@ -28,12 +28,14 @@ downloadSettings:
   # Stage downloads locally before publishing the completed media: direct or temporary.
   # downloadMode: temporary
   #
-  # Set to false when VODLoft may add files to the download folder but not
-  # change them, such as on a share that only lets it write new files. VODLoft
-  # then never renames, rewrites or deletes a file once it is downloaded, always
-  # downloads to the temporary folder first, and shows how to delete a file
-  # instead of deleting it.
-  # changeDownloadedFiles: true
+  # What VODLoft may do to a file once it is downloaded: download_only,
+  # allow_retention or modify_files. Pick download_only for a download folder
+  # where VODLoft may only add new files: it then never deletes, replaces,
+  # renames or changes a downloaded file. allow_retention lets it delete files
+  # and replace them with a better version, and rename a file within its
+  # folder, but never move or change one. Both always download to the
+  # temporary folder first.
+  # fileChanges: modify_files
   #
   # Thumbnail handling: no_thumbnail, embed, sidecar, or embed_and_sidecar.
   # thumbnailMode: embed

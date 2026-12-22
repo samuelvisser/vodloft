@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import {useLeavesFilesAlone} from '../../lib/leftFiles'
+import {useDeletesFiles} from '../../lib/fileChanges'
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom'
 import {Controller, useForm} from 'react-hook-form'
 import {zodResolver} from '@hookform/resolvers/zod'
@@ -88,8 +88,8 @@ export default function EditCollectionPage() {
   const [deleteFiles, setDeleteFiles] = useState(false)
   const [deleteError, setDeleteError] = useState<Refusal | null>(null)
   // Where VODLoft leaves downloaded files as they are, it offers to delete none with the collection.
-  const leavesFilesAlone = useLeavesFilesAlone()
-  const mayDeleteFiles = !!useAccess().access?.deleteFiles && !leavesFilesAlone
+  const downloadOnly = !useDeletesFiles()
+  const mayDeleteFiles = !!useAccess().access?.deleteFiles && !downloadOnly
   const {data: collection, isFetchedAfterMount} = useCollection(id)
   useDocumentTitle(collection ? `Edit ${collection.title}` : 'Edit collection')
   // A Music collection that is one album, such as one made from an album, has no albums to group its tracks by.
@@ -741,8 +741,8 @@ export default function EditCollectionPage() {
               : 'Off, the downloaded files stay on disk.'}
           />
         )}
-        {leavesFilesAlone && (
-          <p className="help">Its downloaded files stay on disk, as VODLoft doesn't change downloaded files.</p>
+        {downloadOnly && (
+          <p className="help">Its downloaded files stay on disk, as VODLoft only downloads new files.</p>
         )}
         <EffectsPreview
           path={`/collections/${encodeURIComponent(id)}/delete-downloads/preview`}

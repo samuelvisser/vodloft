@@ -19,7 +19,7 @@ from backend.services.notifications.emitters import episode_deleted
 from backend.services.episode_filters import EpisodeSelection, evaluate, is_date_line, retention_downloads, retention_removes, wanted_episodes
 from backend.types.media_types import MediaType
 from backend.services.media_download_history import automatic_retry_at, gives_up_retrying, record_media_download_history
-from backend.services.download_options import changes_downloaded_files, effective_filename_mode
+from backend.services.download_options import deletes_files, effective_filename_mode
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.utils.output_template import resolve_episode_output_path
 from task_manager.tasks.media_download_operations import (
@@ -289,11 +289,11 @@ def ensure_episode_download(
         return DownloadAction(existing.id, False)
 
     if (
-        not changes_downloaded_files()
+        not deletes_files()
         and existing.artifact_status != MediaDownloadArtifactStatus.ABSENT.value
         and files_still_there(s, existing)
     ):
-        # Downloading it again would replace files that VODLoft leaves as they are.
+        # Downloading it again would replace a file that Download only leaves as it is.
         s.flush()
         return DownloadAction(existing.id, False)
 

@@ -102,11 +102,13 @@ export function TextField({
     environmentVariable,
     inputType = 'text',
     autoComplete,
+    disabled,
 }: {
     id: string
     label: string
     value: string
     onChange: (value: string) => void
+    disabled?: boolean
     help?: ReactNode
     error?: string
     placeholder?: string
@@ -125,7 +127,7 @@ export function TextField({
                 value={value}
                 placeholder={placeholder}
                 autoComplete={autoComplete}
-                disabled={Boolean(environmentVariable)}
+                disabled={disabled || Boolean(environmentVariable)}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? errorId : undefined}
                 onChange={(event) => onChange(event.target.value)}
