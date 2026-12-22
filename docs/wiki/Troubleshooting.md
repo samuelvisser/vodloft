@@ -12,9 +12,10 @@ shows why VODLoft stopped, for example when it cannot write to `/config`.
 
 ## Permission denied, or downloaded files belong to root
 
-Without `PUID` and `PGID`, VODLoft runs as root inside the container, so its files belong to root. Set them to the user
-that owns your media folders, and make sure that user may write to `/config` and `/downloads`. See
-[[Installation#run-as-your-own-user]].
+VODLoft runs as the user `PUID` and `PGID` name, or as user 1000 without them. Set them to the user that owns your
+media folders, and make sure that user may write to `/config` and `/downloads`. Before 1.0, VODLoft ran as root
+without them, so older files may belong to root; VODLoft gives the ones it downloaded to its new user on its first
+start. See [[Installation#run-as-your-own-user]], also for downloads on a network share.
 
 ## Locked out of VODLoft
 

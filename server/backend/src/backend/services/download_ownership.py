@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import logging
 import os
+import stat
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -35,7 +36,7 @@ class OwnershipChange:
     files: int = 0
     folders: int = 0
     failed: list[str] = field(default_factory=list)
-    """What could not be changed, such as on a share that does not allow it."""
+    """What could not be changed, such as on a share that does not allow it, and the user cannot change either."""
     kept_folders: list[str] = field(default_factory=list)
     """Folders that hold VODLoft's files and something else, and so keep their owner."""
 
@@ -73,6 +74,28 @@ def _bundle_files(path: Path) -> list[Path]:
     return found
 
 
+def _may_write(stat: os.stat_result, user: int, group: int) -> bool:
+    if stat.st_uid == user:
+        return bool(stat.st_mode & 0o200)
+    if stat.st_gid == group:
+        return bool(stat.st_mode & 0o020)
+    return bool(stat.st_mode & 0o002)
+
+
+def _can_change(path: Path, user: int, group: int) -> bool:
+    """Whether ``user`` can rewrite, rename and delete the file ``path``, or save and delete in the folder ``path``,
+    although it belongs to someone else, as on a share that is open to everyone. A share that keeps its own owners
+    is not a problem then."""
+    try:
+        own, folder = os.lstat(path), os.stat(path.parent)
+    except OSError:
+        return False
+    if stat.S_ISDIR(own.st_mode):
+        return _may_write(own, user, group)
+    sticky = bool(folder.st_mode & stat.S_ISVTX) and user not in (own.st_uid, folder.st_uid)
+    return _may_write(own, user, group) and _may_write(folder, user, group) and not sticky
+
+
 def give_downloads_to(
     session: Session, download_root: Path, *, user: int, group: int, previous_user: int,
 ) -> OwnershipChange:
@@ -96,7 +119,8 @@ def give_downloads_to(
         except FileNotFoundError:
             return False
         except OSError as exc:
-            change.failed.append(f"{path}: {exc}")
+            if not _can_change(path, user, group):
+                change.failed.append(f"{path}: {exc}")
             return False
 
     for path in sorted(owned):

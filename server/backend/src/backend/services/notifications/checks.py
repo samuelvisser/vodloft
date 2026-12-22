@@ -102,6 +102,24 @@ def read_only_check(session: Session, paths: list[str]) -> None:
     })
 
 
+def report_downloads_not_ours(session: Session, count: int, *, user: int) -> None:
+    """``count`` downloads VODLoft wrote as another user could not be given to ``user``, who cannot change them
+    either. It stays a problem until a later start finds none."""
+    if not count:
+        resolve_state(session, Happening.DOWNLOADS_NOT_OURS, "downloads")
+        return
+    files = "1 file" if count == 1 else f"{count} files"
+    open_state(
+        session, Happening.DOWNLOADS_NOT_OURS, "downloads", title=f"VODLoft can't change {files} it downloaded",
+        body=(
+            f"VODLoft downloaded them as another user, and the download folder does not let user {user}, which it runs "
+            "as now, rename, rewrite or delete them. Set PUID and PGID to the user that owns them, or let that user "
+            "write there. VODLoft checks again each time it starts."
+        ),
+        url="/settings?tab=downloads",
+    )
+
+
 def sources_with_problems() -> list[tuple[object, list | None]]:
     """Each Source with the problems it reports, or None when it could not be asked. Asking may go out to the
     Source."""

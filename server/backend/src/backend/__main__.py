@@ -376,7 +376,9 @@ def _handle_background_migration_command(args: argparse.Namespace) -> None:
 
 def _handle_downloads_command(args: argparse.Namespace) -> None:
     from backend.db import get_session
+    from backend.db.core import run_write_transaction
     from backend.services.download_ownership import give_downloads_to
+    from backend.services.notifications.checks import report_downloads_not_ours
 
     _configure_database_for_args(args)
     require_database_current()
@@ -393,6 +395,8 @@ def _handle_downloads_command(args: argparse.Namespace) -> None:
         print(f"Kept the owner of {folder}: it holds files VODLoft did not write. VODLoft may not be able to write in it.")
     for problem in change.failed:
         print(f"Could not change the owner of {problem}", file=sys.stderr)
+    # Home says so until a later start could give them, or the user can change them after all.
+    run_write_transaction(lambda w: report_downloads_not_ours(w, len(change.failed), user=args.user))
     if change.failed:
         sys.exit(1)
 
