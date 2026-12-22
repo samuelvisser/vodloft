@@ -3,7 +3,8 @@
 #
 # VODLoft's UI saves setting changes here too, so it's a unified overview.
 # Settings are only saved here if they differ from the defaults, so that new
-# defaults can still auto-apply.
+# defaults can still auto-apply. A commented-out setting below is uncommented
+# when you change it in the UI, so it is never in this file twice.
 #
 # Available settings can be found in the wiki:
 # https://github.com/samuelvisser/vodloft/wiki/Settings
