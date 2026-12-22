@@ -444,7 +444,7 @@ def _collection_plan(source: PinchflatSource, profile: PinchflatProfile, profile
         limits["download_starting_from"] = own.starting_from
     rules: list[dict[str, object]] = list(own.rules)
     if source.title_filter_regex:
-        # Pinchflat downloads only the videos whose title matches, ignoring case, anywhere in the title.
+        # Pinchflat downloads only the videos whose title matches anywhere in it, minding case unless the pattern has (?i).
         try:
             re.compile(source.title_filter_regex)
         except re.error as exc:

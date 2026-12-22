@@ -128,3 +128,19 @@ def test_logs_endpoint_level_shows_that_level_and_every_more_severe_one(monkeypa
 
     monkeypatch.setattr(logs_router, "get_settings", lambda: Configured())
     assert shown(None) == ("ERROR", ["ERROR", "CRITICAL"])
+
+
+def test_the_tokens_of_feeds_channels_and_shares_are_left_out_of_the_access_log():
+    from backend.logging_buffer import get_application_logs, install_application_log_handler
+
+    install_application_log_handler()
+    access = logging.getLogger("uvicorn.access")
+    for path in ("/feeds/rss/s3cretToken_1/show.xml", "/iptv/s3cretToken_2/playlist.m3u", "/webdav/s3cretToken_3/Show/e.mkv"):
+        access.handle(_access_record(path))
+    access.handle(_access_record("/iptv/off-air.ts"))
+
+    messages = [entry.message for entry in get_application_logs()[-4:]]
+    assert not any("s3cretToken" in message for message in messages)
+    assert [message.split()[3] for message in messages] == [
+        "/feeds/rss/<token>/show.xml", "/iptv/<token>/playlist.m3u", "/webdav/<token>/Show/e.mkv", "/iptv/off-air.ts",
+    ]

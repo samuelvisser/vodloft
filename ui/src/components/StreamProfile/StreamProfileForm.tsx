@@ -268,7 +268,7 @@ export default function StreamProfileForm({
                 )}
                 <div className="help" id="enable-profile-help">
                     <ReadMore summary={<span>Enable streaming the content from VODLoft.</span>}>
-                        <p>When enabled, this stream profile will do its job and open your chosen stream (for now, RSS).</p>
+                        <p>When enabled, this stream profile will do its job and open your chosen stream.</p>
                         <p>You can disable it if you want to retain all the stream profile settings but for whatever reason do not want
                             the streaming enabled.</p>
                     </ReadMore>

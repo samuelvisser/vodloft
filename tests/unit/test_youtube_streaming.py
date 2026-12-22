@@ -11,7 +11,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.testclient import TestClient
 
 from sources import MediaStream, StreamMethod, get_source, site_for
-from sources.ytdlp.source import stream_of
+from sources.ytdlp.site_implementations.youtube_streams import stream_of
 
 
 def _format(format_id, *, vcodec="none", acodec="mp4a.40.2", protocol="https", abr=None, size=None, url=None, language_preference=None):

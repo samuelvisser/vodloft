@@ -23,7 +23,7 @@ import OptionsEditor from '../../components/common/OptionsEditor/OptionsEditor'
 import ReadMore from '../../utils/ReadMore'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
 import SettingsMoveDialog from '../../components/ReconcileDialog/SettingsMoveDialog'
-import {wordsOf} from '../../lib/collectionWords'
+import {resourceNoun, wordsOf} from '../../lib/collectionWords'
 import {useSettingsMove} from '../../lib/useSettingsMove'
 
 export default function EditCreatorPage() {
@@ -220,7 +220,9 @@ export default function EditCreatorPage() {
                 {creator.collections.length > 0 && (
                     <DialogSwitch
                         checked={withCollections} onChange={setWithCollections}
-                        label={creator.collections.length === 1 ? 'Also delete their collection' : `Also delete their ${creator.collections.length} collections`}
+                        label={creator.collections.length === 1
+                            ? `Also delete their ${resourceNoun('collection').singular}`
+                            : `Also delete their ${creator.collections.length} ${resourceNoun('collection').plural}`}
                         help={withCollections
                             ? 'They are deleted with everything VODLoft indexed of them. Downloaded files stay on disk.'
                             : 'Off, they stay in your library as plain collections.'}

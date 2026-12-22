@@ -1,4 +1,3 @@
-import type {Noun} from '../../lib/collectionWords'
 import {useEffect, useMemo, useState, type ReactNode} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import toast from '../../lib/toast'
@@ -12,7 +11,7 @@ import {useDownloadProfileOutOfScope} from '../../lib/queries'
 import EpisodeList from '../EpisodeList/EpisodeList'
 import type {OutOfScopeDownload, OutOfScopePage} from '../../types/schemas/download_profile'
 import type {FilterLike} from './episodeFilters'
-import {filterSentence, plainText} from './whichEpisodesText'
+import {filterSentence, plainText, type SentenceWords} from './whichEpisodesText'
 import {formatBytes} from '../../utils/formatting'
 import './OutOfScopeDownloads.css'
 
@@ -62,10 +61,10 @@ export function useDeleteOutOfScope(profileId: number, resourceLabel: string) {
 /** "Left out by: skip if the duration is shorter than 4 minutes" */
 export function leftOutByText(
     filter: FilterLike | undefined, typeLabel: (key: string) => string, seasonLabel: (slug: string) => string,
-    deleteOlder: boolean, season?: Pick<Noun, 'singular' | 'plural'>,
+    deleteOlder: boolean, words?: SentenceWords,
 ): string {
     if (!filter) return ''
-    const sentence = plainText(filterSentence(filter, typeLabel, seasonLabel, deleteOlder, undefined, season))
+    const sentence = plainText(filterSentence(filter, typeLabel, seasonLabel, deleteOlder, undefined, words))
     return `Left out by: ${sentence.replace(/^\w/, (c) => c.toLowerCase())}`
 }
 

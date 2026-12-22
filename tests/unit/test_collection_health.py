@@ -5,6 +5,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from conftest import add_sites
 from sqlalchemy import select
 
 from sources import CreatorDetails, Feature, Site
@@ -48,6 +49,7 @@ def source(monkeypatch):
 def _collections(session, *links):
     from backend.db.models import Collection
 
+    add_sites(session, "creators")
     for number, link in enumerate(links, start=1):
         session.add(Collection(
             uuid=f"uuid-{number}", slug=f"c{number}", source_key="creators", site_key="creators", title=f"C{number}",

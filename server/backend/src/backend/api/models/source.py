@@ -54,7 +54,7 @@ class LockableResponse(ResponseBase):
     source_key: str
     site_key: Optional[str] = Field(
         default=None, exclude=True,
-        validation_alias=AliasChoices("site_key", AliasPath("collection", "site_key"), AliasPath("episode", "collection", "site_key")),
+        validation_alias=AliasChoices("site_key", AliasPath("collection", "site_key"), AliasPath("episode", "site_key")),
     )
     """The Site the media is on, which names the access."""
     access: Optional[str] = None

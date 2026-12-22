@@ -27,8 +27,6 @@ def _is_committed_download_artifact(path: Path, identity: ArtifactIdentity) -> b
     try:
         statement = (
             select(
-                MediaDownloadBase.artifact_stat_dev,
-                MediaDownloadBase.artifact_stat_ino,
                 MediaDownloadBase.artifact_size_bytes,
                 MediaDownloadBase.artifact_fingerprint,
             )
@@ -38,19 +36,9 @@ def _is_committed_download_artifact(path: Path, identity: ArtifactIdentity) -> b
             )
         )
         for row in session.execute(statement):
-            # Content identity is the portable path for NAS/network filesystems,
-            # whose inode/device identifiers may change between mounts. Keep the
-            # filesystem identity fast path for older rows without a fingerprint.
-            if (
-                row.artifact_size_bytes == identity.size_bytes
-                and row.artifact_fingerprint
-                and row.artifact_fingerprint == identity.fingerprint
-            ):
-                return True
-            if (
-                row.artifact_stat_dev == identity.stat_dev
-                and row.artifact_stat_ino == identity.stat_ino
-            ):
+            # Content identity, which holds on NAS and network filesystems too, whose device and inode numbers may
+            # change between mounts.
+            if row.artifact_size_bytes == identity.size_bytes and row.artifact_fingerprint == identity.fingerprint:
                 return True
         return False
     finally:

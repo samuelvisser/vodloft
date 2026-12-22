@@ -169,7 +169,8 @@ export default function LazySearchSelect({
             value={value}
             inputValue={inputValue}
             onInputChange={(nextValue, {action}) => {
-                if (action === 'input-change') setInputValue(nextValue)
+                // Closing the menu or leaving the field clears the search, so the chosen value shows again.
+                if (action === 'input-change' || action === 'menu-close' || action === 'input-blur') setInputValue(nextValue)
             }}
             onChange={(option) => {
                 if (!option) return

@@ -120,12 +120,13 @@ def test_checking_again_by_hand_tries_one_more_download(locked_download, monkeyp
 
 
 def test_yt_dlp_locks_members_only_and_premium_videos_of_any_site():
-    from sources.ytdlp.source import YtDlpSource, _access
+    from sources.ytdlp.site_implementations.other_sites import access_of
+    from sources.ytdlp.source import YtDlpSource
 
-    assert _access({"availability": "subscriber_only"}) == "members"
-    assert _access({"availability": "premium_only"}) == "premium"
-    assert _access({"availability": "needs_auth"}) is None
-    assert _access({}) is None
+    assert access_of({"availability": "subscriber_only"}) == "members"
+    assert access_of({"availability": "premium_only"}) == "premium"
+    assert access_of({"availability": "needs_auth"}) is None
+    assert access_of({}) is None
     assert YtDlpSource().refused_access("ERROR: Join this channel to get access to members-only content") == "members"
     assert YtDlpSource().refused_access("HTTP Error 500") is None
 
@@ -181,6 +182,7 @@ def test_a_badge_a_scan_finds_gone_is_dropped_without_downloading(locked_downloa
 def test_a_listing_says_which_videos_anyone_may_watch(monkeypatch):
     from sources import ItemRef, ytdlp_runner as runner
     from sources.ytdlp import YtDlpSource
+    from sources.ytdlp.site_implementations.youtube import YouTubeImplementation
 
     channel = "https://www.youtube.com/channel/UC1/videos"
     entries = [
@@ -191,7 +193,7 @@ def test_a_listing_says_which_videos_anyone_may_watch(monkeypatch):
     monkeypatch.setattr(runner, "run_json", lambda *args, **_kwargs: (
         {"entries": entries} if args[-1] == channel else (_ for _ in ()).throw(runner.YtDlpError("no such tab"))
     ))
-    monkeypatch.setattr(YtDlpSource, "_catalogue", lambda self, adding: None)
+    monkeypatch.setattr(YouTubeImplementation, "_catalogue", staticmethod(lambda adding: None))
 
     refresh = YtDlpSource().refresh_items(channel, [
         ItemRef(slug, f"https://www.youtube.com/watch?v={slug}") for slug in ("pub", "mem")
@@ -203,7 +205,10 @@ def test_a_listing_says_which_videos_anyone_may_watch(monkeypatch):
 
 
 def test_elsewhere_a_listing_without_a_mark_says_nothing_about_access():
-    from sources.ytdlp.source import _listed_open
+    from sources.ytdlp import sites
+    from sources.ytdlp.site_implementations import OtherSitesImplementation
+    from sources.ytdlp.source import YtDlpSource
 
-    assert not _listed_open({"id": "1", "ie_key": "Vimeo"})
-    assert _listed_open({"id": "1", "ie_key": "Vimeo", "availability": "public"})
+    vimeo = OtherSitesImplementation(sites.site_of("vimeo"), YtDlpSource())
+    assert not vimeo.listed_open({"id": "1", "ie_key": "Vimeo"})
+    assert vimeo.listed_open({"id": "1", "ie_key": "Vimeo", "availability": "public"})

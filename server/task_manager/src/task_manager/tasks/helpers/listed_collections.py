@@ -68,7 +68,7 @@ from backend.services.collection_health import note_new_lists
 from backend.services.season_order import arrange
 from backend.services.season_state import EpisodeDraft, SeasonDraft, apply_state, load_state
 from backend.services.source_options import ytdlp_call_options
-from backend.services.sites import collection_site
+from backend.services.sites import collection_site, site_record
 from backend.services.link_seasons import (
     SeasonFinder, holds_only_link_seasons, list_lists, lists_own_link, numbered_in_list_order, own_feeds, section_list_names, place_in_link_seasons, link_seasons_on,
     save_lists,
@@ -92,11 +92,6 @@ from .locked_media import open_up
 from .refreshed_metadata import apply_refreshed_details, check_upgrades_after_refresh
 
 logger = logging.getLogger(__name__)
-
-_LISTING_PROGRESS = 10
-_PLAYLISTS_PROGRESS = 60
-_SAVING_PROGRESS = 90
-
 
 def _season_number(details: VideoDetails, fallback: datetime) -> int:
     if details.season is not None:
@@ -160,7 +155,8 @@ def listing_steps(s: Session, collection: Collection) -> list[StageSpec]:
             id="lists", code="list_lists", weight=max(work_weights.DEFAULT, on * work_weights.LIST_LIST),
             label=f"Listing the {lists}", unit=lists,
         ))
-    steps.append(StageSpec(id="save", code="save_episodes", label="Saving what is new"))
+    # How much is new is only known once it is listed.
+    steps.append(StageSpec(id="save", code="save_episodes", weight=work_weights.DEFAULT, label="Saving what is new"))
     return steps
 
 
@@ -208,7 +204,7 @@ def _list_new_episodes(
         )
         listing = {"listed": lambda done, total: None if found else listed_so_far(done, total)}
     else:
-        update_progress(progress, _LISTING_PROGRESS, f"Listing the episodes of '{title}' at {source.name}")
+        update_progress(progress, None, f"Listing the episodes of '{title}' at {source.name}")
     for details in source.list_episodes(url, known=known, feeds=feeds, **membership, **listing):
         found.append(with_chapters(source, details) if split else details)
         if plan is not None:
@@ -217,9 +213,9 @@ def _list_new_episodes(
         message = f"Found {len(found)} new {'episode' if len(found) == 1 else 'episodes'} of '{title}' at {source.name}"
         if progress:
             # A Source can't say how many episodes there are, so the count is shown instead of a percentage.
-            progress.set(_LISTING_PROGRESS, message, meta={"found": len(found)})
+            progress.set(None, message, meta={"found": len(found)})
         else:
-            update_progress(progress, _LISTING_PROGRESS, message)
+            update_progress(progress, None, message)
     if plan is not None:
         plan.progress("videos", None, done=len(found), unit=f"new {media.plural}")
         plan.complete("videos")
@@ -273,7 +269,7 @@ def _index_listed_collection(
             plan.start("lists")
             listed = _now_and_then(lambda done, total: plan.progress("lists", done / max(1, total), done=done, total=total))
         else:
-            update_progress(progress, _PLAYLISTS_PROGRESS, f"Listing the {lists} of '{title}' at {source.name}")
+            update_progress(progress, None, f"Listing the {lists} of '{title}' at {source.name}")
         listing = list_lists(s, collection, source, also=frozenset(details.slug for details in found), listed=listed)
     if "lists" in planned:
         plan.complete("lists")
@@ -282,9 +278,9 @@ def _index_listed_collection(
     if plan is not None:
         plan.start("save")
     elif found:
-        update_progress(progress, _SAVING_PROGRESS, f"Saving {len(found)} new episodes of '{title}'")
+        update_progress(progress, None, f"Saving {len(found)} new episodes of '{title}'")
     if outside and plan is None:
-        update_progress(progress, _SAVING_PROGRESS, f"Saving {len(outside)} videos of the {lists} of '{title}'")
+        update_progress(progress, None, f"Saving {len(outside)} videos of the {lists} of '{title}'")
 
     # What the creator calls their tiers now, which name the tiers the new episodes need.
     tiers = tiers_at_source(source, site, url)
@@ -392,6 +388,7 @@ def _new_episode(
         ),
         scheduled_date=details.scheduled_at,
         sharing_url=details.url,
+        site_key=site_record(s, site).key if own_site else collection.site_key,
         published_date=details.published_at,
         title=site.episode_title(details.title, details.description) if chapter is None else chapter.title,
         description=details.description,
@@ -401,7 +398,7 @@ def _new_episode(
         thumbnail_portrait_path=details.portrait_image_url,
         thumbnail_square_path=details.square_image_url,
         background_image_path=details.background_url or details.image_url,
-        source_number=details.site_number if chapter is None else None,
+        site_number=details.site_number if chapter is None else None,
         drm_protected=details.drm_protected,
         part_of=None if chapter is None else details.slug,
         part_start=None if chapter is None else chapter.start,
@@ -522,7 +519,7 @@ def _renamed_pending(s: Session, collection: Collection, new: list[VideoDetails]
         return None
     episode = pending[0]
     source = get_source(collection.source_key)
-    numbers = source.numbers_of(episode.source_number) if episode.source_number else (None, None)
+    numbers = source.numbers_of(episode.site_number) if episode.site_number else (None, None)
 
     def same(details: VideoDetails) -> bool:
         if numbers[0] is not None and details.episode_number is not None:

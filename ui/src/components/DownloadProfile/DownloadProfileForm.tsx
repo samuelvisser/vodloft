@@ -78,9 +78,9 @@ export default function DownloadProfileForm({form, episodeIdentifier, seasons, c
                     </div>
                 )}
                 <div className="help" id="enable-profile-help">
-                    <ReadMore summary={<span>Whether to automatically download episodes</span>}>
+                    <ReadMore summary={<span>Whether to automatically download {collectionWords(collectionType).episode.plural}</span>}>
                         If you disable the download profile, the collection will still be indexed and you can still manually
-                        download episodes in the collection.
+                        download {collectionWords(collectionType).episode.plural} in the collection.
                     </ReadMore>
                 </div>
             </div>
@@ -91,9 +91,12 @@ export default function DownloadProfileForm({form, episodeIdentifier, seasons, c
                 tags={tags}
                 seasons={seasons ?? []}
                 collectionId={collectionId}
-                season={collectionWords(collectionType).season}
+                words={collectionWords(collectionType)}
             />
-            <UpgradeCheckCard form={form} collectionId={collectionId} sourceKey={sourceKey} collectionUrl={collectionUrl}/>
+            <UpgradeCheckCard
+                form={form} collectionId={collectionId} sourceKey={sourceKey} collectionUrl={collectionUrl}
+                episode={collectionWords(collectionType).episode}
+            />
         </>
     )
 }

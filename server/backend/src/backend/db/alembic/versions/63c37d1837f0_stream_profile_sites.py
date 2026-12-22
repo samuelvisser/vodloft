@@ -1,7 +1,7 @@
 """Keep a stream profile's Site-dependent settings per Site.
 
 Revision ID: 63c37d1837f0
-Revises: f84458809710
+Revises: 436d957b40cf
 Create Date: 2026-12-19
 
 A collection that holds links of several Sites, such as a YouTube playlist and a Vimeo showcase, can stream one
@@ -23,7 +23,7 @@ from alembic import op
 
 
 revision = "63c37d1837f0"
-down_revision = "f84458809710"
+down_revision = "436d957b40cf"
 branch_labels = None
 depends_on = None
 

@@ -19,12 +19,11 @@ from jinja2 import Environment, TemplateError, meta
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 from jinja_analysis import Alignment, AlignmentFailure, align_templates
 
-from .contract import CollectionPlan, ImportPlan, ImportWarning, ProfilePlan
+from .contract import SUPPORT_ORDER, CollectionPlan, ImportPlan, ImportWarning, ProfilePlan
 
 MAX_FIELDS = 2
 """At most this many fields per merged profile; more is a different template wearing a shared name."""
 _ENVIRONMENT = Environment()
-_SUPPORT = {"exact": 0, "close": 1, "unsupported": 2}
 
 
 def _field_variable(key: str) -> str:
@@ -128,7 +127,7 @@ def _merged(family: _Family, base_names: dict[str, str], reasons: dict[str, str]
     warnings: list[ImportWarning] = []
     for member in family.members:
         warnings.extend(warning for warning in member.warnings if warning not in warnings)
-    support = max((member.support for member in family.members), key=lambda value: _SUPPORT[value])
+    support = max((member.support for member in family.members), key=SUPPORT_ORDER.__getitem__)
     fields = tuple(slot.key for slot in family.alignment.slots)
     total = sum(len(collections) for collections in family.collections.values())
     # Only names the other program has: a variant counts as the profile whose template it overrides.

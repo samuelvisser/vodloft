@@ -119,14 +119,13 @@ def site_of(key: str, host: str | None = None) -> Site:
 
 
 def api_key_sites() -> tuple[Site, ...]:
-    """The Sites yt-dlp's API key is for, such as YouTube for the YouTube Data API key, with the domain yt-dlp names
-    them by."""
-    return tuple(site_of(key, f"{key}.com") for key, contract in sorted(CONTRACTS.items()) if getattr(contract, "takes_api_key", False))
+    """The Sites yt-dlp's API key is for, such as YouTube for the YouTube Data API key."""
+    return tuple(site_of(key) for key, contract in sorted(CONTRACTS.items()) if getattr(contract, "takes_api_key", False))
 
 
 def search_sites() -> tuple[Site, ...]:
     """The Sites VODLoft can search through yt-dlp, such as YouTube and SoundCloud, in the order of their contracts."""
-    return tuple(site_of(key, f"{key}.com") for key, contract in CONTRACTS.items() if getattr(contract, "searchable", False))
+    return tuple(site_of(key) for key, contract in CONTRACTS.items() if getattr(contract, "searchable", False))
 
 
 def _accesses(contract: type[OtherSites]):

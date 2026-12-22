@@ -1,5 +1,5 @@
 import {z} from "zod";
-import {EpisodeIdentifierReg, EpisodeOrderReg, CollectionTypeReg} from "../collection";
+import {CheckFrequencyReg, CollectionTypeReg, CookiesModeReg, EpisodeIdentifierReg, EpisodeOrderReg} from "../collection";
 import {ApiDateTimeSchema} from "./datetime";
 import {NamesSchema, SiteReadSchema, SourcedFields} from "./source";
 import {OutsideVideosValues} from "./collection_seasons";
@@ -44,7 +44,22 @@ export type CollectionCreateFormIn = z.input<typeof CollectionCreateFormSchema>;
 export type CollectionCreateFormOut = z.output<typeof CollectionCreateFormSchema>;
 
 
-export const CollectionUpdateFormSchema = CollectionBaseFormSchema
+/** A collection's Edit page, by the names the API takes, so a refusal lands under its field. */
+export const CollectionUpdateFormSchema = z.object({
+    sharingUrl: z.string().trim().default(''),
+    title: z.string().trim().min(1, 'Give the collection a name.').default(''),
+    authorName: z.string().default(''),
+    genre: z.string().default(''),
+    contentRating: z.string().default(''),
+    type: z.enum(CollectionTypeReg.values).default('series'),
+    showSeasons: z.boolean().default(false),
+    episodeOrder: z.enum(EpisodeOrderReg.values).default('newest_first'),
+    ytdlpOptions: z.string().default(''),
+    checkFrequency: z.enum(CheckFrequencyReg.values).default('default'),
+    checkCron: z.string().default('0 */6 * * *'),
+    cookiesMode: z.enum(CookiesModeReg.values).default('automatic'),
+    splitChapters: z.boolean().default(false),
+});
 export type CollectionUpdateFormIn = z.input<typeof CollectionUpdateFormSchema>;
 export type CollectionUpdateFormOut = z.output<typeof CollectionUpdateFormSchema>;
 

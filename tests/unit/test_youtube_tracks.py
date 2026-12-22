@@ -12,7 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 
 from sources import MediaStream, MediaTracks, site_for
-from sources.ytdlp.source import tracks_of
+from sources.ytdlp.site_implementations.youtube_streams import tracks_of
 
 
 def _format(format_id, *, vcodec="none", acodec="none", ext="mp4", height=None, tbr=None, **extra):
@@ -252,13 +252,13 @@ def test_an_mp4_plays_youtubes_own_file_until_the_joined_one_is_ready(tracks_mod
     monkeypatch.setattr(feeds, "uses_cookies", lambda collection: False)
     monkeypatch.setattr(tracks_module, "_file_streamed", {})
 
-    channel = SimpleNamespace(sharing_url="https://www.youtube.com/@channel", source_key="ytdlp", outside_videos="add", ytdlp_option_texts=())
+    channel = SimpleNamespace(sharing_url="https://www.youtube.com/@channel", source_key="ytdlp", site_key="youtube", outside_videos="add", ytdlp_option_texts=())
 
     def profile(proxy):
         settings = SimpleNamespace(site_key="youtube", preferred_format="format_1080p", proxy_source_stream=proxy)
         return SimpleNamespace(collection=channel, sites=[settings])
 
-    episode = SimpleNamespace(uuid="e1", slug="e1", sharing_url="https://www.youtube.com/watch?v=abc", collection=channel)
+    episode = SimpleNamespace(uuid="e1", slug="e1", sharing_url="https://www.youtube.com/watch?v=abc", source_key="ytdlp", site_key="youtube", collection=channel)
     app = FastAPI()
 
     @app.get("/{proxy}")

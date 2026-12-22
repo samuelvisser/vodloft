@@ -185,7 +185,7 @@ def test_hls_endpoint_falls_back_directly_to_dailywire_without_mp4_preparation(
     profile = SimpleNamespace(
         sites=[SimpleNamespace(site_key="dailywire", preferred_format="format_1080p")],
         media_kinds=lambda settings: ("audio", "hls"),
-        collection=SimpleNamespace(sharing_url="https://www.dailywire.com/show/a-show", source_key="dailywire", outside_videos="add"),
+        collection=SimpleNamespace(sharing_url="https://www.dailywire.com/show/a-show", source_key="dailywire", site_key="dailywire", outside_videos="add"),
     )
     episode = SimpleNamespace(
         collection=profile.collection,
@@ -194,6 +194,7 @@ def test_hls_endpoint_falls_back_directly_to_dailywire_without_mp4_preparation(
         uuid="episode-uuid",
         publish_status="published_final",
         source_key="dailywire",
+        site_key="dailywire",
     )
 
     class _Session:

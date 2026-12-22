@@ -98,7 +98,7 @@ def test_the_api_says_whether_add_media_finds_something_at_a_link(monkeypatch):
     app.include_router(source_router_module.router, prefix="/api")
     with TestClient(app) as client:
         def works(url):
-            response = client.post("/api/media-links/check", json={"url": url})
+            response = client.post("/api/sources/media-links/check", json={"url": url})
             assert response.status_code == 200, response.text
             return response.json()["works"]
 

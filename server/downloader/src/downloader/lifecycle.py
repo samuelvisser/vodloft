@@ -246,6 +246,12 @@ class DownloadTracker:
     def complete(self, activity: str) -> None:
         self._finish(activity, "completed")
 
+    def warn(self, warning: str) -> None:
+        """Note something the download left out, such as a sidecar whose name another file has, and go on."""
+        with self._lock:
+            self._warnings.append(warning)
+        self.emit(force=True)
+
     def skip(self, activity: str, warning: str) -> None:
         with self._lock:
             self._warnings.append(warning)

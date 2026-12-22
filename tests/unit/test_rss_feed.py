@@ -99,7 +99,7 @@ def _make_episode(
     status: str = "published_final",
     when: datetime | None = None,
     episode_identifier: str | None = None,
-    source_number: str | None = None,
+    site_number: str | None = None,
 ):
     from backend.db.models import Episode
 
@@ -112,7 +112,7 @@ def _make_episode(
         season=season,
         index=index,
         episode_identifier=episode_identifier or f"ep.{index}",
-        source_number=source_number,
+        site_number=site_number,
         slug=f"episode-{index}",
         title=f"Episode {index}",
         description="Description",
@@ -629,7 +629,7 @@ def test_date_based_podcast_omits_episode_numbers(db_session):
         season,
         index=91,
         episode_identifier="ep.2026-09-26T09:00:00.000000",
-        source_number="2497.10",
+        site_number="2497.10",
     )
     profile = _make_rss_profile(
         db_session,
@@ -1029,7 +1029,9 @@ def test_a_second_video_of_one_date_on_a_site_without_auxiliary_episodes_is_a_fu
     collection.source_key = "ytdlp"
     collection.sharing_url = "https://www.youtube.com/@creator"
     season = _make_season(db_session, collection)
-    _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode = _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode.source_key, episode.site_key = "ytdlp", "youtube"
+    episode.sharing_url = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
     profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()

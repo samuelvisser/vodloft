@@ -55,7 +55,7 @@ def missing_hls_bundle_files(master_path: str | Path) -> list[Path]:
     if not hls_asset_marker(master_path).is_file():
         return [hls_asset_marker(master_path)]
 
-    # Every playlist the master lists: The Daily Wire's resolutions, or the ones a video had.
+    # Every playlist the master lists: one per resolution the stream or the video had.
     required_playlists = _listed_playlists(Path(master_path), root)
     if not required_playlists:
         return [Path(master_path)]

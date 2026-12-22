@@ -15,12 +15,13 @@ from task_manager.scheduler.db.TaskRun import (
     TASK_RUN_PROGRESS_META_KEY,
     TASK_RUN_WAIT_STATE_META_KEY,
 )
-from task_manager.scheduler.operation_control import cancel_operation, cancel_task_run
+from task_manager.scheduler.operation_control import cancel_operation, cancel_task_run, operation_cancel_requested
 from task_manager.scheduler.types import OperationStatus, TaskStatus
 
 
 logger = logging.getLogger(__name__)
 WATCHDOG_JOB_ID = "vodloft-stalled-task-watchdog"
+CRITICAL_WATCHDOG_JOB_ID = "vodloft-critical-work-watchdog"
 
 # A queued operation may legitimately wait behind a constrained resource queue,
 # while WAITING means a running worker is intentionally blocked on an external
@@ -50,7 +51,11 @@ class _ProgressObservation:
 
 _state_lock = Lock()
 _operation_progress: dict[str, _ProgressObservation] = {}
+# When the watchdog first saw that a stalled operation was asked to stop. One that still has not stopped a
+# whole timeout later is stopped for good.
+_cancel_seen: dict[str, datetime] = {}
 _task_progress: dict[int, _ProgressObservation] = {}
+_critical_progress: dict[int, _ProgressObservation] = {}
 
 
 def _as_utc(value: datetime) -> datetime:
@@ -94,7 +99,9 @@ def reset_watchdog_state() -> None:
     """Forget progress observations, giving running work a fresh watchdog window."""
     with _state_lock:
         _operation_progress.clear()
+        _cancel_seen.clear()
         _task_progress.clear()
+        _critical_progress.clear()
 
 
 def download_execution_stalled(snapshot: dict, *, now: float, timeout_seconds: float) -> bool:
@@ -256,11 +263,21 @@ def monitor_stalled_work(
     operation_ids = list(set(operation_ids) | stalled_operation_ids)
     task_run_ids = list(set(task_run_ids) | standalone_stalled)
 
+    from task_manager.scheduler.operations import get_operation
+
     operations_canceled = 0
+    stopping: set[str] = set()
     for operation_id in operation_ids:
         try:
-            from task_manager.scheduler.operations import get_operation
             operation = get_operation(operation_id)
+            if operation is not None and operation_cancel_requested(operation):
+                # Asked to stop already, by the watchdog or by hand: asking again changes nothing.
+                stopping.add(operation_id)
+                with _state_lock:
+                    seen = _cancel_seen.setdefault(operation_id, current_time)
+                if current_time - seen >= timeout and _stop_for_good(operation_id, configured_timeout):
+                    operations_canceled += 1
+                continue
             if operation is not None and operation.kind == "media.download":
                 from task_manager.tasks.media_download_operations import (
                     cancel_media_download_operation,
@@ -279,8 +296,14 @@ def monitor_stalled_work(
                 )
             if canceled is not None:
                 operations_canceled += 1
+                stopping.add(operation_id)
+                with _state_lock:
+                    _cancel_seen[operation_id] = current_time
         except ValueError:
             continue
+    with _state_lock:
+        for operation_id in set(_cancel_seen) - stopping:
+            _cancel_seen.pop(operation_id, None)
 
     task_runs_canceled = 0
     for run_id in task_run_ids:
@@ -302,9 +325,90 @@ def monitor_stalled_work(
     )
 
 
+def watch_critical_work(*, now: datetime | None = None, timeout_minutes: int | None = None) -> list[str]:
+    """Tell the user when work that pauses all other scheduled work, such as background migrations, stops making
+    progress. Returns the titles of the runs that did.
+
+    Such work is not canceled: a worker thread cannot be stopped, and other work resuming while it may still change
+    things is worse than waiting. While it shows no progress, Home says so and that a restart ends it.
+    """
+    from backend.db.core import write_when_changed
+    from backend.services.attention import open_state, resolve_others
+    from backend.types.happenings import Happening
+    from task_manager.scheduler.db import TaskDefinition
+    from task_manager.scheduler.registry import all_definitions
+
+    current_time = _as_utc(now or datetime.now(timezone.utc))
+    minutes = int(timeout_minutes if timeout_minutes is not None else get_settings().scheduler.stalled_task_timeout_minutes)
+    critical = [meta.key for meta in all_definitions() if meta.pauses_scheduled_work]
+    session = get_session()
+    try:
+        running = {
+            int(run_id): (_percent(progress), title)
+            for run_id, progress, title in session.execute(
+                select(TaskRun.id, TaskRun.progress, TaskDefinition.title)
+                .join(TaskDefinition, TaskDefinition.id == TaskRun.definition_id)
+                .where(TaskRun.status == TaskStatus.RUNNING, TaskDefinition.key.in_(critical))
+            )
+        }
+    finally:
+        session.close()
+    with _state_lock:
+        stuck = _stalled_ids(
+            _critical_progress, {run_id: progress for run_id, (progress, _title) in running.items()},
+            now=current_time, timeout=timedelta(minutes=minutes),
+        )
+
+    def record(s) -> None:
+        for run_id in stuck:
+            title = running[run_id][1]
+            open_state(
+                s, Happening.TASK_STUCK, f"run:{run_id}", title=f"No progress for {minutes} minutes: {title}",
+                body=(
+                    "Downloads, scans and other scheduled work wait until it finishes. "
+                    "If it stays like this, restart VODLoft."
+                ),
+                url="/tasks", now=current_time,
+            )
+        resolve_others(s, Happening.TASK_STUCK, {f"run:{run_id}" for run_id in stuck}, now=current_time)
+
+    write_when_changed(record)
+    if stuck:
+        logger.warning(
+            "%s made no progress for %s minute(s); scheduled work waits for it",
+            ", ".join(running[run_id][1] for run_id in stuck), minutes,
+        )
+    return [running[run_id][1] for run_id in stuck]
+
+
+def _stop_for_good(operation_id: str, timeout_minutes: int) -> bool:
+    """Stop the runs of an operation that was asked to stop a whole timeout ago and still runs.
+
+    Its worker never reached a point where it stops, such as one stuck on a disk that no longer answers, and may never
+    return. Its runs end now, so its download slot is free again and the work waiting for it goes on.
+    """
+    with get_session() as session:
+        run_ids = list(session.scalars(
+            select(TaskRun.id)
+            .join(TaskOperationRun, TaskOperationRun.task_run_id == TaskRun.id)
+            .where(TaskOperationRun.operation_id == operation_id, TaskRun.status.in_(_ACTIVE_TASK_STATUSES))
+        ))
+    reason = f"Stopped: still running {timeout_minutes} minutes after it was asked to stop"
+    stopped = [run_id for run_id in run_ids if cancel_task_run(run_id, reason=reason, worker_gone=True)]
+    if stopped:
+        logger.error(
+            "Stalled-work watchdog stopped run(s) %s of operation %s, which did not stop when canceled; "
+            "its worker may still be stuck until VODLoft restarts",
+            stopped, operation_id,
+        )
+    with _state_lock:
+        _cancel_seen.pop(operation_id, None)
+    return bool(stopped)
+
+
 def install_stalled_work_watchdog() -> None:
     """Install the lightweight scheduler housekeeping job once per process."""
-    from task_manager.scheduler.scheduler import WATCHDOG_EXECUTOR_ALIAS, start_scheduler
+    from task_manager.scheduler.scheduler import WATCHDOG_EXECUTOR_ALIAS, critical_scheduler, start_scheduler
 
     reset_watchdog_state()
     scheduler = start_scheduler()
@@ -316,5 +420,14 @@ def install_stalled_work_watchdog() -> None:
         coalesce=True,
         max_instances=1,
         misfire_grace_time=None,
+        executor=WATCHDOG_EXECUTOR_ALIAS,
+    )
+    # The watchdog above pauses with all other scheduled work; this one keeps watching the work that paused it.
+    critical_scheduler().add_job(
+        watch_critical_work,
+        trigger=IntervalTrigger(minutes=1),
+        id=CRITICAL_WATCHDOG_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
         executor=WATCHDOG_EXECUTOR_ALIAS,
     )

@@ -46,7 +46,7 @@ class _FakeSession:
 def _show():
     from backend.db.models import Collection
 
-    return Collection(source_key="dailywire", sharing_url="https://www.dailywire.com/show/which", type="podcast")
+    return Collection(source_key="dailywire", site_key="dailywire", sharing_url="https://www.dailywire.com/show/which", type="podcast")
 
 
 def _episode(index: int, published: datetime):
@@ -54,6 +54,9 @@ def _episode(index: int, published: datetime):
         id=index,
         collection_id=1,
         collection=_show(),
+        site_key="dailywire",
+        source_key="dailywire",
+        sharing_url=f"https://www.dailywire.com/episode/{index}",
         episode_type="ep",
         publish_status="published_final",
         is_no_show_today=False,
