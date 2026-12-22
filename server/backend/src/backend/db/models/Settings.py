@@ -54,6 +54,10 @@ class Settings(Base):
         String(32),
         nullable=True,
     )
+    initial_seed_done: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False,
+        comment="Whether this database got the data every new VODLoft starts with",
+    )
 
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), server_default=func.now()

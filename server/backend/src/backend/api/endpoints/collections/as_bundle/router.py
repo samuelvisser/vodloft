@@ -13,7 +13,7 @@ router = APIRouter(prefix = "/as-bundle")
 @router.post("", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=CollectionAPIRead, status_code=status.HTTP_201_CREATED)
 def collection_create_as_bundle(body: CollectionAPICreateBundle, request: Request, access: Access = signed_in()):
     """
-    Create a new show, optionally with media, download, and stream profiles in a single operation.
+    Create a new collection, optionally with media, download, and stream profiles in a single operation.
     """
     access.check_link_at(body.collection.source_key, body.collection.sharing_url)
     if body.stream_profile is not None and not access.allows(Area.STREAM_PROFILES):

@@ -10,6 +10,7 @@ from jinja2 import Environment, TemplateError, nodes
 from jinja_analysis import UnknownOutput, analyze_template, expression_dependencies
 from jinja_analysis.expressions import analysis_environment
 
+from backend.utils.name_length import fit_name
 from backend.utils.output_template import TemplateFieldScope, output_template_fields_about
 
 _ITEM_MARK, _COLLECTION_START, _COLLECTION_END = "\x01", "\x02", "\x03"
@@ -126,7 +127,8 @@ def infer_collection_media_directory(
                         continue
                     if plain in {".", ".."}:
                         raise ValueError("Collection root cannot contain relative path components.")
-                    cleaned = sanitize_component(plain)
+                    # Shortened as a download's folders are, when its name is too long for the filesystem.
+                    cleaned = fit_name(sanitize_component(plain))
                     if any(identities) and not collection_value and (
                         _SEASON_FOLDER.fullmatch(cleaned) or cleaned.casefold() in known_seasons
                     ):

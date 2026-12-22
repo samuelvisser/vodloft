@@ -1,4 +1,5 @@
-import type {CSSProperties, FormEventHandler, ReactNode} from 'react'
+import {type CSSProperties, type FormEventHandler, type ReactNode, useRef} from 'react'
+import {useDialogFocus, useOverlayClick} from './useDialogFocus'
 import {useDismissOnEscape} from './useDismissOnEscape'
 
 type ModalProps = {
@@ -23,7 +24,8 @@ type ModalProps = {
 }
 
 /** A modal dialog over a dimmed page, within the screen with its content scrolling between its header and buttons.
- * Escape and a click beside it dismiss it, unless turned off. */
+ * Escape and a click beside it dismiss it, unless turned off. Keyboard focus moves into it, stays inside it, and goes
+ * back where it was when it closes. */
 export default function Modal({
     children,
     onDismiss,
@@ -37,8 +39,14 @@ export default function Modal({
     onSubmit,
 }: ModalProps) {
     useDismissOnEscape(onDismiss, dismissOnEscape)
+    const dialog = useRef<HTMLDivElement & HTMLFormElement>(null)
+    const onKeyDown = useDialogFocus(dialog)
+    const overlay = useOverlayClick(onDismiss)
 
     const dialogProps = {
+        ref: dialog,
+        tabIndex: -1,
+        onKeyDown,
         className: scrollable ? className : `${className} modal-unbounded`,
         role: 'dialog',
         'aria-modal': true,
@@ -49,7 +57,7 @@ export default function Modal({
     } as const
 
     return (
-        <div className="modal-overlay" role="presentation" onClick={dismissOnOverlayClick ? onDismiss : undefined}>
+        <div className="modal-overlay" role="presentation" {...(dismissOnOverlayClick ? overlay : {})}>
             {onSubmit
                 ? <form {...dialogProps} onSubmit={onSubmit} noValidate>{children}</form>
                 : <div {...dialogProps}>{children}</div>}

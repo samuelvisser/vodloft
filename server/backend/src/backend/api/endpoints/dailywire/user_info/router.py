@@ -5,16 +5,18 @@ from fastapi import APIRouter, HTTPException
 from backend.api.datetime import api_timezone_payload
 from sources.dailywire.api.records import DwUserInfo
 from .service import get_user_info
-from backend.security.deps import signed_in
+from backend.security.access import Area, Level
+from backend.security.deps import requires
 
 
 router = APIRouter(prefix="/user-info", tags=["DailyWire User"])
 
 
-@router.get("", dependencies=[signed_in()], response_model=DwUserInfo)
+@router.get("", dependencies=[requires(Area.SOURCES, Level.MANAGE)], response_model=DwUserInfo)
 def user_info():
     """
-    Return the current user's DailyWire account info.
+    Return the details of The Daily Wire account VODLoft is signed in with: its email address, name and plan. Only
+    for whoever may manage Sources, like the sign-in itself.
 
     Proxies the DailyWire middleware API, returning 502 if upstream is unavailable.
     """

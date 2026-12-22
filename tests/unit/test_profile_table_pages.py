@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import available_artifact, use_database
+from conftest import add_sites, stream_site, available_artifact, use_database
 from fastapi import HTTPException
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -60,8 +60,11 @@ def _library(s: Session, count: int):
                 download_with_countdown=False, redownload_final=False, delete_older_episodes=False,
             ))
         s.add(RssStreamProfile(
-            collection_id=collection.id, enable_profile=True, use_downloads=index % 2 == 0,
-            use_source_stream=index % 2 == 1, preferred_format="format_audio_only", prefer_exact_match=False,
+            collection_id=collection.id, enable_profile=True,
+            sites=[stream_site(
+                s, collection, use_downloads=index % 2 == 0, use_source_stream=index % 2 == 1,
+                preferred_format="format_audio_only",
+            )],
             feed_url=f"https://example.test/feed/{index}",
         ))
     s.commit()
@@ -197,6 +200,7 @@ def test_local_media_profiles_page_in_name_order_with_filters(session) -> None:
     movie = VideoLocalMediaProfile(slug="movies", name="Movies", preferred_format="format_audio_only",
                                    output_template="/downloads/movies/{{ title }}.ext", site_keys=["dailywire", "youtube"])
     collection = _collection(1)
+    add_sites(session, "dailywire")
     session.add_all([*profiles, movie, collection])
     session.flush()
     episode = Episode(
@@ -272,6 +276,7 @@ def test_library_counts_say_which_tabs_the_library_has(session):
     from backend.db.models import Movie
     from backend.types.media_types import MediaType
 
+    add_sites(session, "dailywire")
     session.add_all([_collection(index) for index in range(3)])
     session.add(Movie(
         source_key="dailywire", uuid="movie", type=MediaType.MOVIE.value, slug="movie", title="Movie",

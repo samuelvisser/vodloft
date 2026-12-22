@@ -6,6 +6,7 @@ import {ACTIVE_OPERATION_STATUSES, presentDownloadProgress} from './downloadProg
 import {waitingPresentation, workingPresentation} from './progressPresentation'
 import {faIcon} from '../icons/faIcon'
 import {planSteps} from './progressPlan'
+import {collectionWords, type Noun} from './collectionWords'
 
 /** A step in words: what the task says it does, or for a part of a larger action, which action on what. */
 function stepLabel(stage: PlanStage): string {
@@ -73,41 +74,41 @@ function listingStatus(operation: TaskOperationRead, step: ProgressStep): string
 }
 
 /** How far a Collection's indexing is: its percentage when the Source knows the total, otherwise how many episodes it found so far. */
-export function presentIndexingStatus(operation: TaskOperationRead): string | null {
+export function presentIndexingStatus(operation: TaskOperationRead, episode: Noun = collectionWords(null).episode): string | null {
     const step = listingStep(operation)
     if (step) return listingStatus(operation, step)
     const thumbnails = thumbnailCheckLabel(operation)
     if (thumbnails) return thumbnails
     if (typeof operation.progress === 'number' && operation.progress > 0) return `${operation.progress}%`
     const found = operation.progressMeta?.found
-    return typeof found === 'number' ? `${found} episode${found === 1 ? '' : 's'} found` : null
+    return typeof found === 'number' ? `${found.toLocaleString()} ${found === 1 ? episode.singular : episode.plural} found` : null
 }
 
-export function presentIndexingLabel(operation: TaskOperationRead): string {
+export function presentIndexingLabel(operation: TaskOperationRead, episode?: Noun): string {
     const step = listingStep(operation)
     if (step) return step.count ? `${step.label}… ${step.count}` : `${step.label}…`
     const thumbnails = thumbnailCheckLabel(operation)
     if (thumbnails) return thumbnails
-    const status = presentIndexingStatus(operation)
+    const status = presentIndexingStatus(operation, episode)
     return status ? `Indexing… ${status}` : 'Indexing…'
 }
 
 /** How far a Collection's Sync now scan is: its percentage when the Source knows the total, otherwise the new episodes it found so far. */
-export function presentScanningStatus(operation: TaskOperationRead): string | null {
+export function presentScanningStatus(operation: TaskOperationRead, episode: Noun = collectionWords(null).episode): string | null {
     const step = listingStep(operation)
     if (step) return listingStatus(operation, step)
     const thumbnails = thumbnailCheckLabel(operation)
     if (thumbnails) return thumbnails
     if (typeof operation.progress === 'number' && operation.progress > 0) return `${operation.progress}%`
     const found = operation.progressMeta?.found
-    return typeof found === 'number' ? `${found} new episode${found === 1 ? '' : 's'} found` : null
+    return typeof found === 'number' ? `${found.toLocaleString()} new ${found === 1 ? episode.singular : episode.plural} found` : null
 }
 
-export function presentScanningLabel(operation: TaskOperationRead): string {
+export function presentScanningLabel(operation: TaskOperationRead, episode?: Noun): string {
     const step = listingStep(operation)
     if (step) return step.count ? `${step.label}… ${step.count}` : `${step.label}…`
     const thumbnails = thumbnailCheckLabel(operation)
     if (thumbnails) return thumbnails
-    const status = presentScanningStatus(operation)
+    const status = presentScanningStatus(operation, episode)
     return status ? `Scanning… ${status}` : 'Scanning…'
 }

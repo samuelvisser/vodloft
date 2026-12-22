@@ -198,7 +198,7 @@ export default function EditDownloadProfilePage() {
     const typeLabel = (key: string) => tags?.find((tag) => tag.key === key)?.label ?? key
     const seasonLabel = (slug: string) => seasonsData?.find((season) => season.slug === slug)?.name ?? slug
     const previewFilterText = (index: number) => leftOutByText(
-        fallingOut?.body.filters[index] as Parameters<typeof leftOutByText>[0], typeLabel, seasonLabel, fallingOut?.deleteOlder ?? false, collectionWords(downloadProfile?.collectionType).season,
+        fallingOut?.body.filters[index] as Parameters<typeof leftOutByText>[0], typeLabel, seasonLabel, fallingOut?.deleteOlder ?? false, collectionWords(downloadProfile?.collectionType),
     )
 
     const {formState: {isSubmitting}} = form

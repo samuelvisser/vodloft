@@ -1,6 +1,7 @@
 import {formatDateTimeForDeadline} from '../../utils/formatting'
 import {faIcon} from '../../icons/faIcon'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
+import {collectionWords, type Noun} from '../../lib/collectionWords'
 
 const SCHEDULE_PREFERRED_WITHIN_MS = 10 * 60 * 1000
 
@@ -63,7 +64,10 @@ export function SafeDelayConfirmDialog({
     onDismiss,
     onSchedule,
     onImmediate,
+    episode = collectionWords(null).episode,
 }: {
+    /** What the collection calls the episode: a track in a Music collection. */
+    episode?: Noun
     open: boolean
     isRetry: boolean
     safeDelayReadyAt: Date | null
@@ -116,11 +120,11 @@ export function SafeDelayConfirmDialog({
         >
             <p>
                 VODLoft&apos;s configured post-publication safety delay has not passed yet. The source may still be
-                processing this episode, so the current file may be incomplete.
+                processing this {episode.singular}, so the current file may be incomplete.
             </p>
             {safeDelayReadyLabel && (
                 <p>
-                    VODLoft considers this episode safe to download at <strong>{safeDelayReadyLabel}</strong>.
+                    VODLoft considers this {episode.singular} safe to download at <strong>{safeDelayReadyLabel}</strong>.
                 </p>
             )}
             <p>
@@ -146,7 +150,10 @@ export function ImmediateSafeDelayConfirmDialog({
     onRedownloadWhenDelayPassedChange,
     onDismiss,
     onImmediate,
+    episode = collectionWords(null).episode,
 }: {
+    /** What the collection calls the episode: a track in a Music collection. */
+    episode?: Noun
     open: boolean
     isRetry: boolean
     busy: boolean
@@ -174,7 +181,7 @@ export function ImmediateSafeDelayConfirmDialog({
             }}
         >
             <p>
-                This download will start immediately, before VODLoft considers the episode safely ready.
+                This download will start immediately, before VODLoft considers the {episode.singular} safely ready.
             </p>
             <RedownloadAfterDelayOption
                 checked={redownloadWhenDelayPassed}

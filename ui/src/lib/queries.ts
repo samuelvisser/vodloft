@@ -57,7 +57,8 @@ import {DownloadProfileRead, DownloadProfileReadSchema, DownloadProfileStatistic
 import {DownloadProfileReadView, DownloadProfileReadViewSchema} from "../types/schemas/download_profile_view";
 import {ProfileIdsSchema} from '../types/schemas/profile_bulk'
 
-import {StreamProfileRead, StreamProfileReadSchema, StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
+import {StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
+import {StreamProfileSiteOptionsSchema} from "../types/schemas/stream_profile_site";
 import {CollectionRead, CollectionReadView, CollectionReadViewSchema} from "../types/schemas/collection";
 import {
     EpisodeIndexedActivityRead,
@@ -68,7 +69,6 @@ import {
     EpisodeReadView,
     EpisodeReadViewPage,
 } from "../types/schemas/episode";
-import {DailywireUserInfoRead, DailywireUserInfoReadSchema} from "../types/schemas/dailywire_user_info";
 import {
     DownloadedLocalMediaProfileSchema,
     MediaDownloadDomainViewRead,
@@ -87,8 +87,6 @@ import {
     YtdlpOptionsReadSchema,
 } from "../types/schemas/source";
 import {
-    DailywireCatalogRead,
-    DailywireCatalogReadSchema,
     DailywireCatalogMoviePageReadSchema,
     DailywireCatalogShowPageReadSchema,
     DailywireMovieRead,
@@ -555,11 +553,7 @@ export async function changeSiteApi(
         headers: action === 'save' ? {'Content-Type': 'application/json'} : undefined,
         body: action === 'save' ? JSON.stringify({values}) : undefined,
     })
-    if (response.status === 422) {
-        const body = await response.json().catch(() => null)
-        const detail = body?.detail
-        if (typeof detail?.message === 'string') throw new ApiKeyRejectedError(detail.message, detail.fixUrl ?? null)
-    }
+    if (response.status === 422) await throwApiKeyRejection(response)
     if (!response.ok) throw await responseError(response)
     return SiteAuthenticationReadSchema.parse(await response.json())
 }
@@ -758,6 +752,13 @@ export class ApiKeyRejectedError extends Error {
     }
 }
 
+/** Throw the refusal of an API key or a Site's API values, an item of the API's error list, with where to fix it. */
+async function throwApiKeyRejection(response: Response): Promise<void> {
+    const body = await response.clone().json().catch(() => null)
+    const item = Array.isArray(body?.detail) ? body.detail[0] : null
+    if (typeof item?.msg === 'string') throw new ApiKeyRejectedError(item.msg, item.ctx?.fixUrl ?? null)
+}
+
 /** Save and test a new key ('save'), test the stored one ('test') or remove it ('remove'). */
 export async function changeSourceApiKey(
     sourceId: string, action: 'save' | 'test' | 'remove', key?: string,
@@ -769,11 +770,7 @@ export async function changeSourceApiKey(
         headers: action === 'save' ? {'Content-Type': 'application/json'} : undefined,
         body: action === 'save' ? JSON.stringify({key}) : undefined,
     })
-    if (response.status === 422) {
-        const body = await response.json().catch(() => null)
-        const detail = body?.detail
-        if (typeof detail?.message === 'string') throw new ApiKeyRejectedError(detail.message, detail.fixUrl ?? null)
-    }
+    if (response.status === 422) await throwApiKeyRejection(response)
     if (!response.ok) throw await responseError(response)
     return ApiStatusReadSchema.parse(await response.json())
 }
@@ -870,11 +867,12 @@ export function useSourceSearch(sourceId: string | undefined, siteKey: string | 
 }
 
 /** Which Source recognises a link, for pages that need to know before anything is added. */
-export function useResolvedLink(url: string | undefined) {
+/** ``onSite`` hears the name of the Site the lookup asks, as soon as the lookup starts. */
+export function useResolvedLink(url: string | undefined, onSite?: (siteName: string) => void) {
     return useQuery<ResolvedLinkRead, Error, ResolvedLinkRead, readonly ['resolvedLink', string | undefined]>({
         queryKey: ['resolvedLink', url] as const,
         enabled: !!url,
-        queryFn: ({signal}) => resolveLink(url!, signal),
+        queryFn: ({signal}) => resolveLink(url!, signal, undefined, {onSite}),
         staleTime: 5 * 60 * 1000,
         retry: false,
     })
@@ -887,7 +885,7 @@ export function useMediaLinks(urls: string[]) {
         queryKey: ['mediaLinks', urls] as const,
         enabled,
         queryFn: async ({signal}) => {
-            const response = await fetch(`${apiUrl()}/media-links`, {
+            const response = await fetch(`${apiUrl()}/sources/media-links`, {
                 method: 'POST',
                 credentials: 'include',
                 headers: {'Content-Type': 'application/json'},
@@ -909,7 +907,7 @@ export function useWorkingMediaLinks(urls: string[]): Set<string> {
         queries: urls.map((url) => ({
             queryKey: ['mediaLinkCheck', url] as const,
             queryFn: async ({signal}: {signal: AbortSignal}) => {
-                const response = await fetch(`${apiUrl()}/media-links/check`, {
+                const response = await fetch(`${apiUrl()}/sources/media-links/check`, {
                     method: 'POST',
                     credentials: 'include',
                     headers: {'Content-Type': 'application/json'},
@@ -952,10 +950,11 @@ export function useListedCollectionDetails(sourceId: string | undefined, url: st
 }
 
 /** Reads a lookup's answer, such as a creator's or a link's, sent a line of JSON at a time: tells ``onPlan`` the steps of the lookup's plan each
- * time it changes, and ``onPreview`` a quick first look at what it is finding when one comes, and returns the result
- * line after them. */
+ * time it changes, ``onPreview`` a quick first look at what it is finding when one comes, and ``onSite`` the name of
+ * the Site it asks, and returns the result line after them. */
 async function readLookup(
-    response: Response, {onPlan, onPreview}: {onPlan: (steps: ProgressStep[]) => void, onPreview?: (preview: unknown) => void},
+    response: Response,
+    {onPlan, onPreview, onSite}: {onPlan: (steps: ProgressStep[]) => void, onPreview?: (preview: unknown) => void, onSite?: (siteName: string) => void},
 ): Promise<Record<string, unknown>> {
     if (!response.ok || !response.body) throw await responseError(response)
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -969,6 +968,7 @@ async function readLookup(
             const message = JSON.parse(line) as Record<string, unknown>
             if (message.plan) onPlan(lookupSteps(PlanSchema.parse(message.plan)))
             else if (message.preview) onPreview?.(message.preview)
+            else if (typeof message.site === 'string') onSite?.(message.site)
             else if (typeof message.error === 'string') throw new ApiError(message.error, 502)
             else return message
         }
@@ -1152,29 +1152,19 @@ export async function addCollectionToCreator(slug: string, creatorSlug: string):
  * at the link, such as a YouTube video's title and thumbnail, when one comes before the lookup is done. */
 export async function resolveLink(
     url: string, signal?: AbortSignal, sourceKey?: string,
-    {onPlan = () => {}, onPreview = () => {}}: {onPlan?: (steps: ProgressStep[]) => void, onPreview?: (preview: LinkFirstLookRead) => void} = {},
+    {onPlan = () => {}, onPreview = () => {}, onSite}: {
+        onPlan?: (steps: ProgressStep[]) => void, onPreview?: (preview: LinkFirstLookRead) => void, onSite?: (siteName: string) => void,
+    } = {},
 ): Promise<ResolvedLinkRead> {
-    const response = await fetch(`${apiUrl()}/resolve`, {
+    const response = await fetch(`${apiUrl()}/sources/resolve`, {
         method: 'POST',
         credentials: 'include',
         headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(sourceKey ? {url, sourceKey} : {url}),
         signal,
     })
-    const result = await readLookup(response, {onPlan, onPreview: (preview) => onPreview(LinkFirstLookReadSchema.parse(preview))})
+    const result = await readLookup(response, {onPlan, onSite, onPreview: (preview) => onPreview(LinkFirstLookReadSchema.parse(preview))})
     return ResolvedLinkReadSchema.parse(result.link)
-}
-
-export function useDailywireCatalog() {
-    return useQuery<any, Error, DailywireCatalogRead, readonly ['dailywireCatalog']>({
-        queryKey: ['dailywireCatalog'] as const,
-        queryFn: async ({signal}) => {
-            const value = await fetchJSON<any>(`${apiUrl()}/dailywire/catalog`, signal)
-            return DailywireCatalogReadSchema.parse(value)
-        },
-        staleTime: 5 * 60 * 1000,
-        refetchOnMount: false,
-    })
 }
 
 const DAILYWIRE_CATALOG_PAGE_SIZE = 24
@@ -1272,6 +1262,8 @@ export function useEpisodePages(
         episodeTypes?: readonly string[]
         /** Leave out the episodes that need an access VODLoft does not have. */
         hideLocked?: boolean
+        /** Only episodes whose title has every word of it; empty means every episode. */
+        search?: string
         enabled?: boolean
     },
 ) {
@@ -1279,9 +1271,10 @@ export function useEpisodePages(
     const seasonId = opts?.seasonId
     const episodeTypes = useMemo(() => [...(opts?.episodeTypes ?? [])].sort(), [opts?.episodeTypes])
     const hideLocked = opts?.hideLocked ?? false
+    const search = opts?.search?.trim() ?? ''
     const result = useLazyCollection<EpisodeReadView, EpisodeReadViewPage>({
         collectionPrefix: episodeQueryKeys.forCollection(collectionSlug),
-        queryKey: ['pages', seasonId ?? null, episodeTypes, hideLocked] as const,
+        queryKey: ['pages', seasonId ?? null, episodeTypes, hideLocked, search] as const,
         initialCount: pageSize,
         batchSize: pageSize,
         enabled: !!collectionSlug && seasonId !== null && (opts?.enabled ?? true),
@@ -1293,6 +1286,7 @@ export function useEpisodePages(
                 seasonId: seasonId ?? undefined,
                 episodeTypes,
                 hideLocked,
+                search,
             },
             signal,
         ),
@@ -1300,7 +1294,7 @@ export function useEpisodePages(
 
     const firstPage = result.data?.pages[0]
     // The browser preview is of the whole collection, so only an unfiltered first page may replace it.
-    const unfiltered = seasonId === undefined && episodeTypes.length === 0 && !hideLocked
+    const unfiltered = seasonId === undefined && episodeTypes.length === 0 && !hideLocked && !search
     useEffect(() => {
         if (!collectionSlug || !unfiltered || firstPage === undefined) return
         saveEpisodePreviewToStorage(
@@ -1355,29 +1349,6 @@ export function useRecentlyIndexedEpisodes(limit = 7) {
             signal,
         ),
         placeholderData: keepPreviousData,
-        refetchOnMount: 'always',
-    })
-}
-
-export function useDailywireUserInfo() {
-    return useQuery<any, any & { status?: number }, DailywireUserInfoRead, readonly ['dwUserInfo']>({
-        queryKey: ['dwUserInfo'] as const,
-        queryFn: async ({signal}) => {
-            const base = apiUrl()
-            const r = await fetch(`${base}/dailywire/user-info`, { signal, credentials: 'include' })
-            if (!r.ok) {
-                const err: any = new Error(`HTTP ${r.status}`)
-                err.status = r.status
-                try {
-                    const body = await r.json()
-                    if (typeof body?.detail === 'string') err.detail = body.detail
-                } catch {}
-                throw err
-            }
-            const j = await r.json()
-            return DailywireUserInfoReadSchema.parse(j)
-        },
-        retry: false,
         refetchOnMount: 'always',
     })
 }
@@ -1500,6 +1471,38 @@ export function useSiteOptions(params: {collectionId?: number; sourceKey?: strin
     return useQuery(siteOptionsQuery(params))
 }
 
+type StreamSiteOptionsParams = {
+    type: 'rss' | 'iptv' | 'webdav'
+    /** A saved collection, and for a saved profile its id, so each Site starts from the profile's own settings. */
+    collectionId?: number
+    profileId?: number
+    /** Or the link of a collection that is not saved yet, and its type, which names its episodes. */
+    sourceKey?: string
+    url?: string | null
+    collectionType?: string
+}
+
+/** What a stream profile form shows for each Site of a collection, and where each setting goes. */
+export function useStreamSiteOptions({type, collectionId, profileId, sourceKey, url, collectionType}: StreamSiteOptionsParams) {
+    return useQuery({
+        queryKey: ['streamSiteOptions', type, collectionId, profileId, sourceKey, url, collectionType] as const,
+        enabled: collectionId !== undefined || (!!sourceKey && !!url),
+        queryFn: ({signal}) => {
+            const params = new URLSearchParams({type})
+            if (collectionId !== undefined) {
+                params.set('collectionId', String(collectionId))
+                if (profileId !== undefined) params.set('profileId', String(profileId))
+            } else {
+                params.set('sourceKey', sourceKey ?? '')
+                params.set('url', url ?? '')
+                if (collectionType) params.set('collectionType', collectionType)
+            }
+            return fetchParsed(`${apiUrl()}/stream-profiles/site-options?${params}`, StreamProfileSiteOptionsSchema, signal)
+        },
+        refetchOnMount: 'always',
+    })
+}
+
 export function useDownloadProfilesByCollectionSlug(collectionSlug?: string) {
     return useQuery<DownloadProfileRead[], Error, DownloadProfileRead[], readonly ['downloadProfilesByCollectionSlug', string | undefined]>({
         queryKey: ['downloadProfilesByCollectionSlug', collectionSlug] as const,
@@ -1507,19 +1510,6 @@ export function useDownloadProfilesByCollectionSlug(collectionSlug?: string) {
         queryFn: ({signal}) => fetchParsed(
             `${apiUrl()}/download-profiles/by-collection-slug/${collectionSlug}`,
             DownloadProfileReadSchema.array(),
-            signal,
-        ),
-        refetchOnMount: 'always',
-    })
-}
-
-export function useStreamProfilesByCollectionSlug(collectionSlug?: string) {
-    return useQuery<StreamProfileRead[], Error, StreamProfileRead[], readonly ['streamProfilesByCollectionSlug', string | undefined]>({
-        queryKey: ['streamProfilesByCollectionSlug', collectionSlug] as const,
-        enabled: !!collectionSlug,
-        queryFn: ({signal}) => fetchParsed(
-            `${apiUrl()}/stream-profiles/by-collection-slug/${collectionSlug}`,
-            StreamProfileReadSchema.array(),
             signal,
         ),
         refetchOnMount: 'always',

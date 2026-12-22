@@ -9,6 +9,7 @@ import {adoptFiles, finishScan, readScan, useOpenExistingFilesScans} from '../co
 import type {ExistingFilesOpenScan} from '../types/schemas/existing_files'
 import '../components/ExistingFiles/ExistingFiles.css'
 import {useDocumentTitle} from '../lib/useDocumentTitle'
+import {resourceNoun} from '../lib/collectionWords'
 
 const STATUS_LABELS: Record<ExistingFilesOpenScan['status'], string> = {
     waiting: 'Waiting for indexing',
@@ -79,7 +80,7 @@ export default function ExistingFilesPage() {
                 setBusy({label: 'Finishing', done: index + 1, total: ready.length})
             }
             toast.success(enabled
-                ? `Done. ${enabled} Download Profile${enabled === 1 ? ' is' : 's are'} on and download${enabled === 1 ? 's' : ''} the episodes without a file`
+                ? `Done. ${enabled} Download Profile${enabled === 1 ? ' is' : 's are'} on and download${enabled === 1 ? 's' : ''} the ${resourceNoun('episode').plural} without a file`
                 : 'Done')
         } catch (exc) {
             toast.error(exc instanceof Error ? exc.message : 'Could not finish')

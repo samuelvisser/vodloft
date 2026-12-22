@@ -1,16 +1,14 @@
 import {z} from 'zod'
 import {StreamProfileFieldsReadSchema, StreamProfileFieldsSchema} from './stream_profile_fields'
 import {WebdavMetadataFilesReg, WebdavSeasonFoldersReg} from '../stream_profile'
+import {WebdavStreamSiteSettingsSchema} from './stream_profile_site'
 
 // ---------- Strict request (create/update) ----------
 const WebdavStreamProfileBaseSchema = StreamProfileFieldsSchema.extend({
     seasonFolders: z.enum(WebdavSeasonFoldersReg.values).default('season'),
     metadataFiles: z.enum(WebdavMetadataFilesReg.values).default('nfo_and_artwork'),
     episodeExtras: z.boolean().default(false),
-    // A share lists whole files, so only downloads, and never live episodes.
-    useDownloads: z.literal(true).default(true),
-    useSourceStream: z.literal(false).default(false),
-    streamLiveEpisodes: z.literal(false).default(false),
+    sites: z.array(WebdavStreamSiteSettingsSchema).default([]),
 })
 
 export const WebdavStreamProfileCreateSchema = WebdavStreamProfileBaseSchema.extend({

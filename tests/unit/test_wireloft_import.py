@@ -115,6 +115,10 @@ def installation(tmp_path, monkeypatch):
     import_uploads.upload_from_folder(wireloft.IMPORTER, folder, include_secrets=True)
     session = _session()
     use_database(session.get_bind())
+    # WireLoft is offered only while The Daily Wire is added, so its Site is there.
+    from backend.db.models import Site
+    session.add(Site(key="dailywire", name="The Daily Wire", domains=[]))
+    session.commit()
     return session, applied
 
 
@@ -215,9 +219,10 @@ def test_an_imported_feed_gets_its_url_on_vodlofts_address(installation):
     # A feed URL the person changed in VODLoft is theirs to keep.
     feed.feed_url = "https://my.example/feed.xml"
     session.commit()
-    _run(session, options)
-    session.refresh(feed)
-    assert feed.feed_url == "https://my.example/feed.xml"
+    for _ in range(2):  # Also on every run after the one that kept it.
+        _run(session, options)
+        session.refresh(feed)
+        assert feed.feed_url == "https://my.example/feed.xml"
 
 
 def test_a_show_already_in_vodloft_is_linked_and_a_taken_feed_token_is_refused(installation):
@@ -234,8 +239,7 @@ def test_a_show_already_in_vodloft_is_linked_and_a_taken_feed_token_is_refused(i
     session.add(existing)
     session.flush()
     session.add(RssStreamProfile(
-        collection_id=existing.id, enable_profile=True, token="feed-token", use_downloads=True, use_source_stream=True,
-        preferred_format="format_1080p", prefer_exact_match=False, ep_id_type_list=[], feed_url="https://x.test/feed",
+        collection_id=existing.id, enable_profile=True, token="feed-token", feed_url="https://x.test/feed",
         max_items=0,
     ))
     session.commit()

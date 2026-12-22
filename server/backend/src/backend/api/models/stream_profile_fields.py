@@ -7,26 +7,15 @@ from typing import Optional
 from pydantic import AliasPath, Field, computed_field, field_validator
 
 from backend.api.models.base import RequestBase, ResponseBase
-from backend.types.download_profile_types import EpIdType, EpisodeTagKey
-from backend.types.local_media_profile_types import PreferredFormat
-
-
-def _default_episode_types() -> list[str]:
-    return [EpIdType.EP.value, EpIdType.AUX.value]
+from backend.api.models.stream_profile_site import StreamSiteSettingsRead
 
 
 class StreamProfileFieldsIn(RequestBase):
-    """Fields for requests: validate here (constraints allowed)."""
+    """Fields for requests: validate here (constraints allowed). Each type adds its ``sites``: what the profile does
+    on each Site of its collection."""
 
     title: str = Field(min_length=1)
     enable_profile: bool
-    use_downloads: bool
-    use_source_stream: bool
-    preferred_format: str = Field(min_length=1)
-    prefer_exact_match: bool
-    ep_id_type_list: list[EpisodeTagKey] = Field(default_factory=_default_episode_types)
-    stream_live_episodes: bool = False
-    proxy_source_stream: bool = True
     max_items: int = Field(default=0, ge=0)
 
     @field_validator("title")
@@ -37,19 +26,6 @@ class StreamProfileFieldsIn(RequestBase):
             raise ValueError("Title cannot be blank")
         return value
 
-    @field_validator("preferred_format")
-    @classmethod
-    def _stream_preferred_format_must_be_playback_media(cls, value: str) -> str:
-        if value == PreferredFormat.FORMAT_HLS:
-            raise ValueError(
-                "HLS is a Local Media Profile download format, not a Stream Profile preferred format"
-            )
-        return value
-
-    @property
-    def audio_only(self) -> bool:
-        return self.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
-
 
 class StreamProfileFieldsOut(ResponseBase):
     """Fields for responses: no validators, no constraints."""
@@ -59,14 +35,9 @@ class StreamProfileFieldsOut(ResponseBase):
     overwrite_collection_title: Optional[str] = Field(exclude=True)
     collection_title: str = Field(validation_alias=AliasPath("collection", "title"), exclude=True)
     enable_profile: bool
-    use_downloads: bool
-    use_source_stream: bool
-    preferred_format: str
-    prefer_exact_match: bool
-    ep_id_type_list: list[str]
-    stream_live_episodes: bool
-    proxy_source_stream: bool
     max_items: int
+    sites: list[StreamSiteSettingsRead]
+    """The profile's settings on each Site it has saved them for."""
     created_at: datetime
     updated_at: datetime
 

@@ -5,6 +5,7 @@ import {ApiKeyRejectedError, changeSourceApiKey, useSourceApi} from '../../lib/q
 import type {ApiStatusRead} from '../../types/schemas/source'
 import type {SettingsTabProps} from '../Settings/SettingsTabTypes'
 import {NumberField, SettingsSection, ToggleField} from '../Settings/SettingsControls'
+import {resourceNoun} from '../../lib/collectionWords'
 
 const SOURCE_ID = 'ytdlp'
 /** One search: the search call itself and one batch each of channel and video details. */
@@ -65,7 +66,7 @@ function checkIntervalHelp(status: ApiStatusRead | undefined, interval: number |
         return `VODLoft checks a collection at most every ${MIN_CHECK_MINUTES} min, and less often when your checks share would not last the day. ${worked}`
     }
     const feeds = status.checkCosts.reduce((total, cost) => total + cost.feeds, 0)
-    const collections = `${status.collectionCount} YouTube ${status.collectionCount === 1 ? 'collection' : 'collections'}`
+    const collections = `${status.collectionCount} YouTube ${status.collectionCount === 1 ? resourceNoun('collection').singular : resourceNoun('collection').plural}`
     const feedText = `${feeds} ${feeds === 1 ? 'feed' : 'feeds'}`
     const atMinimum = Math.round(dailyCheckUnits(status.checkCosts, MIN_CHECK_MINUTES))
     const atInterval = Math.round(dailyCheckUnits(status.checkCosts, interval))
@@ -224,7 +225,7 @@ export default function YouTubeApiSettings({draft, updateDraft, environmentVaria
         ? 'Quick checks for new videos and the daily full re-scan of your YouTube collections.'
         : interval === null
             ? `Not enough for the daily re-scan of your ${collectionCount} YouTube collections (about ${formatNumber(status.rescanUnits)} units) and a check of each a day. Quick checks use RSS.`
-            : `Quick check about every ${formatInterval(interval)} for your ${collectionCount} YouTube ${collectionCount === 1 ? 'collection' : 'collections'}, plus the daily re-scan.`
+            : `Quick check about every ${formatInterval(interval)} for your ${collectionCount} YouTube ${collectionCount === 1 ? resourceNoun('collection').singular : resourceNoun('collection').plural}, plus the daily re-scan.`
     const intervalHelp = checkIntervalHelp(status, interval, quota.checksQuota)
     const searches = Number.isFinite(quota.searchQuota) ? Math.floor(quota.searchQuota / SEARCH_UNITS) : 0
 

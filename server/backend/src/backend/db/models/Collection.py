@@ -171,6 +171,10 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
         UTCDateTime(), comment="When the Collection's page was last opened",
     )
 
+    first_indexed_at: Mapped[Optional[datetime]] = mapped_column(
+        UTCDateTime(), comment="When the first search for the Collection's episodes finished; empty until then",
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), server_default=func.now()
     )
@@ -257,4 +261,4 @@ class Collection(Base, HasMetadataMixin, HasTaskResourcesMixin, CreatedByMixin):
             links[0].is_default = True
 
     def __repr__(self) -> str:
-        return f"<Show(id={self.id}, slug={self.slug}, title={self.title}, created_at={self.created_at}, updated_at={self.updated_at})>"
+        return f"<Collection(id={self.id}, slug={self.slug}, title={self.title}, created_at={self.created_at}, updated_at={self.updated_at})>"

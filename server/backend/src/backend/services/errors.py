@@ -5,7 +5,8 @@ class ServiceError(ValueError):
     """A request a service refuses, and why.
 
     ``field`` names the form field the refusal is about, as the UI calls it
-    (``outputTemplate``), so the API shows it under that field. ``kind`` says
+    (``outputTemplate``), so the API shows it under that field; a field in a list
+    is named by its path, such as ``("sites", 1, "videoOutputMode")``. ``kind`` says
     what kind of refusal it is, such as ``unique_violation``. The API answers
     with ``status_code``; other callers, such as the importer, report the message.
 
@@ -15,7 +16,7 @@ class ServiceError(ValueError):
     """
 
     def __init__(
-        self, message: str, *, field: str | None = None, status_code: int = 422, kind: str = "value_error",
+        self, message: str, *, field: str | tuple[str | int, ...] | None = None, status_code: int = 422, kind: str = "value_error",
         other_fields: dict[str, str] | None = None,
     ) -> None:
         super().__init__(message)

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Query, status
+from fastapi import APIRouter, HTTPException, Query, status
 
 from .actions import (
     cancel_media_download_action,
@@ -33,12 +33,6 @@ from backend.db.core import run_write_transaction
 from backend.services.access_checks import ask_for_check
 
 router = APIRouter(prefix="/media-downloads", tags=["Media Downloads"])
-
-
-@router.get("", dependencies=[requires(Area.MANAGED_DOWNLOADS, Level.VIEW)], response_model=list[MediaDownloadAPIRead])
-def media_downloads_list():
-    with db_session() as s:
-        return get_media_downloads_list(s)
 
 
 @router.post("/keep-questions/answer", dependencies=[requires(Area.MANAGED_DOWNLOADS, Level.MANAGE)], response_model=KeepQuestionAnswerAPIRead)
@@ -100,8 +94,15 @@ def media_downloads_view(
         media_type: Optional[list[MediaType]] = Query(default=None, alias="type"),
         episode_id: Optional[list[int]] = Query(default=None, max_length=200),
         status_filter: Optional[list[str]] = Query(default=None, alias="status"),
-        limit: Optional[int] = None,
+        limit: Optional[int] = Query(default=None, ge=1, le=500),
 ):
+    """The downloads of one episode, movie, video, collection, kind of media or set of episodes. Every download is
+    on the paged ``/as-view/page``."""
+    if not (episode_slug or movie_slug or collection_slug or video_id is not None or media_type or episode_id):
+        raise HTTPException(
+            status_code=422,
+            detail="Say whose downloads to list: episode_slug, movie_slug, collection_slug, video_id, type or episode_id",
+        )
     with db_session() as s:
         return get_media_downloads_view(
             s,

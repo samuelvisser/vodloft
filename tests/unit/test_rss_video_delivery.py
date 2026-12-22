@@ -66,6 +66,7 @@ def test_rss_video_output_modes_use_stable_vodloft_urls(
         media_base_url="https://vodloft.example/feeds/rss/token",
         episode=_episode(),
         profile=_profile(mode),
+        settings=_profile(mode),
     )
 
     item = channel.find("item")
@@ -101,6 +102,7 @@ def test_mp4_video_in_the_stream_cache_gives_its_own_size(monkeypatch):
         media_base_url="https://vodloft.example/feeds/rss/token",
         episode=_episode(),
         profile=_profile("audio_mp4"),
+        settings=_profile("audio_mp4"),
         joined_height=1080,
         video_height=1080,
     )
@@ -123,6 +125,7 @@ def test_audio_only_uses_stable_m4a_without_video_alternate():
         media_base_url="https://vodloft.example/feeds/rss/token",
         episode=_episode(),
         profile=profile,
+        settings=profile,
     )
 
     enclosure = channel.find("item/enclosure")
@@ -357,10 +360,12 @@ def test_hls_parts_are_served_without_checking_the_whole_download_again(monkeypa
 
     monkeypatch.setattr(service, "resolve_media_download_file", reconcile)
     monkeypatch.setattr(service, "_offered_episode", lambda s, profile, slug: SimpleNamespace(id=1))
+    monkeypatch.setattr(service, "episode_settings", lambda profile, episode: _profile("audio_hls"))
+    from backend.db.models.stream_profile import RssStreamProfile
 
-    assert service.get_local_hls_master(None, _profile("audio_hls"), "episode-1") == Path("/c/episode.m3u8")
+    assert service.get_local_hls_master(None, RssStreamProfile(), "episode-1") == Path("/c/episode.m3u8")
     downloads.pop()
-    assert service.get_local_hls_master(None, _profile("audio_hls"), "episode-1") is None
+    assert service.get_local_hls_master(None, RssStreamProfile(), "episode-1") is None
 
 
 def test_a_part_of_a_downloaded_hls_episode_is_served_for_the_profile_type_in_its_address(monkeypatch, tmp_path):

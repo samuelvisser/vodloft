@@ -29,5 +29,7 @@ class MediaDownloadHistoryAction(StrEnum):
     IMPORTED = "imported"
     MOVED = "moved"
     """The download moved over to another Local Media Profile."""
+    RETRIES_STOPPED = "retries_stopped"
+    """It failed for a week, so Download Profiles stopped trying it by themselves; Retry tries it again."""
     UPGRADE_CHECKED = "upgrade_checked"
     """The upgrade check compared the download with what the site offers now."""

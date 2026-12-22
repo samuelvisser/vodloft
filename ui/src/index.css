@@ -686,7 +686,7 @@ input[type="time"] {
 }
 
 /* DW collection preview card */
-.dw-card {
+.preview-card {
   position: relative;
   overflow: hidden;
   display: flex;
@@ -700,30 +700,30 @@ input[type="time"] {
   color: #0f172a;
   border-radius: 12px;
 }
-.dw-card-error { background: #fef2f2; border-color: #fecaca; }
-.dw-card-error .dw-card-title { color: #b91c1c; }
-.dw-card-media { flex-shrink: 0; }
-.dw-card-img {
+.preview-card-error { background: #fef2f2; border-color: #fecaca; }
+.preview-card-error .preview-card-title { color: #b91c1c; }
+.preview-card-media { flex-shrink: 0; }
+.preview-card-img {
   width: 120px;
   height: auto; /* preserve intrinsic aspect ratio */
   display: block;
   border-radius: 10px;
 }
 /* Placeholder variant keeps minimal dimensions with a neutral background */
-.dw-card-img-placeholder {
+.preview-card-img-placeholder {
   height: 160px;
   background: linear-gradient(135deg, #e2e8f0, #cbd5e1);
   border-radius: 10px;
 }
-.dw-card-body {
+.preview-card-body {
   display: flex;
   flex-direction: column;
   gap: 6px;
   min-width: 0;
 }
-.dw-card-title { font-size: 18px; font-weight: 800; line-height: 1.2; }
-.dw-card-author { color: var(--muted); font-weight: 600; }
-.dw-card-desc { font-size: 14px; opacity: 0.95; overflow-wrap: anywhere; }
+.preview-card-title { font-size: 18px; font-weight: 800; line-height: 1.2; }
+.preview-card-author { color: var(--muted); font-weight: 600; }
+.preview-card-desc { font-size: 14px; opacity: 0.95; overflow-wrap: anywhere; }
 
 /* 2-line clamp utility */
 .line-clamp-2 {
@@ -746,14 +746,14 @@ input[type="time"] {
 }
 
 @media (max-width: 520px) {
-  .dw-card-img { width: 96px; }
-  .dw-card-img-placeholder { height: 128px; }
+  .preview-card-img { width: 96px; }
+  .preview-card-img-placeholder { height: 128px; }
 }
 
 @media (prefers-color-scheme: dark) {
-  .dw-card { background: #0b1220; color: var(--text); border-color: rgba(255, 255, 255, 0.12); }
-  .dw-card-error { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); }
-  .dw-card-error .dw-card-title { color: #fecaca; }
+  .preview-card { background: #0b1220; color: var(--text); border-color: rgba(255, 255, 255, 0.12); }
+  .preview-card-error { background: rgba(239, 68, 68, 0.12); border-color: rgba(239, 68, 68, 0.35); }
+  .preview-card-error .preview-card-title { color: #fecaca; }
 }
 
 
@@ -1293,6 +1293,8 @@ a.icon-btn { display: inline-block; text-decoration: none; }
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+/* A dialog takes keyboard focus itself when it has no field to focus; it needs no ring for that. */
+[role="dialog"]:focus { outline: none; }
 /* A dialog that grows past the screen instead (Modal's scrollable={false}). */
 .modal.modal-unbounded {
   max-height: none;
@@ -1560,7 +1562,7 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 
 
 /* Blurred background layer for DW card */
-.dw-card-bg {
+.preview-card-bg {
   position: absolute;
   inset: 0;
   background-size: cover;
@@ -1573,7 +1575,7 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 
 
 /* Error placeholder media for DW card */
-.dw-card-img-error {
+.preview-card-img-error {
   display: grid;
   place-items: center;
   height: 160px; /* minimal height to mirror success placeholder */
@@ -1587,10 +1589,10 @@ a.icon-btn { display: inline-block; text-decoration: none; }
   opacity: 0.9;
 }
 @media (max-width: 520px) {
-  .dw-card-img-error { height: 128px; }
+  .preview-card-img-error { height: 128px; }
 }
 @media (prefers-color-scheme: dark) {
-  .dw-card-img-error {
+  .preview-card-img-error {
     background: #1f2937; /* dark gray */
     color: #e5e7eb;
   }
@@ -2577,3 +2579,10 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 /* A small advisory under a field, such as a Music collection that isn't identified by album. */
 .help.form-advice { color: #b45309; }
 @media (prefers-color-scheme: dark) { .help.form-advice { color: #fbbf24; } }
+
+/* Add collection: the lookup card once the Site has been slow to answer. */
+.preview-card-waiting-actions { margin-top: 8px; }
+.preview-card-waiting { border-color: #fcd34d; background: #fffbeb; } /* amber-300 / amber-50 */
+@media (prefers-color-scheme: dark) {
+  .preview-card-waiting { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.1); }
+}

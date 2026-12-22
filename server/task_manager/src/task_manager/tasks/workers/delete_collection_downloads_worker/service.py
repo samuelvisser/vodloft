@@ -57,7 +57,7 @@ def run_delete_collection_downloads_worker(
         }
 
     total = len(downloads)
-    update_progress(progress, 1, f"Preparing to delete {total} episode download(s)")
+    update_progress(progress, None, f"Preparing to delete {total} episode download(s)")
 
     # Any automatic work that won the profile lock before the disable is now
     # fully committed and no later profile reconciliation can create more work.

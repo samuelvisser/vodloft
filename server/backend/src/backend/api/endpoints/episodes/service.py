@@ -1,34 +1,26 @@
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional, Sequence
+from typing import Sequence
 
 from sqlalchemy.orm import Session, aliased
-from backend.services.custom_indexes import request_collection_custom_index_reconciliation
 from backend.services.link_seasons import numbered_in_list_order
-from backend.services.metadata_refresh import check_files_to_write, metadata_refresh_kwargs, refreshes_metadata
+from backend.services.metadata_refresh import check_files_to_write, metadata_refresh_kwargs, sweeps_metadata
 from sqlalchemy import and_, case, func, or_, select
 
 from fastapi import HTTPException
 
-from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.api.models.episode import *
 from backend.api.models.collection import MetadataRefreshAPIRequest
 from backend.api.models.source import NamesAPIRead
 from backend.api.pagination import InvalidCursorError, decode_cursor, encode_cursor, keyset_after, KeysetField
 from backend.db.models import Collection, CollectionList, CollectionListItem, CreatorTier, Season
 from backend.db.models.media_item import Episode
-from backend.db.models.media_download import EpisodeMediaDownload
-from backend.types.collection_contracts import collection_contract
-from backend.types.collection_types import CollectionType, EpisodeIdentifier, EpisodeOrder
-from backend.types.episode_types import EpisodePublishStatus
+from backend.types.collection_types import EpisodeIdentifier, EpisodeOrder
 from backend.services.sites import with_main_type
 from backend.utils.episode import episode_identifier_type_predicate
 from backend.services.episode_download_delay import episode_download_delay_ready_at
 from backend.services.media_access import without_access_clause
-from backend.utils.episode_publication_timing import (
-    record_publication_lifecycle_observation,
-)
-from task_manager.events.transactional import queue_event
+from backend.utils.search import search_all_terms
 from task_manager.scheduler.operations import (
     OperationTargetSpec,
     create_operation,
@@ -58,27 +50,6 @@ def _episode_api_read(episode: Episode) -> EpisodeAPIRead:
     ))
 
 
-def _episodes_for_collection_stmt(collection_slug: str):
-    return (
-        select(Episode)
-        .join(Collection, Episode.collection_id == Collection.id)
-        .where(Collection.slug == collection_slug)
-        .order_by(Episode.published_date.desc())
-    )
-
-
-def get_episodes_by_collection_list(s: Session, collection_slug: str, limit: int | None = None) -> list[EpisodeAPIRead]:
-    # Join directly through the indexed collection slug rather than using Episode.collection.has(), which
-    # produces a correlated EXISTS predicate. This keeps the full-list query simple while
-    # preserving the existing endpoint contract for callers that need complete episode records.
-    stmt = _episodes_for_collection_stmt(collection_slug)
-    if limit is not None:
-        stmt = stmt.limit(limit)
-    episodes: Sequence[Episode] = s.scalars(stmt).all()
-
-    return [_episode_api_read(episode) for episode in episodes]
-
-
 def _episode_view_order(s: Session, collection_slug: str, season_id: int | None) -> EpisodeOrder:
     """The order of a collection's episode list, or of one of its seasons."""
     row = s.execute(
@@ -102,7 +73,7 @@ def episode_view_columns():
         Episode.season_id.label("season_id"),
         Episode.index.label("index"),
         Episode.episode_identifier.label("episode_identifier"),
-        Episode.source_number.label("source_number"),
+        Episode.site_number.label("site_number"),
         Episode.publish_status.label("publish_status"),
         Episode.drm_protected.label("drm_protected"),
         Episode.access.label("access"),
@@ -110,7 +81,7 @@ def episode_view_columns():
         CreatorTier.name.label("creator_tier_name"),
         CreatorTier.amount.label("creator_tier_amount"),
         CreatorTier.rank.label("creator_tier_rank"),
-        Collection.site_key.label("site_key"),
+        Episode.site_key.label("site_key"),
         Episode.access_refused_at.label("access_refused_at"),
         Episode.access_check_at.label("access_check_at"),
         Episode.removed_from_source.label("removed_from_source"),
@@ -196,6 +167,43 @@ def same_video_episodes(s: Session, episode_slug: str) -> list[SameVideoEpisodeA
     return [SameVideoEpisodeAPIRead.model_validate(row) for row in s.execute(stmt).mappings()]
 
 
+def _list_position(season_id: int):
+    """Where a season's video stands in its links: a link season shows its videos in its Site's order, as its playlist
+    or album lists them. A video two of the season's links list stands where it comes first."""
+    return (
+        select(func.min(CollectionListItem.position))
+        .join(CollectionList, CollectionList.id == CollectionListItem.list_id)
+        .where(CollectionList.season_id == season_id, CollectionListItem.source_slug == Episode.source_slug)
+        .scalar_subquery()
+    )
+
+
+def _season_after(season_id: int, values: dict, cursor_id: int, newest_first: bool):
+    """The episodes of a season after the cursor, in the order of ``_episode_view_stmt``: by their place in the
+    season's links (those in none first when newest first, last otherwise), then by index and id."""
+    cursor_position = values.get("position")
+    cursor_index = values.get("index")
+    for value in (cursor_position, cursor_index):
+        if value is not None and (not isinstance(value, int) or isinstance(value, bool)):
+            raise InvalidCursorError("Invalid episode cursor position")
+    if cursor_index is None:
+        raise InvalidCursorError("Invalid episode cursor index")
+    position = _list_position(season_id)
+    same_place = keyset_after([
+        KeysetField(Episode.index, cursor_index, descending=newest_first),
+        KeysetField(Episode.id, cursor_id, descending=newest_first),
+    ])
+    if cursor_position is None:
+        unplaced_after = and_(position.is_(None), same_place)
+        # Newest first, the episodes in no link come first, so every placed one comes after them.
+        return or_(unplaced_after, position.is_not(None)) if newest_first else unplaced_after
+    placed_after = or_(
+        position < cursor_position if newest_first else position > cursor_position,
+        and_(position == cursor_position, same_place),
+    )
+    return placed_after if newest_first else or_(placed_after, position.is_(None))
+
+
 def _episode_view_stmt(
         collection_slug: str,
         season_id: int | None = None,
@@ -203,6 +211,7 @@ def _episode_view_stmt(
         order: EpisodeOrder = EpisodeOrder.NEWEST_FIRST,
         hide_locked: bool = False,
         in_list_order: bool = False,
+        search: str = "",
 ):
     # The collection grid needs only a small subset of Episode. Selecting those columns directly avoids
     # constructing full ORM entities (and their select-in metadata relationship), then sending and
@@ -217,16 +226,12 @@ def _episode_view_stmt(
         stmt = stmt.where(episode_identifier_type_predicate(Episode.episode_identifier, set(episode_types)))
     if hide_locked:
         stmt = stmt.where(~without_access_clause(Episode))
+    if search:
+        stmt = stmt.where(*search_all_terms(search, Episode.title))
     newest_first = order == EpisodeOrder.NEWEST_FIRST
     if season_id is not None:
-        # A link season shows its videos in its Site's order, as its playlist or album lists them.
-        position = (
-            select(CollectionListItem.position)
-            .join(CollectionList, CollectionList.id == CollectionListItem.list_id)
-            .where(CollectionList.season_id == season_id, CollectionListItem.source_slug == Episode.source_slug)
-            .scalar_subquery()
-        )
-        stmt = stmt.where(Episode.season_id == season_id)
+        position = _list_position(season_id)
+        stmt = stmt.add_columns(position.label("list_position")).where(Episode.season_id == season_id)
         if newest_first:
             return stmt.order_by(position.desc().nulls_first(), Episode.index.desc(), Episode.id.desc())
         return stmt.order_by(position.asc().nulls_last(), Episode.index.asc(), Episode.id.asc())
@@ -240,24 +245,6 @@ def _episode_view_stmt(
     return stmt.order_by(Episode.published_date.asc().nulls_last(), Episode.id.asc())
 
 
-def get_episode_views_by_collection_list(
-        s: Session,
-        collection_slug: str,
-        limit: int | None = None,
-) -> list[EpisodeAPIReadView]:
-    """Return compact rows for internal callers that still need a simple list."""
-    stmt = _episode_view_stmt(
-        collection_slug, order=_episode_view_order(s, collection_slug, None), in_list_order=_in_list_order(s, collection_slug),
-    )
-    if limit is not None:
-        stmt = stmt.limit(limit)
-
-    return [
-        EpisodeAPIReadView.model_validate(row)
-        for row in s.execute(stmt).mappings().all()
-    ]
-
-
 def get_episode_views_by_collection_page(
         s: Session,
         collection_slug: str,
@@ -267,10 +254,13 @@ def get_episode_views_by_collection_page(
         season_id: int | None = None,
         episode_types: Sequence[str] = (),
         hide_locked: bool = False,
+        search: str = "",
 ) -> EpisodeAPIReadViewPage:
     """Return one stable cursor page of compact episodes for a collection, optionally of some episode types only,
-    and without the episodes that need an access VODLoft does not have."""
+    without the episodes that need an access VODLoft does not have, and only those whose title has every word of
+    ``search``."""
     episode_types = sorted(set(episode_types))
+    search = " ".join(search.split())
     if episode_types:
         # The Site's main type also shows the auxiliary episodes it does not tell apart from it.
         collection = s.scalar(select(Collection).where(Collection.slug == collection_slug))
@@ -293,6 +283,8 @@ def get_episode_views_by_collection_page(
         )
     if hide_locked:
         view_count_stmt = view_count_stmt.where(~without_access_clause(Episode))
+    if search:
+        view_count_stmt = view_count_stmt.where(*search_all_terms(search, Episode.title))
     total = (
         collection_total
         if view_count_stmt is collection_count_stmt
@@ -320,7 +312,7 @@ def get_episode_views_by_collection_page(
     in_list_order = _in_list_order(s, collection_slug)
     # A season, and a collection in its list's order, go by the episodes' indexes; any other list by date.
     by_index = season_id is not None or in_list_order
-    stmt = _episode_view_stmt(collection_slug, season_id, episode_types, order, hide_locked, in_list_order)
+    stmt = _episode_view_stmt(collection_slug, season_id, episode_types, order, hide_locked, in_list_order, search)
     if cursor:
         try:
             values = decode_cursor(cursor)
@@ -330,6 +322,7 @@ def get_episode_views_by_collection_page(
                 or values.get("season_id") != season_id
                 or values.get("episode_types", []) != episode_types
                 or values.get("hide_locked", False) != hide_locked
+                or values.get("search", "") != search
             ):
                 raise InvalidCursorError("Cursor does not match this episode collection")
             cursor_id = values.get("id")
@@ -341,7 +334,9 @@ def get_episode_views_by_collection_page(
             # restart at the head and let the generic frontend replace the old
             # page chain immediately. So does a change of the collection's order.
             if values.get("revision") == revision and values.get("order") == order.value:
-                if by_index:
+                if season_id is not None:
+                    stmt = stmt.where(_season_after(season_id, values, cursor_id, newest_first))
+                elif by_index:
                     cursor_index = values.get("index")
                     if not isinstance(cursor_index, int) or isinstance(cursor_index, bool):
                         raise InvalidCursorError("Invalid episode cursor index")
@@ -399,12 +394,15 @@ def get_episode_views_by_collection_page(
             "season_id": season_id,
             "episode_types": episode_types,
             "hide_locked": hide_locked,
+            "search": search,
             "revision": revision,
             "order": order.value,
             "id": last["id"],
         }
         if by_index:
             values["index"] = last["index"]
+            if season_id is not None:
+                values["position"] = last["list_position"]
         else:
             published_at = last["published_date"]
             values["published_at"] = (
@@ -475,7 +473,7 @@ def request_episode_metadata_refresh(
     )
     if episode is None:
         raise HTTPException(status_code=404, detail="Episode not found")
-    refreshes = refreshes_metadata(episode.source_key)
+    refreshes = sweeps_metadata(episode.source_key)
     if not refreshes and not body.write_files:
         # Only the files can be brought up to date.
         raise HTTPException(
@@ -515,112 +513,6 @@ def request_episode_metadata_refresh(
         "episode_id": episode.id,
         "operation_id": operation.id,
     }
-
-
-def create_episode(s: Session, body: EpisodeAPICreate) -> EpisodeAPIRead:
-    collection = s.get(Collection, body.collection_id)
-    if collection is None:
-        raise HTTPException(status_code=404, detail="Collection not found")
-    episode = create_database_fields(Episode, body)
-    # An episode comes from its collection's Source.
-    episode.source_key = collection.source_key
-    s.add(episode)
-    s.flush()
-
-    record_publication_lifecycle_observation(
-        episode,
-        old_status=None,
-        new_status=EpisodePublishStatus(episode.publish_status),
-    )
-
-    queue_event(s, "episode.added", {
-        "resource_id": episode.id,
-        "id": episode.id,
-        "slug": episode.slug,
-        "collection_id": episode.collection_id,
-        "status": episode.publish_status
-    })
-    request_collection_custom_index_reconciliation(s, episode.collection_id)
-
-    return _episode_api_read(episode)
-
-
-def update_episode(s: Session, episode_slug: str, body: EpisodeAPIUpdate) -> EpisodeAPIRead:
-    episode: Optional[Episode] = (
-        s.query(Episode)
-        .filter_by(slug=episode_slug)
-        .one_or_none()
-    )
-    if episode is None:
-        raise HTTPException(status_code=404, detail="Episode not found")
-
-    old_status = episode.publish_status
-
-    # Apply updates and flush; commit in router
-    update_database_fields(episode, body)
-    s.flush()
-
-    # Emit status-specific events if status changed
-    if hasattr(body, 'publish_status') and body.publish_status is not None and body.publish_status != old_status:
-        new_status = EpisodePublishStatus(body.publish_status)
-        record_publication_lifecycle_observation(
-            episode,
-            old_status=old_status,
-            new_status=new_status,
-        )
-
-        event_data = {
-            "old_status": old_status,
-            "status": body.publish_status,
-            "resource_id": episode.id,
-            "id": episode.id,
-            "slug": episode.slug,
-            "collection_id": episode.collection_id,
-        }
-        queue_event(s, "episode.status_updated", event_data)
-
-        if new_status is EpisodePublishStatus.PUBLISHED_FINAL:
-            queue_event(s, "episode.published_final", event_data)
-        elif new_status is EpisodePublishStatus.PUBLISHED_PRELIMINARY:
-            queue_event(s, "episode.published_preliminary", event_data)
-
-    request_collection_custom_index_reconciliation(s, episode.collection_id)
-    return _episode_api_read(episode)
-
-
-def delete_episode(s: Session, episode_slug: str) -> EpisodeAPIRead:
-    episode = (
-        s.query(Episode)
-        .filter_by(slug=episode_slug)
-        .one_or_none()
-    )
-    if episode is None:
-        raise HTTPException(status_code=404, detail="Episode not found")
-
-    payload = _episode_api_read(episode)
-
-    media_download = s.scalar(
-        select(EpisodeMediaDownload.id).where(
-            EpisodeMediaDownload.media_item_id == episode.id,
-        ).limit(1)
-    )
-    if media_download is not None:
-        raise HTTPException(
-            status_code=409,
-            detail="This episode owns persistent download history and can only be removed with its collection",
-        )
-
-    queue_event(s, "episode.deleted", {
-        "resource_id": episode.id,
-        "id": episode.id,
-        "slug": episode.slug,
-        "collection_id": episode.collection_id
-    })
-    request_collection_custom_index_reconciliation(s, episode.collection_id)
-
-    s.delete(episode)
-    s.flush()
-    return payload
 
 
 def _episode_or_404(s: Session, episode_slug: str) -> Episode:

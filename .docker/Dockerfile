@@ -115,6 +115,12 @@ COPY .docker/app/scripts/entrypoint.sh /entrypoint.sh
 
 RUN chmod +x /entrypoint.sh
 
+# The user VODLoft runs as when PUID and PGID are not set. The entrypoint starts as root, makes /config
+# theirs, and then drops to this user.
+RUN groupadd --system --gid 1000 vodloft \
+    && useradd --system --uid 1000 --gid vodloft --home-dir /config/home --no-create-home \
+        --shell /usr/sbin/nologin vodloft
+
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     TZ=UTC \

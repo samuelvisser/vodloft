@@ -41,6 +41,8 @@ _BLOCKED: dict[str, str] = {
                     "Runs other programs or plugins on the server"),
     **dict.fromkeys(("config_locations", "ignoreconfig", "batchfile", "load_info_filename", "_"),
                     "Reads more options or links from somewhere else"),
+    **dict.fromkeys(("enable_file_urls", "load_pages"), "Reads files on the server"),
+    **dict.fromkeys(("cachedir", "rm_cachedir"), "Writes to or removes a folder on the server"),
     **dict.fromkeys(("forceprint", "print_to_file", "progress_template", "progress_with_newline", "quiet", "noprogress",
                      "simulate", "skip_download", "dumpjson", "dump_single_json", "geturl", "gettitle", "getid",
                      "getthumbnail", "getdescription", "getduration", "getfilename", "getformat", "listformats", "print_json",

@@ -10,6 +10,7 @@ after an hour without being asked for."""
 from __future__ import annotations
 
 import contextvars
+from functools import partial
 import logging
 import threading
 import time
@@ -147,8 +148,17 @@ def start_listings(collection_slug: str, token: str, wanted: list[ListToList]) -
             if one.key in dialog.jobs:
                 continue
             # It runs in a copy of this context, which tells the Source's pacing whose requests they are.
-            dialog.jobs[one.key] = _executor().submit(contextvars.copy_context().run, _list, one)
+            job = _executor().submit(contextvars.copy_context().run, _list, one)
+            # Logged once, when it ends: the dialog asks how the listings are every few seconds.
+            list_id, link = one.key
+            job.add_done_callback(partial(_log_failure, link or f"list {list_id}"))
+            dialog.jobs[one.key] = job
             dialog.listed_by[one.key] = one
+
+
+def _log_failure(listed: str, job) -> None:
+    if not job.cancelled() and (error := job.exception()) is not None:
+        logger.info("Could not list %s for the Seasons dialog: %s", listed, error)
 
 
 def listings(collection_slug: str, token: str | None) -> list[Listing]:
@@ -166,8 +176,7 @@ def listings(collection_slug: str, token: str | None) -> list[Listing]:
     for (list_id, link), job in jobs.items():
         if not job.done():
             found.append(Listing(list_id, link, ListingState.LISTING))
-        elif (error := job.exception()) is not None:
-            logger.info("Could not list %s for the Seasons dialog: %s", link or f"list {list_id}", error)
+        elif job.exception() is not None:
             found.append(Listing(list_id, link, ListingState.FAILED))
         else:
             how = listed_by[(list_id, link)]
