@@ -65,7 +65,7 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                     onChange={(value) => updateDraft((next) => {
                         next.scheduler.stalledTaskTimeoutMinutes = value
                     })}
-                    help="Cancel a task or operation when its progress percentage has not changed for this long."
+                    help="Cancel a task or operation when it has reported nothing new for this long."
                 />
                 <NumberField
                     id="settings-scheduler-retries"

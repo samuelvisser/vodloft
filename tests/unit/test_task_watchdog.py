@@ -454,3 +454,92 @@ def test_work_that_does_not_stop_when_canceled_is_stopped_for_good_a_timeout_lat
         session.close()
     # What the run held is freed now, not once its worker returns.
     assert released == [f"task-run:{run_id}"] and len(callbacks) == 1
+
+
+def test_watchdog_counts_what_a_run_reports_as_progress_without_a_percentage(task_database, monkeypatch):
+    """A first index lists a channel of unknown length: its percentage stays put while its plan counts the videos it
+    found. That is progress; only when nothing it reports changes for a whole timeout is it stalled."""
+    import task_manager.scheduler.scheduler as scheduler_module
+    from task_manager.scheduler.db import TaskOperation, TaskOperationRun, TaskOperationTarget, TaskRun
+    from task_manager.scheduler.db.TaskRun import TASK_RUN_PROGRESS_META_KEY
+    from task_manager.scheduler.types import OperationStatus
+    from task_manager.scheduler.watchdog import monitor_stalled_work, reset_watchdog_state
+
+    monkeypatch.setattr(scheduler_module, "cancel_pending_operation_jobs", lambda **kwargs: 0)
+    monkeypatch.setattr(scheduler_module, "cancel_pending_task_run_jobs", lambda run_ids: 0)
+    reset_watchdog_state()
+
+    session = task_database()
+    definition = _definition(session, "watchdog_listing_worker")
+    owned = _running_task(session, definition, progress=10)
+    standalone = _running_task(session, definition, progress=10)
+    standalone.resource_id = 8
+    operation = _running_operation(session, progress=10)
+    operation.kind = "collection.index"
+    target = TaskOperationTarget(
+        operation_id=operation.id, task_key=definition.key, resource_type="collection", resource_id=7, slot_key="slot",
+    )
+    session.add(target)
+    session.flush()
+    session.add(TaskOperationRun(operation_id=operation.id, task_run_id=owned.id, target_id=target.id))
+    owned_id, standalone_id, operation_id = owned.id, standalone.id, operation.id
+    session.commit()
+    session.close()
+
+    def report(found: int) -> None:
+        session = task_database()
+        session.get(TaskRun, owned_id).meta = {TASK_RUN_PROGRESS_META_KEY: {"plan": {"stages": [{"id": "videos", "done": found}]}}}
+        session.get(TaskRun, standalone_id).message = f"Found {found} new episodes"
+        session.commit()
+        session.close()
+
+    started = datetime(2026, 12, 22, 13, 53, tzinfo=timezone.utc)
+    monitor_stalled_work(now=started, timeout_minutes=20)
+    for minute, found in ((15, 40), (30, 90), (45, 150)):
+        report(found)
+        result = monitor_stalled_work(now=started + timedelta(minutes=minute), timeout_minutes=20)
+        assert result.operations_canceled == 0
+        assert result.task_runs_canceled == 0
+
+    stalled = monitor_stalled_work(now=started + timedelta(minutes=65), timeout_minutes=20)
+    assert stalled.operations_canceled == 1
+    assert stalled.task_runs_canceled == 1
+    session = task_database()
+    try:
+        assert session.get(TaskOperation, operation_id).status == OperationStatus.CANCELED.value
+    finally:
+        session.close()
+
+
+def test_watchdog_gives_a_patient_task_more_than_one_timeout(task_database, monkeypatch):
+    """Listing a whole channel waits on its Site, so its tasks get several timeouts before they count as stalled."""
+    import task_manager.scheduler.scheduler as scheduler_module
+    import task_manager.scheduler.watchdog as watchdog
+    from task_manager.scheduler.watchdog import monitor_stalled_work, reset_watchdog_state
+
+    monkeypatch.setattr(scheduler_module, "cancel_pending_operation_jobs", lambda **kwargs: 0)
+    monkeypatch.setattr(scheduler_module, "cancel_pending_task_run_jobs", lambda run_ids: 0)
+    monkeypatch.setattr(watchdog, "stall_patience", lambda key: 3 if key == "watchdog_patient_worker" else 1)
+    reset_watchdog_state()
+
+    session = task_database()
+    patient = _running_task(session, _definition(session, "watchdog_patient_worker"))
+    other = _running_task(session, _definition(session, "watchdog_other_worker"))
+    other.resource_id = 8
+    session.commit()
+    session.close()
+
+    started = datetime(2026, 12, 22, 12, 0, tzinfo=timezone.utc)
+    monitor_stalled_work(now=started, timeout_minutes=20)
+    assert monitor_stalled_work(now=started + timedelta(minutes=20), timeout_minutes=20).task_runs_canceled == 1
+    assert monitor_stalled_work(now=started + timedelta(minutes=59), timeout_minutes=20).task_runs_canceled == 0
+    assert monitor_stalled_work(now=started + timedelta(minutes=60), timeout_minutes=20).task_runs_canceled == 1
+
+
+def test_listing_tasks_are_patient():
+    from task_manager.scheduler.registry import stall_patience
+    from task_manager.tasks import load_all_tasks
+
+    load_all_tasks()
+    for key in ("fetch_new_episodes", "rescan_quick_checked_collections", "quick_check_new_videos"):
+        assert stall_patience(key) == 3
