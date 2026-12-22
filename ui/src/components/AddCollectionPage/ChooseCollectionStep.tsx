@@ -23,10 +23,12 @@ import {createSelectRegistry} from "../../utils/selectRegistry";
 
 /** After this long the card says whose answer VODLoft is waiting for, and how long it has been. */
 const SAY_WAITING_AFTER_S = 5
-/** A Site that is just slow usually answers within this, so only after it is trying again offered. */
-const OFFER_RETRY_AFTER_S = 20
-/** After this long without an answer the card says so, and trying again is the main thing it offers. */
-const NO_ANSWER_AFTER_S = 30
+/** After this long the card offers to ask again. */
+const OFFER_RETRY_AFTER_S = 10
+/** After this long the card says the Site is not responding, while VODLoft still waits for its answer. */
+const NOT_RESPONDING_AFTER_S = 20
+/** After this long VODLoft stops waiting, and the lookup ends in an error the user can try again from. */
+const GIVE_UP_AFTER_S = 30
 
 /** The whole seconds since ``active`` last became true, or since ``restart`` changed while it was. */
 function useSecondsWaiting(active: boolean, restart: number): number {
@@ -114,18 +116,40 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
     }, [listed.data, setValue]);
 
     // --- Looking a collection up waits on its Site, which can be slow to answer. The card says so after a few
-    // seconds, offers to ask again once a slow Site would usually have answered, and says plainly when it has not.
+    // seconds, offers to ask again, says when the Site is not responding, and stops waiting after a while.
     const checking = resolved.isPending || listed.isFetching
     const [attempt, setAttempt] = useState(0)
-    const secondsWaiting = useSecondsWaiting(checking, attempt)
+    const [gaveUp, setGaveUp] = useState(false)
+    const secondsWaiting = useSecondsWaiting(checking && !gaveUp, attempt)
     const waitingSite = resolved.data?.siteName ?? askedSite
+    // The query that is waiting or failed: the link's lookup, else the collection's.
+    const lookingUpLink = resolved.isPending || resolved.isError
+    const stopAsking = () => qc.cancelQueries({
+        queryKey: lookingUpLink ? ['resolvedLink', urlParsed.data] : ['listedCollection', listedSource?.id, resolved.data?.url],
+    })
     const askAgain = async () => {
-        // Leaves the unanswered request and sends the same one again.
-        const query = resolved.isPending ? resolved : listed
-        await qc.cancelQueries({queryKey: resolved.isPending ? ['resolvedLink', urlParsed.data] : ['listedCollection', listedSource?.id, resolved.data?.url]})
+        const query = lookingUpLink ? resolved : listed
+        await stopAsking()
+        setGaveUp(false)
         setAttempt((current) => current + 1)
         void query.refetch()
     }
+    useEffect(() => {
+        if (!checking || gaveUp || secondsWaiting < GIVE_UP_AFTER_S) return
+        setGaveUp(true)
+        void stopAsking()
+        // Only the wait decides when to stop; stopAsking names the query that waits.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [checking, gaveUp, secondsWaiting])
+    // Another link starts its own lookup.
+    useEffect(() => setGaveUp(false), [watchedUrl])
+    const tryAgainButton = (primary: boolean) => (
+        <div className="actions dw-card-waiting-actions">
+            <button type="button" className={primary ? "btn btn-primary" : "btn btn-secondary"} onClick={() => void askAgain()}>
+                Try again
+            </button>
+        </div>
+    )
 
     // --- What the collection's Site offers decides the choices on the next steps, so fetch it while this step is
     // open: by the time the user continues, the next step shows only the choices the Site has. A prefetch, so that
@@ -270,19 +294,24 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
             {urlParsed.success && (
                 <>
                     <div className="form-row" aria-live="polite">
-                        {checking && secondsWaiting >= NO_ANSWER_AFTER_S ? (
+                        {gaveUp ? (
+                            <div className="form-error-card" role="alert">
+                                {waitingSite
+                                    ? `${waitingSite} did not answer within ${GIVE_UP_AFTER_S} seconds. It may be busy or down.`
+                                    : `There was no answer about this link within ${GIVE_UP_AFTER_S} seconds.`}
+                                {tryAgainButton(true)}
+                            </div>
+                        ) : checking && secondsWaiting >= NOT_RESPONDING_AFTER_S ? (
                             <div className="dw-card dw-card-waiting" aria-busy="true">
                                 <div className="dw-card-body">
-                                    <div className="dw-card-title">{waitingSite ? `No answer from ${waitingSite}` : 'No answer yet'}</div>
+                                    <div className="dw-card-title">{waitingSite ? `${waitingSite} is not responding` : 'No answer yet'}</div>
                                     <div className="dw-card-desc">
                                         {waitingSite
-                                            ? `VODLoft asked ${waitingSite} about this link ${secondsWaiting} seconds ago and has had no answer. It may be busy or down.`
-                                            : `VODLoft has had no answer about this link in ${secondsWaiting} seconds.`}
-                                        {' '}VODLoft keeps waiting, or you can try again.
+                                            ? `VODLoft asked ${waitingSite} about this link ${secondsWaiting} seconds ago and is still waiting for an answer. ${waitingSite} may be busy or down.`
+                                            : `VODLoft asked about this link ${secondsWaiting} seconds ago and is still waiting for an answer.`}
+                                        {` It stops waiting after ${GIVE_UP_AFTER_S} seconds.`}
                                     </div>
-                                    <div className="actions dw-card-waiting-actions">
-                                        <button type="button" className="btn btn-primary" onClick={() => void askAgain()}>Try again</button>
-                                    </div>
+                                    {tryAgainButton(false)}
                                 </div>
                             </div>
                         ) : checking ? (
@@ -296,16 +325,13 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
                                                 ? `Waiting for ${waitingSite} to answer (${secondsWaiting} seconds)`
                                                 : `Waiting for an answer (${secondsWaiting} seconds)`}
                                     </div>
-                                    {secondsWaiting >= OFFER_RETRY_AFTER_S && (
-                                        <div className="dw-card-waiting-actions">
-                                            <button type="button" className="btn btn-secondary" onClick={() => void askAgain()}>Try again</button>
-                                        </div>
-                                    )}
+                                    {secondsWaiting >= OFFER_RETRY_AFTER_S && tryAgainButton(false)}
                                 </div>
                             </div>
                         ) : resolved.isError || listed.isError ? (
                             <div className="form-error-card" role="alert">
                                 {(resolved.error ?? listed.error)?.message}
+                                {tryAgainButton(true)}
                             </div>
                         ) : listed.data ? (
                             <CollectionPreviewCard
