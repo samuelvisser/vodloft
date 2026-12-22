@@ -117,6 +117,7 @@ function componentTree(props, advisoryState = {advisories: [], unavailable: fals
         'src/components/LocalMediaProfile/ReadOnlyOutputTemplateCode.tsx', dependencies,
     )
     dependencies['../LocalMediaProfile/ReadOnlyOutputTemplateCode'] = dependencies['./ReadOnlyOutputTemplateCode']
+    dependencies['../SegmentedOptions/SegmentedOptions'] = loadTs('src/components/SegmentedOptions/SegmentedOptions.tsx', dependencies)
     dependencies['./CodeBox'] = loadTs('src/components/common/CodeBox.tsx', dependencies)
     dependencies['../common/Instructions'] = loadTs('src/components/common/Instructions.tsx', dependencies)
     const module = {exports: {}}

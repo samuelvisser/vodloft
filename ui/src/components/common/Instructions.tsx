@@ -1,9 +1,10 @@
-import {useState, type ReactNode} from 'react'
+import {useId, useState, type ReactNode} from 'react'
 import ReadOnlyOutputTemplateCode from '../LocalMediaProfile/ReadOnlyOutputTemplateCode'
+import {SegmentedOptions} from '../SegmentedOptions/SegmentedOptions'
 import CodeBox from './CodeBox'
 import './Instructions.css'
 
-export type InstructionStep = {
+type StepContent = {
     text: ReactNode
     /** A command to run for this step, shown in a box with a copy button. Give it so that it works as it is. */
     command?: string
@@ -15,7 +16,20 @@ export type InstructionStep = {
     links?: {label: string, url: string}[]
 }
 
-function ActionButton({label, className = 'btn btn-secondary', run, description}: NonNullable<InstructionStep['action']>) {
+/** One of the ways to do a step. */
+export type StepChoice = StepContent & {
+    label: string
+    /** When this is the way to take, in a few words. */
+    when: string
+}
+
+export type InstructionStep = StepContent & {
+    /** The ways to do this step when the user takes exactly one of them, the usual one first. Only the chosen one is
+     *  shown, so nobody follows two that undo each other. */
+    choices?: StepChoice[]
+}
+
+function ActionButton({label, className = 'btn btn-secondary', run, description}: NonNullable<StepContent['action']>) {
     const [busy, setBusy] = useState(false)
     return (
         <button
@@ -25,6 +39,40 @@ function ActionButton({label, className = 'btn btn-secondary', run, description}
         >
             {label}
         </button>
+    )
+}
+
+function Step({text, command, template, action, links}: StepContent) {
+    return (
+        <>
+            <div className="instructions-step">
+                <span>{text}</span>
+                {links?.map((link) => (
+                    <a key={link.url} className="btn" href={link.url} target="_blank" rel="noreferrer">{link.label}</a>
+                ))}
+            </div>
+            {action && <ActionButton {...action}/>}
+            {command && <CodeBox source={command} what="command"><code>{command}</code></CodeBox>}
+            {template && (
+                <CodeBox source={template} what="code">
+                    <ReadOnlyOutputTemplateCode source={template} label="Output path template code"/>
+                </CodeBox>
+            )}
+        </>
+    )
+}
+
+function StepChoices({choices}: {choices: StepChoice[]}) {
+    const name = useId()
+    const [chosen, setChosen] = useState(0)
+    return (
+        <div className="instructions-choices">
+            <SegmentedOptions<number>
+                name={name} ariaLabel="Ways to do this step" value={chosen} onChange={(value) => setChosen(value as number)}
+                options={choices.map(({label, when}, index) => ({value: index, label, description: when}))}
+            />
+            <Step key={chosen} {...choices[chosen]}/>
+        </div>
     )
 }
 
@@ -46,19 +94,8 @@ export default function Instructions({title, intro, steps, note}: {
             <ol>
                 {steps.map((step, index) => (
                     <li key={index}>
-                        <div className="instructions-step">
-                            <span>{step.text}</span>
-                            {step.links?.map((link) => (
-                                <a key={link.url} className="btn" href={link.url} target="_blank" rel="noreferrer">{link.label}</a>
-                            ))}
-                        </div>
-                        {step.action && <ActionButton {...step.action}/>}
-                        {step.command && <CodeBox source={step.command} what="command"><code>{step.command}</code></CodeBox>}
-                        {step.template && (
-                            <CodeBox source={step.template} what="code">
-                                <ReadOnlyOutputTemplateCode source={step.template} label="Output path template code"/>
-                            </CodeBox>
-                        )}
+                        <Step {...step}/>
+                        {step.choices && <StepChoices choices={step.choices}/>}
                     </li>
                 ))}
             </ol>

@@ -2,7 +2,14 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {accessSteps, deleteSteps} from '../src/lib/fileAccess'
 
-const commands = (access: Parameters<typeof accessSteps>[0]) => accessSteps(access).flatMap(({command}) => command ?? [])
+const commands = (access: Parameters<typeof accessSteps>[0]) => accessSteps(access)
+    .flatMap(({command, choices}) => [command, ...(choices ?? []).map((choice) => choice.command)]).filter((command) => command !== undefined)
+
+test('giving the files away or running as their owner is a choice, as doing both undoes the first', () => {
+    const access = {user: '1000:1000', owner: '1026:100', container: true, deletes: null, bundles: [], paths: ['/downloads/a.mp4']}
+    assert.equal(accessSteps(access)[0].choices?.length, 2)
+    assert.equal(accessSteps({...access, owner: null})[0].choices, undefined)
+})
 
 test('a container gets commands for exactly its files, whatever their names', () => {
     assert.deepEqual(commands({

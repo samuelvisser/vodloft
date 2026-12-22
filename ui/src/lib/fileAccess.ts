@@ -20,25 +20,35 @@ function rootStep(what: string, commands: [string, string[]][], {container}: Fil
     }
 }
 
+/** A step that lets VODLoft run as ``owner``, the user and group that have the files. */
+function ownerStep(owner: string): InstructionStep {
+    const [puid, pgid] = owner.split(':')
+    return {
+        text: 'Let VODLoft run as the user who owns the files. Run this in the folder of your docker-compose.yml. If that '
+            + `file has numbers of its own for PUID and PGID, change them there to ${puid} and ${pgid} instead:`,
+        command: `printf '\\nPUID=${puid}\\nPGID=${pgid}\\n' >> .env && docker compose up -d`,
+    }
+}
+
 const REFUSED_TOO = 'Does the command say "Operation not permitted", "Permission denied" or "Read-only file system"? Then the '
     + 'files are on a NAS or disk that does not allow it.'
 
 /** The steps that let VODLoft change exactly these files. */
 export function accessSteps(access: FileAccess): InstructionStep[] {
-    const steps = [rootStep('Give the files to the user VODLoft runs as.', [
+    const giveFiles = rootStep('Give the files to the user VODLoft runs as.', [
         [`chown ${access.user}`, access.paths], [`chown -R ${access.user}`, access.bundles],
-    ], access)]
-    if (access.container && access.owner) {
-        const [puid, pgid] = access.owner.split(':')
-        steps.push({
-            text: 'Do other programs need the files to keep their owner? Then skip step 1 and let VODLoft run as that '
-                + 'owner. Run this in the folder of your docker-compose.yml. If that file has numbers of its own for '
-                + `PUID and PGID, change them there to ${puid} and ${pgid} instead:`,
-            command: `printf '\\nPUID=${puid}\\nPGID=${pgid}\\n' >> .env && docker compose up -d`,
-        })
-    }
+    ], access)
     return [
-        ...steps,
+        access.container && access.owner ? {
+            text: 'Choose one of these two ways:',
+            choices: [
+                {label: 'Give the files to VODLoft', when: 'Right for most people.', ...giveFiles},
+                {
+                    label: 'Run VODLoft as their owner', when: 'If other programs need the files to keep their owner.',
+                    ...ownerStep(access.owner),
+                },
+            ],
+        } : giveFiles,
         {
             text: `${REFUSED_TOO} In the settings of the NAS, let the user VODLoft connects as read and write in the shared `
                 + 'folder, with everything in it. If the folder is mounted read-only (:ro), change that.',
