@@ -107,6 +107,8 @@ class ProfileFilesChange:
     files_renamed: int
     metadata_rewritten: int
     """Files whose tags or NFO are written again: every downloaded file of a profile that keeps metadata."""
+    renamed_in_folder: bool = False
+    """Each of its renamed files keeps its folder, so renaming it does not move it."""
 
 
 @dataclass(frozen=True)
@@ -161,9 +163,9 @@ class Effects:
         profile_files = [
             replace(
                 change,
-                # How many of a profile's renames stay in their folder is not known here: they count only where files
-                # may move.
-                files_renamed=change.files_renamed if rules.moves else 0,
+                files_renamed=(
+                    change.files_renamed if rules.moves or (rules.renames and change.renamed_in_folder) else 0
+                ),
                 metadata_rewritten=change.metadata_rewritten if rules.rewrites else 0,
             )
             for change in self.profile_files

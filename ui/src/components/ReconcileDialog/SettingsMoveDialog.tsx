@@ -3,6 +3,7 @@ import MoveCauses from '../common/ChangePreview/MoveCauses'
 import EffectSteps from '../common/ChangePreview/EffectSteps'
 import {Steps} from '../common/ChangePreview/ChangeSteps'
 import {faIcon} from '../../icons/faIcon'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import type {EffectWords} from '../common/ChangePreview/EffectSteps'
 import type {ChangePreview} from '../../types/schemas/change_preview'
 
@@ -27,6 +28,7 @@ type Props = {
 export default function SettingsMoveDialog({
     open, what, collectionSlug = '', words, preview, saving, error, onSave, onDismiss,
 }: Props) {
+    const rules = useFileChangeRules()
     return (
         <ConfirmDialog
             open={open}
@@ -42,8 +44,10 @@ export default function SettingsMoveDialog({
             }}
         >
             <p className="help">
-                Your Local Media Profiles name the downloaded files by what you changed, so saving moves them to their
-                new paths and writes their metadata again.
+                Your Local Media Profiles name the downloaded files by what you changed, so saving {rules.moves
+                    ? 'moves them to their new paths'
+                    : 'renames the ones that keep their folder; the others stay where they are, as VODLoft may not move downloaded files'}
+                {rules.rewrites ? ' and writes their metadata again.' : '.'}
             </p>
             {preview && (
                 <section className="move-sections-collection">

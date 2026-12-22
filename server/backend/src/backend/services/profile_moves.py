@@ -25,7 +25,9 @@ from backend.db.models.media_download import EpisodeMediaDownload, MediaDownload
 from backend.services.adoption import sidecar_assets
 from backend.services.custom_indexes import profile_offered_for_collection_type
 from backend.services.download_metadata import build_episode_metadata, select_thumbnail
-from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode, file_changes
+from backend.services.download_options import (
+    effective_metadata_mode, effective_thumbnail_mode, file_changes, may_give_path,
+)
 from backend.services.local_media_profile_chosen import profile_chosen_for_collection
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.media_paths import media_destination
@@ -343,8 +345,13 @@ def _plan_move(
         destination = target_destination(session, download, target, current)
         if destination == current:
             in_place.append(download.id)
-        else:
-            moves.append(plan_download_relocation(download, current, destination))
+            continue
+        relocation = plan_download_relocation(download, current, destination)
+        if not all(may_give_path(path.source, path.destination) for path in relocation.paths):
+            # Where VODLoft may not move the files there, the download stays with its own profile.
+            skipped += 1
+            continue
+        moves.append(relocation)
 
     managing_profile = _managing_download_profile(plan, move_download_profile)
     return _PlannedMove(

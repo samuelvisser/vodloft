@@ -1,6 +1,6 @@
 import {useState} from 'react'
 import FilesStayNote from '../../components/common/FilesStayNote'
-import {DOWNLOAD_ONLY_REASON, useFileChangeRules} from '../../lib/fileChanges'
+import {DOWNLOAD_ONLY_REASON, NOT_MOVED_REASON, useFileChangeRules} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
@@ -237,9 +237,9 @@ export default function LocalMediaProfilePage() {
             {
                 label: `Move ${kept.plural} to another profile`,
                 icon: faIcon('fass', 'file-export'),
-                disabled: Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
+                disabled: !fileRules.moves || Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
                     || statistics.managedMediaCount === 0,
-                disabledReason: renameOperation
+                disabledReason: !fileRules.moves ? NOT_MOVED_REASON : renameOperation
                     ? 'A file rename operation is running for this profile.'
                     : deleteDownloadsOperation
                         ? 'A delete downloads operation is running for this profile.'
