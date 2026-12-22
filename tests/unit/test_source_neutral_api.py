@@ -157,8 +157,9 @@ def _resolved(client, body):
 
 def test_resolve_stops_at_the_first_source_that_recognises_the_link(client):
     lines = [json.loads(line) for line in client.post("/api/v1/sources/resolve", json={"url": "stub.example/watch/clip-1"}).text.splitlines()]
-    # The plan of the lookup comes first, as it goes, then the link.
-    assert lines[0]["plan"]["stages"][0]["label"] == "Finding the service the link comes from"
+    # The Site it asks comes first, then the plan of the lookup, as it goes, then the link.
+    assert lines[0] == {"site": "Stub"}
+    assert lines[1]["plan"]["stages"][0]["label"] == "Finding the service the link comes from"
     assert lines[-2]["plan"]["stages"][-1]["id"] == "check_library"
     body = lines[-1]["link"]
     # A Source that names no kinds itself gets VODLoft's own name for each.
