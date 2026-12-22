@@ -2577,3 +2577,10 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 /* A small advisory under a field, such as a Music collection that isn't identified by album. */
 .help.form-advice { color: #b45309; }
 @media (prefers-color-scheme: dark) { .help.form-advice { color: #fbbf24; } }
+
+/* Add collection: the lookup card once the Site has been slow to answer. */
+.preview-card-waiting-actions { margin-top: 8px; }
+.preview-card-waiting { border-color: #fcd34d; background: #fffbeb; } /* amber-300 / amber-50 */
+@media (prefers-color-scheme: dark) {
+  .preview-card-waiting { border-color: rgba(245, 158, 11, 0.45); background: rgba(245, 158, 11, 0.1); }
+}

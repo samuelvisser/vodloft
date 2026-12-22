@@ -866,11 +866,12 @@ export function useSourceSearch(sourceId: string | undefined, siteKey: string | 
 }
 
 /** Which Source recognises a link, for pages that need to know before anything is added. */
-export function useResolvedLink(url: string | undefined) {
+/** ``onSite`` hears the name of the Site the lookup asks, as soon as the lookup starts. */
+export function useResolvedLink(url: string | undefined, onSite?: (siteName: string) => void) {
     return useQuery<ResolvedLinkRead, Error, ResolvedLinkRead, readonly ['resolvedLink', string | undefined]>({
         queryKey: ['resolvedLink', url] as const,
         enabled: !!url,
-        queryFn: ({signal}) => resolveLink(url!, signal),
+        queryFn: ({signal}) => resolveLink(url!, signal, undefined, {onSite}),
         staleTime: 5 * 60 * 1000,
         retry: false,
     })
@@ -948,10 +949,11 @@ export function useListedCollectionDetails(sourceId: string | undefined, url: st
 }
 
 /** Reads a lookup's answer, such as a creator's or a link's, sent a line of JSON at a time: tells ``onPlan`` the steps of the lookup's plan each
- * time it changes, and ``onPreview`` a quick first look at what it is finding when one comes, and returns the result
- * line after them. */
+ * time it changes, ``onPreview`` a quick first look at what it is finding when one comes, and ``onSite`` the name of
+ * the Site it asks, and returns the result line after them. */
 async function readLookup(
-    response: Response, {onPlan, onPreview}: {onPlan: (steps: ProgressStep[]) => void, onPreview?: (preview: unknown) => void},
+    response: Response,
+    {onPlan, onPreview, onSite}: {onPlan: (steps: ProgressStep[]) => void, onPreview?: (preview: unknown) => void, onSite?: (siteName: string) => void},
 ): Promise<Record<string, unknown>> {
     if (!response.ok || !response.body) throw await responseError(response)
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
@@ -965,6 +967,7 @@ async function readLookup(
             const message = JSON.parse(line) as Record<string, unknown>
             if (message.plan) onPlan(lookupSteps(PlanSchema.parse(message.plan)))
             else if (message.preview) onPreview?.(message.preview)
+            else if (typeof message.site === 'string') onSite?.(message.site)
             else if (typeof message.error === 'string') throw new ApiError(message.error, 502)
             else return message
         }
@@ -1148,7 +1151,9 @@ export async function addCollectionToCreator(slug: string, creatorSlug: string):
  * at the link, such as a YouTube video's title and thumbnail, when one comes before the lookup is done. */
 export async function resolveLink(
     url: string, signal?: AbortSignal, sourceKey?: string,
-    {onPlan = () => {}, onPreview = () => {}}: {onPlan?: (steps: ProgressStep[]) => void, onPreview?: (preview: LinkFirstLookRead) => void} = {},
+    {onPlan = () => {}, onPreview = () => {}, onSite}: {
+        onPlan?: (steps: ProgressStep[]) => void, onPreview?: (preview: LinkFirstLookRead) => void, onSite?: (siteName: string) => void,
+    } = {},
 ): Promise<ResolvedLinkRead> {
     const response = await fetch(`${apiUrl()}/sources/resolve`, {
         method: 'POST',
@@ -1157,7 +1162,7 @@ export async function resolveLink(
         body: JSON.stringify(sourceKey ? {url, sourceKey} : {url}),
         signal,
     })
-    const result = await readLookup(response, {onPlan, onPreview: (preview) => onPreview(LinkFirstLookReadSchema.parse(preview))})
+    const result = await readLookup(response, {onPlan, onSite, onPreview: (preview) => onPreview(LinkFirstLookReadSchema.parse(preview))})
     return ResolvedLinkReadSchema.parse(result.link)
 }
 
