@@ -81,10 +81,14 @@ def listed(monkeypatch):
 
 
 @pytest.fixture
-def session():
+def session(monkeypatch):
     from backend.db.core import Base
     import backend.api.endpoints.collections.router  # noqa: F401  (loads every model first)
 
+    # Every thread shares this database's one connection, so a task started in the background (such as the check a
+    # Seasons save queues) would run inside the test's own transaction, and its rollback could undo what the test just
+    # wrote. These tests run the work they need themselves, so nothing starts in the background.
+    monkeypatch.setattr("task_manager.scheduler.scheduler.trigger_now", lambda **kwargs: None)
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     use_database(engine)
