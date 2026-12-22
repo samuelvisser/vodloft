@@ -40,7 +40,7 @@ export function accessSteps(access: FileAccess): InstructionStep[] {
     ], access)
     return [
         access.container && access.owner ? {
-            text: 'Choose one of these two ways:',
+            text: 'Do one of these, not both:',
             choices: [
                 {label: 'Give the files to VODLoft', when: 'Right for most people.', ...giveFiles},
                 {
