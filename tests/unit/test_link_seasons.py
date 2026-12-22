@@ -1255,6 +1255,16 @@ def test_an_empty_collection_takes_links_the_user_adds(links_source, session):
     _index(session, session.scalar(select(Collection).where(Collection.slug == slug)), source)
     # A video in both goes to the first.
     assert _seasons(session) == [("The Mix", 1, ["x", "y"]), ("More", 2, ["z"])]
+    # The collection is on no Site of its own, but each episode is on its link's Site, which the episode page names.
+    from backend.api.endpoints.episodes.service import get_episode
+    from backend.db.models import Episode
+    from backend.services.sites import episode_site, sites_in_use
+
+    episode = session.scalar(select(Episode).where(Episode.source_slug == "x"))
+    assert (episode.collection.site_key, episode.site_key, episode_site(episode).name) == (None, "seasons", "Seasons")
+    assert get_episode(session, episode.slug).site.name == "Seasons"
+    assert "seasons" in sites_in_use(session)
+    session.rollback()
 
     # Removing a link removes its videos with it.
     more = next(link for link in view.playlists if link.title == "More")

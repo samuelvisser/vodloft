@@ -8,7 +8,7 @@ from pydantic import AwareDatetime, computed_field, model_validator
 
 from backend.api.models.base import ResponseBase, RequestBase, response_model_config
 from backend.api.models.pagination import CursorPageRead
-from backend.api.models.source import NamesAPIRead, RetentionResponse, SourcedResponse
+from backend.api.models.source import NamesAPIRead, RetentionResponse, SiteAPIRead, SourcedResponse
 from backend.types.episode_types import EpisodePublishStatus
 from backend.utils.episode import EpisodeIdentifierInfo
 
@@ -96,6 +96,9 @@ class _EpisodeAPIBaseOut(SourcedResponse, RetentionResponse, _EpisodeIdentifierA
     scheduled_date: Optional[datetime]
     metadata_refreshed_at: Optional[datetime] = None
     sharing_url: str
+    site: Optional[SiteAPIRead] = None
+    """The website the episode's video is on, which in a custom collection is not always the collection's; None until
+    the background migration finds it for an older episode."""
     download_delay_passed: bool
     download_delay_ready_at: Optional[datetime]
 

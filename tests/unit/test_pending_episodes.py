@@ -409,7 +409,7 @@ def _dailywire_episode(session, slug: str, status: str = "live", site=None) -> i
     episode = Episode(
         uuid=f"uuid-{slug}", type="episode", source_key="dailywire", collection=collection, season=season, index=1,
         episode_identifier=f"ep.{slug}", slug=slug, source_slug=slug, title=slug, publish_status=status,
-        metadata_is_final=False, sharing_url=f"https://www.dailywire.com/episode/{slug}",
+        metadata_is_final=False, sharing_url=f"https://www.dailywire.com/episode/{slug}", site_key=site,
     )
     session.add(episode)
     session.commit()

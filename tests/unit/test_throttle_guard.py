@@ -39,7 +39,7 @@ def throttled_download(task_database, monkeypatch):
         session.add(TaskDefinition(key="download_episode", title="Download", allowed_resource_types=["media_download"]))
         session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
         download = _make_download(session)
-        download.media.collection.site_key = "youtube"
+        download.media.collection.site_key = download.media.site_key = "youtube"
         session.commit()
         download_id = download.id
     monkeypatch.setattr(media_download_operations, "_schedule_delayed_media_download_dispatch", lambda *_a, **_k: None)
@@ -66,7 +66,7 @@ def test_each_site_can_have_a_download_delay_of_its_own_or_none(site_settings):
 
     def episode(site_key):
         return SimpleNamespace(
-            collection=SimpleNamespace(site_key=site_key, outside_videos=OutsideVideos.LEAVE_OUT), publish_status=EpisodePublishStatus.PUBLISHED_FINAL,
+            site_key=site_key, collection=SimpleNamespace(site_key=site_key, outside_videos=OutsideVideos.LEAVE_OUT), publish_status=EpisodePublishStatus.PUBLISHED_FINAL,
             published_date=published, safe_published_final=None, recorded_published_final=None,
             went_live_date=None, scheduled_date=None, last_known_pending=None,
         )
@@ -149,7 +149,7 @@ def test_a_site_starts_only_its_daily_number_of_automatic_downloads(throttled_do
     factory, first_id = throttled_download
     with factory() as session:
         second = _make_download(session, slug="episode-2")
-        second.media.collection.site_key = "youtube"
+        second.media.collection.site_key = second.media.site_key = "youtube"
         session.commit()
         second_id = second.id
     site_settings(youtube={"daily_download_limit": 1})

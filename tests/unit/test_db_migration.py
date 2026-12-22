@@ -38,7 +38,7 @@ VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
-HEAD_REVISION = "5cbc956a5e2c"
+HEAD_REVISION = "436d957b40cf"
 
 
 @pytest.fixture
@@ -2224,3 +2224,44 @@ def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_the
     assert [(row.id, bool(row.removed_from_source), bool(row.left_collection)) for row in found] == [
         (1, False, True), (2, False, False), (3, False, True), (4, True, False), (5, True, False), (6, True, False),
     ]
+
+
+def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their_link(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "5cbc956a5e2c")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO sites (key, name, domains, position) VALUES ('odysee', 'Odysee', '[\"odysee.com\"]', 9)"
+        ))
+        # 1 is an Odysee channel collection; 2 a custom collection, which is on no Site of its own.
+        connection.execute(text(
+            "INSERT INTO collections (id, uuid, slug, title, sharing_url, site_key, membership_level, type, "
+            "episode_identifier, author_name, author_slug, source_key, episode_order, kind, outside_videos) VALUES "
+            "(1, 'uuid-1', 'c', 'C', 'https://odysee.com/@c', 'odysee', 'free', 'series', 'numbered', 'Host', 'host', "
+            "'ytdlp', 'oldest_first', 'channel', 'add'), "
+            "(2, 'uuid-2', 'mix', 'Mix', NULL, NULL, 'free', 'series', 'numbered', 'Mix', 'mix', 'ytdlp', "
+            "'oldest_first', 'custom', 'only')"
+        ))
+        connection.execute(text(
+            "INSERT INTO seasons (id, collection_id, \"index\", slug, name, season_type, season_number) "
+            "VALUES (1, 1, 1, 'c-1', 'Videos', 'season', 1), (2, 2, 1, 'mix-1', 'Playlist', 'season', 1)"
+        ))
+        # 3 is in the channel collection, but came through another Source, so it waits for its link like 2.
+        for episode_id, collection_id, source_key in ((1, 1, "ytdlp"), (2, 2, "ytdlp"), (3, 1, "other")):
+            connection.execute(text(
+                "INSERT INTO media_items (id, uuid, type, source_key) VALUES (:id, 'e-' || :id, 'episode', :source)"
+            ), {"id": episode_id, "source": source_key})
+            connection.execute(text(
+                "INSERT INTO media_items_episode (id, collection_id, season_id, \"index\", episode_identifier, slug, "
+                "publish_status, sharing_url, source_slug) VALUES (:id, :collection, :collection, :id, 'ep.' || :id, "
+                "'e' || :id, 'published_final', 'https://odysee.com/@c/v' || :id, 'v' || :id)"
+            ), {"id": episode_id, "collection": collection_id})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        found = connection.execute(text("SELECT id, site_key FROM media_items_episode ORDER BY id")).all()
+    assert [tuple(row) for row in found] == [(1, "odysee"), (2, None), (3, None)]

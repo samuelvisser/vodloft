@@ -23,7 +23,7 @@ from backend.utils.episode_publication_timing import (
 )
 
 if TYPE_CHECKING:
-    from backend.db.models import Collection, Season
+    from backend.db.models import Collection, Season, Site
 
 # A Download Profile does not recreate a download record the user deleted.
 DOWNLOAD_DISMISSED_META_PREFIX = "download_dismissed.local_media_profile."
@@ -101,6 +101,11 @@ class Episode(
     video_url: Mapped[Optional[str]]
     audio_url: Mapped[Optional[str]]
     sharing_url: Mapped[str]
+    site_key: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("sites.key"), index=True,
+        comment="The Site the episode's video is on, which is not always the collection's: a custom collection holds "
+                "links of several Sites. Filled in the background for older episodes",
+    )
     went_live_date: Mapped[Optional[datetime]]
     published_date: Mapped[Optional[datetime]]
     scheduled_date: Mapped[Optional[datetime]]
@@ -124,6 +129,7 @@ class Episode(
     # Relationships
     collection: Mapped["Collection"] = relationship(back_populates="episodes")
     season: Mapped["Season"] = relationship(back_populates="episodes")
+    site: Mapped[Optional["Site"]] = relationship()
 
     @hybrid_property
     def video_slug(self) -> str:

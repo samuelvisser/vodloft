@@ -69,7 +69,7 @@ from backend.services.collection_health import note_new_lists
 from backend.services.season_order import arrange
 from backend.services.season_state import EpisodeDraft, SeasonDraft, apply_state, load_state
 from backend.services.source_options import ytdlp_call_options
-from backend.services.sites import collection_site
+from backend.services.sites import collection_site, site_record
 from backend.services.link_seasons import (
     SeasonFinder, holds_only_link_seasons, list_lists, lists_own_link, numbered_in_list_order, own_feeds, section_list_names, place_in_link_seasons, link_seasons_on,
     save_lists,
@@ -393,6 +393,7 @@ def _new_episode(
         ),
         scheduled_date=details.scheduled_at,
         sharing_url=details.url,
+        site_key=site_record(s, site).key if own_site else collection.site_key,
         published_date=details.published_at,
         title=site.episode_title(details.title, details.description) if chapter is None else chapter.title,
         description=details.description,

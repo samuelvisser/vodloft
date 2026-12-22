@@ -694,7 +694,7 @@ def seed_db() -> None:
             session.add_all([collection, season])
             session.flush()
             session.add_all(
-                Episode(collection_id=collection.id, season_id=season.id, **episode_data)
+                Episode(collection_id=collection.id, season_id=season.id, site_key=collection.site_key, **episode_data)
                 for episode_data in episodes_for(collection_data, collection_index)
             )
 

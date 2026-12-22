@@ -213,7 +213,7 @@ def _on_sites(site_key_column, site_keys: list[str] | None):
     """Media on the Sites a profile is for; every Site when the profile has no Site filter."""
     if site_keys is None:
         return true()
-    # A collection whose Site is not stored yet counts as on every Site, as it does for the profile itself.
+    # Media whose Site is not stored yet counts as on every Site, as it does for the profile itself.
     return or_(site_key_column.in_(site_keys), site_key_column.is_(None))
 
 
@@ -245,7 +245,7 @@ def _collection_source_anchor_offset(
     )
     if episode is None or episode.collection.type not in _collection_type_values(collection_scope):
         return None
-    if site_keys is not None and episode.collection.site_key not in (*site_keys, None):
+    if site_keys is not None and episode.site_key not in (*site_keys, None):
         return None
 
     collection_title = episode.collection.title.lower()
@@ -270,7 +270,7 @@ def _collection_source_anchor_offset(
         .join(Episode.collection)
         .join(Episode.season)
         .where(Collection.type.in_(_collection_type_values(collection_scope)))
-        .where(_on_sites(Collection.site_key, site_keys))
+        .where(_on_sites(Episode.site_key, site_keys))
         .where(before_anchor)
     ) or 0
     return max(0, position - limit // 2)
@@ -298,7 +298,7 @@ def _collection_source_revision(
         .join(Episode.collection)
         .join(Episode.season)
         .where(Collection.type.in_(_collection_type_values(collection_scope)))
-        .where(_on_sites(Collection.site_key, site_keys))
+        .where(_on_sites(Episode.site_key, site_keys))
     ).one()
     return "|".join(
         value.isoformat() if value is not None else ""
@@ -413,7 +413,7 @@ def _collection_source_page(
         .join(Episode.season)
         .options(contains_eager(Episode.collection), contains_eager(Episode.season))
         .where(Collection.type.in_(_collection_type_values(collection_scope)))
-        .where(_on_sites(Collection.site_key, site_keys))
+        .where(_on_sites(Episode.site_key, site_keys))
         .where(*search_all_terms(
             search,
             Collection.title,
@@ -525,7 +525,7 @@ def get_random_collection_template_source(
         .join(Episode.collection)
         .join(Episode.season)
         .where(Collection.type.in_(_collection_type_values(collection_scope)))
-        .where(_on_sites(Collection.site_key, site_keys))
+        .where(_on_sites(Episode.site_key, site_keys))
         .group_by(Episode.collection_id)
         .order_by(func.random())
         .limit(1)

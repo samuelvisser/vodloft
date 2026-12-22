@@ -369,7 +369,7 @@ def _dailywire_episode(session, slug: str, published: datetime):
     episode = Episode(
         uuid=f"uuid-{slug}", type="episode", source_key="dailywire", collection=collection, season=season, index=1,
         episode_identifier=f"ep.{slug}", slug=slug, title=slug, publish_status="published_final",
-        metadata_is_final=False, sharing_url=f"https://example.test/{slug}", published_date=published,
+        metadata_is_final=False, sharing_url=f"https://example.test/{slug}", site_key="dailywire", published_date=published,
     )
     session.add(episode)
     session.commit()

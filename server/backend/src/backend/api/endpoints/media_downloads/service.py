@@ -58,7 +58,7 @@ from backend.services.local_media_profile_chosen import profile_chosen_for_colle
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.attention_checks import keep_questions
 from backend.services.removed_downloads import answer_keep_question
-from backend.services.sites import collection_site_key, movie_site_key, video_site_key
+from backend.services.sites import episode_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
 from backend.services.episode_download_delay import episode_download_delay_passed
@@ -187,6 +187,7 @@ def _load_media_items_for_view(
                     Episode.title,
                     Episode.episode_identifier,
                     Episode.source_key,
+                    Episode.site_key,
                     Episode.access,
                     Episode.access_refused_at,
                     Episode.removed_from_source,
@@ -625,7 +626,7 @@ def create_episode_download(s: Session, episode_slug: str, body: EpisodeDownload
         raise HTTPException(status_code=422, detail="Episode media is still processing on Daily Wire")
     _ensure_downloadable(episode)
 
-    profile = _get_profile(s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION, collection_site_key(episode.collection))
+    profile = _get_profile(s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION, episode_site_key(episode))
     if not profile_chosen_for_collection(profile, episode.collection):
         raise HTTPException(status_code=422, detail=f"Local Media Profile '{profile.name}' is not available for {episode.collection.title}")
     redownload_when_final = (

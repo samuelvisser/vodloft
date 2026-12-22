@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import {EpisodePublishStatus} from "../episode";
 import {ApiDateTimeSchema} from "./datetime";
-import {RetentionFields, SourcedFields} from "./source";
+import {RetentionFields, SiteReadSchema, SourcedFields} from "./source";
 
 
 const EpisodeBaseSchema = z.object({
@@ -48,6 +48,7 @@ export const EpisodeReadSchema = z.looseObject({
     downloadDelayReadyAt: ApiDateTimeSchema.nullable(),
     description: z.string().nullable(),
     sharingUrl: z.string(),
+    site: SiteReadSchema.nullable().optional(),
     duration: z.number(),
     backgroundImagePath: z.string().nullable().optional(),
     thumbnailLandscapePath: z.string().nullable().optional(),
