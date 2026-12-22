@@ -8,7 +8,7 @@ An existing collection has been indexed when that operation succeeded, or when i
 them.
 
 Revision ID: 7ede3eb9f624
-Revises: f84458809710
+Revises: 5cbc956a5e2c
 """
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "7ede3eb9f624"
-down_revision = "f84458809710"
+down_revision = "5cbc956a5e2c"
 branch_labels = None
 depends_on = None
 

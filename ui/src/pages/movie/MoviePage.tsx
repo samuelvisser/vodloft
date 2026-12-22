@@ -47,6 +47,7 @@ import {type DownloadStarts, startLabel, useDownloadStarts} from '../../lib/down
 import {refreshFrontendPuller} from '../../lib/puller'
 import {addLocalMediaProfilePath} from '../../types/local_media_profile'
 import LinkedText from '../../components/common/LinkedText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 type MovieExtraSummary = {
     id?: number
@@ -129,6 +130,7 @@ export default function MoviePage() {
         error: dailywireMovieError,
     } = useDailywireMovie(localMovies && !localMovie ? slug : undefined)
     const movie = localMovie ?? dailywireMovie
+    useDocumentTitle(movie?.title)
     // A movie that is not in the library yet is previewed from The Daily Wire, the only Source with movies so far.
     const sourceKey = localMovie?.sourceKey ?? DAILYWIRE_SOURCE_KEY
     const sources = useSourceLookup()

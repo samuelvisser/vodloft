@@ -16,6 +16,7 @@ from backend.db.core import run_write_transaction
 from backend.db.models.CollectionLocalAsset import CollectionLocalAsset
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.download_options import effective_filename_mode
+from backend.services.thumbnails import is_own_thumbnail, own_thumbnail_file
 from backend.services.collection_assets import (
     CollectionNfoFile, collection_nfo_files, resolve_collection_media_directory, shared_root_conflict,
     collection_asset_sources, collection_assets_enabled, collection_profile_is_managed, collection_profile_roots,
@@ -305,6 +306,16 @@ def _cleanup_obsolete_variants(
             logger.log(_log_level(exc), "Old collection artwork variant was left untouched: %s", exc)
 
 
+def _own_picture(url: str) -> Path | None:
+    """The file of a picture VODLoft keeps itself, such as one the user gave a custom collection."""
+    if not is_own_thumbnail(url):
+        return None
+    path = own_thumbnail_file(url)
+    if path is None:
+        raise FileNotFoundError(f"The collection's picture {url} is missing")
+    return path
+
+
 def _refresh_asset(plan: AssetPlan, check_canceled: Callable[[], None]) -> bool:
     check_canceled()
     now = datetime.now(timezone.utc)
@@ -324,6 +335,7 @@ def _refresh_asset(plan: AssetPlan, check_canceled: Callable[[], None]) -> bool:
             fallback_format=settings.collection_artwork_fallback_format,
             forced_format=plan.forced_format,
             check_canceled=check_canceled,
+            local=_own_picture(plan.url),
         )
         target = plan.directory / f"{plan.kind}.{prepared.output_format}"
 

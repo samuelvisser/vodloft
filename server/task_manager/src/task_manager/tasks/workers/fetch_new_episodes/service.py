@@ -161,7 +161,7 @@ async def _index_collection(
         plan = PlanTracker([
             *listing_steps(s, collection),
             # How many new pictures there are is only known once the listing is saved.
-            StageSpec(id="pictures", code="check_pictures", weight=work_weights.DEFAULT, label=f"Checking the pictures of the new {media.plural}", unit=media.plural),
+            StageSpec(id="pictures", code="check_pictures", weight=work_weights.DEFAULT, label=f"Checking the thumbnails of the new {media.plural}", unit=media.plural),
         ], sink=report_plan(progress))
         s.rollback()
     try:

@@ -393,7 +393,11 @@ export const frontendOperationDefinitions = {
     kind: 'collection.refresh_metadata',
     resourceType: 'collection',
     label: 'Info refresh',
-    invalidate: invalidateCollectionEpisodeData,
+    // It also writes what it finds into the downloaded files.
+    invalidate: (operation, invalidations) => {
+      invalidateCollectionEpisodeData(operation, invalidations)
+      invalidateCollectionFiles(operation, invalidations)
+    },
   },
   'episode.refresh_metadata': {
     kind: 'episode.refresh_metadata',
@@ -405,12 +409,6 @@ export const frontendOperationDefinitions = {
     kind: 'collection.rename_files',
     resourceType: 'collection',
     label: 'File Rename',
-    invalidate: invalidateCollectionFiles,
-  },
-  'collection.rewrite_metadata': {
-    kind: 'collection.rewrite_metadata',
-    resourceType: 'collection',
-    label: 'Writing metadata into files',
     invalidate: invalidateCollectionFiles,
   },
   'collection.change_identification': {

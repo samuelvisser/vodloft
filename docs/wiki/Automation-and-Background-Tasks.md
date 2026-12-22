@@ -51,7 +51,7 @@ VODLoft therefore looks each new episode and video up again at several gradually
 
 With a YouTube API key, VODLoft refreshes up to 50 YouTube videos for a single unit of quota. A video YouTube no longer has is marked as removed.
 
-A refresh only changes what VODLoft shows and what its RSS feeds serve. Files you already downloaded keep their names and the information they were saved with.
+What a refresh finds changed, such as a new title, description, thumbnail or chapters, also goes into the files you already downloaded: their tags, NFO, artwork and chapters, as their Local Media Profile keeps them. The files are not downloaded again, and they keep their names.
 
 ## Episodes their site no longer has
 

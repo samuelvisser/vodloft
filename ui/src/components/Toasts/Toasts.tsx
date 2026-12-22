@@ -32,6 +32,15 @@ function Text({item}: {item: ToastRead}) {
   )
 }
 
+/** What the action changed, one line each, as the backend lists them; empty when it changed nothing. */
+function changes(item: ToastRead): string[] {
+  const value = item.data.changes
+  return Array.isArray(value) ? value.filter((line): line is string => typeof line === 'string' && line !== '') : []
+}
+
+/** How long a toast that lists changes stays up, so they can be read. */
+const CHANGES_SHOWN_FOR = 10_000
+
 function CloseButton({onClose}: {onClose: () => void}) {
   return (
     <button type="button" className="toast-close" aria-label="Close" title="Close" onClick={onClose}>
@@ -116,6 +125,20 @@ function show(item: ToastRead, navigate: (to: string) => void, repeats: Map<stri
         </span>
       </span>
     ), {id: `toast-${item.id}`, duration: Infinity})
+    return
+  }
+  const changed = changes(item)
+  if (changed.length > 0) {
+    const content = (
+      <span className="toast-text">
+        <span>{item.title}</span>
+        <ul className="toast-changes">
+          {changed.map((line, index) => <li key={index}>{line}</li>)}
+        </ul>
+      </span>
+    )
+    // Only a finished action lists what it changed.
+    toast.success(content, {id: `toast-${item.id}`, duration: CHANGES_SHOWN_FOR})
     return
   }
   const said = item.body ? `${item.title}${/[.!?:]$/.test(item.title) ? '' : '.'} ${item.body}` : item.title

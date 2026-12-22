@@ -213,27 +213,57 @@ def _listing(args: tuple[str, ...], cookies: Path | None, listed: Callable[[int]
 
 def run_json_lines(
     *args: str, cookies: Path | None = None, timeout: float = LOOKUP_TIMEOUT_SECONDS,
+    looked_up: Callable[[int], None] | None = None,
 ) -> tuple[list[dict], dict[str, str]]:
     """Run yt-dlp with ``-j`` over several links at once, the last arguments, and return the info of each one it
     could look up, and the error of each it couldn't by the video's id; it goes on past a link it can't. One run
-    saves starting yt-dlp for every link. Each info's ``original_url`` is the link it was given."""
+    saves starting yt-dlp for every link. Each info's ``original_url`` is the link it was given. ``looked_up`` hears
+    how many links yt-dlp has looked up so far, as it goes."""
+    with signed_in_with(cookies) as own:
+        return _json_lines(args, own, timeout, looked_up)
+
+
+def _json_lines(
+    args: tuple[str, ...], cookies: Path | None, timeout: float, looked_up: Callable[[int], None] | None,
+) -> tuple[list[dict], dict[str, str]]:
+    process = subprocess.Popen(
+        [*command(cookies=cookies), "--no-progress", "--ignore-errors", "-j", *args],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+    )
+    stderr: list[str] = []
+    # stderr is read beside stdout, so a long list of warnings never fills its pipe and stops yt-dlp.
+    reader = threading.Thread(target=lambda: stderr.extend(process.stderr), daemon=True)
+    reader.start()
+    infos: list[dict] = []
+    expired = threading.Event()
+
+    def expire() -> None:
+        expired.set()
+        process.kill()
+
+    timer = threading.Timer(timeout, expire)
+    timer.start()
     try:
-        with signed_in_with(cookies) as own:
-            result = subprocess.run(
-                [*command(cookies=own), "--no-progress", "--ignore-errors", "-j", *args], capture_output=True,
-                text=True, timeout=timeout, check=False,
-            )
-    except subprocess.TimeoutExpired as exc:
-        raise YtDlpError("yt-dlp took too long to look up these links") from exc
-    infos = []
-    for line in result.stdout.splitlines():
-        try:
-            info = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        if isinstance(info, dict):
-            infos.append(info)
-    errors = {match[1]: match[2] for match in _ERROR_LINE.finditer(result.stderr)}
+        for line in process.stdout:
+            try:
+                info = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(info, dict):
+                infos.append(info)
+                if looked_up is not None:
+                    looked_up(len(infos))
+        process.wait()
+        reader.join()
+    finally:
+        timer.cancel()
+        if process.poll() is None:
+            # The run was given up, such as by work that was stopped.
+            process.kill()
+            process.wait()
+    if expired.is_set():
+        raise YtDlpError("yt-dlp took too long to look up these links")
+    errors = {match[1]: match[2] for match in _ERROR_LINE.finditer("".join(stderr))}
     return infos, errors
 
 
