@@ -1256,6 +1256,8 @@ export function useEpisodePages(
         episodeTypes?: readonly string[]
         /** Leave out the episodes that need an access VODLoft does not have. */
         hideLocked?: boolean
+        /** Only episodes whose title has every word of it; empty means every episode. */
+        search?: string
         enabled?: boolean
     },
 ) {
@@ -1263,9 +1265,10 @@ export function useEpisodePages(
     const seasonId = opts?.seasonId
     const episodeTypes = useMemo(() => [...(opts?.episodeTypes ?? [])].sort(), [opts?.episodeTypes])
     const hideLocked = opts?.hideLocked ?? false
+    const search = opts?.search?.trim() ?? ''
     const result = useLazyCollection<EpisodeReadView, EpisodeReadViewPage>({
         collectionPrefix: episodeQueryKeys.forCollection(collectionSlug),
-        queryKey: ['pages', seasonId ?? null, episodeTypes, hideLocked] as const,
+        queryKey: ['pages', seasonId ?? null, episodeTypes, hideLocked, search] as const,
         initialCount: pageSize,
         batchSize: pageSize,
         enabled: !!collectionSlug && seasonId !== null && (opts?.enabled ?? true),
@@ -1277,6 +1280,7 @@ export function useEpisodePages(
                 seasonId: seasonId ?? undefined,
                 episodeTypes,
                 hideLocked,
+                search,
             },
             signal,
         ),
@@ -1284,7 +1288,7 @@ export function useEpisodePages(
 
     const firstPage = result.data?.pages[0]
     // The browser preview is of the whole collection, so only an unfiltered first page may replace it.
-    const unfiltered = seasonId === undefined && episodeTypes.length === 0 && !hideLocked
+    const unfiltered = seasonId === undefined && episodeTypes.length === 0 && !hideLocked && !search
     useEffect(() => {
         if (!collectionSlug || !unfiltered || firstPage === undefined) return
         saveEpisodePreviewToStorage(

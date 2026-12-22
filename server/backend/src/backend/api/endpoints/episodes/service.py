@@ -19,6 +19,7 @@ from backend.services.sites import with_main_type
 from backend.utils.episode import episode_identifier_type_predicate
 from backend.services.episode_download_delay import episode_download_delay_ready_at
 from backend.services.media_access import without_access_clause
+from backend.utils.search import search_all_terms
 from task_manager.scheduler.operations import (
     OperationTargetSpec,
     create_operation,
@@ -209,6 +210,7 @@ def _episode_view_stmt(
         order: EpisodeOrder = EpisodeOrder.NEWEST_FIRST,
         hide_locked: bool = False,
         in_list_order: bool = False,
+        search: str = "",
 ):
     # The collection grid needs only a small subset of Episode. Selecting those columns directly avoids
     # constructing full ORM entities (and their select-in metadata relationship), then sending and
@@ -223,6 +225,8 @@ def _episode_view_stmt(
         stmt = stmt.where(episode_identifier_type_predicate(Episode.episode_identifier, set(episode_types)))
     if hide_locked:
         stmt = stmt.where(~without_access_clause(Episode))
+    if search:
+        stmt = stmt.where(*search_all_terms(search, Episode.title))
     newest_first = order == EpisodeOrder.NEWEST_FIRST
     if season_id is not None:
         position = _list_position(season_id)
@@ -249,10 +253,13 @@ def get_episode_views_by_collection_page(
         season_id: int | None = None,
         episode_types: Sequence[str] = (),
         hide_locked: bool = False,
+        search: str = "",
 ) -> EpisodeAPIReadViewPage:
     """Return one stable cursor page of compact episodes for a collection, optionally of some episode types only,
-    and without the episodes that need an access VODLoft does not have."""
+    without the episodes that need an access VODLoft does not have, and only those whose title has every word of
+    ``search``."""
     episode_types = sorted(set(episode_types))
+    search = " ".join(search.split())
     if episode_types:
         # The Site's main type also shows the auxiliary episodes it does not tell apart from it.
         collection = s.scalar(select(Collection).where(Collection.slug == collection_slug))
@@ -275,6 +282,8 @@ def get_episode_views_by_collection_page(
         )
     if hide_locked:
         view_count_stmt = view_count_stmt.where(~without_access_clause(Episode))
+    if search:
+        view_count_stmt = view_count_stmt.where(*search_all_terms(search, Episode.title))
     total = (
         collection_total
         if view_count_stmt is collection_count_stmt
@@ -302,7 +311,7 @@ def get_episode_views_by_collection_page(
     in_list_order = _in_list_order(s, collection_slug)
     # A season, and a collection in its list's order, go by the episodes' indexes; any other list by date.
     by_index = season_id is not None or in_list_order
-    stmt = _episode_view_stmt(collection_slug, season_id, episode_types, order, hide_locked, in_list_order)
+    stmt = _episode_view_stmt(collection_slug, season_id, episode_types, order, hide_locked, in_list_order, search)
     if cursor:
         try:
             values = decode_cursor(cursor)
@@ -312,6 +321,7 @@ def get_episode_views_by_collection_page(
                 or values.get("season_id") != season_id
                 or values.get("episode_types", []) != episode_types
                 or values.get("hide_locked", False) != hide_locked
+                or values.get("search", "") != search
             ):
                 raise InvalidCursorError("Cursor does not match this episode collection")
             cursor_id = values.get("id")
@@ -383,6 +393,7 @@ def get_episode_views_by_collection_page(
             "season_id": season_id,
             "episode_types": episode_types,
             "hide_locked": hide_locked,
+            "search": search,
             "revision": revision,
             "order": order.value,
             "id": last["id"],
