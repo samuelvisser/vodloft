@@ -5,6 +5,7 @@ import os
 from dataclasses import replace
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from conftest import use_database
@@ -366,3 +367,26 @@ def test_the_access_steps_name_exactly_the_refused_files_and_the_folders_vodloft
     # VODLoft cannot run as root, nor as several owners.
     assert download_ownership.file_access([replace(file, owner="0:0") for file in refused])["owner"] is None
     assert download_ownership.file_access([owned[0], replace(owned[1], owner="1027:100")])["owner"] is None
+
+
+def test_outside_a_container_vodloft_can_join_the_group_that_has_all_of_the_files(tmp_path, monkeypatch):
+    from backend.services import download_ownership
+
+    path = tmp_path / "one.mp4"
+    path.write_bytes(b"media")
+    folder_group = tmp_path.stat().st_gid
+    monkeypatch.setattr(download_ownership, "_in_container", lambda: False)
+    monkeypatch.setattr(download_ownership.grp, "getgrgid", lambda gid: SimpleNamespace(gr_name=f"group{gid}"))
+    monkeypatch.setattr(download_ownership.pwd, "getpwuid", lambda _uid: SimpleNamespace(pw_name="vodloft"))
+    file = replace(download_ownership.RefusedFile.look_at(path), owner="1026:100", folder_too=False)
+    other = replace(file, owner="1027:100")
+
+    assert download_ownership.file_access([file, other])["group"] == {"name": "group100", "user": "vodloft"}
+    # Not root's group, not two groups, and not when the folder VODLoft needs is another group's.
+    assert "group" not in download_ownership.file_access([replace(file, owner="1026:0")])
+    assert "group" not in download_ownership.file_access([file, replace(file, owner="1026:101")])
+    assert folder_group != 100
+    assert "group" not in download_ownership.file_access([replace(file, folder_too=True)])
+    assert "group" not in download_ownership.file_access([file], delete=True)
+    monkeypatch.setattr(download_ownership, "_in_container", lambda: True)
+    assert "group" not in download_ownership.file_access([file])

@@ -20,6 +20,19 @@ test('a container gets commands for exactly its files, whatever their names', ()
     ])
 })
 
+test('without a container, VODLoft can join the group of the files instead of running as their owner', () => {
+    const access = {
+        user: '998:998', owner: '1026:100', container: false, deletes: null, paths: ['/media', '/media/a.m3u8'], bundles: ['/media/a.hls'],
+        group: {name: 'media', user: 'vodloft'},
+    }
+    assert.equal(
+        commands(access)[1],
+        `sudo usermod -aG 'media' 'vodloft' && sudo chmod g+rwX -- '/media' '/media/a.m3u8' && sudo chmod -R g+rwX -- '/media/a.hls' `
+        + '&& sudo systemctl restart vodloft',
+    )
+    assert.ok(accessSteps(access).every(({text}) => !String(text).includes(':ro')))
+})
+
 test('without a container, or an owner VODLoft can run as, the files are given to VODLoft', () => {
     assert.deepEqual(commands({user: '998:998', owner: '1026:100', container: false, deletes: null, bundles: [], paths: ['/media/a.mp4']}), [
         `sudo chown 998:998 -- '/media/a.mp4'`,

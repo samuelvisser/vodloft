@@ -1,4 +1,4 @@
-import type {InstructionStep} from '../components/common/Instructions'
+import type {InstructionStep, StepChoice} from '../components/common/Instructions'
 import type {FileAccess} from '../types/schemas/file_access'
 
 /** A path as one word of a shell command, whatever is in its name. */
@@ -18,14 +18,29 @@ function rootStep(commands: [string, string[]][], {container}: FileAccess) {
     }
 }
 
-/** A step that lets VODLoft run as ``owner``, the user and group that have the files. */
-function ownerStep(owner: string) {
-    const [puid, pgid] = owner.split(':')
-    return {
-        text: 'Run this in the folder of your docker-compose.yml. If that file '
-            + `has numbers of its own for PUID and PGID, change them there to ${puid} and ${pgid} instead:`,
-        command: `printf '\\nPUID=${puid}\\nPGID=${pgid}\\n' >> .env && docker compose up -d`,
+/** The way to give VODLoft access while the files keep their owner: in a container it can run as that owner, and
+ *  elsewhere, where it has a user of its own, it can join their group. */
+function keepOwner(access: FileAccess): StepChoice | null {
+    const when = 'If other programs need the files to keep their owner.'
+    if (access.container && access.owner) {
+        const [puid, pgid] = access.owner.split(':')
+        return {
+            label: 'Run VODLoft as their owner', when,
+            text: 'Run this in the folder of your docker-compose.yml. If that file has numbers of its own for PUID and '
+                + `PGID, change them there to ${puid} and ${pgid} instead:`,
+            command: `printf '\\nPUID=${puid}\\nPGID=${pgid}\\n' >> .env && docker compose up -d`,
+        }
     }
+    if (access.group) {
+        const {name, user} = access.group
+        const {text, command} = rootStep([['chmod g+rwX', access.paths], ['chmod -R g+rwX', access.bundles]], access)
+        return {
+            label: 'Add VODLoft to their group', when,
+            text: `This lets everyone in the group ${name} change the files, adds VODLoft to it and restarts VODLoft. ${text}`,
+            command: `sudo usermod -aG ${quoted(name)} ${quoted(user)} && ${command} && sudo systemctl restart vodloft`,
+        }
+    }
+    return null
 }
 
 const REFUSED_TOO = 'Does the command say "Operation not permitted", "Permission denied" or "Read-only file system"? Then the '
@@ -36,20 +51,18 @@ export function accessSteps(access: FileAccess): InstructionStep[] {
     const giveFiles = rootStep([
         [`chown ${access.user}`, access.paths], [`chown -R ${access.user}`, access.bundles],
     ], access)
+    const otherWay = keepOwner(access)
     return [
-        access.container && access.owner ? {
+        otherWay ? {
             text: 'Pick the way that fits you:',
             choices: [
                 {label: 'Give the files to VODLoft', when: 'Right for most people.', ...giveFiles},
-                {
-                    label: 'Run VODLoft as their owner', when: 'If other programs need the files to keep their owner.',
-                    ...ownerStep(access.owner),
-                },
+                otherWay,
             ],
         } : {...giveFiles, text: `Give the files to the user VODLoft runs as. ${giveFiles.text}`},
         {
             text: `${REFUSED_TOO} In the settings of the NAS, let the user VODLoft connects as read and write in the shared `
-                + 'folder, with everything in it. If the folder is mounted read-only (:ro), change that.',
+                + `folder, with everything in it. If the folder is mounted read-only${access.container ? ' (:ro)' : ''}, change that.`,
         },
         {text: 'Try again what VODLoft could not do.'},
     ]

@@ -15,8 +15,10 @@ VODLoft's, so a folder the user made, which may hold VODLoft's folders and other
 """
 from __future__ import annotations
 
+import grp
 import logging
 import os
+import pwd
 import stat
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -185,11 +187,13 @@ def file_access(files: Collection[RefusedFile], *, delete: bool = False) -> dict
     delete them: who wanted them gone needs no access for VODLoft first."""
     owners = {file.owner for file in files}
     owner = owners.pop() if len(owners) == 1 else None
+    container = _in_container()
+    group = None if container or delete else _group_to_join(files)
     return {
         "user": f"{os.geteuid()}:{os.getegid()}",
         # VODLoft can run as the owner of the files instead, but not as root.
         "owner": None if owner is None or owner.startswith("0:") else owner,
-        "container": _in_container(),
+        "container": container,
         # The downloads to delete once the commands deleted their files; None when the commands give access.
         "deletes": sorted({file.download_id for file in files if file.download_id is not None}) if delete else None,
         "paths": sorted(
@@ -197,7 +201,25 @@ def file_access(files: Collection[RefusedFile], *, delete: bool = False) -> dict
             | {str(file.path.parent) for file in files if file.folder_too and not delete}
         ),
         "bundles": sorted({str(file.path) for file in files if file.bundle}),
+        **({} if group is None else {"group": group}),
     }
+
+
+def _group_to_join(files: Collection[RefusedFile]) -> dict[str, str] | None:
+    """The group through which VODLoft can change all of these files while they keep their owner, with the name of the
+    user VODLoft runs as. None when they have no such group in common, or this computer does not know it."""
+    groups = {None if file.owner is None else int(file.owner.split(":")[1]) for file in files}
+    try:
+        for folder in {file.path.parent for file in files if file.folder_too}:
+            found = folder.stat()
+            # In a sticky folder, only an owner may rename or delete.
+            groups.add(None if found.st_mode & stat.S_ISVTX else found.st_gid)
+        # Nobody should join root's group.
+        if len(groups) != 1 or (group := groups.pop()) in (None, 0):
+            return None
+        return {"name": grp.getgrgid(group).gr_name, "user": pwd.getpwuid(os.geteuid()).pw_name}
+    except (OSError, KeyError):
+        return None
 
 
 def _in_container() -> bool:
