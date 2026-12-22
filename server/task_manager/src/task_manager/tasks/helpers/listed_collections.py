@@ -199,21 +199,39 @@ def _list_new_episodes(
     if plan is not None:
         plan.start("videos")
         media = collection_contract(collection.type).media_names_on(collection_site(collection))
-        # A Source can't say how many videos there are, so the step counts the new ones it found, and before it
-        # found one, how many its listing has listed so far.
-        found_so_far = _now_and_then(
-            lambda done, _total: plan.progress("videos", None, done=done, unit=f"new {media.plural}"),
-        )
+        # The step says what the Source does now: how many videos its listing has listed so far, then how many of
+        # the new ones it has looked up, or, from a Source that can't say how many it will look up, how many new ones
+        # it found.
+        looked_up = False
+
+        def on_listed(done: int, _total: int | None) -> None:
+            if looked_up or not found:
+                listed_so_far(done, _total)
+
+        def on_looking_up(done: int, total: int) -> None:
+            nonlocal looked_up
+            looked_up = True
+            looked_up_so_far(done, total)
+
         listed_so_far = _now_and_then(
             lambda done, _total: plan.progress("videos", None, done=done, unit=f"{media.plural} listed"),
         )
-        listing = {"listed": lambda done, total: None if found else listed_so_far(done, total)}
+        looked_up_so_far = _now_and_then(
+            lambda done, total: plan.progress(
+                "videos", done / max(1, total), done=done, total=total, unit=f"new {media.plural} looked up",
+            ),
+        )
+        found_so_far = _now_and_then(
+            lambda done, _total: plan.progress("videos", None, done=done, unit=f"new {media.plural}"),
+        )
+        listing = {"listed": on_listed, "looking_up": on_looking_up}
     else:
         update_progress(progress, _LISTING_PROGRESS, f"Listing the episodes of '{title}' at {source.name}")
     for details in source.list_episodes(url, known=known, feeds=feeds, **membership, **listing):
         found.append(with_chapters(source, details) if split else details)
         if plan is not None:
-            found_so_far(len(found), None)
+            if not looked_up:
+                found_so_far(len(found), None)
             continue
         message = f"Found {len(found)} new {'episode' if len(found) == 1 else 'episodes'} of '{title}' at {source.name}"
         if progress:

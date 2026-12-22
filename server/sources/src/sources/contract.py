@@ -1683,6 +1683,7 @@ class Source(ABC):
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
         membership: str | None = None, listed: Callable[[int, int | None], None] | None = None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails]:
         """The collection's episodes whose slugs are not in ``known``.
 
@@ -1692,6 +1693,10 @@ class Source(ABC):
         ``Feature.MEMBERSHIP_LEVELS``; it is only given to such a Source. ``listed`` hears how many videos the
         Source's listing found so far, known ones too, while it lists them before looking the new ones up, and of how
         many once they are all listed; a Source that finds its episodes as it looks them up never calls it.
+        ``looking_up`` hears, once the listing says which videos are new, how many of them the Source has looked up
+        so far, of how many. A Source that lists in more than one round, such as YouTube's API and then the
+        channel's tabs, calls ``listed`` and ``looking_up`` again for each round; one that looks nothing up apart
+        never calls ``looking_up``.
 
         An episode that cannot be looked up right now is left out, so a later
         scan tries it again.
