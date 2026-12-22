@@ -84,7 +84,7 @@ def _client():
 
 
 def test_the_user_gives_a_custom_collection_a_picture(links_source, session, pictures, tmp_path):
-    from backend.api.endpoints.feeds.service import feed_picture_name
+    from backend.services.collection_pictures import own_picture_name
     from backend.db.models import Collection
     from backend.services.collection_assets import collection_asset_sources
 
@@ -109,8 +109,7 @@ def test_the_user_gives_a_custom_collection_a_picture(links_source, session, pic
         session.expire_all()
         collection = session.scalar(select(Collection).where(Collection.slug == slug))
         # Feeds serve it, and media servers get it as the show's poster.
-        assert feed_picture_name(collection, second.removeprefix("thumbnails/"))
-        assert not feed_picture_name(collection, "someone-elses.jpg")
+        assert own_picture_name(collection) == second.removeprefix("thumbnails/")
         assert {source.kind: source.url for source in collection_asset_sources(collection)}["poster"] == second
         session.rollback()
 
@@ -175,3 +174,40 @@ def test_a_feed_serves_the_picture_to_podcast_apps(links_source, session, pictur
         # Only the collection's own picture, not any other picture VODLoft keeps.
         (pictures / "an-episode.jpg").write_bytes(b"\xff\xd8")
         assert client.get("/feeds/rss/token/thumbnails/an-episode.jpg").status_code == 404
+
+
+def test_an_iptv_channel_shows_the_picture_as_its_logo(links_source, session, pictures, tmp_path):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.endpoints.iptv.router import router as iptv_router
+    from backend.api.endpoints.iptv.service import render_playlist
+    from backend.db.models import Collection
+    from backend.db.models.stream_profile import IptvStreamProfile
+
+    slug = _custom_collection(session, links_source)
+    profile = IptvStreamProfile(
+        collection=session.scalar(select(Collection).where(Collection.slug == slug)), enable_profile=True,
+        token="channel", use_downloads=False, use_source_stream=True, preferred_format="format_1080p",
+        prefer_exact_match=False, ep_id_type_list=["ep"], stream_live_episodes=False, channel_number=1,
+    )
+    session.add(profile)
+    session.commit()
+    with _client() as client:
+        picture = client.put(
+            f"/api/v1/collections/{slug}/picture", content=_png(tmp_path),
+            headers={"Content-Type": "application/octet-stream"},
+        ).json()["thumbnailSquarePath"]
+
+    session.expire_all()
+    playlist = render_playlist([session.get(IptvStreamProfile, profile.id)], base_url="https://vodloft.test", guide_url="g")
+    assert f'tvg-logo="https://vodloft.test/iptv/channel/{picture}"' in playlist
+    session.rollback()
+
+    app = FastAPI()
+    app.include_router(iptv_router)
+    with TestClient(app) as client:
+        response = client.get(f"/iptv/channel/{picture}")
+        assert response.status_code == 200 and response.content[:2] == b"\xff\xd8"
+        (pictures / "an-episode.jpg").write_bytes(b"\xff\xd8")
+        assert client.get("/iptv/channel/thumbnails/an-episode.jpg").status_code == 404

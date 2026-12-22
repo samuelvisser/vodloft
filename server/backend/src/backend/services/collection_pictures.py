@@ -69,6 +69,15 @@ def _as_jpeg(data: bytes) -> bytes:
         return target.read_bytes()
 
 
+def own_picture_name(collection: Collection) -> str | None:
+    """The file name of the picture the user gave a custom collection, which feeds and IPTV apps get at their own
+    token's address, as they can't sign in; None when it has none."""
+    picture = collection.thumbnail_square_path
+    if collection.sharing_url is not None or not picture or not picture.startswith(_PREFIX + "collection-"):
+        return None
+    return picture.removeprefix(_PREFIX)
+
+
 def remove_own_picture_file(picture: str | None) -> None:
     """Delete a picture the user uploaded once nothing points at it any more."""
     path = own_thumbnail_file(picture)

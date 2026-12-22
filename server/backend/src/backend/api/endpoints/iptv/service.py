@@ -13,6 +13,7 @@ from backend.db.models import Collection, Episode
 from backend.db.models.stream_profile import IptvStreamProfile
 from backend.services.iptv import Programme, channel_group, channel_name, channel_programmes, media_name
 from backend.services.stream_episodes import get_stream_items
+from backend.services.collection_pictures import own_picture_name
 from backend.services.thumbnails import is_own_thumbnail
 
 # A still "Off air" screen with silent audio, for a channel that is off air. Made with:
@@ -36,7 +37,12 @@ def _picture(*candidates: Optional[str]) -> Optional[str]:
     return next((url for url in candidates if url and not is_own_thumbnail(url)), None)
 
 
-def _logo(collection: Collection) -> Optional[str]:
+def _logo(profile: IptvStreamProfile, base_url: str) -> Optional[str]:
+    """The channel's logo: the collection's picture as the Library shows it. The picture the user gave a custom
+    collection is served at the channel's own address, as a TV app can't sign in."""
+    collection = profile.collection
+    if own_picture_name(collection) is not None:
+        return f"{base_url}/iptv/{profile.token}/{collection.thumbnail_square_path}"
     return _picture(
         collection.thumbnail_square_path, collection.thumbnail_landscape_path, collection.link_image_path,
         collection.logo_image_path,
@@ -62,7 +68,7 @@ def render_playlist(channels: list[IptvStreamProfile], *, base_url: str, guide_u
         lines += _entry(-1, {
             "tvg-id": _channel_id(profile),
             "tvg-name": name,
-            "tvg-logo": _logo(profile.collection),
+            "tvg-logo": _logo(profile, base_url),
             "tvg-chno": str(profile.channel_number),
             "group-title": channel_group(profile),
             "catchup": "default",
@@ -147,13 +153,13 @@ def _append_programme(tv: Element, profile: IptvStreamProfile, programme: Progra
         SubElement(element, "new")
 
 
-def render_guide(s: Session, channels: list[IptvStreamProfile], now: datetime) -> bytes:
+def render_guide(s: Session, channels: list[IptvStreamProfile], now: datetime, *, base_url: str) -> bytes:
     tv = Element("tv", {"generator-info-name": "VODLoft"})
     for profile in channels:
         channel = SubElement(tv, "channel", {"id": _channel_id(profile)})
         _sub_text(channel, "display-name", channel_name(profile))
         _sub_text(channel, "display-name", str(profile.channel_number))
-        logo = _logo(profile.collection)
+        logo = _logo(profile, base_url)
         if logo:
             SubElement(channel, "icon", {"src": logo})
     for profile in channels:

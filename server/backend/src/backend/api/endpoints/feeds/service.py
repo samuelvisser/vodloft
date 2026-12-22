@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.services.sites import collection_site, episode_site, main_tag_of_type
+from backend.services.collection_pictures import own_picture_name
 from backend.services.thumbnails import is_own_thumbnail
 from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
 from backend.db.datetime_types import utc_datetime
@@ -389,15 +390,6 @@ def _join_newest_ahead(
         join_in_background(source, EpisodeRef(episode.uuid, episode.sharing_url, use_cookies, profile.collection.ytdlp_option_texts), height)
 
 
-def feed_picture_name(collection, name: str) -> bool:
-    """Whether ``name`` is the picture of VODLoft's own that a feed of ``collection`` serves: the one the user gave a
-    custom collection."""
-    return (
-        collection.sharing_url is None and name.startswith("collection-")
-        and collection.thumbnail_square_path == f"thumbnails/{name}"
-    )
-
-
 def render_rss_feed(
         s: Session,
         request: Request,
@@ -473,7 +465,7 @@ def render_rss_feed(
                 collection.logo_image_path,
                 collection.author_headshot_path,
             )
-            if path and (not is_own_thumbnail(path) or feed_picture_name(collection, path.removeprefix("thumbnails/")))
+            if path and (not is_own_thumbnail(path) or path == f"thumbnails/{own_picture_name(collection)}")
         ),
         None,
     )
