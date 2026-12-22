@@ -99,14 +99,14 @@ give_downloads_to() {
         return
     fi
     previous_uid="${previous_owner%%:*}"
-    echo "[entrypoint] Giving the files VODLoft wrote as user $previous_uid to user $PUID and group $PGID; this happens once"
+    echo "[entrypoint] Giving the files VODLoft wrote as user $previous_uid to user $PUID and group $PGID"
     # As root: only root may change who owns a file.
     if backend-api downloads give-to --user "$PUID" --group "$PGID" --from-user "$previous_uid"; then
         echo "$PUID:$PGID" > "$OWNER_FILE"
         chown "$PUID:$PGID" "$OWNER_FILE" 2>/dev/null || true
     else
-        echo "[entrypoint] Not every file could be given to user $PUID, such as on a share that does not allow it." \
-            "VODLoft tries again on its next start; until then it may not be able to rename or delete those files." >&2
+        echo "[entrypoint] Not every file could be given to user $PUID, such as on a share that does not allow it," \
+            "and that user cannot rename or delete them. VODLoft's Home page says so, and it tries again on its next start." >&2
     fi
     # Reading the database as root may have made SQLite's -wal and -shm files root's.
     give_to_user "$(dirname "$DATABASE_PATH")" needed

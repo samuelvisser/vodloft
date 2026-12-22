@@ -56,6 +56,7 @@ class Happening(StrEnum):
     DESTINATION_FAILING = "destination_failing"
     DISK_ALMOST_FULL = "disk_almost_full"
     DISK_READ_ONLY = "disk_read_only"
+    DOWNLOADS_NOT_OURS = "downloads_not_ours"
     UPDATE_AVAILABLE = "update_available"
     QUICK_DOWNLOAD_FINISHED = "quick_download_finished"
     OPERATION_FINISHED = "operation_finished"
@@ -162,6 +163,10 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
     ),
     HappeningDefinition(
         Happening.DISK_READ_ONLY, "a download disk is read-only", Severity.PROBLEM, Tone.FAILURE, Shape.STATE,
+    ),
+    HappeningDefinition(
+        Happening.DOWNLOADS_NOT_OURS, "VODLoft can't change some of its downloads", Severity.PROBLEM, Tone.FAILURE,
+        Shape.STATE,
     ),
     HappeningDefinition(Happening.UPDATE_AVAILABLE, "a VODLoft update is out", Severity.NEWS, Tone.INFO),
     HappeningDefinition(

@@ -143,6 +143,14 @@ user, once: its downloads with their artwork, NFO and subtitle files, and the co
 import adopted keep their owner, and so does everything else. A folder only changes owner when everything in it is
 VODLoft's; the container log names a folder that keeps its owner because it holds other files too.
 
+### Downloads on a network share
+
+A share from a NAS, over NFS or SMB, often decides itself who owns its files and does not let VODLoft change that.
+That is fine: VODLoft only needs to be able to write there. It starts without a word as long as its user can write
+in `/downloads`, and can rename and delete the files it downloaded before. Where it cannot, Home shows it under
+**Needs attention**. Then set `PUID` and `PGID` to the user the share gives its files to, or let VODLoft's user write
+on the share in the NAS's own settings.
+
 `UMASK` sets the permissions of the files and folders VODLoft creates. `022` (the default) lets only the owner change
 them; `002` lets the group change them too, which helps when other programs, such as a media server, share the
 folder.
