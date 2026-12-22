@@ -1,7 +1,7 @@
 import type {LocalMediaProfileRead} from '../../types/schemas/local_media_profile'
 import type {MediaDownloadViewRead} from '../../types/schemas/media_download'
 import {DownloadRow, useDownloadRowRequest} from '../MediaDownload/DownloadRow'
-import {useDeletesFiles} from '../../lib/fileChanges'
+import {useFileChangeRules} from '../../lib/fileChanges'
 
 /** One Video Local Media Profile and the state of this video's download for it. */
 export function VideoDownloadRow({
@@ -17,7 +17,7 @@ export function VideoDownloadRow({
 }) {
     const {busy, request, cancel, retry, present, isStarting} = useDownloadRowRequest(['videoDownloads', videoId])
     // Download only replaces no file, so a finished download is not downloaded again.
-    const replacesFiles = useDeletesFiles()
+    const replacesFiles = useFileChangeRules().deletes
 
     const startDownload = () => request(
         `/videos/${videoId}/downloads`,

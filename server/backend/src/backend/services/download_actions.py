@@ -12,6 +12,7 @@ from backend.db.models.media_download import EpisodeMediaDownload, MediaDownload
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
+from backend.services.download_options import file_changes
 from backend.services.download_ownership import FilesRefusedError
 from backend.services.episode_download_delay import (
     episode_download_delay_passed,
@@ -383,7 +384,8 @@ def delete_media_download_action(
         if found is False:
             return False
         removal, had_file = found
-        if removal is not None:
+        # Where VODLoft may not delete files (Download only), it forgets the download and its files stay.
+        if removal is not None and file_changes().deletes:
             # Outside the transaction, so the writer is not held while the files go.
             try:
                 delete_download_files(media_download_id, removal)

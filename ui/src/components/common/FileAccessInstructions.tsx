@@ -4,7 +4,7 @@ import {useQueryClient} from '@tanstack/react-query'
 import {apiFetch, responseError} from '../../lib/api'
 import {can} from '../../lib/access'
 import {accessSteps, deleteSteps} from '../../lib/fileAccess'
-import {FILE_CHANGES_LINK, FILE_CHANGES_NAMES, FILE_CHANGES_PLACE, FILE_CHANGES_SETTING} from '../../lib/fileChanges'
+import {FILE_CHANGES_LINK, FILE_CHANGES_PLACE, FILE_CHANGES_SETTING, FileChangesReg} from '../../lib/fileChanges'
 import {faIcon} from '../../icons/faIcon'
 import type {FileAccess, Refusal} from '../../types/schemas/file_access'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
@@ -29,7 +29,7 @@ export function FileAccessInstructions({access, onDelete}: {access: FileAccess, 
                 steps={accessSteps(access)}
                 note="Once VODLoft can change the files, what Home says about them goes away within 15 minutes."
             />
-            {can('settings', 'manage') && <LeaveFilesAloneButton/>}
+            {can('settings', 'manage') && <NoAccessButton/>}
         </>
     )
 }
@@ -53,7 +53,7 @@ const RESTRICTED: Record<Restricted, string[]> = {
 
 /** For a download folder where VODLoft may add files but not change them: it stops modifying files once they are
  *  downloaded, after the person read what that means and chose whether it still deletes them. */
-function LeaveFilesAloneButton() {
+function NoAccessButton() {
     const queryClient = useQueryClient()
     const [open, setOpen] = useState(false)
     const [busy, setBusy] = useState(false)
@@ -112,7 +112,7 @@ function LeaveFilesAloneButton() {
                     onChange={setChoice}
                     disabled={busy}
                     options={(['allow_retention', 'download_only'] as const).map((value) => ({
-                        value, label: FILE_CHANGES_NAMES[value],
+                        value, label: FileChangesReg.getLabel(value),
                     }))}
                 />
                 <ul>

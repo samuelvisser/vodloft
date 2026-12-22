@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from pathlib import Path
 from dataclasses import dataclass, field, replace
 
-from backend.services.download_options import deletes_files, modifies_files
+from backend.services.download_options import file_changes, may_give_path
 from backend.services.errors import ServiceError
+from config.settings.submodels import FileChanges
 from backend.types.move_cause_types import MoveCause
 from sources import Names
 
@@ -151,6 +151,26 @@ class Effects:
     """Second episodes of a video that stays in another season, which go."""
     deleted_files: FilesDeleted = field(default_factory=FilesDeleted)
 
+    def allowed_by(self, rules: FileChanges) -> Effects:
+        """These effects without what the Downloaded files setting (``rules``) does not let VODLoft do to downloaded
+        files: a file only gets the new path it may be given, and the others keep theirs, as a new place then only
+        applies to new downloads. No metadata is written into files, and nothing is deleted where it may not delete."""
+        if rules.modifies:
+            return self
+        return replace(
+            self,
+            moved=[replace(part, **_given_paths(part.files, part.files_moved, "files_moved")) for part in self.moved],
+            renamed=[
+                renamed for files in self.renamed
+                if (renamed := replace(files, **_given_paths(files.files, files.count, "count"))).count
+            ],
+            profile_files=[],
+            **({} if rules.deletes else {
+                "deleted_files": FilesDeleted(),
+                "downloads": [replace(change, removed=0) for change in self.downloads],
+            }),
+        )
+
     def fingerprint(self) -> str:
         """A short sum of what matters in the change the user agreed to. The same change sums the same, so a save can
         tell whether it would now do something the user did not see.
@@ -176,14 +196,11 @@ class Effects:
         return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
-def _in_place(files: list[MovedFile], count: int, renames: bool, counted: str) -> dict:
-    """Of these files, which ``count`` counts, the ones that keep their folder, which are only renamed; none when
-    VODLoft renames nothing."""
-    kept = [
-        file for file in files
-        if renames and file.to_path is not None and Path(file.from_path).parent == Path(file.to_path).parent
-    ]
-    # The list holds only the newest few hundred: the others count as the listed ones do.
+def _given_paths(files: list[MovedFile], count: int, counted: str) -> dict:
+    """Of these files, which ``count`` counts, the ones VODLoft may give their new path now (``may_give_path``, which
+    saving asks too)."""
+    kept = [file for file in files if file.to_path is not None and may_give_path(file.from_path, file.to_path)]
+    # The list holds only the newest few hundred: the others are estimated to be like the listed ones.
     return {"files": kept, counted: len(kept) if not files or len(files) >= count else round(count * len(kept) / len(files))}
 
 
@@ -207,25 +224,13 @@ class ChangePreview:
     """Why saving is refused: the files moving to another disk do not fit there."""
 
     def __post_init__(self) -> None:
-        if modifies_files():
+        # Every kind of change builds its preview here, so each shows only what the Downloaded files setting lets
+        # VODLoft do; saving asks the same questions where it touches files.
+        rules = file_changes()
+        if rules.modifies:
             return
-        # Files stay in their folder and as they are: a change of place only applies to new downloads. Allow retention
-        # still renames a file within its folder and deletes; Download only does neither.
-        deletes = deletes_files()
-        effects = self.effects
-        object.__setattr__(self, "effects", replace(
-            effects,
-            moved=[replace(part, **_in_place(part.files, part.files_moved, deletes, "files_moved")) for part in effects.moved],
-            renamed=[
-                renamed for files in effects.renamed
-                if (renamed := replace(files, **_in_place(files.files, files.count, deletes, "count"))).count
-            ],
-            profile_files=[],
-            **({} if deletes else {
-                "deleted_files": FilesDeleted(),
-                "downloads": [replace(change, removed=0) for change in effects.downloads],
-            }),
-        ))
+        object.__setattr__(self, "effects", self.effects.allowed_by(rules))
+        # Files stay on their disk, so none needs room on another.
         object.__setattr__(self, "no_room", None)
 
     @property

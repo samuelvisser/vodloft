@@ -6,7 +6,7 @@ import logging
 from collections.abc import Sequence
 
 from backend.db.core import get_session
-from backend.services.download_options import modifies_files
+from backend.services.download_options import file_changes
 from backend.services.download_ownership import refused_change
 from backend.services.metadata_rewrite import (
     MetadataRewriteCounts, MetadataRewritePlan, plan_media_files, plan_metadata_rewrites, record_metadata_rewrite,
@@ -23,14 +23,11 @@ def write_planned_files(plan: MetadataRewritePlan, *, progress=None) -> Metadata
     """Write each file of the plan outside any transaction and record what it holds now. One file that cannot be
     written leaves the others to go on; it keeps what it had, and the download what it knew of it."""
     rewrites = plan.rewrites
-    if not modifies_files():
-        # VODLoft does not modify downloaded files. They keep what they were written with, so the files are
-        # written once VODLoft may modify them again.
+    if not file_changes().modifies:
+        # The files keep what they were written with.
         return MetadataRewriteCounts(
             files_considered=len(rewrites) + plan.unchanged, files_skipped=plan.untaggable,
             files_unchanged=plan.unchanged, files_left=len(rewrites),
-            # Not written, so they stay marked as outdated.
-            failed_downloads=[rewrite.download_id for rewrite in rewrites],
         )
     counts = MetadataRewriteCounts(
         files_considered=len(rewrites) + plan.unchanged, files_skipped=plan.untaggable, files_unchanged=plan.unchanged,

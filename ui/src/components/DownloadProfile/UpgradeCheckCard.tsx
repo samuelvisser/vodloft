@@ -8,7 +8,7 @@ import SimpleSelect from '../common/SimpleSelect'
 import {useLocalMediaProfiles, useSiteOptions} from '../../lib/queries'
 import type {UpgradeImprovement} from '../../types/schemas/download_profile'
 import NumberInput from '../common/NumberInput'
-import {useDeletesFiles} from '../../lib/fileChanges'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import './UpgradeCheckCard.css'
 
 type Props = {
@@ -48,7 +48,7 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
     // A profile that already downloads with the countdown keeps the switches, so it can turn them off.
     const offersCountdown = !!site?.settings.includes('downloadWithCountdown') || !!withCountdown
     // Download only replaces no file, so it offers nothing that downloads one again.
-    const replacesFiles = useDeletesFiles()
+    const replacesFiles = useFileChangeRules().deletes
     const offered = site?.upgradeChecks.improvements ?? []
     const offersUpgrades = replacesFiles && offered.length > 0
     const {data: mediaProfiles} = useLocalMediaProfiles()

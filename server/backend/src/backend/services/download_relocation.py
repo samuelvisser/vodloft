@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models.media_download import MediaDownloadBase
-from backend.services.download_options import deletes_files, modifies_files
+from backend.services.download_options import file_changes, may_give_path
 from backend.services.download_ownership import refused_change
 from backend.services.media_download_history import record_media_download_history
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
@@ -208,18 +208,13 @@ def relocate_downloads(
 ) -> tuple[int, int]:
     """Move the files, then record where they went. No transaction stays open while files are copied.
 
-    Where VODLoft does not modify downloaded files, a file only takes its new name when it stays in its folder (Allow
-    retention), and never in Download only. The others stay where they are and are counted as skipped: their new
-    place only applies to new downloads."""
-    left = 0
-    if not modifies_files():
-        kept = [
-            move for move in moves
-            if deletes_files() and all(path.source.parent == path.destination.parent for path in move.paths)
-        ]
-        left, moves = len(moves) - len(kept), kept
-        if not moves:
-            return 0, left
+    Only the downloads whose every file VODLoft may give its new path move (``may_give_path``, as their preview
+    showed). The others stay where they are and are counted as skipped: their new place only applies to new
+    downloads."""
+    kept = [move for move in moves if all(may_give_path(path.source, path.destination) for path in move.paths)]
+    left, moves = len(moves) - len(kept), kept
+    if not moves:
+        return 0, left
     destinations = [path.destination for move in moves for path in move.paths]
     if len(destinations) != len(set(destinations)):
         raise FileExistsError('Multiple managed artifacts resolve to the same destination')
@@ -271,8 +266,8 @@ def remove_folders_left_empty(folders: Iterable[Path], *, keep: Iterable[Path] =
     itself, VODLoft's own folders and the ``keep`` paths always stay; see ``downloader.storage.empty_folders``
     for what makes it impossible to remove a folder that still holds a file.
     """
-    if not deletes_files():
-        # In Download only a folder is part of what VODLoft leaves as it is.
+    if not file_changes().deletes:
+        # A folder is part of what VODLoft leaves as it is where it may not delete.
         return []
     download_settings = get_settings().download_settings
     own = [Path(getattr(download_settings, setting)) for setting in _OWN_FOLDER_SETTINGS]

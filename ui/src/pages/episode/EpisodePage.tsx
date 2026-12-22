@@ -1,5 +1,5 @@
 import {sourceControls} from '../../lib/sourceControls'
-import {useModifiesFiles} from '../../lib/fileChanges'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import {useState} from 'react'
 import {Link, useLocation, useParams} from 'react-router-dom'
 import toast from '../../lib/toast'
@@ -163,7 +163,7 @@ function EpisodePageSkeleton() {
 }
 
 export default function EpisodePage() {
-    const modifiesFiles = useModifiesFiles()
+    const modifiesFiles = useFileChangeRules().modifies
     const {id: collectionId, episodeId} = useParams()
     const startOperation = useStartOperation()
     const [metadataRefreshStarting, setMetadataRefreshStarting] = useState(false)

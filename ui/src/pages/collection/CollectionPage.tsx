@@ -1,6 +1,6 @@
 import {sourceControls} from '../../lib/sourceControls'
-import LeftFilesNote from '../../components/common/LeftFilesNote'
-import {DOWNLOAD_ONLY_REASON, useDeletesFiles, useModifiesFiles} from '../../lib/fileChanges'
+import FilesStayNote from '../../components/common/FilesStayNote'
+import {DOWNLOAD_ONLY_REASON, useFileChangeRules} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {showsSeasons} from '../../types/schemas/collection'
 import type {SameVideoEpisode} from '../../types/schemas/episode'
@@ -202,8 +202,8 @@ export default function CollectionPage() {
   )
   const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
   const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
-  const modifiesFiles = useModifiesFiles()
-  const downloadOnly = !useDeletesFiles()
+  const fileRules = useFileChangeRules()
+  const modifiesFiles = fileRules.modifies
   const [downloadAllConfirm, setDownloadAllConfirm] = useState(false)
   const [creatorDialog, setCreatorDialog] = useState<'add' | 'remove' | null>(null)
   const [syncLogOpen, setSyncLogOpen] = useState(false)
@@ -540,7 +540,7 @@ export default function CollectionPage() {
   const identificationDisabledReason = identificationOperation
     ? `VODLoft is numbering the ${words.episode.plural} of ${nameInText(collection.title)} again and renaming their files.`
     : undefined
-  const fileRenameDisabledReason = downloadOnly ? DOWNLOAD_ONLY_REASON : fileRenameOperation
+  const fileRenameDisabledReason = !fileRules.renames ? DOWNLOAD_ONLY_REASON : fileRenameOperation
     ? fileRenameOperation.status === 'WAITING'
       ? fileRenameOperation.message || OPERATION_WAITING_MESSAGE
       : `A File Rename operation is running for ${nameInText(collection.title)}.`
@@ -1124,7 +1124,7 @@ export default function CollectionPage() {
         <p>
           Delete downloaded {fileWords.episode.singular} files in "{collection.title}".
         </p>
-        {downloadOnly ? <LeftFilesNote/> : (
+        {!fileRules.deletes ? <FilesStayNote/> : (
           <RedownloadSwitch
             label={`Re-download the deleted ${fileWords.episode.plural}`}
             checked={redownloadAfterDelete}
