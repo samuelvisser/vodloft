@@ -30,6 +30,8 @@ import {
 import type {OutOfScopePreview} from '../../types/schemas/download_profile'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
+import {useFileChangeRules} from '../../lib/fileChanges'
+import FilesStayNote from '../../components/common/FilesStayNote'
 
 type RouteParams = { id?: string }
 
@@ -112,6 +114,7 @@ export default function EditDownloadProfilePage() {
     const mayDeleteFiles = mayDeleteOutOfScope()
     const {data: tags} = useEpisodeTagsInCollection(downloadProfile?.collectionSlug)
     /** The form's Which episodes lines being saved, while the dialog asks what to delete. */
+    const deletesFiles = useFileChangeRules().deletes
     const [fallingOut, setFallingOut] = useState<{body: OutOfScopePreviewBody, deleteOlder: boolean} | null>(null)
     const preview = useDownloadProfileOutOfScopePreview(profileId, fallingOut?.body ?? null)
     const previewSummary = preview.data?.pages[0]
@@ -355,6 +358,7 @@ export default function EditDownloadProfilePage() {
                     Episodes you downloaded by hand are never listed or deleted. Downloads marked to keep are listed,
                     but disabled by default.
                 </p>
+                {!deletesFiles && <FilesStayNote/>}
                 <OutOfScopeChecklist
                     query={preview}
                     picks={picks}
@@ -364,7 +368,7 @@ export default function EditDownloadProfilePage() {
                 />
                 <p className="modal-text">
                     {picks.count
-                        ? <>Saving deletes {downloadsSummary(picks.count, picks.sizeBytes)} and their files. This can't be undone.</>
+                        ? <>Saving deletes {downloadsSummary(picks.count, picks.sizeBytes)}{deletesFiles ? ' and their files' : ''}. This can't be undone.</>
                         : 'Nothing is picked, so saving deletes nothing.'}
                     {' '}Close this dialog to keep editing. You can also delete them later from the Actions menu on the profile's page.
                 </p>

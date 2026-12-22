@@ -31,7 +31,7 @@ import {useCollectionExamples} from '../../lib/collectionExamples'
 import {insertIndex, isDateLine, joinIgnoreCase, splitIgnoreCase} from './episodeFilters'
 import {filterComplete, filterSentence, plainText, type Part} from './whichEpisodesText'
 import EpisodeList from '../EpisodeList/EpisodeList'
-import {useDeletesFiles} from '../../lib/fileChanges'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import './WhichEpisodes.css'
 
 type Props = {
@@ -124,8 +124,8 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
     const values = useWatch({control}) as Record<string, any>
     const filters: EpisodeFilter[] = values.filters ?? []
     // Download only deletes no file, so it offers no retention.
-    const retains = useDeletesFiles()
-    const deleteOlder = retains && !!values.deleteOlderEpisodes
+    const deletesFiles = useFileChangeRules().deletes
+    const deleteOlder = deletesFiles && !!values.deleteOlderEpisodes
 
     // While a collection is added, the counts run over its newest episodes.
     const examples = useCollectionExamples()
@@ -400,7 +400,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         }
         if (filter.field === 'published' || filter.field === 'downloaded') {
             const mode = filter.field === 'downloaded' ? 'days' : publishedMode(filter)
-            const deletes = retains && filter.action === 'only' && mode !== 'since'
+            const deletes = deletesFiles && filter.action === 'only' && mode !== 'since'
             return (
                 <>
                     {filter.field === 'published' && (

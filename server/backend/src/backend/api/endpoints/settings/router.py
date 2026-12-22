@@ -9,7 +9,6 @@ from backend.services import speed_limit
 from backend.services.site_settings import list_sites_settings
 from config.settings.site_settings import SITE_SETTINGS
 from config import get_settings
-from config.settings.submodels import DownloadMode, FileChanges
 from backend.app import db_session
 from backend.services.collection_assets import request_collection_asset_reconciliation
 from backend.services.download_ownership import file_changes_changed
@@ -43,11 +42,7 @@ def library_defaults():
     """What Local Media Profiles fall back to."""
     settings = get_settings()
     return LibraryDefaultsAPIRead(
-        # Where VODLoft does not modify downloaded files, every download goes through the temporary folder.
-        download_mode=(
-            settings.download_settings.download_mode
-            if settings.download_settings.file_changes is FileChanges.MODIFY_FILES else DownloadMode.TEMPORARY
-        ),
+        download_mode=settings.download_settings.system_download_mode,
         file_changes=settings.download_settings.file_changes,
         thumbnail_mode=settings.download_settings.thumbnail_mode,
         metadata_mode=settings.download_settings.metadata_mode,
@@ -75,6 +70,11 @@ def sites_settings():
 @router.put("", dependencies=[requires(Area.SETTINGS, Level.MANAGE)], response_model=SettingsAPIRead)
 def settings_update(body: SettingsAPIUpdate):
     """Persist only explicitly changed UI fields into config.yml."""
+    return _save(body)
+
+
+def _save(body: SettingsAPIUpdate) -> SettingsAPIRead:
+    """Save the changed fields, then start what each of them asks for."""
     try:
         result = save_ui_settings(body)
     except SettingsManagedByEnvironmentError as exc:
@@ -87,7 +87,7 @@ def settings_update(body: SettingsAPIUpdate):
     if set(body.changed_fields) & {
         "downloadSettings.downloadCollectionAssets", "downloadSettings.collectionArtworkFallbackFormat",
         "downloadSettings.downloadRoot", "downloadSettings.filenameRestrictionMode",
-        "downloadSettings.ffmpegPath",
+        "downloadSettings.ffmpegPath", "downloadSettings.fileChanges",
     }:
         def work(session):
             request_collection_asset_reconciliation(session)
@@ -106,7 +106,7 @@ def settings_file_changes(body: FileChangesAPIUpdate):
     values = current.values.model_copy(update={
         "download_settings": current.values.download_settings.model_copy(update={"file_changes": body.file_changes}),
     })
-    return settings_update(SettingsAPIUpdate(values=values, changed_fields=["downloadSettings.fileChanges"]))
+    return _save(SettingsAPIUpdate(values=values, changed_fields=["downloadSettings.fileChanges"]))
 
 
 @router.post(

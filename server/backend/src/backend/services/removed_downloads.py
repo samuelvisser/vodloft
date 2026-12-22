@@ -141,7 +141,13 @@ def _awaiting():
 
 
 def downloads_awaiting_keep_answer(s: Session) -> list[EpisodeMediaDownload]:
-    """Every download the Home page asks about, newest download first."""
+    """Every download the Home page asks about, newest download first. None where VODLoft may not delete files
+    (Download only): their files stay either way, so it keeps them without asking, and asks again once it may delete
+    them."""
+    from backend.services.download_options import file_changes
+
+    if not file_changes().deletes:
+        return []
     return list(s.scalars(
         select(EpisodeMediaDownload)
         .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)

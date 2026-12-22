@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import {useDeletesFiles} from '../../lib/fileChanges'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom'
 import {Controller, useForm} from 'react-hook-form'
 import {zodResolver} from '@hookform/resolvers/zod'
@@ -88,7 +88,7 @@ export default function EditCollectionPage() {
   const [deleteFiles, setDeleteFiles] = useState(false)
   const [deleteError, setDeleteError] = useState<Refusal | null>(null)
   // Where VODLoft leaves downloaded files as they are, it offers to delete none with the collection.
-  const downloadOnly = !useDeletesFiles()
+  const downloadOnly = !useFileChangeRules().deletes
   const mayDeleteFiles = !!useAccess().access?.deleteFiles && !downloadOnly
   const {data: collection, isFetchedAfterMount} = useCollection(id)
   useDocumentTitle(collection ? `Edit ${collection.title}` : 'Edit collection')

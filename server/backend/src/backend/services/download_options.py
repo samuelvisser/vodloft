@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from backend.types.local_media_profile_types import (
     LocalMediaProfileFilenameMode,
     LocalMediaProfileMetadataMode,
@@ -11,28 +13,40 @@ from config.settings.submodels import DownloadMode, FileChanges, FilenameRestric
 
 
 def file_changes() -> FileChanges:
-    """What VODLoft may do to a file once it is downloaded."""
+    """What VODLoft may do to a file once it is downloaded. Ask it a question (``deletes``, ``renames``,
+    ``modifies``), never which mode it is."""
     return FileChanges(get_settings().download_settings.file_changes)
 
 
-def modifies_files() -> bool:
-    """Whether VODLoft may move a downloaded file to another folder and rewrite it (tags, NFO, artwork, chapters).
-    When it may not, a change of folder or metadata only applies to new downloads."""
-    return file_changes() is FileChanges.MODIFY_FILES
+def may_give_path(source: str | Path, destination: str | Path) -> bool:
+    """Whether VODLoft may give a downloaded file this new path now: anywhere when it modifies files, only a new name
+    in the same folder when it renames them, and never otherwise. What a preview shows and what saving moves both
+    ask this."""
+    rules = file_changes()
+    return rules.modifies or (rules.renames and Path(source).parent == Path(destination).parent)
 
 
-def deletes_files() -> bool:
-    """Whether VODLoft may delete a downloaded file, replace it with a better version and rename it within its folder.
-    In Download only it does none of these: it only adds files and changes its own database."""
-    return file_changes() is not FileChanges.DOWNLOAD_ONLY
+class FileChangeNotAllowed(RuntimeError):
+    """VODLoft was about to change a downloaded file in a way its Downloaded files setting does not allow. The code
+    that decides what to do checks the setting first, so this only stops what slipped past such a check: never caught
+    on purpose, it fails the work that tried it."""
+
+
+def ensure_allowed(allowed: bool, action: str, path: str | Path) -> None:
+    """Stop here, before a file is touched, when ``allowed`` (one of ``file_changes()``'s answers) says VODLoft may
+    not ``action`` the file at ``path``. Called where files are actually deleted, moved and written into."""
+    if not allowed:
+        raise FileChangeNotAllowed(
+            f"VODLoft's Downloaded files setting ({file_changes().value}) does not let it {action} {path}"
+        )
 
 
 def effective_download_mode(local_media_profile) -> DownloadMode:
     """Resolve a Local Media Profile override against the current system default.
 
-    Where VODLoft may not modify files, a download is always made in the temporary folder, so its file is only ever
-    written once in the download folder: yt-dlp and ffmpeg change a file in its folder while they make it."""
-    if not modifies_files():
+    Where VODLoft may not modify files, a download is always made in the temporary folder
+    (``DownloadSettings.system_download_mode``)."""
+    if not file_changes().modifies:
         return DownloadMode.TEMPORARY
     system_mode = DownloadMode(get_settings().download_settings.download_mode)
     profile_mode = LocalMediaProfileStorageMode(

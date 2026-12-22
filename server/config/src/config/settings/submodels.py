@@ -386,10 +386,30 @@ class FilenameRestrictionMode(StrEnum):
 
 
 class FileChanges(StrEnum):
-    """What VODLoft may do to a file once it is downloaded."""
+    """What VODLoft may do to a file once it is downloaded. Code asks one of the questions below, never which mode it
+    is, so each mode's rules are written here once."""
     DOWNLOAD_ONLY = "download_only"
     ALLOW_RETENTION = "allow_retention"
     MODIFY_FILES = "modify_files"
+
+    @property
+    def deletes(self) -> bool:
+        """Whether VODLoft may delete a downloaded file, and replace one with a better version of it. Without it,
+        VODLoft only adds files: its retention, upgrades and re-downloads stop, and a download it forgets keeps its
+        files on disk."""
+        return self is not FileChanges.DOWNLOAD_ONLY
+
+    @property
+    def renames(self) -> bool:
+        """Whether VODLoft may give a downloaded file a new name within its folder."""
+        return self is not FileChanges.DOWNLOAD_ONLY
+
+    @property
+    def modifies(self) -> bool:
+        """Whether VODLoft may move a downloaded file to another folder and write into it (tags, NFO, artwork,
+        chapters). Without it, a new folder or new metadata only applies to new downloads, and every download is
+        made in the temporary folder, so its file is written in the download folder once."""
+        return self is FileChanges.MODIFY_FILES
 
 
 class DownloadMode(StrEnum):
@@ -558,20 +578,28 @@ class DownloadSettings(SubmodelBase):
     pause_end: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="When downloads start again")
 
     @property
+    def system_download_mode(self) -> DownloadMode:
+        """How a download is made where its Local Media Profile follows the system: always in the temporary folder
+        when VODLoft may not modify downloaded files, as yt-dlp and ffmpeg change a file in its folder while they make
+        it."""
+        return self.download_mode if self.file_changes.modifies else DownloadMode.TEMPORARY
+
+    @property
     def stream_cache_folder(self) -> Path:
-        """Where the Stream Video Cache is. In Download only it is always inside the container (in the system's
-        temporary folder), where VODLoft may delete what it no longer needs: a cache must never grow without end in
-        a download folder where VODLoft may not delete anything."""
-        if self.file_changes is FileChanges.DOWNLOAD_ONLY:
-            return Path(tempfile.gettempdir()) / "vodloft-stream-cache"
+        """Where the Stream Video Cache is. Where VODLoft may not delete downloaded files, it is in the system's
+        temporary folder (inside the container), where VODLoft may delete what it no longer needs: a cache must never
+        grow without end in a download folder where VODLoft deletes nothing. The hidden ``.vodloft-`` name lets the
+        folder go again once it is no longer used (``backend.services.retired_folders``)."""
+        if not self.file_changes.deletes:
+            return Path(tempfile.gettempdir()) / ".vodloft-stream-cache"
         return self.stream_cache_root
 
     @property
     def quick_download_folder(self) -> Path:
-        """Where quick downloads are prepared and kept, inside the container in Download only (see
-        ``stream_cache_folder``)."""
-        if self.file_changes is FileChanges.DOWNLOAD_ONLY:
-            return Path(tempfile.gettempdir()) / "vodloft-quick-downloads"
+        """Where quick downloads are prepared and kept: in the system's temporary folder where VODLoft may not
+        delete downloaded files (see ``stream_cache_folder``)."""
+        if not self.file_changes.deletes:
+            return Path(tempfile.gettempdir()) / ".vodloft-quick-downloads"
         return self.quick_download_root
 
     _validate_download_root = field_validator(

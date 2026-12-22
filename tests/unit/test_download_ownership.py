@@ -413,7 +413,10 @@ def allow_retention(monkeypatch):
 
 
 def test_download_only_never_deletes_a_file_and_offers_no_commands(tmp_path, download_only):
-    from task_manager.tasks.media_download_operations import ArtifactRemoval, delete_download_files
+    from backend.services.download_options import FileChangeNotAllowed
+    from task_manager.tasks.media_download_operations import (
+        ArtifactRemoval, delete_download_files, delete_media_download_artifact,
+    )
 
     session, engine = _session()
     use_database(engine)
@@ -423,10 +426,16 @@ def test_download_only_never_deletes_a_file_and_offers_no_commands(tmp_path, dow
         download_id = _download(session, profile, "film", media, sidecar=nfo).id
         session.commit()
 
-        # The download goes from VODLoft's database; its files stay, and nothing tells the user to delete them.
-        delete_download_files(download_id, ArtifactRemoval(str(media), (str(nfo),)))
+        # VODLoft forgets the download's file; the files stay, and nothing tells the user to delete them.
+        assert delete_media_download_artifact(download_id)
         assert media.exists() and nfo.exists()
         assert _state(session) is None
+        # What deletes files refuses outright, should a caller forget to ask first.
+        with pytest.raises(FileChangeNotAllowed):
+            delete_download_files(download_id, ArtifactRemoval(str(media), (str(nfo),)))
+        with pytest.raises(FileChangeNotAllowed):
+            ArtifactRemoval(str(media)).remove()
+        assert media.exists() and nfo.exists()
     finally:
         session.close()
         engine.dispose()
@@ -466,8 +475,8 @@ def test_download_only_keeps_caches_inside_the_container(download_only):
     from config import get_settings
 
     settings = get_settings().download_settings
-    assert settings.stream_cache_folder == Path(tempfile.gettempdir()) / "vodloft-stream-cache"
-    assert settings.quick_download_folder == Path(tempfile.gettempdir()) / "vodloft-quick-downloads"
+    assert settings.stream_cache_folder == Path(tempfile.gettempdir()) / ".vodloft-stream-cache"
+    assert settings.quick_download_folder == Path(tempfile.gettempdir()) / ".vodloft-quick-downloads"
 
 
 def test_allow_retention_deletes_and_only_renames_within_a_folder(tmp_path, allow_retention):
@@ -526,8 +535,8 @@ def test_without_modify_files_nothing_is_rewritten(tmp_path, monkeypatch, mode):
             download_id=download_id, media_path=media, tags={"title": "New"}, cleared_tags=(), nfo=None, nfo_path=None,
         )]))
         assert (counts.files_left, counts.files_updated, counts.files_failed) == (1, 0, 0)
-        # Not written, so it stays outdated, for when VODLoft may modify files again.
-        assert counts.failed_downloads == [download_id]
+        # Left as it is, which is no failure.
+        assert counts.failed_downloads == []
         assert media.read_bytes() == before
         assert "left 1 file(s) as they are" in counts.summary()
     finally:
@@ -595,3 +604,90 @@ def test_a_preview_shows_no_file_changes_with_download_only(download_only):
     preview = _preview()
     assert (preview.effects.moved[0].files_moved, preview.effects.renamed, preview.effects.profile_files) == (0, [], [])
     assert (preview.effects.deleted_files.count, preview.effects.downloads[0].removed) == (0, 0)
+
+
+@pytest.mark.parametrize(("mode", "deletes", "renames", "modifies"), [
+    ("download_only", False, False, False),
+    ("allow_retention", True, True, False),
+    ("modify_files", True, True, True),
+])
+def test_each_mode_answers_what_vodloft_may_do(mode, deletes, renames, modifies):
+    from config.settings.submodels import FileChanges
+
+    rules = FileChanges(mode)
+    assert (rules.deletes, rules.renames, rules.modifies) == (deletes, renames, modifies)
+
+
+@pytest.mark.parametrize("mode", ["download_only", "allow_retention"])
+def test_without_modify_files_writing_metadata_refuses_outright(tmp_path, monkeypatch, mode):
+    from backend.services.download_options import FileChangeNotAllowed
+    from backend.services.metadata_rewrite import MetadataRewrite, rewrite_metadata
+
+    _file_changes(monkeypatch, mode)
+    media = tmp_path / "Film.mp4"
+    media.write_bytes(b"video")
+    with pytest.raises(FileChangeNotAllowed):
+        rewrite_metadata(MetadataRewrite(
+            download_id=1, media_path=media, tags={"title": "New"}, cleared_tags=(), nfo=None, nfo_path=None,
+        ))
+    assert media.read_bytes() == b"video"
+
+
+def test_download_only_never_deletes_a_deleted_collections_files(tmp_path, download_only):
+    from backend.services.collections import remove_downloaded_files
+    from backend.services.download_options import FileChangeNotAllowed
+
+    media = tmp_path / "Film.mp4"
+    media.write_bytes(b"video")
+    with pytest.raises(FileChangeNotAllowed):
+        remove_downloaded_files([(str(media), ())])
+    assert media.exists()
+
+
+@pytest.mark.parametrize("mode", ["download_only", "allow_retention"])
+def test_without_modify_files_outdated_files_wait(monkeypatch, mode):
+    from task_manager.tasks.workers.update_outdated_files import service
+
+    _file_changes(monkeypatch, mode)
+    monkeypatch.setattr(service, "plan_outdated_files", lambda *_args, **_kwargs: pytest.fail("planned"))
+    monkeypatch.setattr(service, "mark_files_up_to_date", lambda *_args: pytest.fail("marked up to date"))
+    assert "wait" in service.run_update_outdated_files().summary
+
+
+def test_choosing_modify_files_again_writes_the_files_that_waited(monkeypatch):
+    from backend.services import download_ownership
+    from task_manager.scheduler import transactional
+
+    queued = []
+    monkeypatch.setattr(transactional, "queue_task_after_commit", lambda _s, **kwargs: queued.append(kwargs["def_key"]))
+    monkeypatch.setattr("backend.services.attention_checks.keep_questions", lambda *_args: None)
+    _file_changes(monkeypatch, "modify_files")
+    download_ownership.file_changes_changed(SimpleNamespace())
+    assert queued == ["update_outdated_files"]
+
+
+def test_download_only_asks_nothing_about_keeping_removed_videos(download_only):
+    from backend.services.removed_downloads import downloads_awaiting_keep_answer
+
+    assert downloads_awaiting_keep_answer(SimpleNamespace(scalars=lambda *_args: pytest.fail("looked"))) == []
+
+
+@pytest.mark.parametrize("mode", ["download_only", "allow_retention"])
+def test_without_modify_files_whose_files_are_does_not_count(tmp_path, monkeypatch, mode):
+    from backend.services import download_ownership
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        media = tmp_path / "Film.mp4"
+        download_id = _download(session, profile, "film", media).id
+        session.commit()
+        monkeypatch.setattr(download_ownership.os, "access", lambda *_args: False)
+        _file_changes(monkeypatch, mode)
+        # Deleting and renaming need the folder: a file of someone else is no reason to say VODLoft can't.
+        assert download_ownership.refused_change({download_id: [media]}, OSError("busy")) is None
+        assert _state(session) is None
+    finally:
+        session.close()
+        engine.dispose()

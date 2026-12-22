@@ -25,7 +25,7 @@ from backend.db.models.media_download import EpisodeMediaDownload, MediaDownload
 from backend.services.adoption import sidecar_assets
 from backend.services.custom_indexes import profile_offered_for_collection_type
 from backend.services.download_metadata import build_episode_metadata, select_thumbnail
-from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode
+from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode, file_changes
 from backend.services.local_media_profile_chosen import profile_chosen_for_collection
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.media_paths import media_destination
@@ -222,7 +222,7 @@ def _retention_at_risk(
     Follows the Download Profile worker's cleanup: only a profile that deletes older
     episodes removes files, and kept downloads or Keep filters protect them.
     """
-    if not downloads or not profile.delete_older_episodes:
+    if not downloads or not profile.delete_older_episodes or not file_changes().deletes:
         return 0
     if not any(is_date_line(item) for item in profile.filters):
         return 0

@@ -13,6 +13,8 @@ import type {OutOfScopeDownload, OutOfScopePage} from '../../types/schemas/downl
 import type {FilterLike} from './episodeFilters'
 import {filterSentence, plainText, type SentenceWords} from './whichEpisodesText'
 import {formatBytes} from '../../utils/formatting'
+import {useFileChangeRules} from '../../lib/fileChanges'
+import FilesStayNote from '../common/FilesStayNote'
 import './OutOfScopeDownloads.css'
 
 export const KEPT_BY_LABELS: Record<NonNullable<OutOfScopeDownload['keptBy']>, string> = {
@@ -278,6 +280,7 @@ export default function OutOfScopeDownloadsDialog({
     const remove = useDeleteOutOfScope(profileId, resourceLabel)
     const query = useDownloadProfileOutOfScope(profileId, open)
     const picks = useOutOfScopePicks(query.data?.pages[0], open)
+    const deletesFiles = useFileChangeRules().deletes
 
     const start = async () => {
         const choice = picks.choice
@@ -310,6 +313,7 @@ export default function OutOfScopeDownloadsDialog({
                 them out now. Downloads you made by hand are not the profile's, so they are never listed or deleted.
                 Downloads marked to keep are listed, but not selected for deletion by default.
             </p>
+            {!deletesFiles && <FilesStayNote/>}
             <OutOfScopeChecklist
                 query={query}
                 picks={picks}

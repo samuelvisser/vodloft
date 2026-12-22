@@ -17,6 +17,8 @@ import {RefusedError} from '../common/FileAccessInstructions'
 import {faIcon} from '../../icons/faIcon'
 import {apiUrl} from '../../lib/api'
 import {deleteDownload} from '../../lib/deleteDownload'
+import {useFileChangeRules} from '../../lib/fileChanges'
+import FilesStayNote from '../common/FilesStayNote'
 
 type Props = {
     row: MediaDownloadViewRead | null
@@ -55,6 +57,8 @@ export default function DownloadLogDialog({row, onClose}: Props) {
     const history = useMediaDownloadHistory(row?.id)
     const qc = useQueryClient()
     const [confirmDelete, setConfirmDelete] = useState(false)
+    // Where VODLoft may not delete files (Download only), deleting a download only forgets it.
+    const deletesFiles = useFileChangeRules().deletes
     const [deleteBusy, setDeleteBusy] = useState(false)
     const [deleteError, setDeleteError] = useState<Refusal | null>(null)
     const [checkBusy, setCheckBusy] = useState(false)
@@ -95,7 +99,7 @@ export default function DownloadLogDialog({row, onClose}: Props) {
         if (refusal) return
         setConfirmDelete(false)
         onClose()
-        toast.success('Download, history and files deleted')
+        toast.success(deletesFiles ? 'Download, history and files deleted' : 'Download and history deleted')
     }
 
     if (!row) return null
@@ -219,7 +223,7 @@ export default function DownloadLogDialog({row, onClose}: Props) {
             </Modal>
             <ConfirmDialog
                 open={confirmDelete}
-                title="Delete download and files?"
+                title={deletesFiles ? 'Delete download and files?' : 'Delete download?'}
                 onDismiss={() => {
                     if (!deleteBusy) setConfirmDelete(false)
                 }}
@@ -238,10 +242,13 @@ export default function DownloadLogDialog({row, onClose}: Props) {
             >
                 <p>
                     Permanently delete the download for &quot;{mediaTitle(row)}&quot;?
-                    This will stop any active download and remove its record, download history,
-                    media file and associated downloaded files from the filesystem.
+                    {deletesFiles ? (
+                        ' This will stop any active download and remove its record, download history, media file and '
+                        + 'associated downloaded files from the filesystem.'
+                    ) : ' This will stop any active download and remove its record and download history.'}
                 </p>
-                {row.removedBy ? (
+                {!deletesFiles && <FilesStayNote/>}
+                {row.removedBy && deletesFiles ? (
                     <p className="confirm-dialog-warning" role="alert">
                         <FontAwesomeIcon icon={faIcon('fass', 'triangle-exclamation')} aria-hidden="true"/>
                         <span>This expired on {row.removedBy.siteName}, which removes its media after a while.
@@ -250,7 +257,9 @@ export default function DownloadLogDialog({row, onClose}: Props) {
                 ) : null}
                 <p>
                     This action cannot be undone.
-                    {row.removedBy ? '' : ' A Download Profile that covers this episode may download it again.'}
+                    {row.removedBy ? '' : deletesFiles
+                        ? ' A Download Profile that covers this episode may download it again.'
+                        : ' A Download Profile that covers this episode may download it again, as a second file next to this one.'}
                 </p>
                 {deleteError && <RefusedError {...deleteError} onDelete={onDelete}/>}
             </ConfirmDialog>

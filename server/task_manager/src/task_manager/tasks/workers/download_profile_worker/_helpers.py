@@ -19,7 +19,7 @@ from backend.services.notifications.emitters import episode_deleted
 from backend.services.episode_filters import EpisodeSelection, evaluate, is_date_line, retention_downloads, retention_removes, wanted_episodes
 from backend.types.media_types import MediaType
 from backend.services.media_download_history import automatic_retry_at, gives_up_retrying, record_media_download_history
-from backend.services.download_options import deletes_files, effective_filename_mode
+from backend.services.download_options import effective_filename_mode, file_changes
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.utils.output_template import resolve_episode_output_path
 from task_manager.tasks.media_download_operations import (
@@ -289,11 +289,11 @@ def ensure_episode_download(
         return DownloadAction(existing.id, False)
 
     if (
-        not deletes_files()
+        not file_changes().deletes
         and existing.artifact_status != MediaDownloadArtifactStatus.ABSENT.value
         and files_still_there(s, existing)
     ):
-        # Downloading it again would replace a file that Download only leaves as it is.
+        # Downloading it again would replace a file VODLoft may not replace.
         s.flush()
         return DownloadAction(existing.id, False)
 
@@ -371,7 +371,8 @@ def remove_expired_downloads(expired: list[ExpiredDownload]) -> int:
     gone: list[ExpiredDownload] = []
     folders: set[Path] = set()
     for download in expired:
-        if download.removal is not None:
+        # Where VODLoft may not delete files, retention only forgets downloads that have no file yet.
+        if download.removal is not None and file_changes().deletes:
             try:
                 delete_download_files(download.id, download.removal)
             except OSError as exc:

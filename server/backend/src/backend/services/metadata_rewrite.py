@@ -46,7 +46,9 @@ from backend.services.download_metadata import (
     build_episode_metadata, build_track_metadata, build_video_metadata, thumbnail_location, thumbnail_source,
 )
 from backend.services.download_ownership import FilesRefusedError, refused_files
-from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode
+from backend.services.download_options import (
+    effective_metadata_mode, effective_thumbnail_mode, ensure_allowed, file_changes,
+)
 from backend.services.unplayable_formats import downloads_unplayable_formats
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.local_media_profile_types import keeps_tracks
@@ -397,6 +399,7 @@ def _artwork(download: MediaDownloadBase, *, embeddable: bool) -> dict | None:
 def rewrite_metadata(rewrite: MetadataRewrite, *, should_cancel=None) -> MetadataWritten:
     """Write one download's media, NFO and thumbnail, apart from what a file VODLoft knew nothing of has already. Runs
     outside any transaction: writing the media copies the whole file."""
+    ensure_allowed(file_changes().modifies, "write new metadata into", rewrite.media_path)
     ffmpeg_path = get_settings().download_settings.ffmpeg_path
     hls = rewrite.media_path.suffix.lower() == _HLS
     tags = rewrite.tags is not None and not (

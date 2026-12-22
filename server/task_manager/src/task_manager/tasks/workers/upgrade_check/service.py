@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from backend.db.core import run_write_transaction
 from backend.db.models import Episode
 from backend.db.models.media_download import EpisodeMediaDownload
-from backend.services.download_options import deletes_files
+from backend.services.download_options import file_changes
 from backend.services.media_download_history import record_media_download_history
 from backend.services.sites import episode_site
 from backend.services.source_options import ytdlp_call_options
@@ -39,9 +39,9 @@ _RETRY_AFTER = timedelta(days=1)
 def run_upgrade_checks(s: Session, *, now: datetime | None = None) -> TaskResult:
     """Check the downloads whose upgrade check is due, and download again those that can be better.
 
-    In Download only no check runs: a better file would take the place of one VODLoft leaves as it is. The checks
+    Where VODLoft may not replace files (Download only) no check runs: a better file would take the place of one VODLoft leaves as it is. The checks
     stay due, for when it may replace files again."""
-    if not deletes_files():
+    if not file_changes().deletes:
         return TaskResult(summary="VODLoft only downloads new files, so it checks for no upgrades")
     now = now or datetime.now(timezone.utc)
     due = list(s.scalars(
