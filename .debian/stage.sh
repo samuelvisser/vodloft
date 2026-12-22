@@ -91,9 +91,10 @@ fi
     printf ' -- %s  %s\n' "$(sed -n 's/^Maintainer: //p' "$SRC/.debian/control")" \
         "$(date -u -R -d "@$(stat -c %Y "$SRC/pyproject.toml")")"
 } | gzip -9n > "$PKG/usr/share/doc/vodloft/changelog.gz"
-# The apt repository postinst adds: the latest release's, or for a release candidate its own release's.
+# The apt repository postinst adds: the latest release's, or for a release candidate the beta channel, which
+# then brings the next candidates and the release itself.
 case "$VERSION" in
-    *rc*) apt_repository="https://github.com/samuelvisser/vodloft/releases/download/v$VERSION/" ;;
+    *rc*) apt_repository="https://github.com/samuelvisser/vodloft/releases/download/beta/" ;;
     *) apt_repository="https://github.com/samuelvisser/vodloft/releases/latest/download/" ;;
 esac
 for script in postinst prerm postrm; do

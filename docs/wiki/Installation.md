@@ -50,6 +50,8 @@ sudo apt update && sudo apt install vodloft
 
 Then open `http://<your server>:5274` in your browser and continue with [[First-Run-Setup]].
 
+To test release candidates before they reach everyone, use the **beta channel** instead: in the first two commands, replace `latest/download` with `download/beta`. The beta channel gets every release candidate and every release, so `apt upgrade` installs whichever is newest. To go back to releases only, change it back; apt keeps the version you have until the next release is newer.
+
 Where things are:
 
 - `/var/lib/vodloft` holds VODLoft's settings (`config.yml`), database, keys and yt-dlp's updates. This is the folder to back up, like `/config` in Docker.
