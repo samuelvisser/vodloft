@@ -1,15 +1,18 @@
-.instructions { font-size: 14px; text-align: left; }
+.instructions { color: var(--text); font-size: 14px; text-align: left; }
 .source-setting-copy > p + .instructions { margin-top: 8px; }
 .instructions summary { cursor: pointer; font-weight: 600; }
 .instructions ol { display: grid; gap: 10px; margin: 10px 0; padding-left: 1.4em; }
 .instructions-step { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .instructions-step > span { flex: 1 1 260px; min-width: 0; }
 .instructions-action { margin-top: 8px; }
-.command-box { position: relative; margin-top: 6px; border: 1px solid var(--border); border-radius: 7px; background: rgba(100,116,139,.14); }
-.command-box code { display: block; max-height: 10em; overflow: auto; padding: 9px 42px 9px 11px; background: none; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
-.command-box-copy { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
-.command-box-copy:hover, .command-box-copy:focus-visible { background: rgba(100,116,139,.22); color: inherit; }
+.code-box { position: relative; margin-top: 6px; border: 1px solid var(--border); border-radius: 7px; background: rgba(100,116,139,.14); }
+.code-box code { display: block; max-height: 10em; overflow: auto; padding: 9px 42px 9px 11px; background: none; font-size: 12.5px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-box-copy { position: absolute; top: 4px; right: 4px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; }
+.code-box-copy:hover, .code-box-copy:focus-visible { background: rgba(100,116,139,.22); color: inherit; }
 .instructions p { color: var(--muted); }
+/* The box is the frame, so the code in it has none of its own. */
+.code-box .read-only-output-template-code-editor { border: 0; padding-right: 32px; background: none; }
+.code-box .read-only-output-template-code-editor :is(.cm-editor, .cm-gutters) { background: none; }
 .health-suggestion .instructions { margin-top: 6px; }
 .refused-error { display: grid; gap: 6px; }
 .refused-error .form-error { color: #ef4444; }

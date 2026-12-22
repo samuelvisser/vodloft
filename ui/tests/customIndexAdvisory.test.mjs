@@ -21,6 +21,8 @@ function transpile(source, filename) {
 }
 
 // Mocks are ES modules: their `default` is the default export, as it is in the real module.
+// The button that applies a suggestion, not the ones that copy its code.
+const isApply = ({type, props}) => type === 'button' && props.className.includes('instructions-action')
 const esModule = (exports) => ({__esModule: true, ...exports})
 
 
@@ -93,7 +95,10 @@ function componentTree(props, advisoryState = {advisories: [], unavailable: fals
     const jsx = (type, props, key) => typeof type === 'function' ? type(props) : {type, props, key}
     const dependencies = {
         'react/jsx-runtime': {jsx, jsxs: jsx},
-        react: {useMemo: (factory) => factory()},
+        react: {useMemo: (factory) => factory(), useState: (value) => [value, () => {}], useRef: () => ({current: null})},
+        '@fortawesome/react-fontawesome': {FontAwesomeIcon: 'icon'},
+        '../../icons/faIcon': {faIcon: () => null},
+        './Instructions.css': {},
         '@uiw/react-codemirror': {default: 'static-code'},
         '@codemirror/view': {EditorView: {lineWrapping: 'line-wrapping'}},
         '../../lib/customIndexAdvisory': {customIndexReferences, customIndexAdvisoryRequest},
@@ -111,6 +116,9 @@ function componentTree(props, advisoryState = {advisories: [], unavailable: fals
     dependencies['./ReadOnlyOutputTemplateCode'] = loadTs(
         'src/components/LocalMediaProfile/ReadOnlyOutputTemplateCode.tsx', dependencies,
     )
+    dependencies['../LocalMediaProfile/ReadOnlyOutputTemplateCode'] = dependencies['./ReadOnlyOutputTemplateCode']
+    dependencies['./CodeBox'] = loadTs('src/components/common/CodeBox.tsx', dependencies)
+    dependencies['../common/Instructions'] = loadTs('src/components/common/Instructions.tsx', dependencies)
     const module = {exports: {}}
     new Function('require', 'module', 'exports', js)((name) => esModule(dependencies[name]), module, module.exports)
     const tree = module.exports.default(props)
@@ -159,7 +167,7 @@ test('suggestions require explicit review/apply; warnings without suggestions re
     const examples = result.elements.filter((node) => node.type === 'static-code')
     assert.equal(examples.length, 2)
     assert.ok(examples.every(({props}) => props.editable === false))
-    const button = result.elements.find((node) => node.type === 'button')
+    const button = result.elements.find(isApply)
     assert.equal(button.props.type, 'button')
     button.props.onClick()
     assert.deepEqual(applied, ['explicitly reviewed replacement'])

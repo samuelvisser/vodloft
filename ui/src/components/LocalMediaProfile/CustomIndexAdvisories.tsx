@@ -1,7 +1,7 @@
 import {useMemo} from 'react'
 import {customIndexAdvisoryRequest, customIndexReferences, type IndexDefinition} from '../../lib/customIndexAdvisory'
 import {useCustomIndexAdvisory} from '../../lib/useCustomIndexAdvisory'
-import ReadOnlyOutputTemplateCode from './ReadOnlyOutputTemplateCode'
+import Instructions from '../common/Instructions'
 import IndexingValuesEditorButton from './IndexingValuesEditorButton'
 import type {UseFormReturn} from 'react-hook-form'
 import './CustomIndexAdvisories.css'
@@ -64,33 +64,36 @@ export default function CustomIndexAdvisories({template, indexingValues, onApply
                         )}
                     </p>
                     {suggestion && (
-                        <details className="template-index-suggestion">
-                            <summary>Suggested change for <code>{key}</code></summary>
-                            <p>{kind === 'episode_index'
+                        <Instructions
+                            title={<>Suggested change for <code>{key}</code></>}
+                            intro={kind === 'episode_index'
                                 ? <>Use the existing collection-wide episode index. The <code>int</code> filter preserves numeric formatting and
                                     arithmetic.</>
-                                : <>VODLoft was able to auto- generate a possible solution which would keep your existing output path logic, but
+                                : <>VODLoft was able to auto-generate a possible solution which would keep your existing output path logic, but
                                     request the index only where its value is needed.</>
-                            }</p>
-                            <div className="template-index-code-label">Replace this code</div>
-                            <ReadOnlyOutputTemplateCode source={suggestion.before} label={`Code to replace for Custom Index ${key}`}/>
-                            <div className="template-index-code-label">{kind === 'episode_index' ? 'With the built-in variable' : 'With this'}</div>
-                            <ReadOnlyOutputTemplateCode source={suggestion.after} label={`Suggested replacement for Custom Index ${key}`}/>
-                            <p>{kind === 'episode_index'
-                                ? <>Other template code is kept. Stored episode indexes can contain gaps; review the preview before saving. You can
-                                    remove the Indexing Value definition once nothing uses it.</>
-                                : <>This changes which episodes receive a number. Other template code is kept. Review the preview before saving;
-                                    saving may renumber this index.</>
-                            }</p>
-                            <button
-                                type="button"
-                                className="btn btn-secondary"
-                                onClick={() => onApply(suggestion.outputTemplate)}
-                                aria-label={`Use suggested change for Custom Index ${key}`}
-                            >
-                                Use suggested change
-                            </button>
-                        </details>
+                            }
+                            steps={[
+                                {text: 'Replace this code', template: suggestion.before},
+                                {
+                                    text: kind === 'episode_index' ? 'With the built-in variable' : 'With this',
+                                    template: suggestion.after,
+                                },
+                                {
+                                    text: 'Or let VODLoft make this change in the template:',
+                                    action: {
+                                        label: 'Use suggested change',
+                                        description: `Use suggested change for Custom Index ${key}`,
+                                        run: () => onApply(suggestion.outputTemplate),
+                                    },
+                                },
+                                {text: kind === 'episode_index'
+                                    ? 'Review the preview before saving, as stored episode indexes can contain gaps.'
+                                    : 'Review the preview before saving, as saving may renumber this index.'},
+                            ]}
+                            note={kind === 'episode_index'
+                                ? 'Other template code is kept. You can remove the Indexing Value definition once nothing uses it.'
+                                : 'This changes which episodes receive a number. Other template code is kept.'}
+                        />
                     )}
                 </div>
             ))}

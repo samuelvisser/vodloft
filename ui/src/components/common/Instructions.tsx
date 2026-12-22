@@ -1,23 +1,27 @@
 import {useState, type ReactNode} from 'react'
-import CommandBox from './CommandBox'
+import ReadOnlyOutputTemplateCode from '../LocalMediaProfile/ReadOnlyOutputTemplateCode'
+import CodeBox from './CodeBox'
 import './Instructions.css'
 
 export type InstructionStep = {
     text: ReactNode
     /** A command to run for this step, shown in a box with a copy button. Give it so that it works as it is. */
     command?: string
+    /** Jinja code of an output path template, shown formatted and in color, in a box with a copy button. */
+    template?: string
     /** What VODLoft itself does for this step, as a button in it. */
-    action?: {label: string, className?: string, run: () => Promise<unknown>}
+    action?: {label: string, className?: string, run: () => unknown, description?: string}
     /** Buttons beside the step that open the pages it is about. */
     links?: {label: string, url: string}[]
 }
 
-function ActionButton({label, className = 'btn', run}: NonNullable<InstructionStep['action']>) {
+function ActionButton({label, className = 'btn btn-secondary', run, description}: NonNullable<InstructionStep['action']>) {
     const [busy, setBusy] = useState(false)
     return (
         <button
             type="button" className={`${className} instructions-action`} disabled={busy}
-            onClick={() => { setBusy(true); void run().finally(() => setBusy(false)) }}
+            onClick={() => { setBusy(true); void Promise.resolve(run()).finally(() => setBusy(false)) }}
+            aria-label={description}
         >
             {label}
         </button>
@@ -26,9 +30,11 @@ function ActionButton({label, className = 'btn', run}: NonNullable<InstructionSt
 
 /** Steps the user can follow outside VODLoft, such as exporting cookies, folded away until asked for. The page that
  *  shows them only says what the steps are; how they look is decided here, so they look the same everywhere. */
-export default function Instructions({title, steps, note}: {
+export default function Instructions({title, intro, steps, note}: {
     /** What the user opens the steps with, such as "How do I get cookies?". */
-    title: string
+    title: ReactNode
+    /** What the steps are for, when the title and the text around them do not say. */
+    intro?: ReactNode
     steps: InstructionStep[]
     /** What to know besides the steps, shown under them. */
     note?: ReactNode
@@ -36,6 +42,7 @@ export default function Instructions({title, steps, note}: {
     return (
         <details className="instructions">
             <summary>{title}</summary>
+            {intro && <p>{intro}</p>}
             <ol>
                 {steps.map((step, index) => (
                     <li key={index}>
@@ -46,7 +53,12 @@ export default function Instructions({title, steps, note}: {
                             ))}
                         </div>
                         {step.action && <ActionButton {...step.action}/>}
-                        {step.command && <CommandBox command={step.command}/>}
+                        {step.command && <CodeBox source={step.command} what="command"><code>{step.command}</code></CodeBox>}
+                        {step.template && (
+                            <CodeBox source={step.template} what="code">
+                                <ReadOnlyOutputTemplateCode source={step.template} label="Output path template code"/>
+                            </CodeBox>
+                        )}
                     </li>
                 ))}
             </ol>
