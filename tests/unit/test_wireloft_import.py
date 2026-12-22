@@ -115,6 +115,10 @@ def installation(tmp_path, monkeypatch):
     import_uploads.upload_from_folder(wireloft.IMPORTER, folder, include_secrets=True)
     session = _session()
     use_database(session.get_bind())
+    # WireLoft is offered only while The Daily Wire is added, so its Site is there.
+    from backend.db.models import Site
+    session.add(Site(key="dailywire", name="The Daily Wire", domains=[]))
+    session.commit()
     return session, applied
 
 

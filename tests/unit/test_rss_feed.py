@@ -1026,6 +1026,9 @@ def test_a_second_video_of_one_date_on_a_site_without_auxiliary_episodes_is_a_fu
     from backend.types.collection_types import EpisodeIdentifier
 
     collection = _make_collection(db_session, episode_identifier=EpisodeIdentifier.DATE_BASED.value)
+    from backend.db.models import Site
+
+    db_session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
     collection.source_key = "ytdlp"
     collection.sharing_url = "https://www.youtube.com/@creator"
     season = _make_season(db_session, collection)
