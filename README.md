@@ -132,8 +132,11 @@ Run the following to get started immediately:
 ```bash
 mkdir vodloft && cd vodloft
 curl -O https://raw.githubusercontent.com/samuelvisser/vodloft/main/.docker/docker-compose.yml
+echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env
 docker compose up -d
 ```
+
+The third line makes VODLoft run as you, so the files it downloads are yours.
 
 Then open http://localhost:5274.
 
@@ -172,7 +175,7 @@ services:
 * `TZ` -- Container timezone. Defaults to `UTC`.
 * `VL_ADMIN_AUTH__PASSWORD` -- Set this to require a password to access the Web UI. Leave it unset for open access on your local network. Always set this when exposing VODLoft through a reverse proxy.
 * `VL_DATABASE_URL` -- Keep the database in PostgreSQL instead of SQLite, for example `postgresql+psycopg://vodloft:password@postgres/vodloft`. [`.docker/docker-compose.postgresql.yml`](.docker/docker-compose.postgresql.yml) sets this up with a PostgreSQL container. An empty PostgreSQL database is filled from the existing SQLite database on its first start. See [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#choose-a-database).
-* `PUID`, `PGID` -- Run VODLoft as this user and group, so downloads belong to them (`id` shows their numbers).
+* `PUID`, `PGID` -- Run VODLoft as this user and group, so downloads belong to them. The Compose files take them from `.env`, where the steps above put your own; without them it is `1000`.
 * `UMASK` -- The permissions of new files and folders. Defaults to `022`; `002` lets the group change them too.
 * `API_URL` -- Override the API base URL given to the Web UI. This defaults to the relative `/api`, which works out of the box regardless of which host port you map. The Web UI adds the API version itself (`/api/v1/...`), so leave it out here.
 

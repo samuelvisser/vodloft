@@ -3,7 +3,8 @@
 # Usage:
 #   mkdir vodloft && cd vodloft
 #   curl -o docker-compose.yml https://raw.githubusercontent.com/samuelvisser/vodloft/main/.docker/docker-compose.postgresql.yml
-#   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+#   echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env
+#   echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
 #   docker compose up -d
 # Then open http://localhost:5274. The database password is the one in .env: Docker Compose
 # refuses to start without it. Keep .env with your backups.
@@ -30,9 +31,9 @@ services:
     environment:
       - TZ=UTC
       - VL_DATABASE_URL=postgresql+psycopg://vodloft:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres/vodloft
-      # The user and group VODLoft runs as, so downloads belong to them: yours, as `id` shows.
-      - PUID=1000
-      - PGID=1000
+      # The user and group VODLoft runs as, so downloads belong to them: the ones in .env, else 1000.
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       # Uncomment to choose the permissions of new files (002 lets the group change them too):
       # - UMASK=002
       # Uncomment to require a login (recommended when running behind a reverse proxy):
