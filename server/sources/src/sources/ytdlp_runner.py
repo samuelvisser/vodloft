@@ -34,6 +34,9 @@ CHECKSUMS_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-
 UPDATE_INTERVAL = timedelta(days=7)
 LOOKUP_TIMEOUT_SECONDS = 120
 """How long one lookup may take; a run of several links gets longer."""
+DEMO_EXTRACTORS = "default,-generic,-peertube.*,-mediasite.*"
+"""The extractors the public demo lets yt-dlp use: not the generic one, nor those that take a link to any server,
+such as ``peertube:<server>:<video>``."""
 _update_lock = threading.Lock()
 # How yt-dlp reports a link it could not look up: ERROR: [extractor] <video id>: <why>.
 _ERROR_LINE = re.compile(r"^ERROR: \[[^\]]+\] ([^:\s]+): (.+)$", re.MULTILINE)
@@ -82,9 +85,10 @@ def command(*, cookies: Path | None = None, warnings: bool = False) -> tuple[str
         # The public demo never lets yt-dlp download anything, whatever the run is for: --simulate stops yt-dlp
         # before it writes a file. Users can't turn it off: their own options may not touch it (ytdlp_options).
         options += ["--simulate"]
-        # The public demo looks up only the sites yt-dlp knows: the generic extractor would read any address
-        # a visitor gives, also one on the demo server's own network.
-        options += ["--use-extractors", "default,-generic"]
+        # The public demo looks up only the sites yt-dlp knows, at their own addresses: the generic extractor
+        # would read any address a visitor gives, also one on the demo server's own network, and so would those
+        # for software anyone can host (DEMO_EXTRACTORS).
+        options += ["--use-extractors", DEMO_EXTRACTORS]
     if cookies is not None:
         options += ["--cookies", str(cookies)]
     return (*program(), *options)

@@ -111,6 +111,11 @@ case "${VL_DEMO_MODE:-}" in
     1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn]) demo=true ;;
     *) demo=false ;;
 esac
+# The public demo is open to anyone, so VODLoft never runs as root there.
+if [ "$demo" = true ] && { [ "$PUID" = 0 ] || [ "$PGID" = 0 ]; }; then
+    echo "[entrypoint] The VODLoft demo does not run as root: leave PUID and PGID unset, or set a user other than 0" >&2
+    exit 1
+fi
 
 run_supervised() {
     echo "[entrypoint] Starting VODLoft backend on 127.0.0.1:5001"

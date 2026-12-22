@@ -22,6 +22,15 @@ needs_ffmpeg = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def own_sample_cache(tmp_path_factory, monkeypatch):
+    from downloader import simulated
+
+    cache = tmp_path_factory.mktemp("samples")
+    monkeypatch.setattr(simulated, "_sample_cache", lambda: cache)
+    return cache
+
+
 @pytest.fixture
 def demo(monkeypatch):
     demo_config.demo_mode.cache_clear()
@@ -76,6 +85,14 @@ def test_the_demo_starts_over_on_the_next_whole_hour():
     ("POST", "/notifications/destinations/4/test"),
     ("POST", "/push/subscribe"),
     ("POST", "/onboarding/start-fresh"),
+    ("PUT", "/sources/ytdlp/ytdlp-options"),
+    ("POST", "/imports/ytdl-sub/upload"),
+    ("POST", "/imports/ytdl-sub/upload/from-folder"),
+    ("POST", "/push/lookup"),
+    ("GET", "/logs"),
+    # Something the demo does not know is refused, whatever it is.
+    ("POST", "/something-new"),
+    ("DELETE", "/sources/sites/youtube/../../settings"),
 ])
 def test_the_demo_refuses_what_reaches_beyond_it(method: str, path: str):
     assert demo_refusal(method, path)
@@ -90,9 +107,41 @@ def test_the_demo_refuses_what_reaches_beyond_it(method: str, path: str):
     ("POST", "/videos/1/downloads"),
     ("PUT", "/notifications/rules/2"),
     ("POST", "/auth/login"),
+    ("POST", "/sources/ytdlp-options/check"),
+    ("DELETE", "/sources/sites/vimeo"),
 ])
 def test_the_demo_allows_everything_else(method: str, path: str):
     assert demo_refusal(method, path) is None
+
+
+def _api_routes():
+    from fastapi.routing import APIRoute
+
+    from backend.app import create_app
+    from backend.api.versions import CURRENT_API_PREFIX
+
+    def walk(routes, prefix=""):
+        for route in routes:
+            if hasattr(route, "original_router"):
+                yield from walk(route.original_router.routes, prefix + route.include_context.prefix)
+            elif isinstance(route, APIRoute):
+                yield prefix + route.path, route.methods
+
+    for path, methods in walk(create_app().routes):
+        if path.startswith(CURRENT_API_PREFIX + "/"):
+            yield path.removeprefix(CURRENT_API_PREFIX), methods
+
+
+def test_every_change_the_api_takes_is_decided_for_the_demo():
+    """The demo refuses what it does not know. A new route that changes something is refused there until it is
+    added to what visitors may do, or refused with its own reason, in backend.api.demo_refusals."""
+    from backend.api.demo_refusals import _NOT_IN_DEMO
+
+    undecided = sorted(
+        f"{method} {path}" for path, methods in _api_routes() for method in methods - {"GET", "HEAD", "OPTIONS"}
+        if demo_refusal(method, path) == _NOT_IN_DEMO
+    )
+    assert undecided == []
 
 
 def _ytdlp_source(**changes) -> ResolvedDownloadSource:
@@ -154,6 +203,24 @@ def test_a_simulated_download_ends_with_a_file_that_plays(tmp_path, extension, a
     assert {stream["codec_name"] for stream in details["streams"]} == codecs
     assert float(details["format"]["duration"]) == pytest.approx(30, abs=1)
     assert sorted(path.name for path in tmp_path.iterdir()) == [destination.name]
+
+
+@needs_ffmpeg
+def test_a_test_file_is_made_once_and_copied_after_that(tmp_path, monkeypatch):
+    from downloader import simulated
+
+    made = []
+    write_sample = simulated.write_sample
+    monkeypatch.setattr(simulated, "write_sample", lambda *args, **kwargs: (made.append(args), write_sample(*args, **kwargs)))
+    for name in ("first.mp4", "second.mp4"):
+        simulate_download("https://example.com/watch", str(tmp_path / name), extension="mp4", audio_only=False, transfer_seconds=0.01)
+    assert len(made) == 1
+    assert (tmp_path / "first.mp4").read_bytes() == (tmp_path / "second.mp4").read_bytes()
+
+
+def test_a_test_file_needs_a_plain_extension(tmp_path):
+    with pytest.raises(ValueError):
+        simulate_download("https://example.com/watch", str(tmp_path / "video"), extension="../mp4", audio_only=False, transfer_seconds=0.01)
 
 
 @needs_ffmpeg
@@ -271,7 +338,41 @@ def test_the_demo_leaves_ytdlp_generic_extractor_out(demo):
     from sources import ytdlp_runner
 
     command = ytdlp_runner.command()
-    assert command[command.index("--use-extractors") + 1] == "default,-generic"
+    assert command[command.index("--use-extractors") + 1] == ytdlp_runner.DEMO_EXTRACTORS
+
+
+# Extractors that take a link with any server in it but never ask that server: lbry:// and at:// links go to
+# Odysee's and Bluesky's own APIs, an rtmp:// link is only passed on, which --simulate never does, a blob: link is
+# refused, and anvato:, nexx:, radiocanada: and audius: links name a video at their own service's API.
+_ANY_SERVER_BUT_ASKS_ITS_OWN = {"lbry", "Bluesky", "Rtmp", "Blob", "Anvato", "Nexx", "radiocanada", "audius:track"}
+
+
+def test_the_demo_uses_no_extractor_that_asks_any_server():
+    """yt-dlp's tests show the links each extractor takes. With the server in them replaced, no extractor the demo
+    uses may still take them: it would ask a server a visitor chose, maybe one on the demo's own network."""
+    import re
+    from urllib.parse import urlsplit, urlunsplit
+
+    from yt_dlp.extractor import gen_extractor_classes
+
+    from sources.ytdlp_runner import DEMO_EXTRACTORS
+
+    excluded = [name[1:] for name in DEMO_EXTRACTORS.split(",") if name.startswith("-")]
+    asks_any_server = set()
+    for extractor in gen_extractor_classes():
+        if any(re.fullmatch(name, extractor.IE_NAME, re.IGNORECASE) for name in excluded):
+            continue
+        for test in extractor.get_testcases(include_onlymatching=True):
+            url = test.get("url") or ""
+            if "://" in url and urlsplit(url).hostname:
+                probes = [urlunsplit(urlsplit(url)._replace(netloc="10.0.0.1"))]
+            elif prefixed := re.fullmatch(r"([a-z]+):([^:/]+):(.+)", url):
+                probes = [f"{prefixed[1]}:10.0.0.1:{prefixed[3]}"]
+            else:
+                continue
+            if any(extractor.suitable(probe) for probe in probes):
+                asks_any_server.add(extractor.IE_NAME)
+    assert asks_any_server <= _ANY_SERVER_BUT_ASKS_ITS_OWN
 
 
 def test_ytdlp_keeps_its_generic_extractor_outside_the_demo(not_demo):

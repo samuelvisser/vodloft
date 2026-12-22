@@ -16,8 +16,10 @@ that downloads nothing and starts over every hour.
 - **Looking things up still works.** Adding a channel, a playlist or a video looks it up at the site, so visitors see
   their own choices. Only sites yt-dlp knows work: the demo does not read pages of other websites.
 - **Some things can't be changed.** Settings, user accounts and passwords, site sign-ins, cookies and API keys,
-  notification destinations and updating yt-dlp are refused with a message that says so. Everything else, from adding
-  collections to changing profiles, works as usual.
+  your own yt-dlp options, notification destinations, imports from other programs (they need an upload) and updating
+  yt-dlp are refused with a message that says so, and the log can't be read. Everything else, from adding collections
+  to changing profiles, works as usual. Anything new in a later VODLoft stays shut in a demo until it is made to
+  work there.
 - **It starts over every hour**, on the hour. A banner on every page says when. The page opens again by itself once
   the demo is back, which takes about half a minute.
 
@@ -40,7 +42,8 @@ services:
       - VL_DEMO_MODE=true
 ```
 
-A demo uses SQLite: it starts over from a copy of its database file.
+A demo uses SQLite: it starts over from a copy of its database file. It never runs as root: leave `PUID` and `PGID`
+unset, or set them to a user other than 0.
 
 ## Choosing what visitors start with
 
@@ -69,6 +72,28 @@ for a few minutes this way, but nothing a visitor does ends up in what the next 
 
 ## Keeping the demo apart
 
-A demo is open to anyone, so run it apart from everything else you host: give it its own folders, not those of a
-VODLoft you use yourself, and preferably its own network, so that nothing a visitor asks of it can reach the other
-computers in yours.
+A demo is open to anyone, and someone will try to break it. VODLoft keeps a visitor inside the demo, but run it so
+that even a mistake in VODLoft can't reach anything else:
+
+- **Give it a machine of its own**, such as a virtual machine that runs nothing else, not the server that holds your
+  own VODLoft or other services. Give it its own folders too.
+- **Let it reach only the internet.** Looking things up at a site lets a visitor choose which address the demo asks.
+  Block what the demo's machine sends to your own network and to the private address ranges (`10.0.0.0/8`,
+  `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10`, `fc00::/7`, `fe80::/10`), in the firewall of
+  the machine or of your network, and allow everything else.
+- **Limit what the container may use**, so one visitor can't slow it down for everyone:
+
+  ```yaml
+  services:
+    vodloft-demo:
+      # ...as above, plus:
+      mem_limit: 2g
+      cpus: 2
+      pids_limit: 512
+      security_opt:
+        - no-new-privileges:true
+  ```
+
+- **Limit how often one visitor may ask** at the reverse proxy in front of the demo, such as a few requests a second
+  per address, and keep its logs: VODLoft's own log is not shown in the demo.
+- **Keep it up to date.** The demo starts over every hour, but only an update fixes what a visitor found.

@@ -22,6 +22,8 @@ from typing import Iterator, Literal
 import yt_dlp
 from yt_dlp.options import create_parser
 
+from config.demo import demo_mode
+
 LineStatus = Literal["valid", "blocked", "has_setting", "invalid"]
 Setting = Literal[
     "quality", "subtitles", "thumbnails", "metadata", "file_names", "sponsorblock", "which_episodes", "cookies",
@@ -204,8 +206,12 @@ def ytdlp_option_arguments(text: str) -> tuple[str, ...]:
     """The options in ``text`` as arguments for yt-dlp, refusing them when any line can not be used."""
     if len(text) > MAX_OPTIONS_LENGTH:
         raise OptionsRefused(f"Keep your own yt-dlp options under {MAX_OPTIONS_LENGTH} characters")
+    lines = check_ytdlp_options(text)
+    if lines and demo_mode():
+        # The public demo runs yt-dlp only with VODLoft's own options, also any saved before it became a demo.
+        raise OptionsRefused("Your own yt-dlp options can't be used in the VODLoft demo")
     arguments: list[str] = []
-    for line in check_ytdlp_options(text):
+    for line in lines:
         if line.status != "valid":
             raise OptionsRefused(f"Line {line.line}: {line.message}")
         arguments.extend(shlex.split(line.text, comments=True))

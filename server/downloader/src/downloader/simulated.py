@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
+import threading
 import time
 from pathlib import Path
 from typing import Optional
@@ -72,6 +73,56 @@ def write_sample(
         )
 
 
+_CACHED_SAMPLES = 64
+"""How many test files are kept to be copied, rather than made again for every download."""
+
+_cache_lock = threading.Lock()
+
+
+def _sample_cache() -> Path:
+    return Path(tempfile.gettempdir()) / "vodloft-samples"
+
+
+def _copy_sample(source: Path, dest_path: str) -> None:
+    shutil.copyfile(source, dest_path)
+    assets = Path(f"{source}.assets")
+    if assets.is_dir():
+        shutil.copytree(assets, f"{dest_path}.assets")
+
+
+def _remove_sample(path: Path) -> None:
+    path.unlink(missing_ok=True)
+    shutil.rmtree(f"{path}.assets", ignore_errors=True)
+
+
+def _cached_sample(
+        dest_path: str, *, extension: str, audio_only: bool, size: tuple[int, int], ffmpeg_path: str,
+        should_cancel: Optional[CancelCheck],
+) -> None:
+    """The test file at ``dest_path``, copied from one made earlier when there is one. Test files are made one at a
+    time, so however many downloads start at once, only one ffmpeg makes one."""
+    if not extension.isalnum():
+        raise ValueError(f"Not a file extension: {extension!r}")
+    cache = _sample_cache()
+    cached = cache / f"{'audio' if audio_only else f'{size[0]}x{size[1]}'}.{extension.lower()}"
+    with _cache_lock:
+        if not cached.is_file():
+            cache.mkdir(parents=True, exist_ok=True)
+            kept = sorted((path for path in cache.iterdir() if path.is_file()), key=lambda path: path.stat().st_mtime)
+            for old in kept[:max(0, len(kept) - _CACHED_SAMPLES + 1)]:
+                _remove_sample(old)
+            try:
+                write_sample(
+                    str(cached), extension=extension, audio_only=audio_only, size=size, ffmpeg_path=ffmpeg_path,
+                    should_cancel=should_cancel,
+                )
+            except BaseException:
+                _remove_sample(cached)
+                raise
+        os.utime(cached)
+        _copy_sample(cached, dest_path)
+
+
 def _size(path: str) -> int:
     root = Path(f"{path}.assets")
     assets = sum(item.stat().st_size for item in root.rglob("*") if item.is_file()) if root.is_dir() else 0
@@ -103,7 +154,7 @@ def simulate_download(
     staging = f"{dest_path}.simulated"
     shutil.rmtree(f"{staging}.assets", ignore_errors=True)
     try:
-        write_sample(
+        _cached_sample(
             staging, extension=extension, audio_only=audio_only, size=size, ffmpeg_path=ffmpeg_path,
             should_cancel=should_cancel,
         )
