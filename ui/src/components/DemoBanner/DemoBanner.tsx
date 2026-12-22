@@ -2,8 +2,7 @@ import {useEffect, useState} from 'react'
 import {faIcon} from '../../icons/faIcon'
 import {publicAddress} from '../../lib/api'
 import {getPublicConfig} from '../../lib/publicConfig'
-import Notice from '../common/Notice'
-import './DemoBanner.css'
+import PageBanner from '../PageBanner/PageBanner'
 
 /** How long after the reset the page waits before it asks whether the demo is back: the old one may still answer. */
 const RESET_GRACE_MS = 15_000
@@ -50,7 +49,7 @@ export default function DemoBanner() {
   if (!nextReset) return null
 
   return (
-    <Notice icon={faIcon('fass', 'flask')} className="demo-notice">
+    <PageBanner icon={faIcon('fass', 'flask')}>
       {resetting ? (
         <>This is the VODLoft demo, and it is starting over. This page opens again by itself in a moment.</>
       ) : (
@@ -59,6 +58,6 @@ export default function DemoBanner() {
           test video. Everything you change is undone when the demo starts over, {untilReset(nextReset, now)}.
         </>
       )}
-    </Notice>
+    </PageBanner>
   )
 }

@@ -1,5 +1,6 @@
+import {faIcon} from '../../icons/faIcon'
 import {useOperations} from '../OperationNotifier/OperationNotifier'
-import './BackgroundMigrationBanner.css'
+import PageBanner from '../PageBanner/PageBanner'
 
 
 const ACTIVE_STATUSES = new Set(['QUEUED', 'RUNNING', 'WAITING'])
@@ -17,18 +18,16 @@ export default function BackgroundMigrationBanner() {
   const progress = operation.progress ?? 0
 
   return (
-    <aside className="background-migration-banner" role="status" aria-live="polite">
+    <PageBanner icon={faIcon('fass', 'database')} tone="warning">
       <strong>
         Background migration in progress
         {progress > 0 ? ` — ${progress}%` : ''}
       </strong>
-      <p>
-        A background migration is currently running. Other scheduled work is temporarily paused.
-        Please keep VODLoft running while the migration is in progress.
-      </p>
+      {' '}A background migration is currently running. Other scheduled work is temporarily paused.
+      Please keep VODLoft running while the migration is in progress.
       {operation.message && operation.message !== 'Running' && (
-        <span>{operation.message}</span>
+        <span className="page-banner-detail">{operation.message}</span>
       )}
-    </aside>
+    </PageBanner>
   )
 }

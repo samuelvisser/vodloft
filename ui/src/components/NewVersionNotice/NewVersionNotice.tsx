@@ -3,8 +3,7 @@ import {useEffect, useRef} from 'react'
 import {useLocation} from 'react-router-dom'
 import {faIcon} from '../../icons/faIcon'
 import {useNewVersion} from '../../lib/puller'
-import Notice from '../common/Notice'
-import './NewVersionNotice.css'
+import PageBanner from '../PageBanner/PageBanner'
 
 /** Says that a newer VODLoft is ready, with a button to load it. The page is not loaded again by itself, so nothing you
  * are typing or looking at is lost; going to another page loads the new VODLoft there, as nothing on the old page is
@@ -23,9 +22,8 @@ export default function NewVersionNotice() {
     if (!newer) return null
 
     return (
-        <Notice
+        <PageBanner
             icon={faIcon('fass', 'circle-up')}
-            className="new-version-notice"
             action={(
                 <button type="button" className="btn btn-primary" onClick={() => window.location.reload()}>
                     <FontAwesomeIcon icon={faIcon('fass', 'arrows-rotate')} aria-hidden="true"/> Reload
@@ -33,6 +31,6 @@ export default function NewVersionNotice() {
             )}
         >
             A new version of VODLoft is ready.
-        </Notice>
+        </PageBanner>
     )
 }
