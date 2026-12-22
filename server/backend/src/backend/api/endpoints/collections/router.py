@@ -79,6 +79,7 @@ from backend.security.deps import may_delete_files, requires, signed_in
 from backend.db.core import run_write_transaction
 from backend.db.models import Collection
 from backend.services.collections import download_paths_of, downloaded_files_of, remove_downloaded_files
+from backend.services.download_options import deletes_files
 from backend.services.download_ownership import refused_change
 from sqlalchemy import select
 
@@ -507,6 +508,11 @@ def collection_delete(
     if delete_files:
         if not access.delete_files:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You may not delete downloaded files from disk.")
+        if not deletes_files():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="VODLoft only downloads new files, so it doesn't delete them with the collection.",
+            )
         with db_session() as s:
             collection = s.scalar(select(Collection).where(Collection.slug == collection_slug))
             if collection is not None:

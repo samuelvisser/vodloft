@@ -15,6 +15,9 @@ export const FileAccess = z.object({
     paths: z.array(z.string()),
     /** Folders that belong to these downloads with everything in them, such as an HLS bundle's. */
     bundles: z.array(z.string()),
+    /** Outside a container, the group that has all of the files, when VODLoft could change them as a member of it, and
+     *  the name of the user VODLoft runs as. */
+    group: z.object({name: z.string(), user: z.string()}).optional(),
 })
 export type FileAccess = z.infer<typeof FileAccess>
 

@@ -155,7 +155,7 @@ def test_cached_mp4_path_uses_configured_stream_cache_root(monkeypatch, tmp_path
         cached_video,
         "get_settings",
         lambda: SimpleNamespace(
-            download_settings=SimpleNamespace(stream_cache_root=tmp_path)
+            download_settings=SimpleNamespace(stream_cache_folder=tmp_path)
         ),
     )
 
@@ -179,7 +179,7 @@ def test_stream_cache_cleanup_uses_configured_sliding_retention(monkeypatch, tmp
 
     settings = SimpleNamespace(
         download_settings=SimpleNamespace(
-            stream_cache_root=tmp_path,
+            stream_cache_folder=tmp_path,
             stream_cache_retention_seconds=60,
         )
     )
@@ -203,7 +203,7 @@ def test_using_a_cached_mp4_keeps_it_without_changing_what_apps_see(monkeypatch,
     joined.write_bytes(b"joined-video")
     os.utime(joined, (900, 900))
     settings = SimpleNamespace(
-        download_settings=SimpleNamespace(stream_cache_root=tmp_path, stream_cache_retention_seconds=60),
+        download_settings=SimpleNamespace(stream_cache_folder=tmp_path, stream_cache_retention_seconds=60),
     )
     monkeypatch.setattr(cached_video, "get_settings", lambda: settings)
 
@@ -246,7 +246,7 @@ def test_cached_mp4_is_prepared_once_and_reused(monkeypatch, tmp_path):
             download_settings=SimpleNamespace(
                 ffmpeg_path="ffmpeg",
                 stream_cache_retention_seconds=7 * 24 * 60 * 60,
-                stream_cache_root=tmp_path,
+                stream_cache_folder=tmp_path,
             ),
             health=SimpleNamespace(min_free_disk_mb=0),
         ),
@@ -278,7 +278,7 @@ def test_no_new_video_is_prepared_while_the_disk_is_almost_full(monkeypatch, tmp
     monkeypatch.setattr(cached_video, "_cache_path", lambda _uuid: tmp_path / "video" / "episode.mp4")
     monkeypatch.setattr(cached_video, "get_settings", lambda: SimpleNamespace(
         download_settings=SimpleNamespace(
-            ffmpeg_path="ffmpeg", stream_cache_retention_seconds=60, stream_cache_root=tmp_path,
+            ffmpeg_path="ffmpeg", stream_cache_retention_seconds=60, stream_cache_folder=tmp_path,
         ),
         health=SimpleNamespace(min_free_disk_mb=1024),
     ))

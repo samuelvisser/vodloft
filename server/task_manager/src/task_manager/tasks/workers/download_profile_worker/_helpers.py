@@ -19,13 +19,14 @@ from backend.services.notifications.emitters import episode_deleted
 from backend.services.episode_filters import EpisodeSelection, evaluate, is_date_line, retention_downloads, retention_removes, wanted_episodes
 from backend.types.media_types import MediaType
 from backend.services.media_download_history import automatic_retry_at, gives_up_retrying, record_media_download_history
-from backend.services.download_options import effective_filename_mode
+from backend.services.download_options import deletes_files, effective_filename_mode
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.utils.output_template import resolve_episode_output_path
 from task_manager.tasks.media_download_operations import (
     ArtifactRemoval,
     artifact_removal,
     delete_download_files,
+    files_still_there,
     get_active_media_download_operation,
     media_downloads_with_an_operation,
     prepare_media_download_artifact,
@@ -284,6 +285,15 @@ def ensure_episode_download(
 
     if automatic_retry_at(s, existing.id) is not None:
         # It keeps failing: it waits longer after each failed try (automatic_retry_at).
+        s.flush()
+        return DownloadAction(existing.id, False)
+
+    if (
+        not deletes_files()
+        and existing.artifact_status != MediaDownloadArtifactStatus.ABSENT.value
+        and files_still_there(s, existing)
+    ):
+        # Downloading it again would replace a file that Download only leaves as it is.
         s.flush()
         return DownloadAction(existing.id, False)
 

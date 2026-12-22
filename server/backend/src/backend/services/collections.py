@@ -175,9 +175,12 @@ def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, t
 def remove_downloaded_files(files: list[tuple[str, tuple[str, ...]]]) -> None:
     """Delete these downloaded files, such as those of a collection that was just deleted, and the folders they
     leave empty. Runs after the transaction that forgot them."""
+    from backend.services.download_options import deletes_files
     from backend.services.download_relocation import remove_folders_left_empty
     from downloader.storage.artifacts import remove_download_artifacts
 
+    if not deletes_files():
+        return
     folders: set[Path] = set()
     for path, sidecars in files:
         remove_download_artifacts(path, sidecar_paths=sidecars)

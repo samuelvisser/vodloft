@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode} from 'react'
+import {useModifiesFiles} from '../../lib/fileChanges'
 import Switch from 'react-switch'
 import {Link} from 'react-router-dom'
 import {useQueryClient} from '@tanstack/react-query'
@@ -282,6 +283,7 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
     onRunStatus?: (run: ImportRun) => void
 }) {
     const queryClient = useQueryClient()
+    const leavesFilesAlone = !useModifiesFiles()
     const [options, setOptions] = useState<ImportOptions>(DEFAULT_OPTIONS)
     const [preview, setPreview] = useState<ImportPreview | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -623,7 +625,8 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
                 </div>
             )}
 
-            {!preview.records && (
+            {/* Where VODLoft leaves downloaded files as they are, it renames none of them. */}
+            {!preview.records && !leavesFilesAlone && (
                 <div className="settings-field settings-toggle-field settings-field--wide">
                     <div className="settings-toggle-field__control">
                         <div>

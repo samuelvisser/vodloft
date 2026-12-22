@@ -35,6 +35,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select
 from sqlalchemy.orm import Session, lazyload, selectinload
 
+from backend.services.download_options import deletes_files
 from backend.db.models import Collection, DownloadProfile, DownloadProfileFilter, Episode
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.services.media_access import AccessLocks
@@ -464,10 +465,12 @@ def retention_removes(evaluation: Evaluation, download, *, delete_older_episodes
 
     A download of its own that is not on disk yet goes as soon as a date line leaves its
     episode out. One that is, only when the profile deletes older episodes. A manual
-    download goes only once it is on disk: one that is still waiting was just asked for.
+    download goes only once it is on disk: one that is still waiting was just asked for. In Download only VODLoft
+    deletes no file, so a profile then deletes no older episodes.
     """
     if protected(evaluation, download):
         return False
+    delete_older_episodes = delete_older_episodes and deletes_files()
     if download.download_profile_id is None:
         return (
             delete_older_episodes and download.artifact_status != MediaDownloadArtifactStatus.ABSENT.value

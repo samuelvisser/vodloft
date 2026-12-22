@@ -198,6 +198,7 @@ def _file_changes(operation: Operation) -> list[str]:
         ("files_retagged", "Tags updated in {}"), ("chapters_written", "Chapters written into {}"),
         ("artwork_written", "New artwork in {}"), ("nfos_written", "NFO written for {}"),
         ("nfos_removed", "NFO removed for {}"), ("files_failed", "Could not update {}"),
+        ("files_left", "Left {} as they are, as VODLoft doesn't modify downloaded files"),
     ]
     return [
         words.format(_files(count)) for key, words in told if (count := _number(_result(operation, key)))

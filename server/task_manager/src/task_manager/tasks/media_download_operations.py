@@ -19,7 +19,8 @@ from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.types.media_types import MediaType
-from backend.services.download_ownership import refused_change
+from backend.services.download_options import deletes_files
+from backend.services.download_ownership import KeptFilesError, refused_change
 from backend.services.episode_download_delay import episode_download_delay_ready_at
 from backend.services.health import DiskSpace, disk_almost_full, disk_space
 from backend.services.media_access import media_site_key
@@ -177,9 +178,15 @@ class ArtifactRemoval:
 def prepare_media_download_artifact(session: Session, download: MediaDownloadBase) -> None:
     """Prepare domain state for an attempt without encoding any execution state.
 
-    The download's files go once the transaction commits, not while it holds the writer."""
+    The download's files go once the transaction commits, not while it holds the writer. In Download only VODLoft
+    deletes nothing: a download whose file is still there is refused, as its new file would replace it, and what an
+    earlier attempt left stays where it is."""
     previous_status = download.artifact_status
     removal = artifact_removal(session, download)
+    if removal is not None and not deletes_files():
+        if not removal.keep_media_file and Path(removal.file_path).exists():
+            raise KeptFilesError(removal.file_path)
+        removal = None
     _forget_media_download_artifact(session, download, removal, previous_status=previous_status)
     if removal is not None:
         call_after_commit(session, removal.remove)
@@ -217,7 +224,11 @@ def delete_media_download_artifact(media_download_id: int, *, suppress_automatic
 
 def delete_download_files(media_download_id: int, removal: ArtifactRemoval) -> None:
     """Remove the files of a download that is still recorded. When one cannot be removed, the
-    ``OSError`` goes to the caller, which keeps the download; a ``FilesRefusedError`` when VODLoft may not remove it. Runs outside any transaction."""
+    ``OSError`` goes to the caller, which keeps the download; a ``FilesRefusedError`` when VODLoft may not remove it. Runs outside any transaction.
+
+    In Download only VODLoft never tries: the download goes from its database, and its files stay."""
+    if not deletes_files():
+        return
     try:
         removal.remove(raise_on_error=True)
     except OSError as exc:
@@ -265,11 +276,17 @@ def artifact_removal(session: Session, download: MediaDownloadBase) -> ArtifactR
     return ArtifactRemoval(str(resolved_path), tuple(asset.path for asset in download.assets))
 
 
+def files_still_there(session: Session, download: MediaDownloadBase) -> bool:
+    """Whether the download's own media file is still on disk, which downloading it again would replace."""
+    removal = artifact_removal(session, download)
+    return removal is not None and not removal.keep_media_file and Path(removal.file_path).exists()
+
+
 def remove_attempt_leftovers(session: Session, download: MediaDownloadBase) -> None:
     """Remove what an earlier attempt of a download without a file of its own left behind, once the
-    transaction commits."""
+    transaction commits. In Download only that stays where it is."""
     removal = attempt_leftovers(session, download)
-    if removal is not None:
+    if removal is not None and deletes_files():
         call_after_commit(session, removal.remove)
 
 

@@ -15,8 +15,10 @@ VODLoft's, so a folder the user made, which may hold VODLoft's folders and other
 """
 from __future__ import annotations
 
+import grp
 import logging
 import os
+import pwd
 import stat
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -31,6 +33,7 @@ from backend.db.core import get_session, write_when_changed
 from backend.db.models import AttentionState, CollectionLocalAsset
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase, MediaDownloadHistory
 from backend.services.attention import open_data, open_state, resolve_state
+from backend.services.download_options import modifies_files
 from backend.types.happenings import Happening
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from downloader import hls_asset_root
@@ -185,11 +188,13 @@ def file_access(files: Collection[RefusedFile], *, delete: bool = False) -> dict
     delete them: who wanted them gone needs no access for VODLoft first."""
     owners = {file.owner for file in files}
     owner = owners.pop() if len(owners) == 1 else None
+    container = _in_container()
+    group = None if container or delete else _group_to_join(files)
     return {
         "user": f"{os.geteuid()}:{os.getegid()}",
         # VODLoft can run as the owner of the files instead, but not as root.
         "owner": None if owner is None or owner.startswith("0:") else owner,
-        "container": _in_container(),
+        "container": container,
         # The downloads to delete once the commands deleted their files; None when the commands give access.
         "deletes": sorted({file.download_id for file in files if file.download_id is not None}) if delete else None,
         "paths": sorted(
@@ -197,7 +202,25 @@ def file_access(files: Collection[RefusedFile], *, delete: bool = False) -> dict
             | {str(file.path.parent) for file in files if file.folder_too and not delete}
         ),
         "bundles": sorted({str(file.path) for file in files if file.bundle}),
+        **({} if group is None else {"group": group}),
     }
+
+
+def _group_to_join(files: Collection[RefusedFile]) -> dict[str, str] | None:
+    """The group through which VODLoft can change all of these files while they keep their owner, with the name of the
+    user VODLoft runs as. None when they have no such group in common, or this computer does not know it."""
+    groups = {None if file.owner is None else int(file.owner.split(":")[1]) for file in files}
+    try:
+        for folder in {file.path.parent for file in files if file.folder_too}:
+            found = folder.stat()
+            # In a sticky folder, only an owner may rename or delete.
+            groups.add(None if found.st_mode & stat.S_ISVTX else found.st_gid)
+        # Nobody should join root's group.
+        if len(groups) != 1 or (group := groups.pop()) in (None, 0):
+            return None
+        return {"name": grp.getgrgid(group).gr_name, "user": pwd.getpwuid(os.geteuid()).pw_name}
+    except (OSError, KeyError):
+        return None
 
 
 def _in_container() -> bool:
@@ -220,10 +243,9 @@ def report_unchangeable(
     return open_state(
         session, kind, _SUBJECT, title=f"VODLoft can't change {count} {'it adopted' if adopted else 'it downloaded'}",
         body=(
-            f"VODLoft runs as user {os.geteuid()}, which may not rename, update or delete {named}. "
-            + ("They stay as they are, also when a Download Profile deletes older episodes. "
-               "Dismiss this if you keep them read-only on purpose." if adopted else
-               "This goes away by itself once VODLoft may change them.")
+            f"VODLoft runs as user {os.geteuid()}, which may not rename, update or delete {named}."
+            + (" They stay as they are, also when a Download Profile deletes older episodes. "
+               "Dismiss this if you keep them read-only on purpose." if adopted else "")
         ),
         data={"files": [file.as_data() for file in remembered], "access": file_access(remembered)},
     )
@@ -246,6 +268,13 @@ def refused_files(action: str, count: int, adopted: int) -> str:
     if adopted == count:
         return f"{text} it adopted"
     return f"{text}, {adopted:,} of which it adopted"
+
+
+class KeptFilesError(PermissionError):
+    """In Download only, VODLoft does not replace a file it downloaded. The message is for the user."""
+
+    def __init__(self, path: str | Path) -> None:
+        super().__init__(f"VODLoft only downloads new files, so it doesn't replace {path}.")
 
 
 class FilesRefusedError(PermissionError):
@@ -299,7 +328,10 @@ def refused_change(
 
 def check_adopted(paths: Iterable[Path]) -> None:
     """Have Home say right away which of the files that were just adopted VODLoft cannot change, instead of when it
-    first needs to. Runs outside any transaction, after the one that adopted them."""
+    first needs to. Runs outside any transaction, after the one that adopted them. Where VODLoft does not modify
+    downloaded files, it never needs to: deleting and renaming a file within its folder need the folder, not the file."""
+    if not modifies_files():
+        return
     named = sorted({str(path) for path in paths})
     downloads: dict[int, list[Path]] = {}
     session = get_session()
@@ -353,15 +385,26 @@ def access_refused_since(session: Session, since: datetime, *, delete: bool) -> 
     return file_access(files, delete=delete) if files else None
 
 
+def file_changes_changed(session: Session) -> None:
+    """After the user chose what VODLoft may do to downloaded files: where it does not modify them, Home no longer says
+    which files it cannot change, as it needs to change none."""
+    if not modifies_files():
+        for adopted in (False, True):
+            resolve_state(session, _kind(adopted), _SUBJECT)
+
+
 def changeable_again() -> list[bool]:
     """Of the files Home says VODLoft cannot change, those it downloaded (False) and those it adopted (True), the ones
-    it can now all change. Looks at those files only."""
+    it can now all change. Looks at those files only. Where VODLoft does not modify downloaded files, it needs to
+    change none of them."""
     session = get_session()
     try:
         reported = {adopted: _reported(session, adopted) for adopted in (False, True)}
     finally:
         session.rollback()
         session.close()
+    if not modifies_files():
+        return [adopted for adopted, files in reported.items() if files]
     return [
         adopted for adopted, files in reported.items() if files and all(_can_change_all(file.path) for file in files)
     ]
