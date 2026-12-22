@@ -57,7 +57,16 @@ for folder in "$(dirname "$CONFIG_FILE")" "$(dirname "$DATABASE_PATH")" "$KEYRIN
         "$HOME" "$TEMPORARY_ROOT"; do
     find "$folder" \( \! -uid "$PUID" -o \! -gid "$PGID" \) -exec chown "$PUID:$PGID" {} +
 done
-chown "$PUID:$PGID" "$DOWNLOAD_ROOT"
+# A share, such as an NFS folder on a NAS, may not let root change who owns /downloads. That is fine as long
+# as VODLoft's user may write in it, so it only warns.
+if [ "$(stat -c %u:%g "$DOWNLOAD_ROOT")" != "$PUID:$PGID" ] && ! chown "$PUID:$PGID" "$DOWNLOAD_ROOT" 2>/dev/null; then
+    echo "[entrypoint] Could not give $DOWNLOAD_ROOT to user $PUID and group $PGID; it keeps its owner" \
+        "($(stat -c %u:%g "$DOWNLOAD_ROOT"))." >&2
+    if ! setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- test -w "$DOWNLOAD_ROOT"; then
+        echo "[entrypoint] User $PUID cannot write in $DOWNLOAD_ROOT, so downloads will fail. Set PUID and PGID to" \
+            "the user and group that own it, or let that user write there." >&2
+    fi
+fi
 
 # .downloads-owner in /config holds the user VODLoft wrote its downloads as. When that is not who it runs
 # as now, because it ran as root before it had a user of its own or PUID changed, the files VODLoft wrote
