@@ -151,7 +151,7 @@ jobs:
           printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
           gpg --batch --export > ui-build/vodloft-archive-keyring.gpg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-ui
           path: ui-build
@@ -172,7 +172,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: debian-ui
           path: ui-build
@@ -183,7 +183,7 @@ jobs:
           .debian/build-deb.sh --ui-dir ui-build/ui --build-id "$(cat ui-build/build-id)" \
             --keyring ui-build/vodloft-archive-keyring.gpg --arch "${{ matrix.arch }}" --out dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-package-${{ matrix.arch }}
           path: dist/*.deb
@@ -197,7 +197,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: debian-package-*
           merge-multiple: true
