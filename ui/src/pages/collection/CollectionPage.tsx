@@ -8,6 +8,7 @@ import CreatorLink from '../../components/Creator/CreatorLink'
 import ReconcileDialog from '../../components/ReconcileDialog/ReconcileDialog'
 import {useMovedEpisodes} from '../../components/Episode/SeasonPlaceNote'
 import {addedByLabel, can} from '../../lib/access'
+import ApiKeyIndexingNote from '../../components/ApiKeyNote/ApiKeyIndexingNote'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -742,6 +743,7 @@ export default function CollectionPage() {
               ...actionItems,
             ]}
           />
+          {indexingOperation && collection.site ? <ApiKeyIndexingNote siteKey={collection.site.key}/> : null}
 
           {(attachedDownloadProfiles.length > 0 || attachedStreamProfiles.length > 0) && (
             <div className="collection-profile-summary" aria-label="Profiles attached to this show">

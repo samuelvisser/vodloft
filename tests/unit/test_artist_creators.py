@@ -173,7 +173,7 @@ def test_new_tracks_are_looked_up_in_one_run_and_those_with_drm_are_marked(monke
     links = [f"https://soundcloud.com/flume/track-{n}" for n in range(3)]
     runs = []
 
-    def lines(*args, cookies=None, timeout=None):
+    def lines(*args, cookies=None, timeout=None, looked_up=None):
         runs.append(args)
         wanted = [arg for arg in args if arg.startswith("https://")]
         info = lambda url: {"id": url[-1], "original_url": url, "title": f"Track {url[-1]}", "upload_date": "20240101"}

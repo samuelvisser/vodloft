@@ -495,6 +495,13 @@ def _entries(listing: dict) -> list[dict]:
     return _identified(listing.get("entries") or [])
 
 
+def _counting(looking_up: Callable[[int, int], None] | None, total: int) -> Callable[[int], None] | None:
+    """``looking_up`` told how many of the ``total`` new videos are looked up."""
+    if looking_up is None:
+        return None
+    return lambda done: looking_up(done, total)
+
+
 def _identified(listed: Sequence) -> list[dict]:
     """The listed entries, each with the id its video's slug is made of."""
     entries = []
@@ -533,6 +540,7 @@ class YtDlpSource(Source):
 
     id = "ytdlp"
     name = "yt-dlp"
+    looks_up_listed = True
     domains = (ANY_DOMAIN,)
     features = frozenset({
         Feature.COLLECTIONS, Feature.EPISODE_LISTS, Feature.COLLECTION_DETAILS, Feature.PAGE_STREAMS, Feature.VIDEOS, Feature.PROGRAM_UPDATES, Feature.COOKIES, Feature.OPTIONAL_COOKIES, Feature.API_KEY, Feature.SITE_API, Feature.ACCOUNT_SIGN_IN,
@@ -906,6 +914,7 @@ class YtDlpSource(Source):
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
         listed: Callable[[int, int | None], None] | None = None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails]:
         """A YouTube collection's videos come through the API when a key is set, and through yt-dlp otherwise.
 
@@ -933,25 +942,40 @@ class YtDlpSource(Source):
                 if listed is not None:
                     listed(len(ids), len(ids))
                 seen = set(known)
-                for details in self._details_from_api(catalogue, [video_id for video_id in ids if video_id not in known]):
+                new = [video_id for video_id in ids if video_id not in known]
+                for details in self._details_from_api(catalogue, new, _counting(looking_up, len(new))):
                     seen.add(details.slug)
                     yield details
                 if ref.kind != "playlist":
                     try:
                         # Also what the API listed but would not give details of, which yt-dlp may still see. The
                         # API's count already says how many videos were listed.
-                        entries = self._unseen_entries(url, frozenset(seen), feeds)
+                        entries = self._unseen_entries(url, frozenset(seen), feeds, listed)
                     except runner.YtDlpError as exc:
                         logger.info("Not listing %s's members-only videos: %s", url, exc)
                         return
                     for details in self._details_from_api(catalogue, list(entries)):
                         entry = entries.pop(details.slug, {})
                         yield details if details.access else replace(details, access=_access(entry))
-                    yield from self._from_entries(list(entries.values()))
+                    # Only what the API would not describe takes a while: a yt-dlp lookup each.
+                    yield from self._from_entries(list(entries.values()), _counting(looking_up, len(entries)))
                 return
-        yield from self._list_with_ytdlp(url, known, feeds, listed)
+        yield from self._list_with_ytdlp(url, known, feeds, listed, looking_up)
 
-    def _details_from_api(self, catalogue: Catalogue, ids: list[str]) -> Iterator[VideoDetails]:
+    def _details_from_api(
+        self, catalogue: Catalogue, ids: list[str], looked_up: Callable[[int], None] | None = None,
+    ) -> Iterator[VideoDetails]:
+        """The videos the API describes, a page of them at a time. ``looked_up`` hears how many of ``ids`` are done."""
+        done = 0
+
+        def one_more() -> None:
+            nonlocal done
+            done += 1
+            if looked_up is not None:
+                looked_up(done)
+
+        if looked_up is not None:
+            looked_up(0)
         for start in range(0, len(ids), MAX_RESULTS):
             batch = ids[start:start + MAX_RESULTS]
             try:
@@ -961,19 +985,27 @@ class YtDlpSource(Source):
                 # Only this batch falls back to yt-dlp; the next one tries the API again.
                 logger.info("Looking %d videos up with yt-dlp, because the YouTube API could not: %s", len(batch), exc)
                 for video_id in batch:
-                    if details := self._look_up(mapping.video_url(video_id)):
+                    details = self._look_up(mapping.video_url(video_id))
+                    one_more()
+                    if details:
                         yield details
                 continue
             for item in items:
                 if mapping.is_pending(item):
                     # Only yt-dlp tells when an upcoming video starts and whether it is a premiere.
-                    if details := self._look_up(mapping.video_url(item["id"])):
-                        yield details
+                    details = self._look_up(mapping.video_url(item["id"]))
                 elif mapping.may_be_premiere(item):
                     # yt-dlp calls a finished premiere a video and a livestream a livestream.
-                    yield self._look_up(mapping.video_url(item["id"])) or mapping.video(item, short=False)
+                    details = self._look_up(mapping.video_url(item["id"])) or mapping.video(item, short=False)
                 else:
-                    yield mapping.video(item, short=item["id"] in shorts)
+                    details = mapping.video(item, short=item["id"] in shorts)
+                one_more()
+                if details:
+                    yield details
+            # What the API would not describe is done too.
+            done = max(done, min(len(ids), start + MAX_RESULTS))
+            if looked_up is not None:
+                looked_up(done)
 
     def _look_up(self, url: str) -> VideoDetails | None:
         """One video through yt-dlp, or None when it cannot be looked up."""
@@ -1031,21 +1063,27 @@ class YtDlpSource(Source):
     def _list_with_ytdlp(
         self, url: str, known: frozenset[str], feeds: frozenset[str] | None = None,
         listed: Callable[[int, int | None], None] | None = None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails]:
-        yield from self._from_entries(list(self._unseen_entries(url, known, feeds, listed).values()))
+        entries = list(self._unseen_entries(url, known, feeds, listed).values())
+        yield from self._from_entries(entries, _counting(looking_up, len(entries)))
 
     @staticmethod
-    def _batch_lookup(urls: list[str]) -> dict[str, dict]:
+    def _batch_lookup(urls: list[str], looked_up: Callable[[int], None] | None = None) -> dict[str, dict]:
         """The info of each of the links that one yt-dlp run could look up, by link. What it couldn't is looked up
         again in one run that also takes videos without playable formats, of which only those protected by DRM
         (marked as ``_lookup`` marks them), upcoming ones and ones locked for members count, as a lookup on its own
-        would take them."""
+        would take them. ``looked_up`` hears how many links the first run has looked up so far, as it goes."""
         cookies = sites.cookies_for(urls[0])
         timeout = runner.LOOKUP_TIMEOUT_SECONDS + 15 * len(urls)
 
-        def run(*options: str, links: list[str]) -> tuple[dict[str, dict], dict[str, str]]:
+        def run(
+            *options: str, links: list[str], heard: Callable[[int], None] | None = None,
+        ) -> tuple[dict[str, dict], dict[str, str]]:
             try:
-                infos, errors = runner.run_json_lines(*options, "--no-playlist", *links, cookies=cookies, timeout=timeout)
+                infos, errors = runner.run_json_lines(
+                    *options, "--no-playlist", *links, cookies=cookies, timeout=timeout, looked_up=heard,
+                )
             except runner.YtDlpError as exc:
                 logger.info("Looking up %d videos one at a time: %s", len(links), exc)
                 return {}, {}
@@ -1053,7 +1091,7 @@ class YtDlpSource(Source):
                 pacing.pause(_LISTING_PAUSE_SECONDS, "lookup_spacing")
             return {info["original_url"]: info for info in infos if info.get("original_url") in links}, errors
 
-        found, errors = run(links=urls)
+        found, errors = run(links=urls, heard=looked_up)
         drm = {video_id for video_id, message in errors.items() if is_drm_message(message)}
         missing = [url for url in urls if url not in found]
         if missing and errors:
@@ -1066,23 +1104,45 @@ class YtDlpSource(Source):
                     found[url] = locked
         return found
 
-    def _from_entries(self, entries: list[dict]) -> Iterator[VideoDetails]:
+    def _from_entries(
+        self, entries: list[dict], looked_up: Callable[[int], None] | None = None,
+    ) -> Iterator[VideoDetails]:
         """Listed videos, looked up a batch at a time with one yt-dlp run each, in the listing's order. A video the
         batch could not look up, such as an upcoming one or one with DRM, is looked up on its own as before. A video the
-        listing says the Site locks is taken as listed."""
+        listing says the Site locks is taken as listed. ``looked_up`` hears how many of the entries are done, as
+        yt-dlp gets through them."""
+
+        def heard(done: int) -> None:
+            if looked_up is not None:
+                looked_up(done)
+
+        heard(0)
         for start in range(0, len(entries), _LOOKUP_BATCH):
             batch = [entry for entry in entries[start:start + _LOOKUP_BATCH] if entry.get("url") or entry.get("webpage_url")]
             urls = [entry.get("url") or entry.get("webpage_url") for entry in batch]
             wanted = [entry_url for entry, entry_url in zip(batch, urls) if not entry.get("_access_refused")]
-            found = self._batch_lookup(wanted) if len(wanted) > 1 else {}
+            # What the listing says all of is done at once; what the batch's run looks up counts as it goes, and a
+            # video the run could not look up counts once it is looked up on its own.
+            done = start + len(batch) - len(wanted)
+            found = (
+                self._batch_lookup(wanted, lambda count, before=done: heard(before + count))
+                if len(wanted) > 1 else {}
+            )
+            done += len(found)
+            heard(done)
             for entry, entry_url in zip(batch, urls):
                 if entry.get("_access_refused"):
                     # The Site's listing says all a lookup would of a video it locks.
-                    yield self._video(entry, entry_url)
+                    details = self._video(entry, entry_url)
                 elif (info := found.get(entry_url)) is not None:
-                    yield self._video(info, entry_url)
-                elif details := self._from_entry(entry):
+                    details = self._video(info, entry_url)
+                else:
+                    details = self._from_entry(entry)
+                    done += 1
+                    heard(done)
+                if details:
                     yield details
+            heard(min(len(entries), start + _LOOKUP_BATCH))
 
     def _unseen_entries(
         self, url: str, known: frozenset[str], feeds: frozenset[str] | None = None,
