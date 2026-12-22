@@ -1,4 +1,4 @@
-import {useEffect, useMemo, useRef} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import {useSearchParams} from "react-router-dom";
 import CollectionPreviewCard from "./CollectionPreviewCard";
 import {episodeTagsQuery, siteOptionsQuery, useListedCollectionDetails, useResolvedLink} from "../../lib/queries";
@@ -20,6 +20,26 @@ import Select from '../../components/common/Select'
 import {useQueryClient} from "@tanstack/react-query";
 import {SeasonDetachedOut} from "../../types/schemas/season";
 import {createSelectRegistry} from "../../utils/selectRegistry";
+
+/** After this long the card says whose answer VODLoft is waiting for, and how long it has been. */
+const SAY_WAITING_AFTER_S = 5
+/** A Site that is just slow usually answers within this, so only after it is trying again offered. */
+const OFFER_RETRY_AFTER_S = 20
+/** After this long without an answer the card says so, and trying again is the main thing it offers. */
+const NO_ANSWER_AFTER_S = 30
+
+/** The whole seconds since ``active`` last became true, or since ``restart`` changed while it was. */
+function useSecondsWaiting(active: boolean, restart: number): number {
+    const [seconds, setSeconds] = useState(0)
+    useEffect(() => {
+        setSeconds(0)
+        if (!active) return
+        const started = Date.now()
+        const timer = window.setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 1000)
+        return () => window.clearInterval(timer)
+    }, [active, restart])
+    return seconds
+}
 
 type Props = {
     value: Partial<CollectionCreatePayloadIn>
@@ -67,11 +87,14 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
     const urlParsed = useMemo(() => CollectionCreateFormSchema.shape.url.safeParse(watchedUrl ?? ""), [watchedUrl]);
 
     // --- The Source that recognises the link says what it points to, and describes the collection itself.
-    const resolved = useResolvedLink(urlParsed.success ? urlParsed.data : undefined)
+    // The Site the lookup asks, named as soon as the lookup starts, so the card can say whose answer it waits for.
+    const [askedSite, setAskedSite] = useState<string>()
+    const resolved = useResolvedLink(urlParsed.success ? urlParsed.data : undefined, setAskedSite)
     const resolvedCollection = resolved.data?.kind === 'collection' ? resolved.data : undefined
     const listedSource = resolvedCollection && sourceHas(resolvedCollection.source, SourceFeature.COLLECTION_DETAILS)
         ? resolvedCollection.source
         : undefined
+    const qc = useQueryClient()
     const listed = useListedCollectionDetails(listedSource?.id, listedSource ? resolved.data?.url : undefined);
     // What a collection of the chosen type calls its seasons and episodes; a Music collection on a Site with sound
     // only, such as SoundCloud, holds tracks.
@@ -90,10 +113,23 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
         setValue("episodeIdentifier", suggested.episodeIdentifier, {shouldDirty: true});
     }, [listed.data, setValue]);
 
+    // --- Looking a collection up waits on its Site, which can be slow to answer. The card says so after a few
+    // seconds, offers to ask again once a slow Site would usually have answered, and says plainly when it has not.
+    const checking = resolved.isPending || listed.isFetching
+    const [attempt, setAttempt] = useState(0)
+    const secondsWaiting = useSecondsWaiting(checking, attempt)
+    const waitingSite = resolved.data?.siteName ?? askedSite
+    const askAgain = async () => {
+        // Leaves the unanswered request and sends the same one again.
+        const query = resolved.isPending ? resolved : listed
+        await qc.cancelQueries({queryKey: resolved.isPending ? ['resolvedLink', urlParsed.data] : ['listedCollection', listedSource?.id, resolved.data?.url]})
+        setAttempt((current) => current + 1)
+        void query.refetch()
+    }
+
     // --- What the collection's Site offers decides the choices on the next steps, so fetch it while this step is
     // open: by the time the user continues, the next step shows only the choices the Site has. A prefetch, so that
     // leaving this step does not cancel it while it is still on its way.
-    const qc = useQueryClient()
     const siteSourceKey = listed.data?.sourceKey
     const siteUrl = listed.data?.sharingUrl
     useEffect(() => {
@@ -234,11 +270,37 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
             {urlParsed.success && (
                 <>
                     <div className="form-row" aria-live="polite">
-                        {resolved.isPending || listed.isFetching ? (
+                        {checking && secondsWaiting >= NO_ANSWER_AFTER_S ? (
+                            <div className="dw-card dw-card-waiting" aria-busy="true">
+                                <div className="dw-card-body">
+                                    <div className="dw-card-title">{waitingSite ? `No answer from ${waitingSite}` : 'No answer yet'}</div>
+                                    <div className="dw-card-desc">
+                                        {waitingSite
+                                            ? `VODLoft asked ${waitingSite} about this link ${secondsWaiting} seconds ago and has had no answer. It may be busy or down.`
+                                            : `VODLoft has had no answer about this link in ${secondsWaiting} seconds.`}
+                                        {' '}VODLoft keeps waiting, or you can try again.
+                                    </div>
+                                    <div className="actions dw-card-waiting-actions">
+                                        <button type="button" className="btn btn-primary" onClick={() => void askAgain()}>Try again</button>
+                                    </div>
+                                </div>
+                            </div>
+                        ) : checking ? (
                             <div className="dw-card" aria-busy="true">
                                 <div className="dw-card-body">
                                     <div className="dw-card-title">Checking collection…</div>
-                                    <div className="dw-card-desc">Looking up this link</div>
+                                    <div className="dw-card-desc">
+                                        {secondsWaiting < SAY_WAITING_AFTER_S
+                                            ? 'Looking up this link'
+                                            : waitingSite
+                                                ? `Waiting for ${waitingSite} to answer (${secondsWaiting} seconds)`
+                                                : `Waiting for an answer (${secondsWaiting} seconds)`}
+                                    </div>
+                                    {secondsWaiting >= OFFER_RETRY_AFTER_S && (
+                                        <div className="dw-card-waiting-actions">
+                                            <button type="button" className="btn btn-secondary" onClick={() => void askAgain()}>Try again</button>
+                                        </div>
+                                    )}
                                 </div>
                             </div>
                         ) : resolved.isError || listed.isError ? (

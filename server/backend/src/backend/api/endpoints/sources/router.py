@@ -14,7 +14,7 @@ from backend.api.models.source import (
 from backend.app import db_session
 from backend.api.steps import STEPS_RESPONSE, plan_lines, stream_steps
 from progress_plan import PlanTracker
-from sources import ApiKeyRejected, Feature, SignInCodeEnded, SignInRejected, Source, UnknownSourceError, get_source, source_site
+from sources import ApiKeyRejected, Feature, SignInCodeEnded, SignInRejected, Source, UnknownSourceError, get_source, site_for, source_site
 from sources.ytdlp_options import check_ytdlp_options
 from backend.services.site_cookies import (
     SiteAuthentication, SiteNotKnownError, list_site_authentication, pick_sites, remove_known_site, remove_site_api, remove_site_cookies,
@@ -150,7 +150,8 @@ def resolve(body: ResolveAPIRequest, access: Access = signed_in()):
     """Find the Source that recognises a link, and what the link points to.
 
     Asking the Site takes a while, so the answer is sent as it goes, a line of JSON each: ``{"plan": ...}`` each time
-    the plan of looking the link up changes, then ``{"link": ResolvedLinkAPIRead}`` or ``{"error": "..."}``. A link
+    the plan of looking the link up changes, then ``{"link": ResolvedLinkAPIRead}`` or ``{"error": "..."}``. It starts
+    with ``{"site": "<name>"}``, the Site it asks first, so the UI can say whose answer it waits for. A link
     no Source the user may use handles is refused before anything is asked.
     """
     with db_session() as s:
@@ -160,6 +161,8 @@ def resolve(body: ResolveAPIRequest, access: Access = signed_in()):
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     def look_up(send) -> dict:
+        # Whose answer the lookup waits for, so the UI can say so while it does.
+        send(site=site_for(question.url, question.asked[0].id).name)
         # A quick first look, such as YouTube's title and thumbnail, is sent beside the plan when it comes before the
         # full lookup is done; never after it, which ends the answer.
         lock = threading.Lock()
