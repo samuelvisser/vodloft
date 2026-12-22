@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import io
 import time
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -149,7 +150,8 @@ class _Upstream:
 
 def _episode(duration=10.0):
     return SimpleNamespace(
-        uuid=f"episode-{id(object())}", sharing_url="https://www.youtube.com/watch?v=abc", duration=duration,
+        # Its own uuid each time: the stream cache keeps a stream by it. (The id of a dropped object is reused.)
+        uuid=f"episode-{uuid.uuid4()}", sharing_url="https://www.youtube.com/watch?v=abc", duration=duration,
         collection=SimpleNamespace(cookies_mode="automatic", cookies_needed_until=None, ytdlp_option_texts=()),
     )
 
