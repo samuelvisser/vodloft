@@ -4,8 +4,9 @@ import toast from './lib/toast'
 import Sidebar from './components/Sidebar'
 import Footer from './components/Sidebar/Footer'
 import OnboardingFlow from './components/Onboarding/OnboardingFlow'
-import BackgroundMigrationBanner from './components/BackgroundMigrationBanner/BackgroundMigrationBanner'
+import NewVersionNotice from './components/NewVersionNotice/NewVersionNotice'
 import DemoBanner from './components/DemoBanner/DemoBanner'
+import BackgroundMigrationBanner from './components/BackgroundMigrationBanner/BackgroundMigrationBanner'
 import LoginPage from './pages/LoginPage'
 import PullToRefresh from './components/PullToRefresh/PullToRefresh'
 import OperationNotifier from './components/OperationNotifier/OperationNotifier'
@@ -141,6 +142,7 @@ export default function App() {
           <Toasts />
           <Sidebar />
           <main className="content" role="main">
+            <NewVersionNotice />
             <DemoBanner />
             {/* Deliberately mounted only after onboarding so first-run setup never shows this banner. */}
             <BackgroundMigrationBanner />
