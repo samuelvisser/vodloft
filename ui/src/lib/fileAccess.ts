@@ -6,6 +6,17 @@ function quoted(path: string): string {
     return `'${path.replace(/'/g, `'\\''`)}'`
 }
 
+/** Commands that each run once the one before it worked, one per line. They stay one input for the terminal, so a
+ *  password `sudo` asks for is not answered with the next pasted line. */
+function inTurn(...commands: string[]): string {
+    return commands.join(' &&\n')
+}
+
+/** Paths as the end of a command: beside it when there is one, else each on a line of its own. */
+function pathList(paths: string[]): string {
+    return paths.length === 1 ? quoted(paths[0]) : paths.map((path) => `\\\n  ${quoted(path)}`).join(' ')
+}
+
 /** A step that runs these commands, each with the paths it is for, as root, who may do what VODLoft may not. */
 function rootStep(commands: [string, string[]][], {container}: FileAccess) {
     const asRoot = container ? 'docker exec -u root vodloft' : 'sudo'
@@ -13,8 +24,8 @@ function rootStep(commands: [string, string[]][], {container}: FileAccess) {
         text: container
             ? 'Run this on the computer Docker runs on. If you gave the container another name than vodloft, use that name:'
             : 'Run this on the computer VODLoft runs on:',
-        command: commands.filter(([, paths]) => paths.length > 0)
-            .map(([run, paths]) => `${asRoot} ${run} -- ${paths.map(quoted).join(' ')}`).join(' && '),
+        command: inTurn(...commands.filter(([, paths]) => paths.length > 0)
+            .map(([run, paths]) => `${asRoot} ${run} -- ${pathList(paths)}`)),
     }
 }
 
@@ -28,7 +39,7 @@ function keepOwner(access: FileAccess): StepChoice | null {
             label: 'Run VODLoft as their owner', when,
             text: 'Run this in the folder of your docker-compose.yml. If that file has numbers of its own for PUID and '
                 + `PGID, change them there to ${puid} and ${pgid} instead:`,
-            command: `printf '\\nPUID=${puid}\\nPGID=${pgid}\\n' >> .env && docker compose up -d`,
+            command: inTurn(`printf '\\nPUID=${puid}\\nPGID=${pgid}\\n' >> .env`, 'docker compose up -d'),
         }
     }
     if (access.group) {
@@ -37,7 +48,7 @@ function keepOwner(access: FileAccess): StepChoice | null {
         return {
             label: 'Add VODLoft to their group', when,
             text: `This lets everyone in the group ${name} change the files, adds VODLoft to it and restarts VODLoft. ${text}`,
-            command: `sudo usermod -aG ${quoted(name)} ${quoted(user)} && ${command} && sudo systemctl restart vodloft`,
+            command: inTurn(`sudo usermod -aG ${quoted(name)} ${quoted(user)}`, command, 'sudo systemctl restart vodloft'),
         }
     }
     return null

@@ -5,7 +5,8 @@ import './Instructions.css'
 
 type StepContent = {
     text: ReactNode
-    /** A command to run for this step, shown in a box with a copy button. Give it so that it works as it is. */
+    /** A command to run for this step, shown in a box with a copy button. Give it so that it works as it is,
+     *  with line breaks where they make it easier to read: a line never wraps. */
     command?: string
     /** Jinja code of an output path template, shown formatted and in color, in a box with a copy button. */
     template?: string
