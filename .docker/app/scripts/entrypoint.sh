@@ -51,22 +51,35 @@ if [ ! -f "$CONFIG_FILE" ] && [ -f /app/config/config.yml.default ]; then
     echo "[entrypoint] Seeded default config at $CONFIG_FILE"
 fi
 
-# Everything in /config and the temporary downloads becomes theirs, as PostgreSQL's image does with its
-# data folder; only what still belongs to someone else is changed, so later starts are quick.
+# give_to_user FOLDER NEEDED [find options]: what in FOLDER belongs to someone else becomes VODLoft's user's, as
+# PostgreSQL's image does with its data folder; only that is changed, so later starts are quick. A share, such as an
+# NFS folder on a NAS, may not let root change owners. That only warns while VODLoft's user can still write in the
+# folder. When it can't, a folder VODLoft NEEDS stops the start; any other only warns.
+give_to_user() {
+    local folder="$1" needed="$2"
+    shift 2
+    if find "$folder" "$@" \( \! -uid "$PUID" -o \! -gid "$PGID" \) -exec chown "$PUID:$PGID" {} + 2>/dev/null; then
+        return
+    fi
+    echo "[entrypoint] Could not give everything in $folder to user $PUID and group $PGID, such as on a share" \
+        "that does not allow it; it keeps its owner." >&2
+    if setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- test -w "$folder"; then
+        return
+    fi
+    echo "[entrypoint] User $PUID cannot write in $folder. Set PUID and PGID to the user and group that own it," \
+        "or let that user write there." >&2
+    if [ "$needed" = needed ]; then
+        exit 1
+    fi
+}
+
+# Everything in /config and the temporary downloads; of /downloads only the folder itself, so your media keeps its
+# owners. Without /downloads VODLoft still starts, but downloads fail until its user may write there.
 for folder in "$(dirname "$CONFIG_FILE")" "$(dirname "$DATABASE_PATH")" "$KEYRING_DATA_HOME" "$KEYRING_CONFIG_HOME" \
         "$HOME" "$TEMPORARY_ROOT"; do
-    find "$folder" \( \! -uid "$PUID" -o \! -gid "$PGID" \) -exec chown "$PUID:$PGID" {} +
+    give_to_user "$folder" needed
 done
-# A share, such as an NFS folder on a NAS, may not let root change who owns /downloads. That is fine as long
-# as VODLoft's user may write in it, so it only warns.
-if [ "$(stat -c %u:%g "$DOWNLOAD_ROOT")" != "$PUID:$PGID" ] && ! chown "$PUID:$PGID" "$DOWNLOAD_ROOT" 2>/dev/null; then
-    echo "[entrypoint] Could not give $DOWNLOAD_ROOT to user $PUID and group $PGID; it keeps its owner" \
-        "($(stat -c %u:%g "$DOWNLOAD_ROOT"))." >&2
-    if ! setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- test -w "$DOWNLOAD_ROOT"; then
-        echo "[entrypoint] User $PUID cannot write in $DOWNLOAD_ROOT, so downloads will fail. Set PUID and PGID to" \
-            "the user and group that own it, or let that user write there." >&2
-    fi
-fi
+give_to_user "$DOWNLOAD_ROOT" optional -maxdepth 0
 
 # .downloads-owner in /config holds the user VODLoft wrote its downloads as. When that is not who it runs
 # as now, because it ran as root before it had a user of its own or PUID changed, the files VODLoft wrote
@@ -88,13 +101,14 @@ give_downloads_to() {
     # As root: only root may change who owns a file.
     if backend-api downloads give-to --user "$PUID" --group "$PGID" --from-user "$previous_uid"; then
         echo "$PUID:$PGID" > "$OWNER_FILE"
-        chown "$PUID:$PGID" "$OWNER_FILE"
+        chown "$PUID:$PGID" "$OWNER_FILE" 2>/dev/null || true
     else
         echo "[entrypoint] Not every file could be given to user $PUID, such as on a share that does not allow it." \
             "VODLoft tries again on its next start; until then it may not be able to rename or delete those files." >&2
     fi
     # Reading the database as root may have made SQLite's -wal and -shm files root's.
-    find "$(dirname "$DATABASE_PATH")" "$(dirname "$CONFIG_FILE")" \! -uid "$PUID" -exec chown "$PUID:$PGID" {} +
+    give_to_user "$(dirname "$DATABASE_PATH")" needed
+    give_to_user "$(dirname "$CONFIG_FILE")" needed
 }
 
 as_user=()
