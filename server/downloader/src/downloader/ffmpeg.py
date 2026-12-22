@@ -555,10 +555,12 @@ def write_test_media(
         seconds: int,
         audio: bool = True,
         video: bool = True,
+        size: tuple[int, int] = (640, 360),
         ffmpeg_path: str = "ffmpeg",
         should_cancel: Optional[CancelCheck] = None,
 ) -> None:
-    """Make a short test file of ``extension``: ffmpeg's test picture with a tone, or only one of the two.
+    """Make a short test file of ``extension``: ffmpeg's test picture of ``size`` (width, height) with a tone, or
+    only one of the two.
 
     It stands in for a video where nothing may be downloaded, such as in VODLoft's demo. Writes to
     ``<dest_path>.part`` and renames on success."""
@@ -576,7 +578,7 @@ def write_test_media(
         video_codec = ()
     inputs: list[str] = []
     if video:
-        inputs += ["-f", "lavfi", "-i", f"testsrc2=size=640x360:rate=25:duration={seconds}"]
+        inputs += ["-f", "lavfi", "-i", f"testsrc2=size={size[0]}x{size[1]}:rate=25:duration={seconds}"]
     if audio:
         inputs += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={seconds}"]
     part_path = dest_path + ".part"

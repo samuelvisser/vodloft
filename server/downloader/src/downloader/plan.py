@@ -105,6 +105,9 @@ class ResolvedDownloadSource:
     """yt-dlp downloads it with ``--allow-unplayable-formats``: the file is kept as it comes, with nothing embedded."""
     simulated: bool = False
     """Nothing is downloaded: a short test file in ``extension`` stands in for it (see ``downloader.simulated``)."""
+    simulated_ytdlp_command: tuple[str, ...] = ()
+    """For a simulated download of what yt-dlp would download: the command it would have run, which the simulated
+    download runs with ``--simulate`` to learn the format it would pick."""
 
 
 @dataclass(frozen=True)
@@ -298,6 +301,8 @@ def build_download_plan(
         raise DownloadError("HLS bundles support sidecars, not embedded artwork or metadata")
     if source.simulated and (source.ytdlp_command or source.use_hls or source.remux_to_mp4 or source.convert_video_to_m4a):
         raise DownloadError("A simulated download makes its file in its final format")
+    if source.simulated_ytdlp_command and not source.simulated:
+        raise DownloadError("Only a simulated download asks yt-dlp what it would pick")
     if source.ytdlp_command and (source.use_hls or source.remux_to_mp4 or source.convert_video_to_m4a):
         raise DownloadError("yt-dlp downloads produce their final format themselves")
     if any(asset.source_format == "ytdlp" for asset in assets) and not source.ytdlp_command:

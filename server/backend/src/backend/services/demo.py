@@ -1,5 +1,6 @@
 """What VODLoft does differently as the public demo (``config.demo``): it downloads nothing and streams nothing from
-a Site. A short test file, made with ffmpeg, stands in for every video."""
+a Site. A short test file, made with ffmpeg, stands in for every video. A download yt-dlp would make still asks
+yt-dlp, with ``--simulate``, which format it would pick, so it fails as the real download would."""
 from __future__ import annotations
 
 import threading
@@ -27,6 +28,7 @@ def simulated_in_demo(source: ResolvedDownloadSource) -> ResolvedDownloadSource:
     return replace(
         source,
         simulated=True,
+        simulated_ytdlp_command=source.ytdlp_command,
         use_hls=False,
         remux_to_mp4=False,
         convert_video_to_m4a=False,

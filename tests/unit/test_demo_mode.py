@@ -5,6 +5,7 @@ import json
 import shutil
 import sqlite3
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -115,6 +116,8 @@ def test_a_download_in_the_demo_is_simulated_in_its_own_format(demo, tmp_path):
     source = simulated_in_demo(_ytdlp_source(extension="mkv"))
     assert source.simulated
     assert source.ytdlp_command == ()
+    # yt-dlp is still asked which format the download would pick.
+    assert source.simulated_ytdlp_command == ("yt-dlp", "-f", "bv*+ba")
     assert source.extension == "mkv"
     # A simulated download plans like any other, without yt-dlp's subtitles or info file.
     build_download_plan(source=source, requested_destination=tmp_path / "video.mkv", download_mode="temporary", temporary_root=tmp_path)
@@ -174,6 +177,94 @@ def test_a_canceled_simulated_download_leaves_nothing(tmp_path):
             transfer_seconds=1, should_cancel=lambda: destination.with_suffix(".mp4.simulated").exists(),
         )
     assert list(tmp_path.iterdir()) == []
+
+
+def _fake_ytdlp(tmp_path: Path, *, picked: dict | None = None, error: str | None = None) -> tuple[str, ...]:
+    """A stand-in for yt-dlp that answers what it would pick, or fails as yt-dlp does, only when run with
+    --simulate."""
+    script = tmp_path / "fake-yt-dlp.py"
+    script.write_text(
+        "import json, sys\n"
+        "if '--simulate' not in sys.argv:\n"
+        "    sys.exit('downloaded for real')\n"
+        f"error = {error!r}\n"
+        "if error:\n"
+        "    print(error)\n"
+        "    sys.exit(1)\n"
+        f"print('[vodloft-picked] ' + json.dumps({picked!r}))\n",
+        encoding="utf-8",
+    )
+    return (sys.executable, str(script))
+
+
+def test_a_simulated_download_learns_from_ytdlp_what_it_would_pick(tmp_path):
+    from downloader.ytdlp import ytdlp_picked_format
+
+    command = _fake_ytdlp(tmp_path, picked={
+        "width": 1920, "height": 1080, "vcodec": "avc1.640028", "filesize": None,
+        "requested_formats": [{"filesize": 90_000_000}, {"filesize_approx": 10_000_000}],
+    })
+    picked = ytdlp_picked_format("https://example.com/watch", command=command)
+    assert (picked.width, picked.height, picked.size) == (1920, 1080, 100_000_000)
+    assert picked.video == (1080, "h264")
+
+
+def test_a_simulated_download_fails_as_the_real_one_would(tmp_path):
+    from downloader import MediaUnavailableError
+
+    destination = tmp_path / "video.mp4"
+    with pytest.raises(MediaUnavailableError):
+        simulate_download(
+            "https://example.com/watch", str(destination), extension="mp4", audio_only=False, transfer_seconds=0.05,
+            ytdlp_command=_fake_ytdlp(tmp_path, error="ERROR: [example] watch: Private video"),
+        )
+    assert sorted(path.name for path in tmp_path.iterdir()) == ["fake-yt-dlp.py"]
+
+
+@needs_ffmpeg
+def test_a_simulated_download_has_the_shape_of_what_ytdlp_would_pick(tmp_path):
+    progress = []
+    destination = tmp_path / "video.mp4"
+    result = simulate_download(
+        "https://example.com/watch", str(destination), extension="mp4", audio_only=False, transfer_seconds=0.05,
+        progress=progress.append,
+        ytdlp_command=_fake_ytdlp(tmp_path, picked={
+            "width": 1080, "height": 1920, "vcodec": "vp09.00.40.08", "filesize": 50_000_000,
+        }),
+    )
+    # A portrait video, no larger than 1080p.
+    video = next(stream for stream in _probe(destination)["streams"] if stream["codec_type"] == "video")
+    assert (video["width"], video["height"]) == (1080, 1920)
+    assert progress[-1].total_bytes == 50_000_000
+    assert result.video == (1080, "vp9")
+    assert result.bytes_downloaded == destination.stat().st_size
+
+
+@pytest.mark.parametrize(("width", "height", "size"), [
+    (None, None, (640, 360)),
+    (1280, 720, (1280, 720)),
+    (3840, 2160, (1920, 1080)),
+    (2160, 3840, (1080, 1920)),
+    (853, 480, (852, 480)),
+])
+def test_a_test_video_is_no_larger_than_1080p(width, height, size):
+    from downloader.simulated import sample_size
+
+    assert sample_size(width, height) == size
+
+
+def test_the_demo_never_lets_ytdlp_download(demo):
+    from sources import ytdlp_runner
+
+    assert "--simulate" in ytdlp_runner.command()
+    assert ytdlp_runner.in_process({"quiet": True}) == {"quiet": True, "simulate": True}
+
+
+def test_ytdlp_downloads_outside_the_demo(not_demo):
+    from sources import ytdlp_runner
+
+    assert "--simulate" not in ytdlp_runner.command()
+    assert ytdlp_runner.in_process({"quiet": True}) == {"quiet": True}
 
 
 def test_the_demo_leaves_ytdlp_generic_extractor_out(demo):

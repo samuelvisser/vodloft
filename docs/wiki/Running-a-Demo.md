@@ -7,7 +7,10 @@ that downloads nothing and starts over every hour.
 
 - **Nothing is downloaded.** Every download, quick download included, runs like a real one, with its progress, but
   ends with a 30-second test video (or test sound, for audio) in the format that was asked for. Artwork, metadata and
-  file names are real, so the library looks the way it would.
+  file names are real, so the library looks the way it would. yt-dlp still checks each download with its own
+  simulate mode, which downloads nothing: a video that can't be downloaded, such as a private one, fails as it
+  would for real, and the test video has the picture size of the version that would have been downloaded (up to
+  1080p). yt-dlp never downloads anything in a demo, whatever it is asked to do.
 - **Nothing is streamed from a site.** Podcast feeds, IPTV channels and WebDAV shares play the downloaded test videos,
   and a test video in place of anything that would come from the site.
 - **Looking things up still works.** Adding a channel, a playlist or a video looks it up at the site, so visitors see

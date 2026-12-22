@@ -1,7 +1,8 @@
 """A download that fetches nothing: a short test file made on the spot, delivered at a steady pace.
 
 VODLoft's demo downloads this way, so that every download shows its progress and ends with a file that plays,
-while nothing leaves the Site.
+while nothing leaves the Site. A download yt-dlp would make first asks yt-dlp, with ``--simulate``, which format it
+would pick: the download then fails as the real one would, and the test file has that format's picture size.
 """
 from __future__ import annotations
 
@@ -16,6 +17,7 @@ from .errors import DownloadCanceled
 from .ffmpeg import write_test_media
 from .hls_bundle import BundleTrack, write_hls_bundle
 from .models import CancelCheck, DownloadProgress, DownloadResult, ProgressCallback
+from .ytdlp import ytdlp_picked_format
 
 SAMPLE_SECONDS = 30
 """How long a simulated video lasts."""
@@ -25,25 +27,46 @@ TRANSFER_SECONDS = 12.0
 
 _STEPS = 24
 
+SAMPLE_SIZE = (640, 360)
+"""The picture size of a test video when the size of the real one is not known."""
+
+_LARGEST_SAMPLE = (1920, 1080)
+"""The largest test picture: a larger one takes long to make and adds nothing to a test."""
+
+
+def sample_size(width: int | None, height: int | None) -> tuple[int, int]:
+    """A test picture of the shape of ``width`` x ``height``, no larger than 1080p, in even numbers of pixels."""
+    if not width or not height:
+        return SAMPLE_SIZE
+    scale = min(1.0, _LARGEST_SAMPLE[0] / max(width, height), _LARGEST_SAMPLE[1] / min(width, height))
+    return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
+
+
+def _h264_level(size: tuple[int, int]) -> str:
+    """The H.264 level that the test picture's size needs, as the CODECS of an HLS playlist give it."""
+    pixels = size[0] * size[1]
+    return "1e" if pixels <= 414_720 else "1f" if pixels <= 921_600 else "28"
+
 
 def write_sample(
-        dest_path: str, *, extension: str, audio_only: bool, ffmpeg_path: str = "ffmpeg",
-        should_cancel: Optional[CancelCheck] = None,
+        dest_path: str, *, extension: str, audio_only: bool, size: tuple[int, int] = SAMPLE_SIZE,
+        ffmpeg_path: str = "ffmpeg", should_cancel: Optional[CancelCheck] = None,
 ) -> None:
-    """The test file a simulated download ends with: a video, a sound file, or an HLS bundle for ``.m3u8``."""
+    """The test file a simulated download ends with: a video of ``size``, a sound file, or an HLS bundle for
+    ``.m3u8``."""
     if extension.lower() != "m3u8":
         write_test_media(
-            dest_path, extension=extension, seconds=SAMPLE_SECONDS, video=not audio_only,
+            dest_path, extension=extension, seconds=SAMPLE_SECONDS, video=not audio_only, size=size,
             ffmpeg_path=ffmpeg_path, should_cancel=should_cancel,
         )
         return
     with tempfile.TemporaryDirectory(dir=Path(dest_path).parent, prefix=".sample-") as work:
         video, audio = os.path.join(work, "video.mp4"), os.path.join(work, "audio.m4a")
-        write_test_media(video, extension="mp4", seconds=SAMPLE_SECONDS, audio=False, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
+        write_test_media(video, extension="mp4", seconds=SAMPLE_SECONDS, audio=False, size=size, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
         write_test_media(audio, extension="m4a", seconds=SAMPLE_SECONDS, video=False, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
         write_hls_bundle(
             dest_path,
-            videos=[BundleTrack(Path(video), codecs="avc1.64001e", width=640, height=360)],
+            videos=[BundleTrack(Path(video), codecs=f"avc1.6400{_h264_level(size)}", width=size[0], height=size[1])],
             audio=BundleTrack(Path(audio), codecs="mp4a.40.2"),
             ffmpeg_path=ffmpeg_path, should_cancel=should_cancel,
         )
@@ -61,23 +84,31 @@ def simulate_download(
         *,
         extension: str,
         audio_only: bool,
+        ytdlp_command: tuple[str, ...] = (),
         ffmpeg_path: str = "ffmpeg",
         transfer_seconds: float = TRANSFER_SECONDS,
         progress: Optional[ProgressCallback] = None,
         should_cancel: Optional[CancelCheck] = None,
 ) -> DownloadResult:
     """Make the test file at ``dest_path`` in place of downloading ``url``, reporting its bytes as they would
-    arrive over ``transfer_seconds``."""
+    arrive over ``transfer_seconds``. With ``ytdlp_command``, the command the real download would run, yt-dlp
+    first says which format it would pick, and the progress counts up to that format's size."""
     def ensure_active() -> None:
         if should_cancel and should_cancel():
             raise DownloadCanceled("Download canceled")
 
     ensure_active()
+    picked = ytdlp_picked_format(url, command=ytdlp_command, should_cancel=should_cancel) if ytdlp_command else None
+    size = sample_size(picked.width, picked.height) if picked is not None else SAMPLE_SIZE
     staging = f"{dest_path}.simulated"
     shutil.rmtree(f"{staging}.assets", ignore_errors=True)
     try:
-        write_sample(staging, extension=extension, audio_only=audio_only, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
-        total = _size(staging)
+        write_sample(
+            staging, extension=extension, audio_only=audio_only, size=size, ffmpeg_path=ffmpeg_path,
+            should_cancel=should_cancel,
+        )
+        written = _size(staging)
+        total = picked.size if picked is not None and picked.size else written
         for step in range(1, _STEPS + 1):
             time.sleep(transfer_seconds / _STEPS)
             ensure_active()
@@ -91,4 +122,4 @@ def simulate_download(
         Path(staging).unlink(missing_ok=True)
         shutil.rmtree(f"{staging}.assets", ignore_errors=True)
         raise
-    return DownloadResult(dest_path, total)
+    return DownloadResult(dest_path, written, video=picked.video if picked is not None else None)

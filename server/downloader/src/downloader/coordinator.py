@@ -240,7 +240,7 @@ def execute_download_plan(
                 if plan.source.simulated:
                     transfer = partial(
                         simulate_download, extension=plan.source.extension, audio_only=plan.source.audio_only,
-                        ffmpeg_path=plan.ffmpeg_path,
+                        ytdlp_command=plan.source.simulated_ytdlp_command, ffmpeg_path=plan.ffmpeg_path,
                     )
                 elif plan.source.ytdlp_command:
                     rate = limiter.share(resources.media.active)
