@@ -385,6 +385,13 @@ class FilenameRestrictionMode(StrEnum):
     RESTRICTED = "restricted"
 
 
+class FileChanges(StrEnum):
+    """What VODLoft may do to a file once it is downloaded."""
+    DOWNLOAD_ONLY = "download_only"
+    ALLOW_RETENTION = "allow_retention"
+    MODIFY_FILES = "modify_files"
+
+
 class DownloadMode(StrEnum):
     DIRECT = "direct"
     TEMPORARY = "temporary"
@@ -468,6 +475,13 @@ class DownloadSettings(SubmodelBase):
         default=DownloadMode.TEMPORARY,
         description="Whether downloads are written directly to their destination or staged in a temporary directory first",
     )
+    file_changes: FileChanges = Field(
+        default=FileChanges.MODIFY_FILES,
+        description="What VODLoft may do to a file once it is downloaded. Download only: never change or delete it, "
+                    "for a download folder where VODLoft may add files and nothing else. Allow retention: delete it "
+                    "and replace it with a better version, and rename it within its folder, but never move or "
+                    "rewrite it. Modify files: everything",
+    )
     thumbnail_mode: ThumbnailMode = Field(
         default=ThumbnailMode.EMBED,
         description="Whether downloaded media embeds its thumbnail, writes a sidecar image, does both, or stores no thumbnail",
@@ -542,6 +556,23 @@ class DownloadSettings(SubmodelBase):
     pause_at_night: bool = Field(default=False, description="Hold downloads between the pause start and end")
     pause_start: str = Field(default="01:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="When downloads pause")
     pause_end: str = Field(default="07:00", pattern=r"^([01]\d|2[0-3]):[0-5]\d$", description="When downloads start again")
+
+    @property
+    def stream_cache_folder(self) -> Path:
+        """Where the Stream Video Cache is. In Download only it is always inside the container (in the system's
+        temporary folder), where VODLoft may delete what it no longer needs: a cache must never grow without end in
+        a download folder where VODLoft may not delete anything."""
+        if self.file_changes is FileChanges.DOWNLOAD_ONLY:
+            return Path(tempfile.gettempdir()) / "vodloft-stream-cache"
+        return self.stream_cache_root
+
+    @property
+    def quick_download_folder(self) -> Path:
+        """Where quick downloads are prepared and kept, inside the container in Download only (see
+        ``stream_cache_folder``)."""
+        if self.file_changes is FileChanges.DOWNLOAD_ONLY:
+            return Path(tempfile.gettempdir()) / "vodloft-quick-downloads"
+        return self.quick_download_root
 
     _validate_download_root = field_validator(
         "download_root", mode="before"

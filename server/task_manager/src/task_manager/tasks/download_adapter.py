@@ -17,7 +17,8 @@ from backend.db.models import Episode
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase
 from backend.services.collection_cookies import note_failed_download
 from backend.services.download_metadata import thumbnail_source
-from backend.services.download_ownership import FilesRefusedError, refused_change
+from backend.services.download_options import deletes_files
+from backend.services.download_ownership import FilesRefusedError, KeptFilesError, refused_change
 from backend.services.download_plans import prepare_download_plan
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.unplayable_formats import downloads_unplayable_formats, tries_unplayable_formats
@@ -203,6 +204,9 @@ def _retire_previous_after_commit(media_download_id: int, previous: PreviousDown
         path for path in (previous.media.path, *(asset.path for asset in previous.assets))
         if str(path) not in retained and path.exists()
     ]
+    if not deletes_files():
+        # In Download only they stay where they are, no longer a download's.
+        return
     retire_superseded_files(previous, retained_paths=retained)
     refused_change({media_download_id: [path for path in superseded if path.exists()]})
     # A new name can put the download in another folder; the old one goes when nothing at all is left in it.
@@ -351,6 +355,9 @@ def run_download(
                 file_path, size_bytes, fingerprint = current.file_path, current.artifact_size_bytes, current.artifact_fingerprint
                 assets = tuple((asset.path, asset.size_bytes, asset.fingerprint) for asset in current.assets)
                 session.rollback()
+                if preserving_artifact and not deletes_files() and file_path and Path(file_path).exists():
+                    # Its new file would take the place of one that Download only leaves as it is.
+                    raise KeptFilesError(file_path)
                 if preserving_artifact:
                     previous = capture_previous_download(
                         file_path, size_bytes=size_bytes, fingerprint=fingerprint, assets=assets,

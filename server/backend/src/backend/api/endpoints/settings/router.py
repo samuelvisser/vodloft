@@ -2,15 +2,17 @@ from fastapi import APIRouter, HTTPException, status
 
 from backend.api.models.operations import TaskOperationAccepted
 from backend.api.models.settings import (
-    LibraryDefaultsAPIRead, SettingsAPIRead, SettingsAPIUpdate, SpeedLimitStatusRead,
+    FileChangesAPIUpdate, LibraryDefaultsAPIRead, SettingsAPIRead, SettingsAPIUpdate, SpeedLimitStatusRead,
 )
 from backend.api.models.site_settings import SiteSettingSpecAPIRead, SiteSettingsAPIRead, SitesSettingsAPIRead
 from backend.services import speed_limit
 from backend.services.site_settings import list_sites_settings
 from config.settings.site_settings import SITE_SETTINGS
 from config import get_settings
+from config.settings.submodels import DownloadMode, FileChanges
 from backend.app import db_session
 from backend.services.collection_assets import request_collection_asset_reconciliation
+from backend.services.download_ownership import file_changes_changed
 from .service import (
     SettingsManagedByEnvironmentError,
     SettingsPersistenceError,
@@ -41,7 +43,12 @@ def library_defaults():
     """What Local Media Profiles fall back to."""
     settings = get_settings()
     return LibraryDefaultsAPIRead(
-        download_mode=settings.download_settings.download_mode,
+        # Where VODLoft does not modify downloaded files, every download goes through the temporary folder.
+        download_mode=(
+            settings.download_settings.download_mode
+            if settings.download_settings.file_changes is FileChanges.MODIFY_FILES else DownloadMode.TEMPORARY
+        ),
+        file_changes=settings.download_settings.file_changes,
         thumbnail_mode=settings.download_settings.thumbnail_mode,
         metadata_mode=settings.download_settings.metadata_mode,
         download_collection_assets=settings.download_settings.download_collection_assets,
@@ -75,6 +82,8 @@ def settings_update(body: SettingsAPIUpdate):
     except SettingsPersistenceError as exc:
         raise HTTPException(status_code=500, detail=str(exc)) from exc
 
+    if "downloadSettings.fileChanges" in body.changed_fields:
+        run_write_transaction(file_changes_changed)
     if set(body.changed_fields) & {
         "downloadSettings.downloadCollectionAssets", "downloadSettings.collectionArtworkFallbackFormat",
         "downloadSettings.downloadRoot", "downloadSettings.filenameRestrictionMode",
@@ -85,6 +94,19 @@ def settings_update(body: SettingsAPIUpdate):
 
         run_write_transaction(work)
     return result
+
+
+@router.post(
+    "/file-changes", dependencies=[requires(Area.SETTINGS, Level.MANAGE)], response_model=SettingsAPIRead,
+)
+def settings_file_changes(body: FileChangesAPIUpdate):
+    """Stop modifying files once they are downloaded, for a download folder where VODLoft may add files but not
+    change them, as the button on what Home and errors say about such files asks."""
+    current = get_ui_settings()
+    values = current.values.model_copy(update={
+        "download_settings": current.values.download_settings.model_copy(update={"file_changes": body.file_changes}),
+    })
+    return settings_update(SettingsAPIUpdate(values=values, changed_fields=["downloadSettings.fileChanges"]))
 
 
 @router.post(

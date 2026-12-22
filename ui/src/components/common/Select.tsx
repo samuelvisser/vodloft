@@ -34,6 +34,8 @@ type BaseProps<O extends SelectOption> = {
     isSearchable?: boolean
     isClearable?: boolean
     isOptionDisabled?: (option: O) => boolean
+    /** Called when the person picks an option that is disabled, such as to say why it is. */
+    onDisabledOptionClick?: (option: O) => void
     /** What an option shows in the menu, and as the chosen value in the field. */
     formatOptionLabel?: (option: O, meta: {context: 'menu' | 'value'}) => ReactNode
     classNames?: {
@@ -165,6 +167,7 @@ export default function Select<O extends SelectOption>(props: SelectProps<O>) {
         isSearchable = true,
         isClearable = false,
         isOptionDisabled,
+        onDisabledOptionClick,
         formatOptionLabel,
         classNames,
         noOptionsMessage,
@@ -270,7 +273,10 @@ export default function Select<O extends SelectOption>(props: SelectProps<O>) {
     }
 
     const choose = (option: O) => {
-        if (optionDisabled(option)) return
+        if (optionDisabled(option)) {
+            onDisabledOptionClick?.(option)
+            return
+        }
         if (props.isMulti) {
             const removing = selectedKeys.has(option.value)
             if (!removing && hideSelected) {

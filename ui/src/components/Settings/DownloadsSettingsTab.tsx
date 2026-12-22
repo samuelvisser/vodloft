@@ -6,6 +6,7 @@ import type {
     ThumbnailMode,
 } from '../../types/schemas/settings'
 import ReadMore from '../../utils/ReadMore'
+import {FILE_CHANGES_SETTING, NOT_MODIFIED_REASON} from '../../lib/fileChanges'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import {FilenameRestrictionModeReg} from '../../types/local_media_profile'
 import {AutoSubtitlesReg} from '../../types/quality'
@@ -30,6 +31,15 @@ const DownloadModeReg = createSelectRegistry('DownloadMode', {
     direct: {label: 'Save directly to downloads'},
     temporary: {label: 'Save to temporary folder first'},
 })
+
+const FileChangesReg = createSelectRegistry('FileChanges', {
+    download_only: {label: 'Download only'},
+    allow_retention: {label: 'Allow retention'},
+    modify_files: {label: 'Modify files'},
+})
+
+const CACHE_INSIDE = 'With Download only, VODLoft keeps this inside the container, in its temporary folder, where it can '
+    + 'delete what it no longer needs.'
 
 const ThumbnailModeReg = createSelectRegistry('ThumbnailMode', {
     no_thumbnail: {label: 'No thumbnail'},
@@ -112,6 +122,8 @@ export default function DownloadsSettingsTab({
                                                  downloadStorage,
                                              }: SettingsTabProps) {
     const temporaryDownloadRoot = draft.downloadSettings.temporaryDownloadRoot
+    // Download only replaces no file and keeps its caches inside the container.
+    const downloadOnly = draft.downloadSettings.fileChanges === 'download_only'
     const streamCacheRoot = (
         !isFieldExplicit('downloadSettings.streamCacheRoot')
         && !isFieldDirty('downloadSettings.streamCacheRoot')
@@ -190,12 +202,13 @@ export default function DownloadsSettingsTab({
                     id="settings-stream-cache-root"
                     label="Stream Video Cache folder"
                     value={streamCacheRoot}
+                    disabled={downloadOnly}
                     error={errorFor('downloadSettings.streamCacheRoot')}
                     environmentVariable={environmentVariableFor('downloadSettings.streamCacheRoot')}
                     onChange={(value) => updateDraft((next) => {
                         next.downloadSettings.streamCacheRoot = value
                     })}
-                    help={
+                    help={downloadOnly ? CACHE_INSIDE : (
                         <ReadMore summary="Stores the video VODLoft prepares while it streams episodes to your apps.">
                             <p>
                                 By default, the cache lives in <code>.vodloft-stream-cache</code> inside the download root.
@@ -206,19 +219,20 @@ export default function DownloadsSettingsTab({
                                 container is recreated.
                             </p>
                         </ReadMore>
-                    }
+                    )}
 
                 />
                 <TextField
                     id="settings-quick-download-root"
                     label="Quick download folder"
                     value={quickDownloadRoot}
+                    disabled={downloadOnly}
                     error={errorFor('downloadSettings.quickDownloadRoot')}
                     environmentVariable={environmentVariableFor('downloadSettings.quickDownloadRoot')}
                     onChange={(value) => updateDraft((next) => {
                         next.downloadSettings.quickDownloadRoot = value
                     })}
-                    help="Where quick downloads are prepared and kept until they are fetched. By default it is .vodloft-quick-downloads inside the download root, so ready files survive a container update. Container-local storage loses them when the container is recreated."
+                    help={downloadOnly ? CACHE_INSIDE : "Where quick downloads are prepared and kept until they are fetched. By default it is .vodloft-quick-downloads inside the download root, so ready files survive a container update. Container-local storage loses them when the container is recreated."}
                     wide
                 />
                 <TextField
@@ -258,10 +272,47 @@ export default function DownloadsSettingsTab({
                     help="Cached video expires after this much time without being served. Serving a cached MP4 refreshes its retention period."
                 />
                 <SelectField
+                    id="settings-file-changes"
+                    label={FILE_CHANGES_SETTING}
+                    value={draft.downloadSettings.fileChanges}
+                    registry={FileChangesReg}
+                    error={errorFor('downloadSettings.fileChanges')}
+                    environmentVariable={environmentVariableFor('downloadSettings.fileChanges')}
+                    onChange={(value) => updateDraft((next) => {
+                        next.downloadSettings.fileChanges = value as typeof next.downloadSettings.fileChanges
+                        // A download made in its folder is changed there while it is made.
+                        if (value !== 'modify_files') next.downloadSettings.downloadMode = 'temporary'
+                    })}
+                    help={
+                        <ReadMore summary="What VODLoft may do to a file once it is downloaded.">
+                            <p>
+                                <strong>Download only</strong> is for a download folder where VODLoft may add files and
+                                nothing else, such as a share that only lets it write new files. VODLoft never deletes,
+                                replaces, renames or changes a downloaded file, and hides the settings that would. Its
+                                caches stay inside the container, where it can clean them up.
+                            </p>
+                            <p>
+                                <strong>Allow retention</strong> lets VODLoft delete files, such as older episodes a
+                                Download Profile no longer keeps, and replace a file with a better version. It renames
+                                a file only within its folder, and never moves or changes one.
+                            </p>
+                            <p>
+                                <strong>Modify files</strong> lets VODLoft do everything: move files to a new folder and
+                                write new metadata into them.
+                            </p>
+                            <p>
+                                Unless VODLoft may modify files, it always downloads to the temporary folder first, and a
+                                new folder or new metadata only applies to new downloads.
+                            </p>
+                        </ReadMore>
+                    }
+                />
+                <SelectField
                     id="settings-download-mode"
                     label="Default download behavior"
                     value={draft.downloadSettings.downloadMode}
                     registry={DownloadModeReg}
+                    disabledOptions={draft.downloadSettings.fileChanges === 'modify_files' ? undefined : {direct: NOT_MODIFIED_REASON}}
                     error={errorFor('downloadSettings.downloadMode')}
                     environmentVariable={environmentVariableFor('downloadSettings.downloadMode')}
                     onChange={(value) => updateDraft((next) => {
@@ -487,6 +538,7 @@ export default function DownloadsSettingsTab({
                     <label>System defaults</label>
                     <div className="settings-field__help">Used by every Site that follows the default, and by Sites VODLoft has not seen yet.</div>
                 </div>
+                {downloadOnly ? null : (<>
                 <ToggleField
                     id="settings-default-upgrade-check"
                     label="Upgrade check"
@@ -545,6 +597,7 @@ export default function DownloadsSettingsTab({
                         next.downloadProfileDefaults.upgradeLengthMinutes = value
                     })}
                 />
+                </>)}
                 <SelectField
                     id="settings-default-auto-subtitles"
                     label="Auto-generated subtitles"

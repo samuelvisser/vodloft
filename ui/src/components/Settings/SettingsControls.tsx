@@ -102,11 +102,13 @@ export function TextField({
     environmentVariable,
     inputType = 'text',
     autoComplete,
+    disabled,
 }: {
     id: string
     label: string
     value: string
     onChange: (value: string) => void
+    disabled?: boolean
     help?: ReactNode
     error?: string
     placeholder?: string
@@ -125,7 +127,7 @@ export function TextField({
                 value={value}
                 placeholder={placeholder}
                 autoComplete={autoComplete}
-                disabled={Boolean(environmentVariable)}
+                disabled={disabled || Boolean(environmentVariable)}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? errorId : undefined}
                 onChange={(event) => onChange(event.target.value)}
@@ -258,6 +260,7 @@ export function SelectField({
     help,
     error,
     environmentVariable,
+    disabledOptions,
 }: {
     id: string
     label: string
@@ -267,6 +270,8 @@ export function SelectField({
     help?: ReactNode
     error?: string
     environmentVariable?: string
+    /** Choices that may not be picked now, each with why. */
+    disabledOptions?: Partial<Record<string, string>>
 }) {
     const errorId = `${id}-errors`
     return (
@@ -280,6 +285,7 @@ export function SelectField({
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? errorId : undefined}
                 onChange={onChange}
+                disabledOptions={disabledOptions}
             />
             {error ? (
                 <div id={errorId} className="error" role="alert" aria-live="polite">

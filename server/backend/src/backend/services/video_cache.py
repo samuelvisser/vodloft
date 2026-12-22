@@ -33,13 +33,13 @@ _CACHE_LOCKS: KeyedLocks[Path] = KeyedLocks()
 
 
 def _video_cache_root() -> Path:
-    return Path(get_settings().download_settings.stream_cache_root) / _VIDEO_CACHE_DIRECTORY
+    return Path(get_settings().download_settings.stream_cache_folder) / _VIDEO_CACHE_DIRECTORY
 
 
 def artwork_cache_path(url: str, image_format: str) -> Path:
     """Where the cache keeps a picture from ``url``, for a WebDAV share that lists it."""
     digest = hashlib.sha256(url.encode("utf-8")).hexdigest()
-    return Path(get_settings().download_settings.stream_cache_root) / _ARTWORK_CACHE_DIRECTORY / f"{digest}.{image_format}"
+    return Path(get_settings().download_settings.stream_cache_folder) / _ARTWORK_CACHE_DIRECTORY / f"{digest}.{image_format}"
 
 
 def room_for_new_videos() -> bool:
@@ -149,7 +149,7 @@ def _cleanup_expired_files(root: Path, *, retention_seconds: int) -> int:
 
 
 def cleanup_expired_stream_cache() -> int:
-    root = Path(get_settings().download_settings.stream_cache_root)
+    root = Path(get_settings().download_settings.stream_cache_folder)
     return sum(
         _cleanup_expired_files(root / directory, retention_seconds=_cache_retention_seconds())
         for directory in (_VIDEO_CACHE_DIRECTORY, _ARTWORK_CACHE_DIRECTORY)

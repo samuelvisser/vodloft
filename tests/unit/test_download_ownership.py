@@ -390,3 +390,208 @@ def test_outside_a_container_vodloft_can_join_the_group_that_has_all_of_the_file
     assert "group" not in download_ownership.file_access([file], delete=True)
     monkeypatch.setattr(download_ownership, "_in_container", lambda: True)
     assert "group" not in download_ownership.file_access([file])
+
+
+
+def _file_changes(monkeypatch, value: str) -> None:
+    from config import get_settings
+    from config.settings.submodels import FileChanges
+
+    monkeypatch.setattr(get_settings().download_settings, "file_changes", FileChanges(value))
+
+
+@pytest.fixture
+def download_only(monkeypatch):
+    """VODLoft set to only add files to the download folder."""
+    _file_changes(monkeypatch, "download_only")
+
+
+@pytest.fixture
+def allow_retention(monkeypatch):
+    """VODLoft set to delete and replace downloaded files, and rename them within their folder, but nothing else."""
+    _file_changes(monkeypatch, "allow_retention")
+
+
+def test_download_only_never_deletes_a_file_and_offers_no_commands(tmp_path, download_only):
+    from task_manager.tasks.media_download_operations import ArtifactRemoval, delete_download_files
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        media, nfo = tmp_path / "Film.mp4", tmp_path / "Film.nfo"
+        download_id = _download(session, profile, "film", media, sidecar=nfo).id
+        session.commit()
+
+        # The download goes from VODLoft's database; its files stay, and nothing tells the user to delete them.
+        delete_download_files(download_id, ArtifactRemoval(str(media), (str(nfo),)))
+        assert media.exists() and nfo.exists()
+        assert _state(session) is None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_download_only_never_replaces_a_file(tmp_path, download_only):
+    from backend.services.download_ownership import KeptFilesError
+    from task_manager.tasks.media_download_operations import prepare_media_download_artifact
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        media = tmp_path / "Film.mp4"
+        download = _download(session, profile, "film", media)
+        session.commit()
+        with pytest.raises(KeptFilesError, match="only downloads new files"):
+            prepare_media_download_artifact(session, download)
+        assert media.exists()
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_download_only_keeps_downloads_a_profile_would_delete(monkeypatch, download_only):
+    from backend.services import episode_filters
+
+    monkeypatch.setattr(episode_filters, "protected", lambda *_args: False)
+    monkeypatch.setattr(episode_filters, "date_line_leaves_out", lambda *_args: True)
+    download = SimpleNamespace(download_profile_id=1, artifact_status="available", media_item_id=1)
+    assert not episode_filters.retention_removes(SimpleNamespace(), download, delete_older_episodes=True)
+
+
+def test_download_only_keeps_caches_inside_the_container(download_only):
+    import tempfile
+
+    from config import get_settings
+
+    settings = get_settings().download_settings
+    assert settings.stream_cache_folder == Path(tempfile.gettempdir()) / "vodloft-stream-cache"
+    assert settings.quick_download_folder == Path(tempfile.gettempdir()) / "vodloft-quick-downloads"
+
+
+def test_allow_retention_deletes_and_only_renames_within_a_folder(tmp_path, allow_retention):
+    from backend.services import download_relocation
+    from backend.services.download_options import effective_download_mode
+    from config.settings.submodels import DownloadMode
+    from downloader.storage.relocation import PathMove
+    from task_manager.tasks.media_download_operations import ArtifactRemoval, delete_download_files
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        profile.download_mode = "direct"
+        media, other = tmp_path / "Film.mp4", tmp_path / "Other.mp4"
+        download_id = _download(session, profile, "film", media).id
+        other_id = _download(session, profile, "other", other).id
+        session.commit()
+
+        assert effective_download_mode(profile) is DownloadMode.TEMPORARY
+        renamed, moved = tmp_path / "Film (2024).mp4", tmp_path / "New" / "Other.mp4"
+        assert download_relocation.relocate_downloads([
+            download_relocation.DownloadRelocation(
+                download_id=download_id, source=media, destination=renamed, paths=(PathMove(media, renamed),), assets=(),
+            ),
+            download_relocation.DownloadRelocation(
+                download_id=other_id, source=other, destination=moved, paths=(PathMove(other, moved),), assets=(),
+            ),
+        ]) == (1, 1)
+        assert renamed.exists() and not media.exists()
+        assert other.exists() and not moved.exists()
+
+        delete_download_files(other_id, ArtifactRemoval(str(other)))
+        assert not other.exists()
+    finally:
+        session.close()
+        engine.dispose()
+
+
+@pytest.mark.parametrize("mode", ["download_only", "allow_retention"])
+def test_without_modify_files_nothing_is_rewritten(tmp_path, monkeypatch, mode):
+    from backend.services.metadata_rewrite import MetadataRewrite, MetadataRewritePlan
+    from task_manager.tasks.helpers import metadata_files
+
+    _file_changes(monkeypatch, mode)
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        media = tmp_path / "Film.mp4"
+        download_id = _download(session, profile, "film", media).id
+        session.commit()
+
+        before = media.read_bytes()
+        counts = metadata_files.write_planned_files(MetadataRewritePlan(rewrites=[MetadataRewrite(
+            download_id=download_id, media_path=media, tags={"title": "New"}, cleared_tags=(), nfo=None, nfo_path=None,
+        )]))
+        assert (counts.files_left, counts.files_updated, counts.files_failed) == (1, 0, 0)
+        # Not written, so it stays outdated, for when VODLoft may modify files again.
+        assert counts.failed_downloads == [download_id]
+        assert media.read_bytes() == before
+        assert "left 1 file(s) as they are" in counts.summary()
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_not_modifying_files_ends_what_home_says_about_access(tmp_path, monkeypatch):
+    from backend.db.core import run_write_transaction
+    from backend.services import download_ownership
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        media = tmp_path / "Film.mp4"
+        download_id = _download(session, profile, "film", media).id
+        session.commit()
+        monkeypatch.setattr(download_ownership.os, "access", lambda *_args: False)
+        download_ownership.refused_change({download_id: [media]})
+        assert _state(session) is not None
+
+        _file_changes(monkeypatch, "allow_retention")
+        run_write_transaction(download_ownership.file_changes_changed)
+        assert _state(session) is None
+        # Nor does adopting a file it may not change say so.
+        download_ownership.check_adopted([media])
+        assert _state(session, "adopted_not_ours") is None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def _preview():
+    from backend.services.change_preview import (
+        ChangePreview, DownloadProfileChange, Effects, FilesDeleted, MovedFile, MovedPart, ProfileFilesChange,
+        RenamedFiles,
+    )
+    from sources import Names
+
+    return ChangePreview(effects=Effects(
+        moved=[MovedPart("Shorts", Names("short", "shorts"), 2, "Season 2", ["A"], files_moved=1,
+                         files=[MovedFile("A", "/s1/a.mp4", "/s2/a.mp4")])],
+        renamed=[RenamedFiles("Show", 2, [
+            MovedFile("B", "/show/b.mp4", "/show/B.mp4"), MovedFile("C", "/show/c.mp4", "/other/c.mp4"),
+        ])],
+        profile_files=[ProfileFilesChange("Videos", 1, 1)],
+        downloads=[DownloadProfileChange("Recent", removed=3)],
+        deleted_files=FilesDeleted(count=1, examples=["D"]),
+    ), no_room="No room")
+
+
+def test_a_preview_shows_only_renames_within_a_folder_with_allow_retention(allow_retention):
+    preview = _preview()
+    # The videos still move to their new season in VODLoft; their files stay where they are.
+    assert preview.effects.moved[0].count == 2
+    assert (preview.effects.moved[0].files_moved, preview.effects.moved[0].files) == (0, [])
+    assert [(files.count, [file.title for file in files.files]) for files in preview.effects.renamed] == [(1, ["B"])]
+    assert (preview.effects.profile_files, preview.no_room) == ([], None)
+    # Deletes still happen.
+    assert (preview.effects.deleted_files.count, preview.effects.downloads[0].removed) == (1, 3)
+
+
+def test_a_preview_shows_no_file_changes_with_download_only(download_only):
+    preview = _preview()
+    assert (preview.effects.moved[0].files_moved, preview.effects.renamed, preview.effects.profile_files) == (0, [], [])
+    assert (preview.effects.deleted_files.count, preview.effects.downloads[0].removed) == (0, 0)

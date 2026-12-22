@@ -7,11 +7,33 @@ from backend.types.local_media_profile_types import (
     LocalMediaProfileThumbnailMode,
 )
 from config import get_settings
-from config.settings.submodels import DownloadMode, FilenameRestrictionMode, MetadataMode, ThumbnailMode
+from config.settings.submodels import DownloadMode, FileChanges, FilenameRestrictionMode, MetadataMode, ThumbnailMode
+
+
+def file_changes() -> FileChanges:
+    """What VODLoft may do to a file once it is downloaded."""
+    return FileChanges(get_settings().download_settings.file_changes)
+
+
+def modifies_files() -> bool:
+    """Whether VODLoft may move a downloaded file to another folder and rewrite it (tags, NFO, artwork, chapters).
+    When it may not, a change of folder or metadata only applies to new downloads."""
+    return file_changes() is FileChanges.MODIFY_FILES
+
+
+def deletes_files() -> bool:
+    """Whether VODLoft may delete a downloaded file, replace it with a better version and rename it within its folder.
+    In Download only it does none of these: it only adds files and changes its own database."""
+    return file_changes() is not FileChanges.DOWNLOAD_ONLY
 
 
 def effective_download_mode(local_media_profile) -> DownloadMode:
-    """Resolve a Local Media Profile override against the current system default."""
+    """Resolve a Local Media Profile override against the current system default.
+
+    Where VODLoft may not modify files, a download is always made in the temporary folder, so its file is only ever
+    written once in the download folder: yt-dlp and ffmpeg change a file in its folder while they make it."""
+    if not modifies_files():
+        return DownloadMode.TEMPORARY
     system_mode = DownloadMode(get_settings().download_settings.download_mode)
     profile_mode = LocalMediaProfileStorageMode(
         getattr(

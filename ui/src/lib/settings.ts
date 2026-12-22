@@ -2,6 +2,7 @@ import {useQuery} from '@tanstack/react-query'
 import {z} from 'zod'
 import {
     DownloadModeSchema,
+    FileChangesSchema,
     FilenameRestrictionModeSchema,
     MetadataModeSchema,
     ThumbnailModeSchema,
@@ -67,6 +68,7 @@ export function useSettings(enabled = true) {
 
 export const LibraryDefaultsSchema = z.object({
     downloadMode: DownloadModeSchema,
+    fileChanges: FileChangesSchema,
     thumbnailMode: ThumbnailModeSchema,
     metadataMode: MetadataModeSchema,
     downloadCollectionAssets: z.boolean(),

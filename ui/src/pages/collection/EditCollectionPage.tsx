@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import {useDeletesFiles} from '../../lib/fileChanges'
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom'
 import {Controller, useForm} from 'react-hook-form'
 import {zodResolver} from '@hookform/resolvers/zod'
@@ -86,7 +87,9 @@ export default function EditCollectionPage() {
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleteFiles, setDeleteFiles] = useState(false)
   const [deleteError, setDeleteError] = useState<Refusal | null>(null)
-  const mayDeleteFiles = !!useAccess().access?.deleteFiles
+  // Where VODLoft leaves downloaded files as they are, it offers to delete none with the collection.
+  const downloadOnly = !useDeletesFiles()
+  const mayDeleteFiles = !!useAccess().access?.deleteFiles && !downloadOnly
   const {data: collection, isFetchedAfterMount} = useCollection(id)
   useDocumentTitle(collection ? `Edit ${collection.title}` : 'Edit collection')
   // A Music collection that is one album, such as one made from an album, has no albums to group its tracks by.
@@ -255,7 +258,7 @@ export default function EditCollectionPage() {
   const closeDeleteConfirm = () => { setDeleteConfirm(false); setDeleteFiles(false); setDeleteError(null) }
   const onConfirmDelete = async () => {
     if (!id) return
-    const url = `${apiUrl()}/collections/${id}${deleteFiles ? '?deleteFiles=true' : ''}`
+    const url = `${apiUrl()}/collections/${id}${mayDeleteFiles && deleteFiles ? '?deleteFiles=true' : ''}`
     const r = await fetch(url, { method: 'DELETE', credentials: 'include' })
     if (!r.ok) {
       const {error, access} = await getErrorMessageFromResponse(r)
@@ -737,6 +740,9 @@ export default function EditCollectionPage() {
               ? 'Its downloaded files, and the files VODLoft saved beside them, are deleted from disk.'
               : 'Off, the downloaded files stay on disk.'}
           />
+        )}
+        {downloadOnly && (
+          <p className="help">Its downloaded files stay on disk, as VODLoft only downloads new files.</p>
         )}
         <EffectsPreview
           path={`/collections/${encodeURIComponent(id)}/delete-downloads/preview`}

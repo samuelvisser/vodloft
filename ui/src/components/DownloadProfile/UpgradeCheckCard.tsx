@@ -8,6 +8,7 @@ import SimpleSelect from '../common/SimpleSelect'
 import {useLocalMediaProfiles, useSiteOptions} from '../../lib/queries'
 import type {UpgradeImprovement} from '../../types/schemas/download_profile'
 import NumberInput from '../common/NumberInput'
+import {useDeletesFiles} from '../../lib/fileChanges'
 import './UpgradeCheckCard.css'
 
 type Props = {
@@ -46,8 +47,10 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
     const {data: site} = useSiteOptions({collectionId, sourceKey, url: collectionUrl})
     // A profile that already downloads with the countdown keeps the switches, so it can turn them off.
     const offersCountdown = !!site?.settings.includes('downloadWithCountdown') || !!withCountdown
+    // Download only replaces no file, so it offers nothing that downloads one again.
+    const replacesFiles = useDeletesFiles()
     const offered = site?.upgradeChecks.improvements ?? []
-    const offersUpgrades = offered.length > 0
+    const offersUpgrades = replacesFiles && offered.length > 0
     const {data: mediaProfiles} = useLocalMediaProfiles()
     const mediaProfile = mediaProfiles?.find((profile) => String(profile.id) === String(localMediaProfileId))
 
@@ -99,7 +102,7 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
                     </div>
                 )}
 
-                {offersCountdown && withCountdown && (
+                {offersCountdown && withCountdown && replacesFiles && (
                     <div className="upgrade-check-row">
                         <label htmlFor="redownload-final">Download again as <b>the final version</b></label>
                         <Controller control={control} name="redownloadFinal" render={({field}) => (

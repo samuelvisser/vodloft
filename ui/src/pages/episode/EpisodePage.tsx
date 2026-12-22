@@ -1,4 +1,5 @@
 import {sourceControls} from '../../lib/sourceControls'
+import {useModifiesFiles} from '../../lib/fileChanges'
 import {useState} from 'react'
 import {Link, useLocation, useParams} from 'react-router-dom'
 import toast from '../../lib/toast'
@@ -162,6 +163,7 @@ function EpisodePageSkeleton() {
 }
 
 export default function EpisodePage() {
+    const modifiesFiles = useModifiesFiles()
     const {id: collectionId, episodeId} = useParams()
     const startOperation = useStartOperation()
     const [metadataRefreshStarting, setMetadataRefreshStarting] = useState(false)
@@ -354,7 +356,7 @@ export default function EpisodePage() {
                         )}
                         <ActionMenu
                             items={[
-                                ...(refreshesInfo || refreshProfiles.length > 0 ? [{
+                                ...(refreshesInfo || (modifiesFiles && refreshProfiles.length > 0) ? [{
                                     // Without a lookup at the Site, it only writes what VODLoft knows into the files.
                                     label: refreshesInfo ? `Refresh info from ${siteLabel}` : 'Write new metadata into files',
                                     description: detailsChecked,

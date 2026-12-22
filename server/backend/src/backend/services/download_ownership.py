@@ -33,6 +33,7 @@ from backend.db.core import get_session, write_when_changed
 from backend.db.models import AttentionState, CollectionLocalAsset
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase, MediaDownloadHistory
 from backend.services.attention import open_data, open_state, resolve_state
+from backend.services.download_options import modifies_files
 from backend.types.happenings import Happening
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from downloader import hls_asset_root
@@ -269,6 +270,13 @@ def refused_files(action: str, count: int, adopted: int) -> str:
     return f"{text}, {adopted:,} of which it adopted"
 
 
+class KeptFilesError(PermissionError):
+    """In Download only, VODLoft does not replace a file it downloaded. The message is for the user."""
+
+    def __init__(self, path: str | Path) -> None:
+        super().__init__(f"VODLoft only downloads new files, so it doesn't replace {path}.")
+
+
 class FilesRefusedError(PermissionError):
     """VODLoft may not change files it was asked to. The message is for the user."""
 
@@ -320,7 +328,10 @@ def refused_change(
 
 def check_adopted(paths: Iterable[Path]) -> None:
     """Have Home say right away which of the files that were just adopted VODLoft cannot change, instead of when it
-    first needs to. Runs outside any transaction, after the one that adopted them."""
+    first needs to. Runs outside any transaction, after the one that adopted them. Where VODLoft does not modify
+    downloaded files, it never needs to: deleting and renaming a file within its folder need the folder, not the file."""
+    if not modifies_files():
+        return
     named = sorted({str(path) for path in paths})
     downloads: dict[int, list[Path]] = {}
     session = get_session()
@@ -374,15 +385,26 @@ def access_refused_since(session: Session, since: datetime, *, delete: bool) -> 
     return file_access(files, delete=delete) if files else None
 
 
+def file_changes_changed(session: Session) -> None:
+    """After the user chose what VODLoft may do to downloaded files: where it does not modify them, Home no longer says
+    which files it cannot change, as it needs to change none."""
+    if not modifies_files():
+        for adopted in (False, True):
+            resolve_state(session, _kind(adopted), _SUBJECT)
+
+
 def changeable_again() -> list[bool]:
     """Of the files Home says VODLoft cannot change, those it downloaded (False) and those it adopted (True), the ones
-    it can now all change. Looks at those files only."""
+    it can now all change. Looks at those files only. Where VODLoft does not modify downloaded files, it needs to
+    change none of them."""
     session = get_session()
     try:
         reported = {adopted: _reported(session, adopted) for adopted in (False, True)}
     finally:
         session.rollback()
         session.close()
+    if not modifies_files():
+        return [adopted for adopted, files in reported.items() if files]
     return [
         adopted for adopted, files in reported.items() if files and all(_can_change_all(file.path) for file in files)
     ]
