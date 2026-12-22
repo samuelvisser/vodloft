@@ -37,7 +37,10 @@ def _picture(*candidates: Optional[str]) -> Optional[str]:
 
 
 def _logo(collection: Collection) -> Optional[str]:
-    return _picture(collection.thumbnail_square_path, collection.thumbnail_landscape_path, collection.logo_image_path)
+    return _picture(
+        collection.thumbnail_square_path, collection.thumbnail_landscape_path, collection.link_image_path,
+        collection.logo_image_path,
+    )
 
 
 def _attribute(value: str) -> str:

@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Query, status
+from typing import Annotated
+
+from fastapi import APIRouter, Body, HTTPException, Query, status
 
 from .as_bundle import collection_as_bundle_router
 from .as_view import collection_view_router
@@ -58,6 +60,9 @@ from ...models.collection import (
     CollectionRedownloadEpisodesAPIRequest,
 )
 from ...models.source import EpisodeTagAPIRead
+from backend.services.collection_pictures import (
+    MAX_PICTURE_BYTES, CollectionNotFound, forget_own_picture, remove_own_picture_file, set_own_picture,
+)
 from ...models.collection import CollectionBulkChangeIn, CollectionBulkSummaryRead
 from ...models.collection_seasons import CollectionBulkReviewRead
 from ...models.profile_bulk import BulkChangeIn, BulkResultRead, BulkSelectionIn, BulkSummaryRead
@@ -128,7 +133,16 @@ def collections_bulk_sync(body: BulkSelectionIn):
 @router.post("/bulk/delete", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=BulkResultRead)
 def collections_bulk_delete(body: BulkSelectionIn):
     """Delete the chosen Collections, as deleting each on its Edit page does."""
-    return run_write_transaction(lambda s: delete_collections(s, body))
+    pictures: list[str | None] = []
+
+    def work(s):
+        pictures[:] = s.scalars(select(Collection.thumbnail_square_path).where(Collection.id.in_(body.ids))).all()
+        return delete_collections(s, body)
+
+    deleted = run_write_transaction(work)
+    for picture in pictures:
+        remove_own_picture_file(picture)
+    return deleted
 
 
 @router.post("", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=CollectionAPIRead, status_code=status.HTTP_201_CREATED)
@@ -445,6 +459,35 @@ def collection_update(collection_slug: str, body: CollectionAPIUpdate):
     return run_write_transaction(work)
 
 
+@router.put(
+    "/{collection_slug}/picture", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead,
+)
+def collection_picture_set(
+    collection_slug: str,
+    picture: Annotated[bytes, Body(media_type="application/octet-stream", max_length=MAX_PICTURE_BYTES)],
+):
+    """Give a custom collection a picture of your own: the body is the picture's file, such as a JPEG or a PNG."""
+    try:
+        set_own_picture(collection_slug, picture)
+    except CollectionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    with db_session() as s:
+        return get_collection(s, collection_slug)
+
+
+@router.delete(
+    "/{collection_slug}/picture", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead,
+)
+def collection_picture_forget(collection_slug: str):
+    """Let a custom collection show its default link's picture again."""
+    try:
+        forget_own_picture(collection_slug)
+    except CollectionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    with db_session() as s:
+        return get_collection(s, collection_slug)
+
+
 @router.delete("/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead)
 def collection_delete(
     collection_slug: str,
@@ -472,6 +515,7 @@ def collection_delete(
     deleted = run_write_transaction(work)
     # The files go once VODLoft has forgotten them, so nothing it still knows points at a missing file.
     remove_downloaded_files(files)
+    remove_own_picture_file(deleted.thumbnail_square_path)
     return deleted
 
 

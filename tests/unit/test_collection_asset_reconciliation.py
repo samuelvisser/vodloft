@@ -82,6 +82,7 @@ def writer(tmp_path, monkeypatch):
         fallback_format,
         forced_format=None,
         check_canceled,
+        local=None,
     ):
         assert state.active_sessions == 0, "HTTP must not pin a database transaction"
         check_canceled()

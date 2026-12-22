@@ -29,7 +29,7 @@ from .source_tracks import (
     track_playlist_response,
     track_redirect_response,
 )
-from .service import enclosure_kind, podcast_chapters, render_rss_feed
+from .service import enclosure_kind, feed_picture_name, podcast_chapters, render_rss_feed
 from backend.services.stream_episodes import (
     can_stream_from_source,
     get_local_download_for_episode,
@@ -46,6 +46,7 @@ from backend.types.episode_types import EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS
 from backend.types.stream_profile_types import StreamMediaKind, StreamProfileType
 from backend.services.collection_cookies import uses_cookies
+from backend.services.thumbnails import thumbnail_file
 from backend.services.sites import collection_site
 from downloader import hls_asset_root
 from sources import Feature, StreamMethod, get_source
@@ -201,6 +202,20 @@ def rss_feed(token: str, collection_slug: str, request: Request):
         xml = render_rss_feed(s, request, profile)
         _save_feed_state(s)
     return _rss_response(xml, head_only=request.method == "HEAD")
+
+
+@router.api_route("/rss/{token}/thumbnails/{name}", methods=["GET", "HEAD"])
+def feed_picture(token: str, name: str):
+    """The picture the user gave the feed's custom collection, which podcast apps load without signing in."""
+    with db_session() as s:
+        profile = get_stream_profile_by_token(s, token, StreamProfileType.RSS)
+        shown = feed_picture_name(profile.collection, name)
+        s.rollback()
+    path = thumbnail_file(name) if shown else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="This feed has no such picture")
+    # Each new picture gets a new name, so the old one can be kept.
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
 
 
 @router.api_route("/rss/{token}/episodes/{episode_slug}/chapters.json", methods=["GET", "HEAD"])

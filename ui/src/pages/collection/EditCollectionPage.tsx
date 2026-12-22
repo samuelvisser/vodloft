@@ -26,6 +26,7 @@ import ProgressSelect from '../../components/common/ProgressSelect'
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
 import {apiUrl} from '../../lib/api'
 import SeasonsDialog from '../../components/CollectionSeasons/SeasonsDialog'
+import CollectionPictureField from '../../components/CollectionPicture/CollectionPictureField'
 import PageHeader, {PageHeaderAction} from '../../components/common/PageHeader'
 import {collectionWords, wordsFor} from '../../lib/collectionWords'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
@@ -420,6 +421,9 @@ export default function EditCollectionPage() {
             word: collection.creatorNames.singular,
           } : null}
         />
+
+        {/* A collection without a link of its own has no Site to give it a picture. */}
+        {collection && !collection.sharingUrl && <CollectionPictureField collection={collection}/>}
 
         <div className="form-row">
           <label htmlFor="collection-genre">Genre</label>

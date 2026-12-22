@@ -71,7 +71,7 @@ from backend.services.season_state import EpisodeDraft, SeasonDraft, apply_state
 from backend.services.source_options import ytdlp_call_options
 from backend.services.sites import collection_site
 from backend.services.link_seasons import (
-    SeasonFinder, holds_only_link_seasons, list_lists, lists_own_link, numbered_in_list_order, own_feeds, section_list_names, place_in_link_seasons, link_seasons_on,
+    SeasonFinder, holds_only_link_seasons, list_lists, lists_own_link, numbered_in_list_order, own_feeds, section_list_names, place_in_link_seasons, give_links_pictures, link_seasons_on,
     save_lists,
 )
 from backend.services.episode_numbering import Numbering, identify
@@ -313,6 +313,7 @@ def _index_listed_collection(
         if collection is None:
             return added
         place_in_link_seasons(w, collection, by_user=by_user)
+        give_links_pictures(w, collection)
         return added
 
     # Work that was stopped meanwhile, such as by a save of the collection's seasons that replaces it, saves nothing.
