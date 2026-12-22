@@ -81,7 +81,7 @@ const BULK_FIELDS: BulkFieldSpec[] = [
             nfo: {label: 'Download as NFO'},
             embed_and_nfo: {label: 'Both embed and download'},
         }),
-        help: 'Files downloaded before keep their metadata as it is.',
+        help: 'Files downloaded before get the new setting when Refresh info writes new metadata into them, or when their video changes at its site.',
     },
     {
         key: 'subtitleMode', label: 'Subtitles', kind: 'select', defaultValue: 'sidecar',

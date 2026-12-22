@@ -7,3 +7,8 @@
 .api-key-note-copy h2 { font-size: 1rem; margin: 0 0 .25rem; }
 .api-key-note-copy p { margin: 0; opacity: .85; }
 .api-key-note-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .75rem; }
+
+.api-key-indexing-note {
+    display: flex; gap: .5rem; align-items: baseline; margin: .25rem 0 .75rem; font-size: .85rem; opacity: .85;
+}
+.api-key-indexing-note-icon { color: #3b82f6; }

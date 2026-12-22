@@ -93,7 +93,9 @@ def test_refresh_now_runs_only_when_asked():
 
     # The metadata refresh sweep follows episodes; this task only answers Refresh now.
     assert not meta.triggers
-    assert list(inspect.signature(worker).parameters) == ["resource_id", "progress"]
+    assert list(inspect.signature(worker).parameters) == [
+        "resource_id", "progress", "write_files", "local_media_profile_id",
+    ]
 
 
 def test_episode_metadata_refresh_creates_operation_and_queues_worker(monkeypatch):
@@ -141,7 +143,9 @@ def test_episode_metadata_refresh_creates_operation_and_queues_worker(monkeypatc
     monkeypatch.setattr(service, "create_operation", fake_create_operation)
     monkeypatch.setattr(service, "queue_operation_target_dispatch", fake_dispatch)
 
-    result = service.request_episode_metadata_refresh(session, episode.slug)
+    from backend.api.models.collection import MetadataRefreshAPIRequest
+
+    result = service.request_episode_metadata_refresh(session, episode.slug, MetadataRefreshAPIRequest())
 
     assert result == {
         "queued": True,
@@ -154,7 +158,8 @@ def test_episode_metadata_refresh_creates_operation_and_queues_worker(monkeypatc
     assert created[0]["resource_id"] == episode.id
     target = created[0]["targets"][0]
     assert target.task_key == "refresh_episode_metadata"
-    assert target.task_kwargs == {}
+    # Refresh info writes into the files of every Local Media Profile, unless it is asked not to.
+    assert target.task_kwargs == {"write_files": True, "local_media_profile_id": None}
     assert queued == [("operation-episode-refresh", target.resolved_slot_key())]
 
 
@@ -212,7 +217,11 @@ def test_collection_metadata_refresh_creates_one_operation_for_all_episode_targe
     monkeypatch.setattr(service, "create_operation", fake_create_operation)
     monkeypatch.setattr(service, "queue_operation_target_dispatch", fake_dispatch)
 
-    result = service.request_collection_metadata_refresh(session, collection.slug)
+    from backend.api.models.collection import MetadataRefreshAPIRequest
+
+    result = service.request_collection_metadata_refresh(
+        session, collection.slug, MetadataRefreshAPIRequest(writeFiles=False),
+    )
 
     assert result == {
         "queued": True,

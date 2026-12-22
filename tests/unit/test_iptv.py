@@ -231,7 +231,7 @@ def test_the_guide_is_xmltv_with_the_channels_and_their_programmes(db_session):
     _episode(db_session, collection, 1, at=NOW - timedelta(minutes=50), minutes=30)
     profile = _channel(db_session, collection, number=4, channel_group="News")
 
-    tv = ET.fromstring(render_guide(db_session, [profile], NOW))
+    tv = ET.fromstring(render_guide(db_session, [profile], NOW, base_url="https://vodloft.test"))
 
     channel = tv.find("channel")
     assert channel.get("id") == f"vodloft-{profile.id}"
@@ -288,7 +288,7 @@ def test_an_off_air_channel_fills_the_gaps_with_off_air_and_plays_the_off_air_sc
     ]
     assert playing_now(db_session, profile, NOW).episode.index == 2
     assert playing_now(db_session, profile, NOW + timedelta(hours=1)).episode is None
-    titles = [element.findtext("title") for element in ET.fromstring(render_guide(db_session, [profile], NOW)).iter("programme")]
+    titles = [element.findtext("title") for element in ET.fromstring(render_guide(db_session, [profile], NOW, base_url="https://vodloft.test")).iter("programme")]
     assert titles == ["Off air", "Episode 1", "Off air", "Episode 2", "Off air"]
 
 

@@ -16,6 +16,7 @@ from backend.db.core import get_session, run_write_transaction
 from backend.db.models import Episode
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase
 from backend.services.collection_cookies import note_failed_download
+from backend.services.download_metadata import thumbnail_source
 from backend.services.download_plans import prepare_download_plan
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.unplayable_formats import downloads_unplayable_formats, tries_unplayable_formats
@@ -248,6 +249,9 @@ def _record_download(
     download.artifact_stat_dev, download.artifact_stat_ino = identity.stat_dev, identity.stat_ino
     download.artifact_size_bytes, download.artifact_fingerprint = identity.size_bytes, identity.fingerprint
     download.tags_fingerprint, download.nfo_fingerprint = _written_metadata(plan, execution)
+    # The picture its artwork was made from, which a later refresh compares the video's picture with.
+    made_artwork = any(spec.id == "artwork" for spec in plan.assets)
+    download.artwork_source = (thumbnail_source(download.media) if made_artwork else None) or NO_METADATA
     download.artifact_status = MediaDownloadArtifactStatus.AVAILABLE.value
     download.artifact_error = None
     download.automatic_retry_suppressed = False
@@ -261,6 +265,11 @@ def _record_download(
     download.video_height, download.video_codec = (video.height, video.codec) if video is not None else (None, None)
     download.duration = duration
     download.chapters = None if chapters is None else [chapter._asdict() for chapter in chapters]
+    site_chapters = execution.result.site_chapters
+    # What the Site had as the file was made, which a later refresh compares its chapters with. A part of a split
+    # video is only its stretch of the video, which the video's chapters do not line up with.
+    if site_chapters is not None and getattr(download.media, "part_of", None) is None:
+        download.site_chapters = download.media.site_chapters = [chapter._asdict() for chapter in site_chapters]
     download.subtitle_languages = (
         [subtitle.language for subtitle in execution.result.subtitles if not subtitle.auto_generated]
         if plan.source.ytdlp_command else None

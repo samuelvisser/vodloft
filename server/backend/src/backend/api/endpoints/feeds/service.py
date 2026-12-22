@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
 from backend.services.sites import episode_site, main_tag_of_type
+from backend.services.collection_pictures import own_picture_name
 from backend.services.stream_profile_sites import episode_settings, profile_settings
 from backend.services.thumbnails import is_own_thumbnail
 from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
@@ -453,11 +454,13 @@ def render_rss_feed(
     )
 
     # The same picture the Library shows for the collection, square artwork first, as podcast apps want it. A
-    # collection without a link of its own takes its link's picture. A thumbnail VODLoft made needs a signed-in
-    # browser, which a podcast app is not.
+    # collection without a link of its own takes its link's picture, or the one the user gave it, which the feed
+    # serves itself: the Library's address of a picture VODLoft keeps needs a signed-in browser, which a podcast app
+    # is not.
     image_url = next(
         (
-            path for path in (
+            (f"{media_base_url}/{path}" if is_own_thumbnail(path) else path)
+            for path in (
                 collection.thumbnail_square_path,
                 collection.thumbnail_portrait_path,
                 collection.thumbnail_landscape_path,
@@ -465,7 +468,7 @@ def render_rss_feed(
                 collection.logo_image_path,
                 collection.author_headshot_path,
             )
-            if path and not is_own_thumbnail(path)
+            if path and (not is_own_thumbnail(path) or path == f"thumbnails/{own_picture_name(collection)}")
         ),
         None,
     )

@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from typing import List, Optional, TYPE_CHECKING
 
-from sqlalchemy import ForeignKey, String, and_, false, func
+from sqlalchemy import JSON, ForeignKey, String, and_, false, func
 from sqlalchemy.ext.hybrid import hybrid_property
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -64,6 +64,14 @@ class MediaItemBase(Base):
         ),
     )
 
+    site_chapters: Mapped[Optional[list[dict]]] = mapped_column(
+        JSON, nullable=True,
+        comment="The video's chapters at its Site, as VODLoft last looked it up; None when it does not know them",
+    )
+    files_outdated: Mapped[bool] = mapped_column(
+        nullable=False, default=False, server_default=false(),
+        comment="Its downloaded files may hold older information than VODLoft has now, until they are updated",
+    )
     created_at: Mapped[datetime] = mapped_column(
         UTCDateTime(), server_default=func.now()
     )

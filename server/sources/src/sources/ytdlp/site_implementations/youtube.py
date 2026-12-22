@@ -28,7 +28,7 @@ from ..youtube_api import (
 )
 from ..youtube_api.catalogue import Catalogue
 from ..youtube_api.client import MAX_RESULTS
-from .other_sites import OtherSitesImplementation, YtDlp, access_of
+from .other_sites import OtherSitesImplementation, YtDlp, access_of, counting
 from .youtube_streams import live_of, stream_of, tracks_of
 from sources.ytdlp_options import keep_call_options
 
@@ -415,6 +415,7 @@ class YouTubeImplementation(OtherSitesImplementation):
     def list_episodes(
         self, url: str, known: frozenset[str], feeds: frozenset[str] | None,
         listed: Callable[[int, int | None], None] | None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails] | None:
         """A collection's videos through the API when a key is set, which lists all of a channel's uploads in seconds.
 
@@ -436,17 +437,19 @@ class YouTubeImplementation(OtherSitesImplementation):
         except (YouTubeApiError, runner.YtDlpError) as exc:
             logger.info("Listing %s with yt-dlp, because the YouTube API could not: %s", url, exc)
             return None
-        return self._listed_through_api(url, catalogue, ref, ids, known, feeds, listed)
+        return self._listed_through_api(url, catalogue, ref, ids, known, feeds, listed, looking_up)
 
     def _listed_through_api(
         self, url: str, catalogue: Catalogue, ref: mapping.YouTubeRef, ids: list[str], known: frozenset[str],
         feeds: frozenset[str] | None, listed: Callable[[int, int | None], None] | None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails]:
         logger.info("Listing %s through the YouTube API", url)
         if listed is not None:
             listed(len(ids), len(ids))
         seen = set(known)
-        for details in self._details_from_api(catalogue, [found for found in ids if found not in known]):
+        new = [found for found in ids if found not in known]
+        for details in self._details_from_api(catalogue, new, counting(looking_up, len(new))):
             seen.add(details.slug)
             yield details
         if ref.kind == "playlist":
@@ -454,16 +457,30 @@ class YouTubeImplementation(OtherSitesImplementation):
         try:
             # Also what the API listed but would not give details of, which yt-dlp may still see. The API's count
             # already says how many videos were listed.
-            entries = self.ytdlp.unseen_entries(url, frozenset(seen), feeds)
+            entries = self.ytdlp.unseen_entries(url, frozenset(seen), feeds, listed)
         except runner.YtDlpError as exc:
             logger.info("Not listing %s's members-only videos: %s", url, exc)
             return
         for details in self._details_from_api(catalogue, list(entries)):
             entry = entries.pop(details.slug, {})
             yield details if details.access else replace(details, access=access_of(entry))
-        yield from self.ytdlp.from_entries(list(entries.values()))
+        # Only what the API would not describe takes a while: a yt-dlp lookup each.
+        yield from self.ytdlp.from_entries(list(entries.values()), counting(looking_up, len(entries)))
 
-    def _details_from_api(self, catalogue: Catalogue, ids: list[str]) -> Iterator[VideoDetails]:
+    def _details_from_api(
+        self, catalogue: Catalogue, ids: list[str], looked_up: Callable[[int], None] | None = None,
+    ) -> Iterator[VideoDetails]:
+        """The videos the API describes, a page of them at a time. ``looked_up`` hears how many of ``ids`` are done."""
+        done = 0
+
+        def one_more() -> None:
+            nonlocal done
+            done += 1
+            if looked_up is not None:
+                looked_up(done)
+
+        if looked_up is not None:
+            looked_up(0)
         for start in range(0, len(ids), MAX_RESULTS):
             batch = ids[start:start + MAX_RESULTS]
             try:
@@ -473,19 +490,27 @@ class YouTubeImplementation(OtherSitesImplementation):
                 # Only this batch falls back to yt-dlp; the next one tries the API again.
                 logger.info("Looking %d videos up with yt-dlp, because the YouTube API could not: %s", len(batch), exc)
                 for found in batch:
-                    if details := self.ytdlp.look_up(mapping.video_url(found)):
+                    details = self.ytdlp.look_up(mapping.video_url(found))
+                    one_more()
+                    if details:
                         yield details
                 continue
             for item in items:
                 if mapping.is_pending(item):
                     # Only yt-dlp tells when an upcoming video starts and whether it is a premiere.
-                    if details := self.ytdlp.look_up(mapping.video_url(item["id"])):
-                        yield details
+                    details = self.ytdlp.look_up(mapping.video_url(item["id"]))
                 elif mapping.may_be_premiere(item):
                     # yt-dlp calls a finished premiere a video and a livestream a livestream.
-                    yield self.ytdlp.look_up(mapping.video_url(item["id"])) or mapping.video(item, short=False)
+                    details = self.ytdlp.look_up(mapping.video_url(item["id"])) or mapping.video(item, short=False)
                 else:
-                    yield mapping.video(item, short=item["id"] in shorts)
+                    details = mapping.video(item, short=item["id"] in shorts)
+                one_more()
+                if details:
+                    yield details
+            # What the API would not describe is done too.
+            done = max(done, min(len(ids), start + MAX_RESULTS))
+            if looked_up is not None:
+                looked_up(done)
 
     def latest_items(self, url: str, feeds: frozenset[str] | None) -> list[ItemRef] | None:
         """A collection's 50 newest videos through the API, else its RSS feed's 15."""
@@ -598,10 +623,9 @@ class YouTubeImplementation(OtherSitesImplementation):
         A video the API leaves out may be gone, and yt-dlp is asked whether it is
         (see ``_missing_from_api``).
 
-        The API cannot tell a members-only video, so a video it answered that VODLoft has as
-        locked is looked up with yt-dlp as well, to see whether it is open now. Each lookup
-        starts yt-dlp and is a request to YouTube, so the others keep the access they have:
-        the collection's listing and a download find a video that became members-only.
+        The API has no chapters, which YouTube often adds hours after a stream ends, and cannot
+        tell a members-only video, so a video it answered is looked up with yt-dlp as well, for
+        its chapters and its access.
         """
         catalogue = self._catalogue(adding=False)
         if catalogue is None:
@@ -626,14 +650,14 @@ class YouTubeImplementation(OtherSitesImplementation):
                     missing.append(ref)
                 elif not mapping.is_pending(item):
                     details[ref.slug] = mapping.video(item, short=False)
-                    if not ref.locked:
-                        continue
                     try:
-                        access = access_of(self.ytdlp.pending_info(ref.url))
+                        info = self.ytdlp.pending_info(ref.url)
                     except runner.YtDlpError as exc:
                         if (key := self.ytdlp.refused_access(str(exc))) is not None:
                             refused[ref.slug] = key
                         continue
+                    details[ref.slug] = replace(details[ref.slug], chapters=self.ytdlp.video(info, ref.url).chapters)
+                    access = access_of(info)
                     if access is not None:
                         details[ref.slug] = replace(details[ref.slug], access=access)
                     else:

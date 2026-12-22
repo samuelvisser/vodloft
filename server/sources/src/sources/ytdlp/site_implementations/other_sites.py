@@ -35,6 +35,13 @@ _OPEN_AVAILABILITIES = frozenset({"public", "unlisted"})
 _ACCESS_BY_AVAILABILITY = {"subscriber_only": sites.MEMBERS_KEY, "premium_only": sites.PREMIUM_KEY}
 
 
+def counting(looking_up: Callable[[int, int], None] | None, total: int) -> Callable[[int], None] | None:
+    """``looking_up`` told how many of the ``total`` new videos are looked up."""
+    if looking_up is None:
+        return None
+    return lambda done: looking_up(done, total)
+
+
 def access_of(info: dict) -> str | None:
     """yt-dlp marks a video only the channel's members can watch as ``subscriber_only``, and one only
     the site's paying subscribers can watch as ``premium_only``. A Site that tells more exactly what unlocks a video
@@ -67,8 +74,10 @@ class YtDlp(Protocol):
     ) -> dict[str, dict]:
         """The collection's listed videos not in ``known``, by slug, in the listing's order."""
 
-    def from_entries(self, entries: list[dict]) -> Iterator[VideoDetails]:
-        """Listed videos, each looked up."""
+    def from_entries(
+        self, entries: list[dict], looked_up: Callable[[int], None] | None = None,
+    ) -> Iterator[VideoDetails]:
+        """Listed videos, each looked up. ``looked_up`` hears how many of them are done."""
 
     def listing_details(self, url: str, wanted: frozenset[str]) -> tuple[dict[str, VideoDetails], frozenset[str]]:
         """What the collection's flat listing says of the wanted videos, and which of them it says are open."""
@@ -299,8 +308,9 @@ class OtherSitesImplementation:
     def list_episodes(
         self, url: str, known: frozenset[str], feeds: frozenset[str] | None,
         listed: Callable[[int, int | None], None] | None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails] | None:
-        """The collection's videos not in ``known``."""
+        """The collection's videos not in ``known``. ``looking_up`` hears how many of the new videos are looked up."""
         return None
 
     def latest_items(self, url: str, feeds: frozenset[str] | None) -> list[ItemRef] | None:

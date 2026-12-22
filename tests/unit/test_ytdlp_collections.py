@@ -37,6 +37,8 @@ class ListedSource(Source):
     def __init__(self):
         self.videos: list[VideoDetails] = []
         self.known_seen: list[frozenset[str]] = []
+        # Whether it says how many of the new videos it looked up, as yt-dlp does.
+        self.looks_up_listed = False
 
     def resolve(self, url, plan=None):
         return None
@@ -50,13 +52,23 @@ class ListedSource(Source):
     def collection_details(self, url):
         return CollectionDetails(slug="PL1", url=url, title="A playlist", author_name="A Channel")
 
-    def list_episodes(self, url, *, known, feeds=None, listed=None):
+    def list_episodes(self, url, *, known, feeds=None, listed=None, looking_up=None):
         self.known_seen.append(known)
         if listed is not None:
             for count in range(1, len(self.videos) + 1):
                 listed(count, None)
             listed(len(self.videos), len(self.videos))
-        return iter([video for video in self.videos if video.slug not in known])
+        new = [video for video in self.videos if video.slug not in known]
+        if not self.looks_up_listed or looking_up is None:
+            return iter(new)
+
+        def looked_up():
+            looking_up(0, len(new))
+            for done, video in enumerate(new, 1):
+                looking_up(done, len(new))
+                yield video
+
+        return looked_up()
 
     def video_playback(self, *, slug, url):
         return Playback(url=url, kind=PlaybackKind.YTDLP, command=("yt-dlp",))
@@ -263,6 +275,93 @@ def test_the_listing_step_counts_the_listed_videos_until_it_finds_a_new_one(list
     assert (2, "videos listed") in counts
     assert counts[-1] == (2, "new videos")
     assert counts.index((2, "videos listed")) < counts.index((1, "new videos"))
+
+
+def test_looking_up_the_new_videos_is_a_step_of_its_own_after_the_listing(listed, session):
+    from progress_plan import PlanTracker
+    from task_manager.tasks.helpers.listed_collections import index_listed_collection, listing_steps
+
+    collection = _collection(session)
+    listed.videos = [_video("a", 2024), _video("b", 2024, 2)]
+    listed.looks_up_listed = True
+    snapshots = []
+    plan = PlanTracker(listing_steps(session, collection), sink=snapshots.append)
+    assert [stage.id for stage in plan.snapshot().stages][:2] == ["videos", "lookups"]
+    index_listed_collection(session, collection_id=collection.id, source=listed, plan=plan)
+
+    def state(snapshot, step):
+        return next(stage for stage in snapshot.stages if stage.id == step)
+
+    looking = [snapshot for snapshot in snapshots if state(snapshot, "lookups").state == "running"]
+    # The listing is done before the lookups start, and the lookups know how many of how many they did.
+    assert all(state(snapshot, "videos").state == "completed" for snapshot in looking)
+    assert state(snapshots[-1], "videos").done == 2 and state(snapshots[-1], "videos").unit == "videos listed"
+    counts = [
+        (state(snapshot, "lookups").done, state(snapshot, "lookups").total) for snapshot in looking
+        if state(snapshot, "lookups").done is not None
+    ]
+    assert counts[0] == (0, 2) and (2, 2) in counts
+    # The step's label says the videos are new, so its count does not say so again.
+    assert {state(snapshot, "lookups").unit for snapshot in looking if state(snapshot, "lookups").total} == {""}
+    # Once it knows how many videos it looks up, the step weighs them.
+    assert state(snapshots[-1], "lookups").weight == 2 * 5.0
+    final = state(snapshots[-1], "lookups")
+    assert (final.state, final.done, final.unit) == ("completed", 2, "new videos")
+
+
+def test_a_source_that_finds_videos_as_it_looks_them_up_has_no_lookup_step(listed, session):
+    from task_manager.tasks.helpers.listed_collections import listing_steps
+
+    assert "lookups" not in [step.id for step in listing_steps(session, _collection(session))]
+
+
+def test_ytdlp_says_how_many_new_videos_it_looked_up_as_each_run_goes(monkeypatch):
+    from sources.ytdlp import source as ytdlp_source
+
+    links = [f"https://www.youtube.com/watch?v=v{n}" for n in range(30)]
+
+    def lines(*args, cookies=None, timeout=None, looked_up=None):
+        infos = []
+        for url in [arg for arg in args if arg.startswith("https://")]:
+            infos.append({"id": url[-2:], "original_url": url, "title": url, "upload_date": "20240101"})
+            looked_up(len(infos))
+        return infos, {}
+
+    monkeypatch.setattr(ytdlp_source.runner, "run_json_lines", lines)
+    monkeypatch.setattr(ytdlp_source.pacing, "pause", lambda *args, **kwargs: None)
+    reports = []
+    found = list(YtDlpSource().from_entries(
+        [{"url": link} for link in links], lambda done: reports.append(done),
+    ))
+
+    assert len(found) == 30
+    # Every video of a run of 25 counts as yt-dlp prints it, and the next run counts on from there.
+    assert reports == sorted(reports)
+    assert sorted(set(reports)) == list(range(31))
+
+
+def test_a_video_the_run_could_not_look_up_counts_once_looked_up_on_its_own(monkeypatch):
+    from sources.ytdlp import source as ytdlp_source
+
+    links = [f"https://www.youtube.com/watch?v=v{n}" for n in range(3)]
+
+    def lines(*args, cookies=None, timeout=None, looked_up=None):
+        found = [url for url in args if url.startswith("https://") and not url.endswith("v1")]
+        for count in range(1, len(found) + 1):
+            if looked_up is not None:
+                looked_up(count)
+        return [{"id": url[-2:], "original_url": url, "title": url, "upload_date": "20240101"} for url in found], {}
+
+    reports = []
+    source = YtDlpSource()
+    monkeypatch.setattr(ytdlp_source.runner, "run_json_lines", lines)
+    monkeypatch.setattr(ytdlp_source.pacing, "pause", lambda *args, **kwargs: None)
+    monkeypatch.setattr(source, "_from_entry", lambda entry: reports.append("on its own") or None)
+    found = list(source.from_entries([{"url": link} for link in links], reports.append))
+
+    assert len(found) == 2
+    assert reports[-3:] == ["on its own", 3, 3]
+    assert 3 not in reports[:reports.index("on its own")]
 
 
 def test_ytdlp_counts_what_its_listing_lists(lookups):

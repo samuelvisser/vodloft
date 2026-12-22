@@ -31,16 +31,24 @@ async def refresh_metadata(*, resource_id: int | None = None, progress=None) -> 
 @task(
     key="refresh_episode_metadata",
     title="Refresh episode info now",
-    description="Looks one episode up again right away, as Refresh info on an episode or collection asks.",
+    description=(
+        "Looks one episode up again right away, as Refresh info on an episode or collection asks, and writes "
+        "what it knows now into the episode's downloaded files when it asks for that."
+    ),
     allowed_resource_types=("episode",),
     default_max_retries=0,
     tracks_progress=False,
     executor_alias=TaskLane.METADATA,
 )
-async def refresh_episode_metadata(*, resource_id: int | None = None, progress=None) -> TaskResult:
+async def refresh_episode_metadata(
+        *, resource_id: int | None = None, progress=None, write_files: bool = False,
+        local_media_profile_id: int | None = None,
+) -> TaskResult:
     del progress
     if resource_id is None:
         raise ValueError("Refresh now needs an episode")
     with db_session() as s:
-        result = refresh_episode_now(s, resource_id)
+        result = refresh_episode_now(
+            s, resource_id, write_files=write_files, local_media_profile_id=local_media_profile_id,
+        )
     return TaskResult(summary=result.summary(), data=result.as_data())

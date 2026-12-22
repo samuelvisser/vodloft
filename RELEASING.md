@@ -88,17 +88,19 @@ git pull --ff-only
 A release candidate is published from its `pre-release/*` branch, or from `main` once that branch is merged into it, like
 a release. Its version uses Python's spelling (`1.0.0rc1`, tag `v1.0.0rc1`); workspace packages keep their versions and get no tags until the release itself. `publish` pushes only the image tag `ghcr.io/samuelvisser/vodloft:1.0.0rc1`, so `latest` and the other channel tags stay where they are.
 
-The workflow makes it a draft pre-release with Debian packages like any release. apt calls its version `1.0.0~rc1`, which comes before `1.0.0`, so a tester's `apt upgrade` later installs the release. Since a pre-release is never `latest`, testers point apt at the candidate's own release, as its notes show:
+The workflow makes it a draft pre-release with Debian packages like any release. apt calls its version `1.0.0~rc1`, which comes before `1.0.0`, so a tester's `apt upgrade` later installs the release.
+
+### The apt beta channel
+
+Since a pre-release is never `latest`, testers follow the beta channel: one GitHub Release, tagged `beta`, whose packages and apt index are always those of the newest published release or release candidate. When you publish a release or release candidate on GitHub, `.github/workflows/apt-beta.yml` copies its `.deb`s and signed index into the `beta` release (and makes that release the first time). It never takes the channel back to an older version, so publishing a fix to an older release leaves it alone. Testers set it up once:
 
 ```bash
-curl -fsSL https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null
-echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] https://github.com/samuelvisser/vodloft/releases/download/v1.0.0rc1 ./" | sudo tee /etc/apt/sources.list.d/vodloft.list
+curl -fsSL https://github.com/samuelvisser/vodloft/releases/download/beta/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] https://github.com/samuelvisser/vodloft/releases/download/beta ./" | sudo tee /etc/apt/sources.list.d/vodloft.list
 sudo apt update && sudo apt install vodloft
 ```
 
-A release candidate's `.deb` installed by hand adds that same repository, its own release, rather than `latest`.
-
-For the next candidate, change `v1.0.0rc1` in that list to `v1.0.0rc2` and run `sudo apt update && sudo apt upgrade`.
+From then on `sudo apt update && sudo apt upgrade` brings every candidate and every release. A release candidate's `.deb` installed by hand adds the beta channel too, rather than `latest`. Publish a release only once its packages are attached: the channel workflow fails for a release without them, and **Actions → Update the apt beta channel → Run workflow** with its tag puts it in the channel afterwards.
 
 If the tag-triggered workflow ever needs to be retried, open **Actions → Publish GitHub Release → Run workflow**, enter the existing application tag (for example `v1.0.0`), and run it. The manual workflow checks out that exact tag and performs the same version verification and draft-release creation as the automatic flow.
 
