@@ -731,7 +731,7 @@ export default function EditCollectionPage() {
         <p>Are you sure you want to delete "{collection?.title ?? id}"? This action cannot be undone.</p>
         {mayDeleteFiles && (
           <DialogSwitch
-            checked={deleteFiles} onChange={setDeleteFiles}
+            checked={deleteFiles} onChange={on => { setDeleteFiles(on); setDeleteError(null) }}
             label="Delete all downloaded media for this collection"
             help={deleteFiles
               ? 'Its downloaded files, and the files VODLoft saved beside them, are deleted from disk.'
