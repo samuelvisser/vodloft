@@ -154,6 +154,12 @@ def listing_steps(s: Session, collection: Collection) -> list[StageSpec]:
             id="videos", code="list_videos", weight=max(work_weights.DEFAULT, known * work_weights.LIST_VIDEO),
             label=f"Listing the {media.plural} of {collection.title}", unit=f"new {media.plural}",
         ))
+        if get_source(collection.source_key).looks_up_listed:
+            # How many new videos there are to look up is only known once they are listed: the step weighs them then.
+            steps.append(StageSpec(
+                id="lookups", code="look_up_videos", weight=work_weights.DEFAULT,
+                label=f"Looking up the new {media.plural}", unit=media.plural,
+            ))
     if link_seasons_on(collection):
         lists = section_list_names(collection).plural
         on = sum(1 for playlist in collection.lists if playlist.enabled)
@@ -199,28 +205,38 @@ def _list_new_episodes(
     if plan is not None:
         plan.start("videos")
         media = collection_contract(collection.type).media_names_on(collection_site(collection))
-        # The step says what the Source does now: how many videos its listing has listed so far, then how many of
-        # the new ones it has looked up, or, from a Source that can't say how many it will look up, how many new ones
-        # it found.
-        looked_up = False
+        planned = {stage.id for stage in plan.snapshot().stages}
+        # The listing step counts how many videos the listing has listed so far. A Source that looks the new ones up
+        # after listing them says how many of how many it looked up, as a step of its own; from one that can't say,
+        # the listing step counts the new videos it found.
+        lookups = {"started": False}
+
+        def to_lookups() -> None:
+            if not lookups["started"]:
+                lookups["started"] = True
+                plan.complete("videos")
+                plan.start("lookups")
 
         def on_listed(done: int, _total: int | None) -> None:
-            if looked_up or not found:
+            # A Source that lists again once it looked videos up, such as for what its API leaves out, says so on
+            # the step it is at.
+            if lookups["started"] or not found:
                 listed_so_far(done, _total)
 
         def on_looking_up(done: int, total: int) -> None:
-            nonlocal looked_up
-            looked_up = True
+            if "lookups" not in planned:
+                return
+            if not lookups["started"]:
+                to_lookups()
+                plan.reweigh("lookups", max(work_weights.DEFAULT, total * work_weights.LOOK_UP_VIDEO))
             looked_up_so_far(done, total)
 
-        listed_so_far = _now_and_then(
-            lambda done, _total: plan.progress("videos", None, done=done, unit=f"{media.plural} listed"),
-        )
-        looked_up_so_far = _now_and_then(
-            lambda done, total: plan.progress(
-                "videos", done / max(1, total), done=done, total=total, unit=f"new {media.plural} looked up",
-            ),
-        )
+        listed_so_far = _now_and_then(lambda done, _total: plan.progress(
+            "lookups" if lookups["started"] else "videos", None, done=done, unit=f"{media.plural} listed",
+        ))
+        looked_up_so_far = _now_and_then(lambda done, total: plan.progress(
+            "lookups", done / max(1, total), done=done, total=total, unit=f"new {media.plural}",
+        ))
         found_so_far = _now_and_then(
             lambda done, _total: plan.progress("videos", None, done=done, unit=f"new {media.plural}"),
         )
@@ -230,7 +246,7 @@ def _list_new_episodes(
     for details in source.list_episodes(url, known=known, feeds=feeds, **membership, **listing):
         found.append(with_chapters(source, details) if split else details)
         if plan is not None:
-            if not looked_up:
+            if not lookups["started"]:
                 found_so_far(len(found), None)
             continue
         message = f"Found {len(found)} new {'episode' if len(found) == 1 else 'episodes'} of '{title}' at {source.name}"
@@ -240,8 +256,14 @@ def _list_new_episodes(
         else:
             update_progress(progress, _LISTING_PROGRESS, message)
     if plan is not None:
-        plan.progress("videos", None, done=len(found), unit=f"new {media.plural}")
-        plan.complete("videos")
+        if "lookups" in planned:
+            # Also when there was nothing new to look up.
+            to_lookups()
+            plan.progress("lookups", None, done=len(found), unit=f"new {media.plural}")
+            plan.complete("lookups")
+        else:
+            plan.progress("videos", None, done=len(found), unit=f"new {media.plural}")
+            plan.complete("videos")
     return found
 
 

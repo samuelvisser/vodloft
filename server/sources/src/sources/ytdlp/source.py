@@ -540,6 +540,7 @@ class YtDlpSource(Source):
 
     id = "ytdlp"
     name = "yt-dlp"
+    looks_up_listed = True
     domains = (ANY_DOMAIN,)
     features = frozenset({
         Feature.COLLECTIONS, Feature.EPISODE_LISTS, Feature.COLLECTION_DETAILS, Feature.PAGE_STREAMS, Feature.VIDEOS, Feature.PROGRAM_UPDATES, Feature.COOKIES, Feature.OPTIONAL_COOKIES, Feature.API_KEY, Feature.SITE_API, Feature.ACCOUNT_SIGN_IN,

@@ -38,7 +38,7 @@ class ListedSource(Source):
         self.videos: list[VideoDetails] = []
         self.known_seen: list[frozenset[str]] = []
         # Whether it says how many of the new videos it looked up, as yt-dlp does.
-        self.looks_up = False
+        self.looks_up_listed = False
 
     def resolve(self, url, plan=None):
         return None
@@ -59,7 +59,7 @@ class ListedSource(Source):
                 listed(count, None)
             listed(len(self.videos), len(self.videos))
         new = [video for video in self.videos if video.slug not in known]
-        if not self.looks_up or looking_up is None:
+        if not self.looks_up_listed or looking_up is None:
             return iter(new)
 
         def looked_up():
@@ -277,29 +277,40 @@ def test_the_listing_step_counts_the_listed_videos_until_it_finds_a_new_one(list
     assert counts.index((2, "videos listed")) < counts.index((1, "new videos"))
 
 
-def test_the_listing_step_counts_the_new_videos_it_looks_up_of_how_many(listed, session):
+def test_looking_up_the_new_videos_is_a_step_of_its_own_after_the_listing(listed, session):
     from progress_plan import PlanTracker
     from task_manager.tasks.helpers.listed_collections import index_listed_collection, listing_steps
 
     collection = _collection(session)
     listed.videos = [_video("a", 2024), _video("b", 2024, 2)]
-    listed.looks_up = True
-    reports = []
-    plan = PlanTracker(listing_steps(session, collection), sink=lambda snapshot: reports.extend(
-        (stage.done, stage.total, stage.unit, stage.fraction)
-        for stage in snapshot.stages if stage.id == "videos" and stage.done is not None and stage.state == "running"
-    ))
+    listed.looks_up_listed = True
+    snapshots = []
+    plan = PlanTracker(listing_steps(session, collection), sink=snapshots.append)
+    assert [stage.id for stage in plan.snapshot().stages][:2] == ["videos", "lookups"]
     index_listed_collection(session, collection_id=collection.id, source=listed, plan=plan)
 
-    # Once the listing is over, the step has a fraction: how many of the new videos are looked up, of how many.
-    looked_up = [report for report in reports if report[2] == "new videos looked up"]
-    assert looked_up[0] == (0, 2, "new videos looked up", 0.0)
-    assert looked_up[-1] == (2, 2, "new videos looked up", 1.0)
-    assert reports.index(looked_up[0]) > max(i for i, report in enumerate(reports) if report[2] == "videos listed")
-    # The count of new videos found never takes the place of a count of how many are looked up, until the step ends
-    # saying how many new videos it found.
-    assert [report[2] for report in reports].count("new videos") == 1
-    assert reports[-1][:3] == (2, None, "new videos")
+    def state(snapshot, step):
+        return next(stage for stage in snapshot.stages if stage.id == step)
+
+    looking = [snapshot for snapshot in snapshots if state(snapshot, "lookups").state == "running"]
+    # The listing is done before the lookups start, and the lookups know how many of how many they did.
+    assert all(state(snapshot, "videos").state == "completed" for snapshot in looking)
+    assert state(snapshots[-1], "videos").done == 2 and state(snapshots[-1], "videos").unit == "videos listed"
+    counts = [
+        (state(snapshot, "lookups").done, state(snapshot, "lookups").total) for snapshot in looking
+        if state(snapshot, "lookups").done is not None
+    ]
+    assert counts[0] == (0, 2) and (2, 2) in counts
+    # Once it knows how many videos it looks up, the step weighs them.
+    assert state(snapshots[-1], "lookups").weight == 2 * 5.0
+    final = state(snapshots[-1], "lookups")
+    assert (final.state, final.done, final.unit) == ("completed", 2, "new videos")
+
+
+def test_a_source_that_finds_videos_as_it_looks_them_up_has_no_lookup_step(listed, session):
+    from task_manager.tasks.helpers.listed_collections import listing_steps
+
+    assert "lookups" not in [step.id for step in listing_steps(session, _collection(session))]
 
 
 def test_ytdlp_says_how_many_new_videos_it_looked_up_as_each_run_goes(monkeypatch):

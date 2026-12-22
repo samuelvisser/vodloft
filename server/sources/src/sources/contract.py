@@ -1496,6 +1496,9 @@ class Source(ABC):
     """What the Source calls each publish status, every status included."""
     release_date: ClassVar[ReleaseDate] = ReleaseDate.START
     """Which moment the release date the Source gives its items marks."""
+    looks_up_listed: ClassVar[bool] = False
+    """The Source lists a collection's videos first and only then looks up the new ones, telling ``list_episodes``'
+    ``looking_up`` how far it is, so an index shows the two as steps of their own."""
     kind_names: ClassVar[Mapping[LinkKind, Names]] = MappingProxyType({})
     """What the Source calls a kind of media where its own word differs from VODLoft's, such as
     Show for a Daily Wire collection. VODLoft uses these words only where it shows the Source's
