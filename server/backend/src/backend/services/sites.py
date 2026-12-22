@@ -21,7 +21,7 @@ from backend.db.models import Collection, CreatorAccount, Episode, LocalMediaPro
 from backend.security.access import Access
 from backend.types.download_profile_types import EpIdType
 from backend.types.collection_contracts import DEFAULT_WORDS, CollectionWords, collection_contract
-from backend.types.link_season_types import CollectionKind
+from backend.types.link_season_types import CollectionKind, OutsideVideos
 from backend.types.resource_names import CUSTOM_COLLECTION_NAMES
 from backend.services.errors import ServiceError
 from backend.services.local_media_profile_sites import add_upcoming_site
@@ -101,6 +101,22 @@ def collection_site(collection: Collection) -> SourceSite:
     return _site_of(first.url, first.source_key or collection.source_key) if first is not None else NO_SITE
 
 
+def collection_sites(collection: Collection) -> list[SourceSite]:
+    """Every Site a collection's episodes are on: its own, or for a collection that holds what its link seasons have,
+    each of its links' Sites in the order it got them, such as a YouTube playlist's and a Vimeo showcase's. A stream
+    profile keeps its settings per Site (``backend.services.stream_profile_sites``)."""
+    if collection.outside_videos != OutsideVideos.ONLY:
+        sites = [collection_site(collection)]
+    else:
+        links = sorted(collection.lists, key=lambda link: link.id or 0)
+        sites = [_site_of(link.url, link.source_key or collection.source_key) for link in links]
+    unique: dict[str, SourceSite] = {}
+    for site in sites:
+        if site.key:
+            unique.setdefault(site.key, site)
+    return list(unique.values())
+
+
 def collection_creator_names(collection: Collection) -> Names:
     """What the collection's Site calls the creator behind it, such as host on The Daily Wire, or artist when the
     collection is a Music collection."""
@@ -162,7 +178,13 @@ def main_tag_of_type(collection: Collection, episode_type: str) -> str:
     playlist, is of the Site's main type there."""
     if episode_type != EpIdType.AUX:
         return episode_type
-    tags = collection_episode_tags(collection)
+    return _main_tag_among(collection_episode_tags(collection), episode_type)
+
+
+def _main_tag_among(tags: Iterable[EpisodeTag], episode_type: str) -> str:
+    if episode_type != EpIdType.AUX:
+        return episode_type
+    tags = tuple(tags)
     if any(tag.key == episode_type for tag in tags):
         return episode_type
     return next((tag.key for tag in tags if tag.main), episode_type)
@@ -171,8 +193,17 @@ def main_tag_of_type(collection: Collection, episode_type: str) -> str:
 def with_main_type(collection: Collection, episode_types: Iterable[str]) -> set[str]:
     """Episode types picked from a collection's Site's types, with the auxiliary episodes the Site counts as its main
     type (``main_tag_of_type``) when that type is picked."""
+    return _with_main_type(collection_episode_tags(collection), episode_types)
+
+
+def site_types_with_main(site: SourceSite, episode_types: Iterable[str]) -> set[str]:
+    """``with_main_type`` for the episodes of one Site, such as one Site of a collection with links of several."""
+    return _with_main_type(site.episode_tags, episode_types)
+
+
+def _with_main_type(tags: Iterable[EpisodeTag], episode_types: Iterable[str]) -> set[str]:
     picked = set(episode_types)
-    if main_tag_of_type(collection, EpIdType.AUX) in picked:
+    if _main_tag_among(tags, EpIdType.AUX) in picked:
         picked.add(EpIdType.AUX.value)
     return picked
 

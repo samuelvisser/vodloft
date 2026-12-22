@@ -46,6 +46,7 @@ from backend.db.models.media_download.MediaDownloadAsset import MediaDownloadAss
 from backend.db.models.media_download.MediaDownloadHistory import MediaDownloadHistory
 from backend.db.models.media_item.MovieExtraSource import MovieExtraSource
 from backend.db.models.stream_profile.RssStreamProfile import RssStreamProfile
+from backend.db.models.stream_profile.StreamProfileSite import StreamProfileSite
 from backend.services.adoption import AdoptionError, real_path
 from backend.services.media_download_history import record_media_download_history
 from backend.types.download_profile_types import EpisodeFilterField, MediaDownloadArtifactStatus
@@ -67,6 +68,7 @@ _MODELS: dict[str, type] = {
     "movie_extra": MovieExtra,
     "download_profile": DownloadProfile,
     "stream_profile": RssStreamProfile,
+    "stream_profile_site": StreamProfileSite,
     "custom_index_state": CustomIndexState,
     "collection_asset": CollectionLocalAsset,
 }

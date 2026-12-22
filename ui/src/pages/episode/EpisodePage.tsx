@@ -43,8 +43,8 @@ import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import LinkedText from '../../components/common/LinkedText'
 import {KeepQuestionNotice} from '../../components/KeepQuestions/KeepQuestions'
 import {nameInText} from '../../lib/nameInText'
-import {placeholderImage} from '../../lib/placeholderImage'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
+import {placeholderImage} from '../../lib/placeholderImage'
 
 
 const OPERATION_STARTING_MESSAGE = 'This task is starting...'

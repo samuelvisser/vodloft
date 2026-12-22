@@ -23,6 +23,7 @@ from backend.db.models.stream_profile import WebdavStreamProfile
 from backend.services.collection_assets import collection_asset_sources
 from backend.services.download_metadata import build_episode_metadata, build_season_metadata, build_show_metadata, is_special
 from backend.services.stream_episodes import get_stream_items
+from backend.services.stream_profile_sites import episode_settings
 from backend.services.stream_tokens import profiles_for_token
 from backend.services.thumbnails import own_thumbnail_file
 from backend.services.video_cache import artwork_cache_path, mark_used
@@ -197,7 +198,7 @@ def _add_episode_extra(
     the episode is listed; otherwise in the show's Trailers or Other folder, which most media players read."""
     info = episode.episode_identifier_info
     trailer = info.extra_type == EpisodeExtraType.TRAILER
-    extension = _EXTENSIONS[profile.media_kinds[0]]
+    extension = _EXTENSIONS[profile.media_kinds(episode_settings(profile, episode))[0]]
     episode_file = listed.get((info.season_number, info.episode_number)) if profile.episode_extras else None
     if episode_file is not None:
         parent, base = episode_file
@@ -229,7 +230,7 @@ def show_folder(s: Session, profile: WebdavStreamProfile) -> ShareFolder:
         if download is None or not (path := Path(download.file_path)).is_file():
             continue
         modified = _modified(path)
-        extension = _EXTENSIONS[profile.media_kinds[0]]
+        extension = _EXTENSIONS[profile.media_kinds(episode_settings(profile, episode))[0]]
         if episode.episode_type == EpIdType.TRAILER:
             # Plex and Jellyfin play the files in a show's Trailers folder as its trailers, by the name of the file.
             # The trailer's own number keeps the names apart and in order.

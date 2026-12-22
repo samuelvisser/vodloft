@@ -24,8 +24,9 @@ import {
 } from '../../components/StreamProfile/streamProfileDraft'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
-// Settings whose defaults differ per type, so they start from the new type's default when the type changes.
-const OWN_FIELDS = {useDownloads: true, useSourceStream: true, streamLiveEpisodes: true}
+// Settings whose defaults differ per type, so they start from the new type's default when the type changes: each
+// Site's settings start again from what the Site offers that type.
+const OWN_FIELDS = {sites: true}
 
 export default function AddStreamProfilePage() {
     useDocumentTitle('Add Stream Profile')
@@ -82,7 +83,7 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
     const prefillApplied = useRef(false)
     const requestedCollectionSlug = searchParams.get('collection')
     const selectedCollectionId = watch('collectionId')
-    const useDownloads = watch('useDownloads')
+    const useDownloads = ((watch('sites') ?? []) as {useDownloads: boolean}[]).some((site) => site.useDownloads)
     const selectedCollection = collections?.find((collection) => collection.id === selectedCollectionId)
     const {data: downloadProfiles} = useCollectionDownloadProfilesView(selectedCollection?.slug)
 

@@ -1,0 +1,29 @@
+/* A stream profile's sections per Site, titled with the Site's icon and name. */
+.stream-site-sections {
+    display: grid;
+    gap: 12px;
+}
+
+.stream-site-title {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* A Site whose first link came after the profile was saved. */
+.badge.stream-site-new {
+    position: static;
+    padding: 1px 8px;
+    background: #fef3c7;
+    color: #92400e;
+    font-size: 11.5px;
+    font-weight: 600;
+    box-shadow: none;
+}
+
+@media (prefers-color-scheme: dark) {
+    .badge.stream-site-new {
+        background: rgba(245, 158, 11, 0.2);
+        color: #fcd34d;
+    }
+}

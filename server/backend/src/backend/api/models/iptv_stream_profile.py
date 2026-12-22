@@ -5,12 +5,14 @@ from typing import Literal, Optional
 from pydantic import Field, computed_field, field_validator, model_validator
 
 from backend.api.models.stream_profile_fields import StreamProfileFieldsIn, StreamProfileFieldsOut
+from backend.api.models.stream_profile_site import IptvStreamSiteSettingsIn
 from backend.services.errors import FieldValueError
 from backend.types.stream_profile_types import IptvBetweenLiveEpisodes, StreamProfileType
 
 
 # ---------- Strict input (create/update) ----------
 class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
+    sites: list[IptvStreamSiteSettingsIn]
     channel_number: Optional[int] = Field(
         default=None, ge=1, le=99999, description="Empty takes the number after the owner's highest channel",
     )
@@ -26,14 +28,9 @@ class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
         return value or None
 
     @model_validator(mode="after")
-    def _live_needs_video(self):
-        if self.stream_live_episodes and self.audio_only:
-            raise FieldValueError("stream_live_episodes", "Live episode streaming requires a video preferred format")
-        return self
-
-    @model_validator(mode="after")
     def _hidden_channel_needs_live_episodes(self):
-        if self.between_live_episodes == IptvBetweenLiveEpisodes.HIDE_CHANNEL and not self.stream_live_episodes:
+        live = any(site.stream_live_episodes for site in self.sites)
+        if self.between_live_episodes == IptvBetweenLiveEpisodes.HIDE_CHANNEL and not live:
             raise FieldValueError(
                 "between_live_episodes",
                 "A channel that is only listed while live needs Stream live episodes, or it is never listed",

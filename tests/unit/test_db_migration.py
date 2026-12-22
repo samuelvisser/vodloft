@@ -40,7 +40,9 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
-HEAD_REVISION = "436d957b40cf"
+HEAD_REVISION = "63c37d1837f0"
+# The last revision before stream profiles kept their Site-dependent settings per Site.
+BEFORE_STREAM_PROFILE_SITES_REVISION = "436d957b40cf"
 
 
 @pytest.fixture
@@ -824,7 +826,7 @@ def test_the_daily_wire_profiles_move_to_its_own_resolutions_and_duplicates_merg
                 "preferred_format, prefer_exact_match) VALUES (:id, 'rss', :collection, 1, :token, 1, 0, 'format_4k', 0)"
             ), {"id": stream_id, "collection": collection_id, "token": f"t{stream_id}"})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
 
     with engine.connect() as connection:
         formats = dict(connection.execute(text("SELECT id, preferred_format FROM local_media_profiles")).all())
@@ -898,7 +900,7 @@ def test_feeds_of_sites_without_hls_video_move_to_mp4(migration_database):
                 "INSERT INTO stream_profiles_rss (id, feed_url, max_items, video_output_mode) VALUES (:id, :url, 0, :mode)"
             ), {"id": stream_id, "url": f"https://example.test/{stream_id}", "mode": mode})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
 
     with engine.connect() as connection:
         # YouTube and The Daily Wire have HLS video; Vimeo and NPO Start do not.
@@ -1258,7 +1260,7 @@ def test_stream_profiles_keep_their_feed_settings_when_every_type_shares_them(mi
                 "live_episode_handoff_ids) VALUES (:id, 'https://example.test/feed', :max_items, :live, :proxy, :handoffs)"
             ), {"id": profile_id, "max_items": max_items, "live": live, "proxy": proxy, "handoffs": handoffs})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
 
     with engine.begin() as connection:
         rows = connection.execute(text(
@@ -2454,3 +2456,52 @@ def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their
     with engine.connect() as connection:
         found = connection.execute(text("SELECT id, site_key FROM media_items_episode ORDER BY id")).all()
     assert [tuple(row) for row in found] == [(1, "mytube"), (2, None), (3, None)]
+
+
+def test_stream_profiles_keep_their_settings_for_their_collections_site(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, BEFORE_STREAM_PROFILE_SITES_REVISION)
+    with engine.begin() as connection:
+        connection.execute(text("PRAGMA foreign_keys = OFF"))
+        connection.execute(text("INSERT OR IGNORE INTO sites (key, name, domains) VALUES ('youtube', 'YouTube', '[]'), ('vimeo', 'Vimeo', '[]')"))
+        # A channel on YouTube, and a custom collection whose first link is a Vimeo showcase.
+        for collection_id, url, site_key, outside in ((1, "https://www.youtube.com/@c1", "youtube", "add"),
+                                                       (2, None, None, "only")):
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, "
+                "episode_identifier, author_name, author_slug, source_key, site_key, episode_order, outside_videos) "
+                "VALUES (:id, :uuid, :uuid, 'C', :url, 'free', 'series', 'date_based', 'Host', 'host', 'ytdlp', "
+                ":site, 'newest_first', :outside)"
+            ), {"id": collection_id, "uuid": f"c{collection_id}", "url": url, "site": site_key, "outside": outside})
+        for list_id, site_key in ((7, "vimeo"), (8, "youtube")):
+            connection.execute(text(
+                "INSERT INTO collection_lists (id, collection_id, ref, source_key, url, title, site_key) "
+                "VALUES (:id, 2, :url, 'ytdlp', :url, 'List', :site)"
+            ), {"id": list_id, "url": f"https://example.com/{list_id}", "site": site_key})
+        for profile_id, collection_id, output in ((1, 1, "mp4_hls"), (2, 2, "audio_mp4")):
+            connection.execute(text(
+                "INSERT INTO stream_profiles (id, type, collection_id, enable_profile, token, use_downloads, "
+                "use_source_stream, preferred_format, prefer_exact_match, ep_id_type_list, max_items, "
+                "stream_live_episodes, proxy_source_stream, live_episode_handoff_ids) "
+                "VALUES (:id, 'rss', :collection, 1, :token, 1, :stream, 'format_720p', 0, '[\"ep\", \"short\"]', 0, "
+                "0, 1, '[]')"
+            ), {"id": profile_id, "collection": collection_id, "token": f"t{profile_id}", "stream": profile_id == 1})
+            connection.execute(text(
+                "INSERT INTO stream_profiles_rss (id, feed_url, video_output_mode) VALUES (:id, :token, :output)"
+            ), {"id": profile_id, "token": f"t{profile_id}", "output": output})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT stream_profile_id, site_key, use_source_stream, preferred_format, video_output_mode, "
+            "ep_id_type_list FROM stream_profile_sites ORDER BY stream_profile_id"
+        )).all()
+    assert [tuple(row[:5]) for row in rows] == [
+        (1, "youtube", 1, "format_720p", "mp4_hls"),
+        (2, "vimeo", 0, "format_720p", "audio_mp4"),
+    ]
+    assert [json.loads(row[5]) for row in rows] == [["ep", "short"], ["ep", "short"]]

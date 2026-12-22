@@ -8,8 +8,8 @@ import ExistingFilesDialog from '../components/ExistingFiles/ExistingFilesDialog
 import {adoptFiles, finishScan, readScan, useOpenExistingFilesScans} from '../components/ExistingFiles/api'
 import type {ExistingFilesOpenScan} from '../types/schemas/existing_files'
 import '../components/ExistingFiles/ExistingFiles.css'
-import {resourceNoun} from '../lib/collectionWords'
 import {useDocumentTitle} from '../lib/useDocumentTitle'
+import {resourceNoun} from '../lib/collectionWords'
 
 const STATUS_LABELS: Record<ExistingFilesOpenScan['status'], string> = {
     waiting: 'Waiting for indexing',

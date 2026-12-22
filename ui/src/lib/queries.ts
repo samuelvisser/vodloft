@@ -58,6 +58,7 @@ import {DownloadProfileReadView, DownloadProfileReadViewSchema} from "../types/s
 import {ProfileIdsSchema} from '../types/schemas/profile_bulk'
 
 import {StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
+import {StreamProfileSiteOptionsSchema} from "../types/schemas/stream_profile_site";
 import {CollectionRead, CollectionReadView, CollectionReadViewSchema} from "../types/schemas/collection";
 import {
     EpisodeIndexedActivityRead,
@@ -1468,6 +1469,38 @@ export function siteOptionsQuery({collectionId, sourceKey, url}: {collectionId?:
 
 export function useSiteOptions(params: {collectionId?: number; sourceKey?: string; url?: string | null}) {
     return useQuery(siteOptionsQuery(params))
+}
+
+type StreamSiteOptionsParams = {
+    type: 'rss' | 'iptv' | 'webdav'
+    /** A saved collection, and for a saved profile its id, so each Site starts from the profile's own settings. */
+    collectionId?: number
+    profileId?: number
+    /** Or the link of a collection that is not saved yet, and its type, which names its episodes. */
+    sourceKey?: string
+    url?: string | null
+    collectionType?: string
+}
+
+/** What a stream profile form shows for each Site of a collection, and where each setting goes. */
+export function useStreamSiteOptions({type, collectionId, profileId, sourceKey, url, collectionType}: StreamSiteOptionsParams) {
+    return useQuery({
+        queryKey: ['streamSiteOptions', type, collectionId, profileId, sourceKey, url, collectionType] as const,
+        enabled: collectionId !== undefined || (!!sourceKey && !!url),
+        queryFn: ({signal}) => {
+            const params = new URLSearchParams({type})
+            if (collectionId !== undefined) {
+                params.set('collectionId', String(collectionId))
+                if (profileId !== undefined) params.set('profileId', String(profileId))
+            } else {
+                params.set('sourceKey', sourceKey ?? '')
+                params.set('url', url ?? '')
+                if (collectionType) params.set('collectionType', collectionType)
+            }
+            return fetchParsed(`${apiUrl()}/stream-profiles/site-options?${params}`, StreamProfileSiteOptionsSchema, signal)
+        },
+        refetchOnMount: 'always',
+    })
 }
 
 export function useDownloadProfilesByCollectionSlug(collectionSlug?: string) {

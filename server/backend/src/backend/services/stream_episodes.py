@@ -17,19 +17,21 @@ from sqlalchemy.orm import object_session, Session, joinedload
 from sources import FREE_LEVEL, HIGHEST_LEVEL
 from backend.db.models import DownloadProfile, Episode, LocalMediaProfileBase
 from backend.db.models.media_download import EpisodeMediaDownload
-from backend.db.models.stream_profile import StreamProfileBase
+from backend.db.models.stream_profile import StreamProfileBase, StreamProfileSite
 from backend.db.models.user import User
 from backend.services import users
 from backend.services.episode_filters import filters_allow_new_episode
 from backend.services.errors import NotFoundError, ServiceError
-from backend.services.sites import collection_site, with_main_type
+from backend.services.sites import episode_site, site_types_with_main
+from backend.services.sites import collection_sites
+from backend.services.stream_profile_sites import episode_settings, profile_site_settings
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
 from backend.types.stream_profile_types import StreamMediaKind, StreamProfileType
 from backend.utils.episode import episode_identifier_type_predicate
 from config.network import is_no_internet_error
-from sources import Source, StreamMethod, get_source
+from sources import Site, Source, StreamMethod, get_source
 from task_manager.tasks.workers.file_watcher.service import resolve_media_download_file
 
 
@@ -179,10 +181,10 @@ def _select_resolvable_download(
 
 def _episode_downloads(
         s: Session,
-        profile: StreamProfileBase,
+        settings: StreamProfileSite,
         episode_id: int,
 ) -> list[EpisodeMediaDownload]:
-    if not profile.use_downloads:
+    if not settings.use_downloads:
         return []
     return (
         s.query(EpisodeMediaDownload)
@@ -202,12 +204,13 @@ def get_local_download_for_episode(
         *,
         kind: StreamMediaKind,
 ) -> Optional[EpisodeMediaDownload]:
+    settings = episode_settings(profile, episode)
     return _select_resolvable_download(
         s,
-        _episode_downloads(s, profile, episode.id),
+        _episode_downloads(s, settings, episode.id),
         kind=kind,
-        preferred_format=profile.preferred_format,
-        prefer_exact_match=profile.prefer_exact_match,
+        preferred_format=settings.preferred_format,
+        prefer_exact_match=settings.prefer_exact_match,
     )
 
 
@@ -226,10 +229,13 @@ def get_local_hls_master(
     asks for it.
     """
     episode = _offered_episode(s, profile, episode_slug)
+    settings = episode_settings(profile, episode)
+    if "hls" not in profile.media_kinds(settings):
+        return None
     for download in _candidate_downloads(
-        _episode_downloads(s, profile, episode.id),
+        _episode_downloads(s, settings, episode.id),
         kind="hls",
-        preferred_format=profile.preferred_format,
+        preferred_format=settings.preferred_format,
         prefer_exact_match=False,
     ):
         path = Path(download.file_path)
@@ -241,19 +247,20 @@ def get_local_hls_master(
 def _local_media(
         s: Session,
         profile: StreamProfileBase,
+        settings: StreamProfileSite,
         downloads: list[EpisodeMediaDownload],
 ) -> dict[StreamMediaKind, Optional[EpisodeMediaDownload]]:
-    """The download the profile serves for each kind of media it offers, main one first; ``None`` where
-    no download of that kind is available."""
+    """The download the profile serves for each kind of media it offers on the episode's Site, main one first;
+    ``None`` where no download of that kind is available."""
     return {
         kind: _select_resolvable_download(
             s,
             downloads,
             kind=kind,
-            preferred_format=profile.preferred_format,
-            prefer_exact_match=kind == "mp4" and profile.prefer_exact_match,
+            preferred_format=settings.preferred_format,
+            prefer_exact_match=kind == "mp4" and settings.prefer_exact_match,
         )
-        for kind in profile.media_kinds
+        for kind in profile.media_kinds(settings)
     }
 
 
@@ -283,24 +290,47 @@ def _episode_type_prefix(episode: Episode) -> str:
     return episode.episode_type or ""
 
 
-def _profile_allows_episode(profile: StreamProfileBase, episode: Episode) -> bool:
-    return _episode_type_prefix(episode) in with_main_type(profile.collection, profile.ep_id_type_list or [])
+def _offered_types(site: Site, settings: StreamProfileSite) -> set[str]:
+    return site_types_with_main(site, settings.ep_id_type_list or [])
 
 
-def _profile_streams_live_hls(profile: StreamProfileBase) -> bool:
+def profile_allows_episode(profile: StreamProfileBase, episode: Episode) -> bool:
+    """Whether the episode is of a type the profile offers on the episode's Site."""
+    return _episode_type_prefix(episode) in _offered_types(episode_site(episode), episode_settings(profile, episode))
+
+
+def profile_offered_types(profile: StreamProfileBase) -> set[str]:
+    """Every episode type the profile offers on any of its collection's Sites, for narrowing a query down; whether
+    it offers an episode is up to ``profile_allows_episode``."""
+    return set().union(*(
+        _offered_types(site, profile_site_settings(profile, site)) for site in collection_sites(profile.collection)
+    ))
+
+
+def _streams_live_hls(profile: StreamProfileBase, settings: StreamProfileSite, site: Site) -> bool:
     return (
-        bool(profile.stream_live_episodes)
-        and StreamMethod.LIVE in collection_site(profile.collection).stream_methods
-        and "hls" in profile.media_kinds
+        bool(settings.stream_live_episodes)
+        and StreamMethod.LIVE in site.stream_methods
+        and "hls" in profile.media_kinds(settings)
     )
 
 
+def _keeps_handoff(profile: StreamProfileBase, settings: StreamProfileSite, site: Site) -> bool:
+    """Whether the profile keeps a live episode of the Site that it played from there playable from there until its
+    download lands."""
+    return _streams_live_hls(profile, settings, site) and not settings.use_source_stream and settings.use_downloads
+
+
+def _keeps_episode_handoff(profile: StreamProfileBase, episode: Episode) -> bool:
+    return _keeps_handoff(profile, episode_settings(profile, episode), episode_site(episode))
+
+
 def keeps_live_episode_handoff(profile: StreamProfileBase) -> bool:
-    """Whether the profile keeps a live episode it played from the Site playable from there until its download lands."""
-    return (
-        _profile_streams_live_hls(profile)
-        and not profile.use_source_stream
-        and profile.use_downloads
+    """Whether the profile keeps live episodes it played from their Site playable from there until their download
+    lands, on any of its Sites."""
+    return any(
+        _keeps_handoff(profile, profile_site_settings(profile, site), site)
+        for site in collection_sites(profile.collection)
     )
 
 
@@ -336,15 +366,16 @@ def _can_stream_live_episode(
         profile: StreamProfileBase,
         episode: Episode,
 ) -> bool:
-    if not _profile_streams_live_hls(profile):
+    settings = episode_settings(profile, episode)
+    if not _streams_live_hls(profile, settings, episode_site(episode)):
         return False
-    if profile.use_source_stream:
+    if settings.use_source_stream:
         return True
     # A download-only profile lists a live episode only when its Download Profiles
     # will provide every kind of media it offers once the episode is published.
     # A profile that plays one media at a time keeps playing the episode from its HLS download.
-    kinds = profile.media_kinds if profile.plays_every_media_kind else ("hls",)
-    return profile.use_downloads and all(
+    kinds = profile.media_kinds(settings) if profile.plays_every_media_kind else ("hls",)
+    return settings.use_downloads and all(
         _has_download_profile_for_episode(s, episode, kind)
         for kind in kinds
     )
@@ -354,13 +385,14 @@ def can_stream_from_source(
         profile: StreamProfileBase,
         episode: Episode,
 ) -> bool:
-    """Whether the profile may stream the episode straight from its Source, when it is not downloaded. The Site only
-    has the whole video, so never a part of a split video."""
+    """Whether the profile may stream the episode straight from its Source, when it is not downloaded: only from a
+    Site that streams, which in a collection of several Sites' links is not every episode's. The Site only has the
+    whole video, so never a part of a split video."""
     if episode.part_of is not None:
         return False
-    if profile.use_source_stream:
-        return collection_site(profile.collection).streams
-    if not keeps_live_episode_handoff(profile):
+    if episode_settings(profile, episode).use_source_stream:
+        return episode_site(episode).streams
+    if not _keeps_episode_handoff(profile, episode):
         return False
     if episode.publish_status == EpisodePublishStatus.LIVE.value:
         return True
@@ -372,7 +404,7 @@ def remember_live_episode_handoff(
         episode: Episode,
 ) -> None:
     if (
-        not keeps_live_episode_handoff(profile)
+        not _keeps_episode_handoff(profile, episode)
         or episode.publish_status != EpisodePublishStatus.LIVE.value
     ):
         return
@@ -445,8 +477,16 @@ def get_stream_entries(
     A live episode a download-only profile played stays listed, and playable from its Site, until its
     final HLS download lands (its handoff), so an app that is watching it keeps going.
     """
-    live_enabled = _profile_streams_live_hls(profile)
-    if not profile.use_downloads and not profile.use_source_stream and not live_enabled:
+    # Each episode is served by its Site's settings; the query only leaves out what no Site's settings offer.
+    sites = collection_sites(profile.collection)
+    every_settings = [(site, profile_site_settings(profile, site)) for site in sites]
+    use_downloads = any(settings.use_downloads for _, settings in every_settings)
+    use_source_stream = any(settings.use_source_stream for _, settings in every_settings)
+    live_enabled = any(
+        _streams_live_hls(profile, settings, site) and (settings.use_source_stream or settings.use_downloads)
+        for site, settings in every_settings
+    )
+    if not use_downloads and not use_source_stream and not live_enabled:
         return []
 
     previous_handoffs = set(profile.live_episode_handoff_ids or [])
@@ -459,7 +499,7 @@ def get_stream_entries(
         Episode.went_live_date,
         Episode.created_at,
     )
-    allowed_types = with_main_type(profile.collection, profile.ep_id_type_list or [])
+    allowed_types = set().union(*(_offered_types(site, settings) for site, settings in every_settings))
     if not allowed_types:
         return []
 
@@ -478,9 +518,9 @@ def get_stream_entries(
     )
     non_live_delivery_candidate = (
         or_(Episode.part_of.is_(None), local_download_exists)
-        if profile.use_source_stream
+        if use_source_stream
         else local_download_exists
-        if profile.use_downloads
+        if use_downloads
         else false()
     )
     non_live_candidate = and_(
@@ -495,7 +535,7 @@ def get_stream_entries(
     )
     live_candidate = (
         Episode.publish_status == EpisodePublishStatus.LIVE.value
-        if live_enabled and (profile.use_source_stream or profile.use_downloads)
+        if live_enabled
         else false()
     )
 
@@ -513,7 +553,7 @@ def get_stream_entries(
     )
 
     def load_downloads(episodes: list[Episode]) -> dict[int, list[EpisodeMediaDownload]]:
-        if not profile.use_downloads or not episodes:
+        if not use_downloads or not episodes:
             return {}
         rows = (
             s.query(EpisodeMediaDownload)
@@ -538,29 +578,27 @@ def get_stream_entries(
         collect: bool,
     ) -> None:
         seen_episode_ids.add(episode.id)
-        if not _profile_allows_episode(profile, episode):
+        site = episode_site(episode)
+        settings = episode_settings(profile, episode)
+        if _episode_type_prefix(episode) not in _offered_types(site, settings):
             return
+        keeps_handoff = _keeps_handoff(profile, settings, site)
 
         is_live = episode.publish_status == EpisodePublishStatus.LIVE.value
         if is_live:
             if _can_stream_live_episode(s, profile, episode):
                 if collect:
                     items.append(StreamEntry(episode))
-                if (
-                    episode.id in previous_handoffs
-                    and keeps_live_episode_handoff(profile)
-                ):
+                if episode.id in previous_handoffs and keeps_handoff:
                     next_handoffs.add(episode.id)
             return
 
-        local = _local_media(s, profile, downloads_by_episode.get(episode.id, []))
+        downloads = downloads_by_episode.get(episode.id, []) if settings.use_downloads else []
+        local = _local_media(s, profile, settings, downloads)
         relevant_local = _relevant_local_download(local)
         hls = local.get("hls")
 
-        handoff_active = (
-            episode.id in previous_handoffs
-            and keeps_live_episode_handoff(profile)
-        )
+        handoff_active = episode.id in previous_handoffs and keeps_handoff
         if handoff_active and hls is not None and _download_completes_live_handoff(hls):
             handoff_active = False
 
@@ -573,8 +611,7 @@ def get_stream_entries(
         if episode.publish_status in _UNAVAILABLE_PUBLISH_STATUSES:
             return
 
-        # The Site only has the whole video, so a part of a split video is only served from its own file.
-        streams = profile.use_source_stream and episode.part_of is None
+        streams = settings.use_source_stream and can_stream_from_source(profile, episode)
         if collect and (streams or _has_required_local_media(profile, local)):
             items.append(StreamEntry(episode, relevant_local, local))
 
@@ -625,24 +662,17 @@ def _offered_episode(
         profile: StreamProfileBase,
         episode_slug: str,
 ) -> Episode:
-    """The episode under this slug, if it is of a type the profile offers; whether it has media is not checked."""
-    allowed_types = with_main_type(profile.collection, profile.ep_id_type_list or [])
-    if not allowed_types:
-        raise _not_offered()
-
+    """The episode under this slug, if it is of a type the profile offers on its Site; whether it has media is not
+    checked."""
     episode: Optional[Episode] = (
         s.query(Episode)
         .filter(
             Episode.slug == episode_slug,
             Episode.collection_id == profile.collection_id,
-            episode_identifier_type_predicate(
-                Episode.episode_identifier,
-                allowed_types,
-            ),
         )
         .one_or_none()
     )
-    if episode is None:
+    if episode is None or not profile_allows_episode(profile, episode):
         raise _not_offered()
     return episode
 
@@ -660,14 +690,15 @@ def get_stream_episode(
             raise ServiceError("Live episode streaming is not available for this episode", status_code=404)
         return episode
 
+    settings = episode_settings(profile, episode)
     handoff_active = (
         episode.id in set(profile.live_episode_handoff_ids or [])
-        and keeps_live_episode_handoff(profile)
+        and _keeps_episode_handoff(profile, episode)
     )
     local: dict[StreamMediaKind, Optional[EpisodeMediaDownload]] | None = None
 
     if handoff_active:
-        local = _local_media(s, profile, _episode_downloads(s, profile, episode.id))
+        local = _local_media(s, profile, settings, _episode_downloads(s, settings, episode.id))
         hls = local.get("hls")
         if hls is not None and _download_completes_live_handoff(hls):
             remaining = set(profile.live_episode_handoff_ids or [])
@@ -680,8 +711,8 @@ def get_stream_episode(
         raise ServiceError("Episode media is still processing", status_code=404)
 
     if local is None:
-        local = _local_media(s, profile, _episode_downloads(s, profile, episode.id))
-    if _has_required_local_media(profile, local) or profile.use_source_stream:
+        local = _local_media(s, profile, settings, _episode_downloads(s, settings, episode.id))
+    if _has_required_local_media(profile, local) or (settings.use_source_stream and can_stream_from_source(profile, episode)):
         return episode
 
     raise ServiceError("No media available for this episode", status_code=404)
@@ -694,7 +725,8 @@ def get_media_for_episode(
 ) -> tuple[Episode, Optional[EpisodeMediaDownload]]:
     """The episode under this slug, and the download that stands for it, if any."""
     episode = get_stream_episode(s, profile, episode_slug)
-    return episode, _relevant_local_download(_local_media(s, profile, _episode_downloads(s, profile, episode.id)))
+    settings = episode_settings(profile, episode)
+    return episode, _relevant_local_download(_local_media(s, profile, settings, _episode_downloads(s, settings, episode.id)))
 
 
 def get_source_stream_url(
@@ -720,7 +752,7 @@ def get_source_stream_url(
     if media_kind is None:
         media_kind = (
             "audio"
-            if profile.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
+            if episode_settings(profile, episode).preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
             else "video"
         )
 

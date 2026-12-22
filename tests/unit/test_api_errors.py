@@ -119,8 +119,11 @@ def test_a_stream_profile_refusal_lands_on_the_field_that_fixes_it() -> None:
 
     with pytest.raises(ValidationError) as invalid:
         RssStreamProfileAPICreate.model_validate({
-            "collectionId": 1, "title": "Show", "enableProfile": True, "useDownloads": False, "useSourceStream": True,
-            "preferredFormat": "format_audio_only", "preferExactMatch": False, "streamLiveEpisodes": True,
+            "collectionId": 1, "title": "Show", "enableProfile": True, "sites": [{
+                "siteKey": "dailywire", "useDownloads": False, "useSourceStream": True,
+                "preferredFormat": "format_audio_only", "preferExactMatch": False, "epIdTypeList": ["ep"],
+                "streamLiveEpisodes": True,
+            }],
         })
     errors = [{**error, "loc": ("body", *error["loc"])} for error in invalid.value.errors()]
 
@@ -128,7 +131,7 @@ def test_a_stream_profile_refusal_lands_on_the_field_that_fixes_it() -> None:
     detail = json.loads(response.body)["detail"]
 
     assert [(item["loc"], item["msg"]) for item in detail] == [
-        (["body", "streamLiveEpisodes"], "Live episode streaming requires a video preferred format"),
+        (["body", "sites", 0, "streamLiveEpisodes"], "Live episode streaming requires a video preferred format"),
     ]
 
 
@@ -157,6 +160,18 @@ def test_a_validators_own_words_reach_the_form_without_pydantics_prefix() -> Non
     assert [(item["loc"], item["msg"]) for item in detail] == [
         (["body", "timezone"], "Enter a valid IANA timezone, such as Europe/Amsterdam"),
     ]
+
+
+def test_a_service_refusal_lands_on_a_field_inside_a_list() -> None:
+    from backend.app import create_app
+    from backend.services.errors import ServiceError
+
+    handler = create_app().exception_handlers[ServiceError]
+    refusal = ServiceError("Vimeo has no HLS video; choose an MP4 video output", field=("sites", 1, "videoOutputMode"))
+    response = asyncio.run(handler(None, refusal))  # type: ignore[arg-type]
+
+    assert response.status_code == 422
+    assert [item["loc"] for item in json.loads(response.body)["detail"]] == [["body", "sites", 1, "videoOutputMode"]]
 
 
 def test_every_service_refusal_names_its_field_as_the_form_does() -> None:

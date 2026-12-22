@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from conftest import available_artifact
+from conftest import stream_site, available_artifact
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -173,6 +173,18 @@ def _make_available_download(
     return download
 
 
+def _site_body(session, collection, **values) -> dict:
+    """A request's settings for the collection's Site, recorded so they can be saved; The Daily Wire without one."""
+    from backend.api.models.stream_profile_site import StreamSiteSettingsRead
+    from sources import site_of
+
+    site = stream_site(session, collection, **values) if collection is not None else stream_site(
+        None, None, site=site_of("dailywire"), **values,
+    )
+    body = StreamSiteSettingsRead.model_validate(site).model_dump()
+    return {name: value for name, value in body.items() if name in values or name in ("site_key", "ep_id_type_list")}
+
+
 def _make_rss_profile(
     session: Session,
     collection,
@@ -189,14 +201,12 @@ def _make_rss_profile(
         collection=collection,
         enable_profile=True,
         token="token",
-        use_downloads=use_downloads,
-        use_source_stream=use_source_stream,
-        preferred_format=preferred_format,
-        prefer_exact_match=False,
-        ep_id_type_list=["ep"],
+        sites=[stream_site(
+            session, collection, use_downloads=use_downloads, use_source_stream=use_source_stream,
+            preferred_format=preferred_format,
+            video_output_mode=None if preferred_format == "format_audio_only" else mode,
+        )],
         feed_url="https://vodloft.test/feeds/rss/token/collection.xml",
-        video_output_mode=mode,
-        stream_live_episodes=False,
         live_episode_handoff_ids=[],
         max_items=max_items,
     )
@@ -534,7 +544,7 @@ def test_seasonal_attached_extra_keeps_parent_episode_number(db_session):
         use_downloads=False,
         use_source_stream=True,
     )
-    profile.ep_id_type_list = ["ep-extra"]
+    profile.sites[0].ep_id_type_list = ["ep-extra"]
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
@@ -594,7 +604,7 @@ def test_numbered_episodic_bonus_uses_parent_episode_number(db_session):
         use_downloads=False,
         use_source_stream=True,
     )
-    profile.ep_id_type_list = ["ep-extra"]
+    profile.sites[0].ep_id_type_list = ["ep-extra"]
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
@@ -693,11 +703,10 @@ def test_create_stream_profile_generates_plain_stable_feed_url(db_session):
         collection_id=collection.id,
         title=collection.title,
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
-        video_output_mode="audio_hls",
+        sites=[_site_body(
+            db_session, collection,
+            use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+        )],
     )
 
     created = create_stream_profile_rss(db_session, _FakeRequest(), body, Access.full())
@@ -750,11 +759,10 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
             collection_id=collection.id,
             title=custom_title,
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_hls",
+            sites=[_site_body(
+                db_session, collection,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+            )],
         ),
         Access.full(),
     )
@@ -776,12 +784,11 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
         RssStreamProfileAPIUpdate(
             title=collection.title,
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_hls",
             feed_url=created.feed_url,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+            )],
         ),
     )
 
@@ -796,14 +803,14 @@ def test_api_defaults_to_audio_hls_with_live_streaming_off():
         collection_id=1,
         title="Test Show",
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
+        sites=[_site_body(
+            None, None,
+            use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False,
+        )],
     )
 
-    assert profile.video_output_mode.value == "audio_hls"
-    assert profile.stream_live_episodes is False
+    assert profile.sites[0].video_output_mode.value == "audio_hls"
+    assert profile.sites[0].stream_live_episodes is False
 
 
 
@@ -817,10 +824,10 @@ def test_stream_profile_rejects_local_hls_as_preferred_format():
             collection_id=1,
             title="Test Show",
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_hls",
-            prefer_exact_match=False,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_hls", prefer_exact_match=False,
+            )],
         )
 
 
@@ -834,12 +841,10 @@ def test_live_streaming_requires_hls_video_output_mode():
             collection_id=1,
             title="Test Show",
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_mp4",
-            stream_live_episodes=True,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_mp4", stream_live_episodes=True,
+            )],
         )
 
 
@@ -1021,10 +1026,15 @@ def test_a_second_video_of_one_date_on_a_site_without_auxiliary_episodes_is_a_fu
     from backend.types.collection_types import EpisodeIdentifier
 
     collection = _make_collection(db_session, episode_identifier=EpisodeIdentifier.DATE_BASED.value)
+    from backend.db.models import Site
+
+    db_session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
     collection.source_key = "ytdlp"
     collection.sharing_url = "https://www.youtube.com/@creator"
     season = _make_season(db_session, collection)
-    _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode = _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode.source_key, episode.site_key = "ytdlp", "youtube"
+    episode.sharing_url = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
     profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()

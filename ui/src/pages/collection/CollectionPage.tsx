@@ -833,7 +833,7 @@ export default function CollectionPage() {
                       )
                       const what = {rss: 'RSS URL', iptv: 'playlist URL', webdav: 'share URL'}[impl.type]
                       const copied = copiedStreamProfileId === profile.id
-                      const label = `${profile.type.toUpperCase()} ${preferredFormatLabel(profile.preferredFormat)}`
+                      const label = `${profile.type.toUpperCase()} ${[...new Set(profile.sites.map((site) => preferredFormatLabel(site.preferredFormat)))].join(' / ')}`
                       return (
                         <div key={`${profile.type}-${profile.id}`} className="collection-profile-chip-group">
                           <Link
