@@ -57,6 +57,13 @@ needs its cookies or account added while `VL_DEMO_MODE` is off, before you save:
 From the next hour on, the demo starts over from there. Run the command again whenever you change what visitors start
 with. The starting state is kept in `/config/demo-start`.
 
+## Updating the demo
+
+Update the demo like any other VODLoft. When the new version brings changes to the database, the demo makes them
+once to its starting state before it opens: it runs the update's migrations, including the background ones, while no
+visitor can reach it, and then saves the result as the new starting state. A larger update can keep the demo closed
+for a few minutes this way, but nothing a visitor does ends up in what the next visitors start with.
+
 ## Keeping the demo apart
 
 A demo is open to anyone, so run it apart from everything else you host: give it its own folders, not those of a

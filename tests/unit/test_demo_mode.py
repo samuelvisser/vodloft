@@ -288,3 +288,28 @@ def test_the_demo_never_empties_a_download_folder_that_holds_its_config(demo_ins
     reload_settings()
     with pytest.raises(DemoError):
         save_start()
+
+
+def _saved_revisions(config: Path) -> tuple[str | None, str | None]:
+    with sqlite3.connect(config / "demo-start" / "database.db") as database:
+        return database.execute(
+            "SELECT alembic_version_num, background_migration_version FROM settings ORDER BY id LIMIT 1"
+        ).fetchone()
+
+
+def test_an_update_migrates_the_starting_state_once(demo_install):
+    from backend.db.background_migrations import get_background_migration_head_revision
+    from backend.db.migrations import get_head_revision
+    from backend.demo_start import save_start, upgrade_start
+
+    config, _downloads = demo_install
+    # A starting state saved by a VODLoft before this one: here, one from before it had any database at all.
+    save_start()
+    assert not (config / "demo-start" / "database.db").exists()
+
+    assert upgrade_start() is True
+    assert _saved_revisions(config) == (get_head_revision(), get_background_migration_head_revision())
+
+    saved = (config / "demo-start" / "database.db").stat().st_mtime_ns
+    assert upgrade_start() is False
+    assert (config / "demo-start" / "database.db").stat().st_mtime_ns == saved
