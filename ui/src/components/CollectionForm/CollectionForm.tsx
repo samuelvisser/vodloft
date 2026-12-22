@@ -42,7 +42,7 @@ export default function CollectionForm({ value, onChange, creator, nameError }: 
           id="collection-name"
           className="input"
           type="text"
-          placeholder="The Ben Shapiro Show"
+          placeholder="Collection name"
           value={value.name}
           onChange={(e) => onChange({ ...value, name: e.target.value })}
           aria-invalid={nameError ? true : undefined}
@@ -57,7 +57,7 @@ export default function CollectionForm({ value, onChange, creator, nameError }: 
           id="collection-author"
           className="input"
           type="text"
-          placeholder="Ben Shapiro"
+          placeholder="Author name"
           value={creator ? creator.title : value.author}
           onChange={(e) => onChange({ ...value, author: e.target.value })}
           disabled={!!creator}

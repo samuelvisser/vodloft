@@ -1,5 +1,4 @@
 import {useWatch, type UseFormReturn} from 'react-hook-form'
-import Switch from 'react-switch'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 
 import {faIcon} from '../../icons/faIcon'
@@ -19,21 +18,18 @@ export function useOffersChapters(form: UseFormReturn<any>, mode: LocalMediaProf
     return withChapters.sites.length > 0 || withChapters.upcoming
 }
 
-/** What the chapter choices do, in one line. */
-export function chaptersSummary(keep: boolean | undefined, cut: string[] | undefined): string {
+/** Which chapters are cut out, in one line. */
+export function chaptersSummary(cut: string[] | undefined): string {
     const count = (cut ?? []).length
-    return [
-        keep ? 'Kept' : 'Not kept',
-        count ? `${count} ${count === 1 ? 'title' : 'titles'} cut out` : '',
-    ].filter(Boolean).join(' · ')
+    return count ? `${count} ${count === 1 ? 'title' : 'titles'} cut out` : 'None cut out'
 }
 
-/** The chapters a video comes with: keep them in the file, and cut out the ones whose title matches. */
+/** Cut chapters out of the file by their title. Whether the file keeps chapters is in Files and metadata. */
 export default function ChaptersSection({form, mode}: {form: UseFormReturn<any>; mode: LocalMediaProfileType}) {
     const {control, setValue, register, formState: {errors}} = form
-    const [siteKeys, includeUpcomingSites, keep, cut] = useWatch({
-        control, name: ['siteKeys', 'includeUpcomingSites', 'keepChapters', 'cutChapters'],
-    }) as [string[] | null, boolean, boolean | undefined, string[] | undefined]
+    const [siteKeys, includeUpcomingSites, cut] = useWatch({
+        control, name: ['siteKeys', 'includeUpcomingSites', 'cutChapters'],
+    }) as [string[] | null, boolean, string[] | undefined]
     const {data: sites} = useLocalMediaProfileSites()
     const appliesTo = appliesToSites(sites, mode, profileSitesWithSetting(sites, mode, siteKeys, includeUpcomingSites, 'chapters'))
     const patterns = cut ?? []
@@ -41,23 +37,6 @@ export default function ChaptersSection({form, mode}: {form: UseFormReturn<any>;
 
     return (
         <>
-            <div className="form-row">
-                <label htmlFor="mp-keep-chapters">Keep the video's chapters</label>
-                <Switch
-                    id="mp-keep-chapters"
-                    checked={!!keep}
-                    onChange={(value) => setValue('keepChapters', value, OPTIONS)}
-                    onColor="#0ea5e9" offColor="#d1d5db" uncheckedIcon={false} checkedIcon={false}
-                    aria-describedby="mp-keep-chapters-help"
-                />
-                <div className="help" id="mp-keep-chapters-help">
-                    <ReadMore summary={`Write the chapters a video comes with into the file, so your player can jump between them.${appliesTo ? ` ${appliesTo}` : ''}`}>
-                        <p>Many videos split themselves into named chapters, such as “Intro” or “Q&A”. VODLoft writes those into MP4, MKV and M4A files.
-                            SponsorBlock chapters bring the video's own chapters along, even when this is off.</p>
-                    </ReadMore>
-                </div>
-            </div>
-
             <div className="form-row">
                 <label htmlFor="mp-cut-chapters-0">Cut out chapters by title</label>
                 <div className="cut-chapters">

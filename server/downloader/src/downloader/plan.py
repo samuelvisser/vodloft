@@ -70,6 +70,10 @@ class YtdlpChapters:
     cut: tuple[str, ...] = ()
     """Regular expressions: a chapter whose title matches one is cut out of the file."""
 
+    def written(self, sponsorblock: YtdlpSponsorBlock) -> bool:
+        """Whether the media gets chapters: the video's own, or SponsorBlock's, which bring the video's own along."""
+        return self.keep or bool(sponsorblock.chapter)
+
     def __post_init__(self) -> None:
         for pattern in self.cut:
             try:

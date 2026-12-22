@@ -15,6 +15,8 @@ import {useQuery} from '@tanstack/react-query'
 import {toast} from '../../lib/toast'
 import EffectsPreview from '../../components/common/ChangePreview/EffectsPreview'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
+import SettingsMoveDialog from '../../components/ReconcileDialog/SettingsMoveDialog'
+import {ChangePreviewSchema, type ChangePreview} from '../../types/schemas/change_preview'
 import {removeEpisodePreviewFromStorage} from '../../lib/cache'
 import {forgetDeletedCollection} from '../../lib/deletedCollection'
 import {episodeQueryKeys} from '../../lib/collectionQueryOptions'
@@ -24,6 +26,7 @@ import ProgressSelect from '../../components/common/ProgressSelect'
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
 import {apiUrl} from '../../lib/api'
 import SeasonsDialog from '../../components/CollectionSeasons/SeasonsDialog'
+import CollectionPictureField from '../../components/CollectionPicture/CollectionPictureField'
 import PageHeader, {PageHeaderAction} from '../../components/common/PageHeader'
 import {collectionWords, wordsFor} from '../../lib/collectionWords'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
@@ -31,6 +34,8 @@ import DialogSwitch from '../../components/common/DialogSwitch'
 import DisabledReason from '../../components/common/DisabledReason'
 import Switch from 'react-switch'
 import {useAccess} from '../../lib/access'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
+import {nameInText} from '../../lib/nameInText'
 
 
 type RouteParams = { id?: string }
@@ -71,9 +76,10 @@ export default function EditCollectionPage() {
   const [deleteFiles, setDeleteFiles] = useState(false)
   const mayDeleteFiles = !!useAccess().access?.deleteFiles
   const {data: collection} = useCollection(id)
+  useDocumentTitle(collection ? `Edit ${collection.title}` : 'Edit collection')
   // A Music collection that is one album, such as one made from an album, has no albums to group its tracks by.
   const {data: seasons} = useCollectionSeasons(id)
-  const oneAlbum = seasons?.length === 1
+  const oneSeason = seasons?.length === 1
   const initializedCollectionId = useRef<string | undefined>(undefined)
 
   const [form, setForm] = useState<FormState>(() => ({
@@ -146,6 +152,19 @@ export default function EditCollectionPage() {
   const cookiesInUse = cookiesNeededUntil !== null && cookiesNeededUntil.getTime() > Date.now()
 
   const onCancel = () => navigate(`/collection/${id ?? ''}`)
+  // The Move dialog of a save that moves downloaded files, such as after a new name: the settings, and what moves.
+  const [moveReview, setMoveReview] = useState<{payload: Record<string, unknown>, preview: ChangePreview} | null>(null)
+  const [moveSaving, setMoveSaving] = useState(false)
+  const [moveError, setMoveError] = useState<string | null>(null)
+  /** What saving ``payload`` moves; null when it moves nothing, or the preview fails and the save says why. */
+  const reviewMoves = async (payload: Record<string, unknown>): Promise<ChangePreview | null> => {
+    const r = await fetch(`${apiUrl()}/collections/${id}/preview`, {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'include', body: JSON.stringify(payload),
+    }).catch(() => null)
+    if (!r?.ok) return null
+    const preview = ChangePreviewSchema.parse(await r.json())
+    return preview.effects.renamed.length > 0 ? preview : null
+  }
   const onSave = async () => {
     if (!id || !collection) return
     if (!form.name.trim()) {
@@ -153,7 +172,38 @@ export default function EditCollectionPage() {
       document.getElementById('collection-name')?.focus()
       return
     }
-    const payload = {
+    const payload = buildPayload()
+    // A change that moves downloaded files asks first, in the Move dialog, which saves and moves them.
+    const preview = await reviewMoves(payload)
+    if (preview) {
+      setMoveError(null)
+      setMoveReview({payload, preview})
+      return
+    }
+    await save(payload)
+  }
+  const onSaveAndMove = async () => {
+    if (!moveReview) return
+    setMoveSaving(true)
+    setMoveError(null)
+    try {
+      const refused = await save({...moveReview.payload, fingerprint: moveReview.preview.fingerprint})
+      if (refused) {
+        // What moves changed since the dialog showed it: show it again, to save once more.
+        const preview = await reviewMoves(moveReview.payload)
+        if (preview) setMoveReview({payload: moveReview.payload, preview})
+        else setMoveReview(null)
+        setMoveError(refused)
+      } else {
+        setMoveReview(null)
+      }
+    } finally {
+      setMoveSaving(false)
+    }
+  }
+  const buildPayload = (): Record<string, unknown> => {
+    if (!collection) return {}
+    return {
       title: form.name,
       description: collection.description,
       sharingUrl: form.url.trim() || null,
@@ -177,13 +227,22 @@ export default function EditCollectionPage() {
       // A setting that shows the seasons anyway leaves the user's own choice as it was.
       ...(collection.seasonsShownBy ? {} : {showSeasons: form.showSeasons}),
     }
+  }
+  /** Save the settings. Returns why the Move dialog's save was refused, as what it moves changed; else nothing. */
+  const save = async (payload: Record<string, unknown>): Promise<string | undefined> => {
+    if (!id || !collection) return
     const r = await fetch(`${apiUrl()}/collections/${id}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       credentials: 'include',
       body: JSON.stringify(payload),
     })
+    if (r.status === 409 && 'fingerprint' in payload) {
+      const body = await r.json().catch(() => null)
+      return typeof body?.detail === 'string' ? body.detail : 'What saving moves changed. Check it again before you save.'
+    }
     if (r.status === 422) {
+      setMoveReview(null)
       const body = await r.json().catch(() => null)
       const problemAt = (...names: string[]) => (body?.detail ?? []).find(
         (item: any) => Array.isArray(item?.loc) && names.some((name) => item.loc.includes(name)),
@@ -216,6 +275,7 @@ export default function EditCollectionPage() {
       }
     }
     if (!r.ok) {
+      setMoveReview(null)
       const msg = `Failed to save collection (HTTP ${r.status})`
       console.error(msg)
       alert(msg)
@@ -231,6 +291,7 @@ export default function EditCollectionPage() {
       qc.invalidateQueries({ queryKey: ['collections'] }),
       qc.invalidateQueries({ queryKey: ['collectionsView'] }),
     ])
+    if ('fingerprint' in payload) toast.success('Collection saved, moving the downloads')
     navigate(`/collection/${id ?? ''}`)
   }
 
@@ -361,6 +422,9 @@ export default function EditCollectionPage() {
           } : null}
         />
 
+        {/* A collection without a link of its own has no Site to give it a picture. */}
+        {collection && !collection.sharingUrl && <CollectionPictureField collection={collection}/>}
+
         <div className="form-row">
           <label htmlFor="collection-genre">Genre</label>
           <input
@@ -436,8 +500,8 @@ export default function EditCollectionPage() {
             How VODLoft numbers the {words.episode.plural}. Changing it numbers every {words.episode.singular} again, renames the files
             that are named by their numbers and rewrites their metadata.
           </div>
-          {musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneAlbum) && (
-            <div className="help form-advice" role="status">{musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneAlbum)}</div>
+          {musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneSeason) && (
+            <div className="help form-advice" role="status">{musicIdentificationAdvice(form.type, collection?.episodeIdentifier, oneSeason)}</div>
           )}
         </div>
 
@@ -461,6 +525,15 @@ export default function EditCollectionPage() {
             {seasonsShownReason || form.showSeasons
               ? `The Collection page shows one ${words.season.singular} at a time, with a choice of ${words.season.singular} above the ${words.episode.plural}, or all of them together.`
               : `The Collection page shows every ${words.episode.singular} together, each with the name of its ${words.season.singular}.`}
+            {/* A collection with one season is that season: its page has no choice to show until it has more. */}
+            {(seasonsShownReason || form.showSeasons) && oneSeason && (
+              <>
+                {` This Collection has one ${words.season.singular} for now, so its page has nothing to choose yet. `}
+                <button type="button" className="read-more-toggle" onClick={() => setSeasonsOpen(true)}>
+                  Edit {words.season.plural}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -629,6 +702,20 @@ export default function EditCollectionPage() {
         />
       )}
 
+      {collection && (
+        <SettingsMoveDialog
+          open={moveReview !== null}
+          what={`the ${collectionWords(form.type).episode.plural} of ${nameInText(collection.title)}`}
+          collectionSlug={collection.slug}
+          words={collectionWords(form.type)}
+          preview={moveReview?.preview ?? null}
+          saving={moveSaving}
+          error={moveError}
+          onSave={onSaveAndMove}
+          onDismiss={() => { if (!moveSaving) setMoveReview(null) }}
+        />
+      )}
+
       <SeasonsDialog
         open={seasonsOpen && !!collection}
         collectionSlug={id}
@@ -646,6 +733,11 @@ export default function EditCollectionPage() {
         scope="collection"
         metadata={collection?.customMetadata ?? {}}
         endpoint={`/collections/${encodeURIComponent(id)}/metadata`}
+        moves={collection ? {
+          what: `the ${collectionWords(form.type).episode.plural} of ${nameInText(collection.title)}`,
+          words: collectionWords(form.type),
+          collectionSlug: collection.slug,
+        } : undefined}
         invalidateQueryKeys={[
           ['collection', id],
           ['collections'],

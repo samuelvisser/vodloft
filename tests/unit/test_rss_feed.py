@@ -267,7 +267,7 @@ def test_dailywire_enabled_feed_keeps_undownloaded_episode_with_stable_url(
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
     assert (
-        "https://vodloft.test/feeds/rss/token/episodes/episode-1/audio.m4a"
+        "https://vodloft.test/feeds/rss/token/episodes/episode-1/audio.m4a?v=site"
         in xml
     )
     assert (
@@ -279,22 +279,26 @@ def test_dailywire_enabled_feed_keeps_undownloaded_episode_with_stable_url(
 
 
 @pytest.mark.parametrize(
-    ("mode", "local_kind", "stable_suffixes"),
+    ("mode", "local_kind", "stable_suffixes", "changed_suffix"),
     [
-        ("audio_hls", "hls", ("audio.m4a", "video.m3u8")),
-        ("audio_mp4", "mp4", ("audio.m4a", "video.mp4")),
-        ("mp4", "mp4", ("video.mp4",)),
-        ("mp4_hls", "hls", ("video.mp4", "video.m3u8")),
+        ("audio_hls", "hls", ("audio.m4a?v=site", "video.m3u8"), None),
+        ("audio_mp4", "mp4", ("audio.m4a?v=site",), "video.mp4"),
+        ("mp4", "mp4", (), "video.mp4"),
+        ("mp4_hls", "hls", ("video.mp4?v=site", "video.m3u8"), None),
     ],
 )
-def test_rss_media_urls_do_not_change_when_download_appears(
+def test_rss_media_urls_change_only_where_a_download_appears(
         db_session,
         tmp_path,
         mode,
         local_kind,
         stable_suffixes,
+        changed_suffix,
 ):
+    """A file's address names what it serves: a download that lands changes only its own kind's address, so an app
+    that is playing the Site's file at the old one keeps it. The episode stays the same episode."""
     from backend.api.endpoints.feeds.service import render_rss_feed
+    from backend.db.models.media_download import EpisodeMediaDownload
     from downloader.storage.identity import inspect_artifact
     from downloader import hls_asset_marker, hls_asset_root
 
@@ -372,9 +376,14 @@ def test_rss_media_urls_do_not_change_when_download_appears(
 
     base = "https://vodloft.test/feeds/rss/token/episodes/episode-1/"
     for suffix in stable_suffixes:
-        stable_url = f"{base}{suffix}"
+        stable_url = f"{base}{suffix}\""
         assert stable_url in before
         assert stable_url in after
+    if changed_suffix is not None:
+        download = db_session.query(EpisodeMediaDownload).one()
+        assert f"{base}{changed_suffix}?v=site\"" in before
+        assert f"{base}{changed_suffix}?v={download.id}-{download.artifact_size_bytes or 0}\"" in after
+        assert f"{base}{changed_suffix}?v=site\"" not in after
 
     guid = f"<guid isPermaLink=\"false\">{episode.uuid}</guid>"
     assert guid in before
@@ -1021,3 +1030,80 @@ def test_a_second_video_of_one_date_on_a_site_without_auxiliary_episodes_is_a_fu
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
     assert "<itunes:episodeType>full</itunes:episodeType>" in xml
+
+
+def _channel_image(xml: str) -> str | None:
+    import xml.etree.ElementTree as ET
+
+    channel = ET.fromstring(xml).find("channel")
+    image = channel.find("{http://www.itunes.com/dtds/podcast-1.0.dtd}image")
+    return None if image is None else image.get("href")
+
+
+def test_a_collection_without_a_link_of_its_own_sends_its_links_picture(db_session):
+    from backend.api.endpoints.feeds.service import render_rss_feed
+    from backend.db.models import CollectionList
+
+    collection = _make_collection(db_session)
+    collection.sharing_url = None
+    collection.lists.append(CollectionList(
+        ref="PLone", url="https://www.youtube.com/playlist?list=PLone", title="One",
+        image_path="https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg",
+        source_key="ytdlp", site_position=0, enabled=True, is_default=True,
+    ))
+    season = _make_season(db_session, collection)
+    _make_episode(db_session, collection, season, index=1)
+    profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    assert _channel_image(xml) == "https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg"
+    assert "<url>https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg</url>" in xml
+
+
+def test_the_channel_picture_passes_over_thumbnails_vodloft_made(db_session):
+    from backend.api.endpoints.feeds.service import render_rss_feed
+
+    collection = _make_collection(db_session)
+    collection.thumbnail_landscape_path = "thumbnails/abc.jpg"
+    collection.logo_image_path = "https://example.test/logo.png"
+    season = _make_season(db_session, collection)
+    _make_episode(db_session, collection, season, index=1)
+    profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    assert _channel_image(xml) == "https://example.test/logo.png"
+
+
+def test_a_downloaded_episode_s_chapters_reach_podcast_apps(db_session, tmp_path):
+    from backend.api.endpoints.feeds.service import podcast_chapters, render_rss_feed
+    from backend.services.stream_episodes import get_local_download_for_episode
+
+    collection = _make_collection(db_session)
+    season = _make_season(db_session, collection)
+    with_chapters = _make_episode(db_session, collection, season, index=1)
+    without = _make_episode(db_session, collection, season, index=2)
+    audio = _make_local_media_profile(db_session, slug="audio", preferred_format="format_audio_only")
+    download = _make_available_download(db_session, with_chapters, audio, tmp_path / "one.m4a")
+    download.chapters = [{"title": "Intro", "start": 0.0, "end": 15.5}, {"title": "Q&A", "start": 15.5, "end": 600.0}]
+    _make_available_download(db_session, without, audio, tmp_path / "two.m4a").chapters = []
+    db_session.flush()
+    profile = _make_rss_profile(db_session, collection, mode="audio_mp4", preferred_format="format_audio_only")
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    # Only the episode whose file holds chapters names them, at an address of that file.
+    assert xml.count("<podcast:chapters ") == 1
+    assert (
+        f'<podcast:chapters url="https://vodloft.test/feeds/rss/token/episodes/{with_chapters.slug}/chapters.json'
+        f'?v={download.id}-{download.artifact_size_bytes or 0}" type="application/json+chapters" />'
+    ) in xml
+    played = get_local_download_for_episode(db_session, profile, with_chapters, kind="audio")
+    assert podcast_chapters(played).model_dump(by_alias=True) == {
+        "version": "1.2.0",
+        "chapters": [
+            {"startTime": 0.0, "endTime": 15.5, "title": "Intro"},
+            {"startTime": 15.5, "endTime": 600.0, "title": "Q&A"},
+        ],
+    }

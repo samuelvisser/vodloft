@@ -1,18 +1,19 @@
 from __future__ import annotations
 
 import json
+import math
 import logging
 import os
 import re
 import shutil
 import subprocess
 from pathlib import Path
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Optional
 
 from .errors import DownloadCanceled, DownloadError, FfmpegNotFoundError
 from .language_codes import mp4_language_code
-from .models import CancelCheck
+from .models import CancelCheck, Chapter
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,35 @@ def media_duration(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> float | N
     return int(hours) * 3600 + int(minutes) * 60 + float(seconds)
 
 
+def media_chapters(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> tuple[Chapter, ...] | None:
+    """The chapters a media file holds, in order; None when ffprobe, next to ffmpeg, cannot tell."""
+    ffprobe = _ffprobe_beside(ffmpeg_path)
+    if ffprobe is None:
+        return None
+    try:
+        result = subprocess.run(
+            [ffprobe, "-v", "error", "-show_chapters", "-of", "json", media_path],
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=_DURATION_TIMEOUT_SECONDS,
+        )
+        if result.returncode != 0:
+            return None
+        found = json.loads(result.stdout)
+    except (OSError, subprocess.TimeoutExpired, ValueError):
+        logger.warning("Could not read the chapters of %s", media_path, exc_info=True)
+        return None
+    chapters = []
+    for number, chapter in enumerate(found.get("chapters") or [], start=1):
+        try:
+            start, end = float(chapter["start_time"]), float(chapter["end_time"])
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(start) and math.isfinite(end)) or end <= start:
+            continue
+        title = str((chapter.get("tags") or {}).get("title") or "").strip()
+        chapters.append(Chapter(title or f"Chapter {number}", round(start, 3), round(end, 3)))
+    return tuple(sorted(chapters, key=lambda chapter: chapter.start))
+
+
 def has_attached_picture(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> bool:
     """Whether the media file carries artwork, such as an MP4's cover."""
     try:
@@ -81,6 +111,55 @@ def has_attached_picture(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> boo
         logger.warning("Could not tell whether %s has artwork", media_path, exc_info=True)
         return False
     return "(attached pic)" in result.stderr
+
+
+_STREAM = re.compile(r"Stream #0:(\d+)\S*: (\w+):")
+
+
+def picture_streams(media_path: str, *, ffmpeg_path: str = "ffmpeg") -> tuple[list[int], bool]:
+    """The streams of a media file that are its artwork, and whether it has video besides them."""
+    try:
+        result = subprocess.run(
+            [ffmpeg_path, "-hide_banner", "-nostdin", "-i", media_path],
+            capture_output=True, text=True, errors="replace", timeout=_DURATION_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise DownloadError(f"Could not read the streams of {media_path}") from exc
+    pictures, video = [], False
+    for line in result.stderr.splitlines():
+        found = _STREAM.search(line)
+        if found is None or found.group(2) != "Video":
+            continue
+        if "(attached pic)" in line:
+            pictures.append(int(found.group(1)))
+        else:
+            video = True
+    return pictures, video
+
+
+def convert_picture(
+    source: str, dest_path: str, *, ffmpeg_path: str = "ffmpeg", should_cancel: Optional[CancelCheck] = None,
+) -> None:
+    """Save the picture at ``source``, a web address or a file, as the kind of picture ``dest_path`` names, such as a
+    JPEG for ``.jpg``."""
+    if not ffmpeg_available(ffmpeg_path):
+        raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH")
+    part_path = dest_path + ".part"
+    image_format = {".png": "png", ".webp": "webp"}.get(Path(dest_path).suffix.lower(), "mjpeg")
+    command = [
+        ffmpeg_path, "-y", "-nostdin", "-loglevel", "error", "-i", source, "-frames:v", "1",
+        *(("-q:v", "2") if image_format == "mjpeg" else ()), "-c:v", image_format if image_format != "webp" else "libwebp",
+        "-f", "image2", part_path,
+    ]
+    try:
+        result = (_run_cancellable(command, should_cancel) if should_cancel is not None
+                  else subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"))
+        if result.returncode != 0:
+            raise DownloadError(f"Could not read the picture {source}: {_tail_lines(result.stdout)}")
+        os.replace(part_path, dest_path)
+    except BaseException:
+        _remove_quietly(part_path)
+        raise
 
 
 # An MP4 with artwork keeps its tags in MP4's own atoms (see embed_media), which have no place for the other tags
@@ -239,11 +318,14 @@ def segment_as_hls(
 
     The parts carry no edit list. A video whose first frame does not start at 0, as YouTube's do,
     would otherwise get one that begins with an empty edit, and Apple's players then show no picture
-    while the sound plays."""
+    while the sound plays.
+
+    Only the picture and the sound are kept. A file yt-dlp wrote chapters into, such as for SponsorBlock marks, also
+    has a chapter track, which ffmpeg would copy into every part as data that no player can use."""
     if not ffmpeg_available(ffmpeg_path):
         raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH; ffmpeg is required for HLS downloads")
     command = [
-        ffmpeg_path, "-y", "-i", src_path, "-map", "0", "-c", "copy",
+        ffmpeg_path, "-y", "-i", src_path, "-map", "0", "-map", "-0:d", "-map", "-0:s", "-map", "-0:t", "-c", "copy",
         "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod",
         "-hls_segment_type", "fmp4", "-hls_flags", "single_file", "-hls_segment_options", "use_editlist=0",
         "-hls_segment_filename", str(directory / "media.mp4"), str(directory / "playlist.m3u8"),
@@ -336,9 +418,12 @@ def embed_media(
     thumbnail_path: str | None = None, audio_only: bool = False,
     subtitles: tuple[tuple[str, str, bool, str | None], ...] = (),
     default_subtitle: int | None = None, square_artwork: bool = False,
+    chapters: Sequence[Chapter] | None = None,
     ffmpeg_path: str = "ffmpeg", should_cancel: Optional[CancelCheck] = None,
 ) -> None:
     """Apply artwork, metadata, and optional subtitles in one serialized pass.
+
+    ``chapters`` replace the chapters the file holds; none, an empty list, removes them. Without it they stay.
 
     ``square_artwork`` cuts the artwork to a square from its middle, as music players show album covers.
 
@@ -352,7 +437,7 @@ def embed_media(
     rewrite a full file after that output has reached its apparent final size.
     The coordinator reports this as an indeterminate activity until it returns.
     """
-    if not metadata and not cleared_metadata and thumbnail_path is None and not subtitles:
+    if not metadata and not cleared_metadata and thumbnail_path is None and not subtitles and chapters is None:
         return
     if not ffmpeg_available(ffmpeg_path):
         raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH")
@@ -365,8 +450,11 @@ def embed_media(
     if subtitles and (audio_only or muxer not in {"mp4", "matroska"} or suffix == ".m4a"):
         raise DownloadError("Embedding subtitles requires an MP4 or MKV video file")
     part_path = media_path + ".metadata.part"
+    chapters_path = media_path + ".chapters.part"
     try:
-        command = [ffmpeg_path, "-y", "-i", media_path]
+        # An MP3 starts a little after 0, where its encoder's delay ends; without -copyts ffmpeg moves its chapters
+        # earlier by that much each time its tags are written.
+        command = [ffmpeg_path, "-y", *(("-copyts",) if muxer == "mp3" else ()), "-i", media_path]
         # Matroska keeps cover art as an attachment; as a stream it would be a second video track.
         attach = thumbnail_path is not None and muxer == "matroska"
         if thumbnail_path is not None and not attach:
@@ -374,8 +462,19 @@ def embed_media(
         subtitle_input_index = 2 if thumbnail_path is not None and not attach else 1
         for _language, path, _forced, _title in subtitles:
             command += ["-i", path]
+        if chapters is not None:
+            Path(chapters_path).write_text(ffmetadata_chapters(chapters), encoding="utf-8")
+            chapters_input_index = subtitle_input_index + len(subtitles)
+            command += ["-f", "ffmetadata", "-i", chapters_path, "-map_chapters", str(chapters_input_index)]
         # Data streams (such as RTP hint tracks) cannot be copied into MP4.
         command += ["-map", "0", "-map", "-0:d?"]
+        if thumbnail_path is not None:
+            # New artwork takes the place of the artwork the file has.
+            if attach:
+                command += ["-map", "-0:t?"]
+            else:
+                for index in picture_streams(media_path, ffmpeg_path=ffmpeg_path)[0]:
+                    command += ["-map", f"-0:{index}"]
         if subtitles:
             # Our tracks replace any the media already carries, so the language
             # and forced flags below land on the tracks they describe.
@@ -419,7 +518,7 @@ def embed_media(
             # artwork, or when the file already has artwork it keeps; metadata-only
             # downloads can retain arbitrary mdta keys.
             arbitrary_keys = (
-                (metadata or cleared_metadata) and thumbnail_path is None
+                (metadata or cleared_metadata or chapters is not None) and thumbnail_path is None
                 and not has_attached_picture(media_path, ffmpeg_path=ffmpeg_path)
             )
             flags = "+faststart+use_metadata_tags" if arbitrary_keys else "+faststart"
@@ -433,6 +532,32 @@ def embed_media(
     except BaseException:
         _remove_quietly(part_path)
         raise
+    finally:
+        _remove_quietly(chapters_path)
+
+
+def write_chapters(
+    media_path: str, chapters: Sequence[Chapter], *, ffmpeg_path: str = "ffmpeg",
+    should_cancel: Optional[CancelCheck] = None,
+) -> None:
+    """Replace the chapters of a media file, copying everything else of it as it is."""
+    embed_media(media_path, chapters=chapters, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
+
+
+def ffmetadata_chapters(chapters: Sequence[Chapter]) -> str:
+    """The chapters as ffmpeg's metadata file, which ``-map_chapters`` takes them from."""
+    lines = [";FFMETADATA1"]
+    for chapter in chapters:
+        lines += [
+            "[CHAPTER]", "TIMEBASE=1/1000",
+            f"START={round(chapter.start * 1000)}", f"END={round(chapter.end * 1000)}",
+            f"title={_ffmetadata_escape(chapter.title)}",
+        ]
+    return "\n".join(lines) + "\n"
+
+
+def _ffmetadata_escape(text: str) -> str:
+    return re.sub(r"([=;#\\\n])", r"\\\1", text)
 
 
 def _run_cancellable(command: list[str], should_cancel: CancelCheck):

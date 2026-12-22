@@ -21,6 +21,8 @@ export type CauseRow = {key: string, setting: string, before: string, after: str
 
 const ORIGINS: Record<MoveCauseOrigin, ComponentType<OriginProps>> = {
     seasons: SeasonsCauses,
+    collection: CollectionCauses,
+    movie: MovieCauses,
 }
 
 export default function MoveCauses({collectionSlug, causes}: OriginProps) {
@@ -46,6 +48,38 @@ function CauseRows({rows}: {rows: CauseRow[]}) {
             ))}
         </ul>
     )
+}
+
+/** Changes of the collection's own settings, which an output template can name its files by: its name, author and
+ * custom metadata on its Edit page, and its creator's name, handle and kind. */
+function CollectionCauses({causes}: OriginProps) {
+    const creator = causes.find((cause) => cause.setting === 'creator_title')
+    return <CauseRows rows={causeRows(causes.filter((cause) => {
+        // A creator's collections take its name as their author: the creator's row says it once.
+        return !(cause.setting === 'author_name' && creator && causeText(creator.before) === causeText(cause.before)
+            && causeText(creator.after) === causeText(cause.after))
+    }), {
+        title: 'Collection name', author_name: 'Author', creator_title: 'Creator', creator_handle: 'Creator handle',
+        creator_kind: 'Kind of creator',
+    })}/>
+}
+
+/** Changes of a movie's own settings on its Edit page and its custom metadata, which a Video profile can name its
+ * files by. */
+function MovieCauses({causes}: OriginProps) {
+    return <CauseRows rows={causeRows(causes, {
+        title: 'Title', author_name: 'Producer', extended_title: 'Full title', mature_rating: 'Rating',
+    })}/>
+}
+
+const causeText = (value: MoveCause['before']) => (Array.isArray(value) ? value.join(', ') : value) || 'None'
+
+/** Each change with the name of its setting from ``settings``; a custom metadata field goes by its own name. */
+function causeRows(causes: MoveCause[], settings: Record<string, string>): CauseRow[] {
+    return causes.flatMap((cause) => {
+        const setting = cause.setting.startsWith('metadata.') ? `Metadata ${cause.setting.slice('metadata.'.length)}` : settings[cause.setting]
+        return setting ? [{key: cause.setting, setting, before: causeText(cause.before), after: causeText(cause.after)}] : []
+    })
 }
 
 /** Changes in the collection's Seasons dialog, named as that dialog names its settings. */

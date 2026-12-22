@@ -11,6 +11,12 @@ import {MovieUpdateSchema} from '../../types/schemas/movie'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import {apiUrl} from '../../lib/api'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
+import SettingsMoveDialog from '../../components/ReconcileDialog/SettingsMoveDialog'
+import {collectionWords} from '../../lib/collectionWords'
+import {nameInText} from '../../lib/nameInText'
+import toast from '../../lib/toast'
+import {useSettingsMove} from '../../lib/useSettingsMove'
 
 const MovieEditSchema = z.object({
     title: z.string().trim().min(1, 'Movie name is required'),
@@ -28,8 +34,10 @@ export default function EditMoviePage() {
         () => movies?.find((item) => item.slug === slug),
         [movies, slug],
     )
+    useDocumentTitle(movie ? `Edit ${movie.title}` : 'Edit movie')
     const initializedSlug = useRef<string | undefined>(undefined)
     const [metadataOpen, setMetadataOpen] = useState(false)
+    const move = useSettingsMove()
     const form = useForm<MovieEditValues>({
         resolver: zodResolver(MovieEditSchema),
         defaultValues: {
@@ -60,15 +68,19 @@ export default function EditMoviePage() {
                 authorName: values.producer || null,
             })
 
-            return fetch(`${apiUrl()}/movies/${encodeURIComponent(slug)}`, {
+            const url = `${apiUrl()}/movies/${encodeURIComponent(slug)}`
+            if (!(await move.ready(`${url}/preview`, payload))) return
+            return fetch(url, {
                 method: 'PATCH',
                 headers: {'Content-Type': 'application/json'},
                 credentials: 'include',
-                body: JSON.stringify(payload),
+                body: JSON.stringify({...payload, ...move.fingerprint()}),
             })
         },
         {
             onSuccess: async () => {
+                if (move.preview) toast.success('Movie saved, moving the downloads')
+                move.close()
                 await queryClient.invalidateQueries({queryKey: ['movies']})
                 navigate(`/movie/${encodeURIComponent(slug ?? '')}`)
             },
@@ -84,6 +96,13 @@ export default function EditMoviePage() {
         register,
         formState: {errors, isSubmitting},
     } = form
+
+    const onSaveAndMove = async () => {
+        move.agree()
+        await onSubmit()
+        // A refused save shows why on the form.
+        move.close()
+    }
 
     if (!slug) {
         return (
@@ -198,7 +217,19 @@ export default function EditMoviePage() {
                 invalidateQueryKeys={[
                     ['movies'],
                 ]}
+                moves={{what: `the downloads of ${nameInText(movie.title)}`, words: collectionWords(null)}}
                 onDismiss={() => setMetadataOpen(false)}
+            />
+
+            <SettingsMoveDialog
+                open={move.preview !== null}
+                what={`the downloads of ${nameInText(movie.title)}`}
+                words={collectionWords(null)}
+                preview={move.preview}
+                saving={isSubmitting}
+                error={null}
+                onSave={onSaveAndMove}
+                onDismiss={() => { if (!isSubmitting) move.close() }}
             />
         </section>
     )

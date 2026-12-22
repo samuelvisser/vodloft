@@ -17,6 +17,9 @@ import {
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import './CustomMetadataEditor.css'
 import {apiUrl} from '../../lib/api'
+import {useSettingsMove} from '../../lib/useSettingsMove'
+import SettingsMoveDialog from '../ReconcileDialog/SettingsMoveDialog'
+import type {EffectWords} from '../common/ChangePreview/EffectSteps'
 
 export type CustomMetadataScope = 'collection' | 'movie'
 
@@ -33,6 +36,9 @@ type Props = {
     /** Fields to start with as new rows, such as ones an output template uses that do not exist yet. */
     addFields?: readonly string[]
     invalidateQueryKeys?: QueryKey[]
+    /** Shows the Move dialog before a save that moves downloaded files, which an output template names by a value
+     * that changes; ``what`` names what moves, such as "the downloads of Northwind Workshop". */
+    moves?: {what: string, words: EffectWords, collectionSlug?: string}
     onDismiss: () => void
 }
 
@@ -63,9 +69,11 @@ export default function CustomMetadataEditor({
     picker,
     addFields = NO_FIELDS,
     invalidateQueryKeys = [],
+    moves,
     onDismiss,
 }: Props) {
     const queryClient = useQueryClient()
+    const move = useSettingsMove()
     const titleId = `custom-metadata-title-${useId()}`
     const descriptionId = `custom-metadata-description-${useId()}`
     const variablePrefix = VARIABLE_PREFIX[scope]
@@ -128,14 +136,13 @@ export default function CustomMetadataEditor({
             const removedFields = [...pendingRemovedFields]
                 .filter((key) => !activeFields.has(key))
                 .sort()
+            const body = {customMetadata: entriesToCustomMetadata(entries), removedFields}
+            if (moves && !(await move.ready(`${apiUrl()}${endpoint}/preview`, body))) return
             return fetch(`${apiUrl()}${endpoint}`, {
                 method: 'PUT',
                 headers: {'Content-Type': 'application/json'},
                 credentials: 'include',
-                body: JSON.stringify({
-                    customMetadata: entriesToCustomMetadata(entries),
-                    removedFields,
-                }),
+                body: JSON.stringify({...body, ...move.fingerprint()}),
             })
         },
         {
@@ -148,13 +155,21 @@ export default function CustomMetadataEditor({
                     queryClient.invalidateQueries({queryKey: ['localMediaProfileTemplateVariables']}),
                     queryClient.invalidateQueries({queryKey: ['localMediaProfileTemplateSources']}),
                 ])
-                toast.success('Metadata saved')
+                toast.success(move.preview ? 'Metadata saved, moving the downloads' : 'Metadata saved')
+                move.close()
                 onDismiss()
             },
         },
     )
 
     if (!open) return null
+
+    const saveAndMove = async () => {
+        move.agree()
+        await submit()
+        // A refused save shows why in the dialog.
+        move.close()
+    }
 
     const confirmFieldRemoval = () => {
         if (!confirmRemoval) return
@@ -202,7 +217,7 @@ export default function CustomMetadataEditor({
                             This can therefore be a very powerful way to add any arbitrary metadata to the output path of downloaded files for this {scopeLabel.singular}.
                         </p>
                         <p className="custom-metadata-note">
-                            Adding a field here makes it available to every {scopeLabel.singular}; leave its value empty where it does not apply. Field names use lowercase letters, numbers, and underscores. Existing downloaded files are not moved automatically when metadata changes.
+                            Adding a field here makes it available to every {scopeLabel.singular}; leave its value empty where it does not apply. Field names use lowercase letters, numbers, and underscores.
                         </p>
 
                         {errors.root && (
@@ -299,6 +314,20 @@ export default function CustomMetadataEditor({
                     </div>
                 </form>
             </Modal>
+
+            {moves && (
+                <SettingsMoveDialog
+                    open={move.preview !== null}
+                    what={moves.what}
+                    collectionSlug={moves.collectionSlug}
+                    words={moves.words}
+                    preview={move.preview}
+                    saving={isSubmitting}
+                    error={null}
+                    onSave={saveAndMove}
+                    onDismiss={() => { if (!isSubmitting) move.close() }}
+                />
+            )}
 
             <ConfirmDialog
                 open={confirmRemoval !== null}

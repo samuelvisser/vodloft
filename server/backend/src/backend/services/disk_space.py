@@ -17,7 +17,7 @@ from backend.db.datetime_types import utc_datetime
 from backend.db.models import (
     DownloadProfile, DownloadProfileFilter, Episode, EpisodeMediaDownload, LocalMediaProfileBase, MediaDownloadBase,
 )
-from backend.types.download_profile_types import DATE_FIELDS
+from backend.types.download_profile_types import DATE_FIELDS, EpisodeFilterAction
 from backend.services.storage_used import is_physical_download, storage_size_bytes_sum
 from config import get_settings
 
@@ -198,8 +198,9 @@ class DiskForecast:
 def _keeps_growing():
     """Episode downloads that stay and add up: those no Download Profile's retention deletes again.
 
-    A profile with a date line that deletes older episodes swaps an old episode out for each new one, so its downloads,
-    and the manual downloads its retention includes, stay about the same size.
+    A profile that deletes older episodes with a rolling date line, an Only line of the last N days or the latest N
+    episodes, swaps an old episode out for each new one, so its downloads, and the manual downloads its retention
+    includes, stay about the same size. "Published since" and Skip or Keep lines never delete, so those keep growing.
     """
     replaced = select(DownloadProfile.id).where(
         DownloadProfile.collection_id == Episode.collection_id,
@@ -208,7 +209,9 @@ def _keeps_growing():
         or_(EpisodeMediaDownload.download_profile_id.is_not(None), DownloadProfile.retention_includes_manual.is_(True)),
         select(DownloadProfileFilter.id).where(
             DownloadProfileFilter.download_profile_id == DownloadProfile.id,
+            DownloadProfileFilter.action == EpisodeFilterAction.ONLY.value,
             DownloadProfileFilter.field.in_([field.value for field in DATE_FIELDS]),
+            or_(DownloadProfileFilter.days.is_not(None), DownloadProfileFilter.count.is_not(None)),
         ).exists(),
     ).exists()
     return not_(replaced)

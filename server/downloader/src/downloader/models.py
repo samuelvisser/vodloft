@@ -118,6 +118,13 @@ class CutChapter(NamedTuple):
     end: float
 
 
+class Chapter(NamedTuple):
+    """A named stretch of the downloaded media, in seconds from its start."""
+    title: str
+    start: float
+    end: float
+
+
 @dataclass(frozen=True)
 class DownloadResult:
     """Outcome of a completed download."""
@@ -133,6 +140,11 @@ class DownloadResult:
     """The video stream kept, when the downloader knows it."""
     cut_chapters: tuple[CutChapter, ...] | None = None
     """The chapters cut out by their title, when the download was asked to cut any."""
+    chapters: tuple[Chapter, ...] | None = None
+    """The chapters an HLS bundle holds in its master playlist, as yt-dlp found them after any cuts. A single file
+    holds its own, which ``media_chapters`` reads."""
+    site_chapters: tuple[Chapter, ...] | None = None
+    """The video's chapters as its Site published them, before any cut, when yt-dlp said."""
     info_json: str | None = None
     """The video's info file yt-dlp wrote, when the download asked for one."""
     separate_audio: str | None = None

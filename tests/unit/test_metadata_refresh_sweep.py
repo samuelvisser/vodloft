@@ -423,9 +423,12 @@ def test_a_daily_wire_episode_is_refreshed_on_its_sites_schedule(daily_wire, ses
     assert len(asked) == 3 and _episode(session, "show").metadata_is_final
 
     # Refresh now looks it up again, and the sweep follows it as long as its schedule says.
-    refresh_episode_now(session, episode_id, now=now + timedelta(days=2))
+    refreshed = refresh_episode_now(session, episode_id, now=now + timedelta(days=2)).as_data()
     session.expire_all()
     assert len(asked) == 4 and _episode(session, "show").metadata_is_final
+    # It tells what it changed, so its toast can list it.
+    assert refreshed["changes"] == [{"what": "title", "before": "show (3)", "after": "show (4)"}]
+    assert (refreshed["changed_title"], refreshed["not_looked_up"]) == (1, 0)
 
 
 def test_a_daily_wire_episode_that_is_live_again_goes_back_to_the_pending_checks(daily_wire, session):

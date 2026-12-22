@@ -813,8 +813,9 @@ def test_downloaded_videos_of_year_seasons_wait_for_the_move_after_a_save_puts_t
     session.rollback()
     run_write_transaction(lambda s: update_seasons_call(service, s, body))
 
-    # The downloaded one moves along with the one without files, as the review the user agreed to said.
-    assert _seasons(session) == [("Not in playlist", 1, ["a", "b"])]
+    # The downloaded one moves along with the one without files, as the review the user agreed to said. The list is a
+    # season of its own, which saving makes also while it holds nothing.
+    assert _seasons(session) == [("Not in playlist", 1, ["a", "b"]), ("One", 2, [])]
     assert moved_episodes(session, session.get(Collection, collection.id)) == []
 
 
@@ -1017,11 +1018,12 @@ def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_
     source.items = {"PLcollab": ("a",)}
     _index(session, collection, source)
 
-    # The one without files leaves; the downloaded one stays, marked removed, nothing is deleted, and Home asks.
+    # The one without files leaves; the downloaded one stays, marked as having left the collection but not as removed
+    # from its Site, which still has it. Nothing is deleted, and Home asks.
     session.expire_all()
     assert sorted(session.scalars(select(Episode.source_slug)).all()) == ["a", "guest"]
     guest = session.scalar(select(Episode).where(Episode.source_slug == "guest"))
-    assert guest.removed_from_source
+    assert guest.left_collection and not guest.removed_from_source
     assert queued == [] and _removing(session) == []
     session.rollback()
     run_write_transaction(lambda s: keep_questions(s, datetime.now(timezone.utc)))
@@ -1065,12 +1067,12 @@ def test_a_kept_video_stays_and_is_back_when_the_playlist_lists_it_again(source,
 
     _index(session, collection, source)
     session.expire_all()
-    assert session.get(Episode, guest_id).removed_from_source
+    assert session.get(Episode, guest_id).left_collection
 
     source.items = {"PLcollab": ("guest",)}
     _index(session, collection, source)
     session.expire_all()
-    assert not session.get(Episode, guest_id).removed_from_source
+    assert not session.get(Episode, guest_id).left_collection
     assert _seasons(session) == [("Not in playlist", 1, ["a"]), ("Collabs", 2, ["guest"])]
 
 
@@ -1170,7 +1172,7 @@ def test_switching_to_only_the_playlists_removes_the_videos_none_of_them_has(lin
     session.expire_all()
     assert sorted(session.scalars(select(Episode.source_slug)).all()) == ["a", "b"]
     b = session.scalar(select(Episode).where(Episode.source_slug == "b"))
-    assert not b.removed_from_source and b.downloads[0].removal_answered_at is not None
+    assert not b.left_collection and b.downloads[0].removal_answered_at is not None
     assert _removing(session) == [collection.id]
     assert _seasons(session)[-1] == ("Best Of", 2, ["a"])
 
@@ -1196,7 +1198,7 @@ def test_a_check_that_finds_a_video_gone_from_the_playlists_leaves_it_for_the_ho
 
     session.expire_all()
     b = session.scalar(select(Episode).where(Episode.source_slug == "b"))
-    assert b.removed_from_source and b.downloads[0].removal_answered_at is None
+    assert b.left_collection and not b.removed_from_source and b.downloads[0].removal_answered_at is None
 
 
 def test_an_empty_collection_takes_links_the_user_adds(links_source, session):
@@ -1273,6 +1275,20 @@ def test_a_collection_without_a_link_can_only_hold_its_playlists(links_source, s
     with pytest.raises(ServiceError) as refused:
         _update(session, "mix", outside_videos="add")
     assert refused.value.field == "outside_videos"
+
+
+def test_a_custom_collection_can_be_a_podcast_identified_by_date(links_source, session):
+    from backend.api.endpoints.collections.service import create_links_only_collection
+    from backend.api.models.collection import CollectionLinksOnlyAPICreate
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Collection
+
+    for collection_type, identifier in (("podcast", "date_based"), ("series", "seasonal"), ("music", "seasonal")):
+        body = CollectionLinksOnlyAPICreate.model_validate({"title": f"Mix {collection_type}", "type": collection_type})
+        slug = run_write_transaction(lambda s, body=body: create_links_only_collection(s, body).slug)
+        collection = session.scalar(select(Collection).where(Collection.slug == slug))
+        assert (collection.type, collection.episode_identifier, collection.link_seasons) == (collection_type, identifier, "on")
+        session.rollback()
 
 
 class CreatorLinksSource(LinksSource):

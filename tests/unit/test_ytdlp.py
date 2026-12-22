@@ -764,6 +764,8 @@ def test_chapter_choices_map_to_yt_dlp_options():
             chapters=YtdlpChapters(keep=True, cut=("Intro",)), section=section,
         )
         assert "--embed-chapters" not in source.ytdlp_command and "--remove-chapters" not in source.ytdlp_command
+        # An HLS bundle still keeps its chapters, in its master playlist.
+        assert source.ytdlp_chapters == YtdlpChapters(keep=format_ == "format_hls")
 
 
 def test_ytdlp_reports_the_chapters_it_cut_out(fake_ytdlp, tmp_path):

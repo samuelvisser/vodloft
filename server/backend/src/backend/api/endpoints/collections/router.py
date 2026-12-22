@@ -1,4 +1,6 @@
-from fastapi import APIRouter, HTTPException, Query, status
+from typing import Annotated
+
+from fastapi import APIRouter, Body, HTTPException, Query, status
 
 from .as_bundle import collection_as_bundle_router
 from .as_view import collection_view_router
@@ -30,15 +32,13 @@ from .service import (
     count_collection_locked,
     check_collection_locked,
     record_collection_opened,
-    preview_collection_identification,
+    preview_collection_identification, preview_collection_update, check_collection_update,
     change_collection_identification, check_identification, preview_collection_download_delete,
-    request_collection_metadata_rewrite,
 )
 from ...models.operations import (
     CollectionDeleteDownloadsOperationAccepted,
     CollectionDownloadAllOperationAccepted,
     CollectionFileRenameOperationAccepted,
-    CollectionMetadataRewriteOperationAccepted,
     CollectionMetadataOperationAccepted,
     CollectionRedownloadOperationAccepted,
     TaskOperationAccepted,
@@ -56,10 +56,13 @@ from ...models.collection import (
     CollectionFileRenameAPIRequest,
     CollectionIdentificationChangeAPIRequest,
     CollectionIdentificationPreviewAPIRead,
-    CollectionMetadataRewriteAPIRequest,
+    MetadataRefreshAPIRequest,
     CollectionRedownloadEpisodesAPIRequest,
 )
 from ...models.source import EpisodeTagAPIRead
+from backend.services.collection_pictures import (
+    MAX_PICTURE_BYTES, CollectionNotFound, forget_own_picture, remove_own_picture_file, set_own_picture,
+)
 from ...models.collection import CollectionBulkChangeIn, CollectionBulkSummaryRead
 from ...models.collection_seasons import CollectionBulkReviewRead
 from ...models.profile_bulk import BulkChangeIn, BulkResultRead, BulkSelectionIn, BulkSummaryRead
@@ -130,7 +133,16 @@ def collections_bulk_sync(body: BulkSelectionIn):
 @router.post("/bulk/delete", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=BulkResultRead)
 def collections_bulk_delete(body: BulkSelectionIn):
     """Delete the chosen Collections, as deleting each on its Edit page does."""
-    return run_write_transaction(lambda s: delete_collections(s, body))
+    pictures: list[str | None] = []
+
+    def work(s):
+        pictures[:] = s.scalars(select(Collection.thumbnail_square_path).where(Collection.id.in_(body.ids))).all()
+        return delete_collections(s, body)
+
+    deleted = run_write_transaction(work)
+    for picture in pictures:
+        remove_own_picture_file(picture)
+    return deleted
 
 
 @router.post("", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=CollectionAPIRead, status_code=status.HTTP_201_CREATED)
@@ -181,10 +193,10 @@ def collection_sync(collection_slug: str):
     response_model=CollectionMetadataOperationAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def collection_metadata_refresh(collection_slug: str):
-    """Queue metadata refreshes for every episode in one show."""
+def collection_metadata_refresh(collection_slug: str, body: MetadataRefreshAPIRequest):
+    """Queue metadata refreshes for every episode in one show, which write what they find into its files when asked."""
     def work(s):
-        return request_collection_metadata_refresh(s, collection_slug)
+        return request_collection_metadata_refresh(s, collection_slug, body)
 
     return run_write_transaction(work)
 
@@ -240,18 +252,6 @@ def collection_reconcile(collection_slug: str, body: ReconcileAPIIn):
     """Move the collection's Moved episodes, with their files, to the seasons they belong in now."""
     return move_as_shown(collection_scope(collection_slug), body)
 
-
-@router.post(
-    "/{collection_slug}/rewrite-metadata",
-    dependencies=[requires(Area.LIBRARY, Level.MANAGE)],
-    response_model=CollectionMetadataRewriteOperationAccepted,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-def collection_rewrite_metadata(collection_slug: str, body: CollectionMetadataRewriteAPIRequest):
-    """Rewrite the tags and NFO files of the collection's downloaded files, without downloading them again."""
-    return run_write_transaction(
-        lambda s: request_collection_metadata_rewrite(s, collection_slug, body.local_media_profile_id)
-    )
 
 
 @router.get(
@@ -424,18 +424,68 @@ def collection_sync_log(
         return CollectionSyncLogAPIRead(items=scans, total=total)
 
 
+@router.post(
+    "/{collection_slug}/preview", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=ChangePreviewAPIRead,
+)
+def collection_update_preview(collection_slug: str, body: CollectionAPIUpdate):
+    """What saving these settings does to the collection's downloaded files, such as moving those a new name renames,
+    and which settings cause it. Changes nothing."""
+    with db_session() as s:
+        try:
+            return ChangePreviewAPIRead.model_validate(preview_collection_update(s, collection_slug, body))
+        finally:
+            s.rollback()
+
+
 @router.patch("/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead)
 def collection_update(collection_slug: str, body: CollectionAPIUpdate):
     """
     Update an existing show's metadata.
 
     Partially updates show information with the provided fields.
-    Only specified fields remain unchanged.
+    Only specified fields remain unchanged. Downloaded files that a changed setting, such as the name, renames move
+    to their new paths right away.
     """
+    if body.fingerprint is not None:
+        with db_session() as s:
+            try:
+                check_collection_update(s, collection_slug, body)
+            finally:
+                s.rollback()
+
     def work(s):
         return update_collection(s, collection_slug, body)
 
     return run_write_transaction(work)
+
+
+@router.put(
+    "/{collection_slug}/picture", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead,
+)
+def collection_picture_set(
+    collection_slug: str,
+    picture: Annotated[bytes, Body(media_type="application/octet-stream", max_length=MAX_PICTURE_BYTES)],
+):
+    """Give a custom collection a picture of your own: the body is the picture's file, such as a JPEG or a PNG."""
+    try:
+        set_own_picture(collection_slug, picture)
+    except CollectionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    with db_session() as s:
+        return get_collection(s, collection_slug)
+
+
+@router.delete(
+    "/{collection_slug}/picture", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead,
+)
+def collection_picture_forget(collection_slug: str):
+    """Let a custom collection show its default link's picture again."""
+    try:
+        forget_own_picture(collection_slug)
+    except CollectionNotFound as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    with db_session() as s:
+        return get_collection(s, collection_slug)
 
 
 @router.delete("/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CollectionAPIRead)
@@ -465,6 +515,7 @@ def collection_delete(
     deleted = run_write_transaction(work)
     # The files go once VODLoft has forgotten them, so nothing it still knows points at a missing file.
     remove_downloaded_files(files)
+    remove_own_picture_file(deleted.thumbnail_square_path)
     return deleted
 
 

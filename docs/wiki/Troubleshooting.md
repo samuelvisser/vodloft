@@ -17,7 +17,7 @@ YouTube and most other sites get a quick check for new videos about every 10 min
 
 Sites such as YouTube can change an item's information after publication. VODLoft looks recent episodes and videos up again for a while, on the schedule of their Site under **Settings → Automation**. See [[Automation-and-Background-Tasks]].
 
-Use **Sync now** when you want to check the collection immediately. If the problem persists much longer, check the item on the site itself to confirm whether its information has actually changed. **Refresh info from** the site in the collection's **Actions** menu looks up every episode again.
+Use **Sync now** when you want to check the collection immediately. If the problem persists much longer, check the item on the site itself to confirm whether its information has actually changed. **Refresh info from** the site in the collection's **Actions** menu looks up every episode again and, with **Write new metadata into files** on, writes what it finds into the downloaded files.
 
 ## A live episode has no download yet
 

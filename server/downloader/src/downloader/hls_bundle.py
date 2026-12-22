@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 import os
 import re
@@ -14,7 +15,7 @@ from .ffmpeg import segment_as_hls
 from .errors import DownloadCanceled, DownloadError, EncryptedMediaError, MediaUnavailableError
 from .hls import is_master_playlist, is_playlist, parse_attribute_list, parse_master_playlist
 from .http import http_get, http_get_text
-from .models import CancelCheck, DownloadProgress, DownloadResult, ProgressCallback, VideoRendition
+from .models import CancelCheck, Chapter, DownloadProgress, DownloadResult, ProgressCallback, VideoRendition
 
 
 _TARGET_HEIGHTS = (480, 720, 1080)
@@ -23,6 +24,8 @@ _CHUNK_SIZE = 256 * 1024
 _URI_ATTRIBUTE_RE = re.compile(r'URI="[^"]*"')
 _HLS_BUNDLE_MARKER = ".vodloft-hls-bundle"
 _SUBTITLE_GROUP = "subtitles"
+_CHAPTERS_FILE = "chapters.json"
+_CHAPTERS_TAG = f'#EXT-X-SESSION-DATA:DATA-ID="com.apple.hls.chapters",URI="hls/{_CHAPTERS_FILE}"'
 # A variant's subtitles, captions and other video renditions are not downloaded, so a bundle's master
 # must not name their groups: Apple's players refuse a playlist that names a group it does not define.
 _GROUPS_NOT_KEPT_RE = re.compile(r',(?:SUBTITLES|CLOSED-CAPTIONS|VIDEO)="[^"]*"')
@@ -279,6 +282,7 @@ def write_hls_bundle(
         *,
         videos: list[BundleTrack],
         audio: BundleTrack,
+        chapters: Sequence[Chapter] = (),
         ffmpeg_path: str = "ffmpeg",
         should_cancel: Optional[CancelCheck] = None,
 ) -> None:
@@ -286,6 +290,9 @@ def write_hls_bundle(
 
     Each track is split into parts without encoding it again, as byte ranges of one file, just
     like the bundles made from a Site's own HLS stream.
+
+    ``chapters`` go into the master playlist as Apple's HLS chapter data, which a track's own chapters can not be:
+    ffmpeg's HLS parts only carry picture and sound.
     """
     if not videos:
         raise DownloadError("An HLS bundle needs video")
@@ -303,6 +310,9 @@ def write_hls_bundle(
             '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio",DEFAULT=YES,AUTOSELECT=YES,'
             'URI="hls/audio-0/playlist.m3u8"',
         ]
+        if chapters:
+            (staging_asset_root / _CHAPTERS_FILE).write_text(hls_chapter_data(chapters), encoding="utf-8")
+            master.append(_CHAPTERS_TAG)
         for video in sorted(videos, key=lambda track: track.height or 0):
             _ensure_not_canceled(should_cancel)
             directory = staging_asset_root / f"{video.height}p"
@@ -327,6 +337,46 @@ def write_hls_bundle(
         os.replace(part_path, master_path)
     except BaseException:
         _discard_staging(master_path)
+        raise
+
+
+def hls_chapter_data(chapters: Sequence[Chapter]) -> str:
+    """The chapters as Apple's HLS chapter data, the JSON an ``EXT-X-SESSION-DATA`` tag with the data id
+    ``com.apple.hls.chapters`` points to."""
+    return json.dumps([
+        {
+            "chapter": number,
+            "start-time": chapter.start,
+            "duration": round(chapter.end - chapter.start, 3),
+            "titles": [{"language": "und", "title": chapter.title}],
+        }
+        for number, chapter in enumerate(chapters, start=1)
+    ], ensure_ascii=False, indent=2) + "\n"
+
+
+def replace_hls_chapters(master_path: str | Path, chapters: Sequence[Chapter]) -> None:
+    """Replace the chapters of an HLS bundle: its chapter data, and the master playlist's tag for it, which goes
+    when there are no chapters left. The tracks stay as they are."""
+    master_path = Path(master_path)
+    data = hls_asset_root(master_path) / _CHAPTERS_FILE
+    lines = [line for line in master_path.read_text(encoding="utf-8").splitlines() if line != _CHAPTERS_TAG]
+    if chapters:
+        _write_atomically(data, hls_chapter_data(chapters))
+        # Beside the other session-wide tags, before the first variant.
+        at = next((index for index, line in enumerate(lines) if line.startswith("#EXT-X-STREAM-INF")), len(lines))
+        lines.insert(at, _CHAPTERS_TAG)
+    _write_atomically(master_path, "\n".join(lines) + "\n")
+    if not chapters:
+        data.unlink(missing_ok=True)
+
+
+def _write_atomically(path: Path, text: str) -> None:
+    part = path.with_name(path.name + ".part")
+    try:
+        part.write_text(text, encoding="utf-8")
+        os.replace(part, path)
+    except BaseException:
+        part.unlink(missing_ok=True)
         raise
 
 

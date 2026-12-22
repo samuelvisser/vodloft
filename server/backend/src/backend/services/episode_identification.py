@@ -25,13 +25,12 @@ from pathlib import PurePath
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from backend.db.models import Collection, CollectionLocalMediaProfile, DownloadProfile, Episode
+from backend.db.models import Collection, CollectionLocalMediaProfile, Episode
 from backend.db.models.media_download import EpisodeMediaDownload, MediaDownloadBase
 from backend.operations.collections import CollectionIdentificationChangeOperation, CollectionRenumberOperation
 from backend.services.download_options import effective_metadata_mode
-from backend.services.episode_filters import (
-    EpisodeSelection, evaluate, filter_leaving_out, retention_downloads, retention_removes,
-)
+from backend.services.download_profile_changes import AsPlanned, download_profile_changes
+from backend.services.episode_filters import collection_episodes
 from backend.services.episode_numbering import CountedNumbers, Numbering, identify
 from backend.services.change_preview import (
     Busy, ChangePreview, DownloadProfileChange, Effects, IdentificationChange, ProfileFilesChange,
@@ -61,7 +60,7 @@ _FIELD = "episodeIdentifier"
 _ACTIVE = (OperationStatus.QUEUED.value, OperationStatus.RUNNING.value, OperationStatus.WAITING.value)
 # Work on the collection that reads or writes its episodes' numbers or files while it runs.
 _BUSY_KINDS = (
-    "collection.index", "collection.sync", "collection.rename_files", "collection.rewrite_metadata",
+    "collection.index", "collection.sync", "collection.rename_files", "collection.refresh_metadata",
     "collection.change_identification", "collection.renumber", "collection.download_all", "collection.redownload_episodes",
     "collection.delete_downloads", "collection.remove_left_episodes",
 )
@@ -70,7 +69,6 @@ _PHYSICAL = (
     MediaDownloadArtifactStatus.MISSING.value,
     MediaDownloadArtifactStatus.CORRUPTED.value,
 )
-_ON_DISK = (MediaDownloadArtifactStatus.AVAILABLE.value, MediaDownloadArtifactStatus.CORRUPTED.value)
 # Output template values that come from an episode's identifier: a profile that uses one names files by it.
 _IDENTIFIER_FIELDS = frozenset({
     "episode_identifier", "episode_label", "episode_number", "episode_sub_number", "episode_type",
@@ -477,73 +475,17 @@ def queue_renumber(s: Session, collection: Collection, *, renumber: bool) -> Tas
     return operation
 
 
-class _Numbered:
-    """An episode as it reads with another identifier, for the filters to judge without changing it."""
-
-    def __init__(self, episode: Episode, identifier: str):
-        self._episode = episode
-        self.episode_identifier = identifier
-
-    def __getattr__(self, name):
-        return getattr(self._episode, name)
-
-
 def _download_profile_changes(
         s: Session, collection: Collection, identifiers: dict[int, str],
 ) -> list[DownloadProfileChange]:
     """What each Download Profile's filters do with the new identifiers: a filter on episode types can match other
     episodes once their type changes, such as a Daily Wire extra that is an episode when numbered by date."""
-    profiles = list(s.scalars(select(DownloadProfile).where(DownloadProfile.collection_id == collection.id)))
-    if not profiles or not identifiers:
+    if not identifiers:
         return []
-    episodes = list(s.scalars(select(Episode).where(Episode.collection_id == collection.id)))
-    ordered = sorted(episodes, key=lambda episode: (_published(episode), episode.id), reverse=True)
-    renumbered = [
-        _Numbered(episode, identifiers[episode.id]) if episode.id in identifiers else episode for episode in ordered
-    ]
-    before: dict[int, tuple] = {}
-    after: dict[int, tuple] = {}
-    downloads: dict[int, list[EpisodeMediaDownload]] = {}
-    for profile in profiles:
-        downloads[profile.id] = retention_downloads(s, profile)
-        before[profile.id] = _judge(s, profile, ordered, downloads[profile.id])
-        after[profile.id] = _judge(s, profile, renumbered, downloads[profile.id])
-    changes = []
-    for profile in profiles:
-        wanted_before, out_before, removed_before = before[profile.id]
-        wanted_after, out_after, removed_after = after[profile.id]
-        removed = removed_after - removed_before
-        change = DownloadProfileChange(
-            name=_download_profile_name(profile),
-            removed=len(removed),
-            no_longer_wanted=len(out_after - out_before - removed),
-            newly_wanted=len(wanted_after - wanted_before - {download.media_item_id for download in downloads[profile.id]}),
-        )
-        if change.removed or change.no_longer_wanted or change.newly_wanted:
-            changes.append(change)
-    return changes
-
-
-def _judge(
-        s: Session, profile: DownloadProfile, episodes: list[Episode], downloads: list[EpisodeMediaDownload],
-) -> tuple[set[int], set[int], set[int]]:
-    """The episodes the profile wants, its downloads on disk that its filters leave out, and the downloads on disk
-    that its cleanup deletes, manual ones included when it includes them."""
-    evaluation = evaluate(s, EpisodeSelection.of_profile(profile), episodes=episodes)
-    on_disk = [download for download in downloads if download.artifact_status in _ON_DISK]
-    out = {
-        download.id for download in on_disk
-        if download.download_profile_id == profile.id and filter_leaving_out(evaluation, download) is not None
-    }
-    removed = {
-        download.id for download in on_disk
-        if retention_removes(evaluation, download, delete_older_episodes=profile.delete_older_episodes)
-    }
-    return {episode.id for episode in evaluation.wanted}, out, removed
-
-
-def _download_profile_name(profile: DownloadProfile) -> str:
-    return profile.local_media_profile.name
+    return download_profile_changes(s, collection, [
+        AsPlanned(episode, episode_identifier=identifiers[episode.id]) if episode.id in identifiers else episode
+        for episode in collection_episodes(s, collection.id)
+    ])
 
 
 def request_identification_change(

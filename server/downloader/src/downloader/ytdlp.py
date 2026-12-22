@@ -23,7 +23,7 @@ from .errors import (
     DownloadCanceled, DownloadError, EncryptedMediaError, FileTooLargeError, MediaUnavailableError, ThrottledError, UnplayableFormatsError,
 )
 from .models import (
-    CancelCheck, CutChapter, DownloadProgress, DownloadResult, ProgressCallback, SponsorSegment, VideoStream, WrittenSubtitle,
+    CancelCheck, Chapter, CutChapter, DownloadProgress, DownloadResult, ProgressCallback, SponsorSegment, VideoStream, WrittenSubtitle,
 )
 from .plan import ResolvedDownloadSource, YtdlpChapters, YtdlpSponsorBlock, YtdlpSubtitles
 from .source import FORMAT_HEIGHTS
@@ -37,7 +37,8 @@ _SPONSORBLOCK = "[vodloft-sponsorblock]"
 _VIDEO = "[vodloft-video]"
 _TRACK = "[vodloft-track]"
 _CHAPTERS = "[vodloft-chapters]"
-_MARKS = (_FILE, _SPONSORBLOCK, _VIDEO, _TRACK, _CHAPTERS)
+_KEPT_CHAPTERS = "[vodloft-kept-chapters]"
+_MARKS = (_FILE, _SPONSORBLOCK, _VIDEO, _TRACK, _CHAPTERS, _KEPT_CHAPTERS)
 _CODECS = (("avc", "h264"), ("h264", "h264"), ("hev", "h265"), ("hvc", "h265"), ("h265", "h265"), ("vp09", "vp9"), ("vp9", "vp9"), ("av01", "av1"), ("av1", "av1"))
 _SUBTITLE_FORMAT = ("--sub-format", "srt/vtt/best")
 # An HLS bundle keeps its subtitles as WebVTT, so it takes a site's own WebVTT first.
@@ -169,8 +170,13 @@ def ytdlp_sponsorblock_options(sponsorblock: YtdlpSponsorBlock) -> tuple[str, ..
     return options
 
 
-def ytdlp_chapter_options(chapters: YtdlpChapters) -> tuple[str, ...]:
-    """yt-dlp options that write the video's own chapters into the file, and cut out the ones whose title matches."""
+def ytdlp_chapter_options(chapters: YtdlpChapters, *, hls: bool = False) -> tuple[str, ...]:
+    """yt-dlp options that write the video's own chapters into the file, and cut out the ones whose title matches.
+
+    An HLS bundle's tracks stay as the site has them: its chapters go into its master playlist instead
+    (``write_hls_bundle``), so yt-dlp writes none into the tracks, not even SponsorBlock's."""
+    if hls:
+        return ("--no-embed-chapters",)
     options: tuple[str, ...] = ("--embed-chapters",) if chapters.keep else ()
     for pattern in chapters.cut:
         options += ("--remove-chapters", pattern)
@@ -224,8 +230,8 @@ def resolve_ytdlp_source(
     if hls:
         # Parts cut from separate video and audio files would no longer line up, so an HLS bundle only marks them.
         sponsorblock = YtdlpSponsorBlock(chapter=(*sponsorblock.chapter, *sponsorblock.cut))
-        # An HLS bundle's files stay as the site has them, so they get no chapters written in and none cut out.
-        chapters = YtdlpChapters()
+        # An HLS bundle's files stay as the site has them, so none of its chapters is cut out.
+        chapters = YtdlpChapters(keep=chapters.keep)
     if section is not None:
         # A part of a video does not line up with the video's chapters.
         chapters = YtdlpChapters()
@@ -233,7 +239,7 @@ def resolve_ytdlp_source(
         *custom_options,
         *(ytdlp_hls_options(quality.audio_language) if hls else ytdlp_format_options(preferred_format, audio_only=audio_only, quality=quality)),
         *ytdlp_sponsorblock_options(sponsorblock),
-        *ytdlp_chapter_options(chapters),
+        *ytdlp_chapter_options(chapters, hls=hls),
         # A video part starts on a keyframe of its own, so it begins exactly where its chapter does.
         *(ytdlp_section_options(*section) if section is not None else ()),
         *(("--force-keyframes-at-cuts",) if section is not None and not audio_only else ()),
@@ -569,6 +575,23 @@ def _video_stream(text: str) -> VideoStream | None:
     return VideoStream(min(sides), video_codec_name(vcodec))
 
 
+def _kept_chapters(text: str) -> tuple[Chapter, ...]:
+    """The chapters yt-dlp printed, in order, without any that are empty."""
+    try:
+        found = json.loads(text)
+    except ValueError:
+        return ()
+    kept: list[Chapter] = []
+    for number, entry in enumerate(found if isinstance(found, list) else (), start=1):
+        if not isinstance(entry, dict):
+            continue
+        title, start, end = entry.get("title"), entry.get("start_time"), entry.get("end_time")
+        if not all(isinstance(value, (int, float)) and math.isfinite(value) for value in (start, end)) or end <= start:
+            continue
+        kept.append(Chapter(title if isinstance(title, str) and title.strip() else f"Chapter {number}", round(float(start), 3), round(float(end), 3)))
+    return tuple(sorted(kept, key=lambda chapter: chapter.start))
+
+
 def _cut_chapters(text: str, chapters: YtdlpChapters) -> tuple[CutChapter, ...]:
     """The chapters yt-dlp printed whose title matches one of ``chapters.cut``, as yt-dlp's --remove-chapters finds them."""
     try:
@@ -652,7 +675,7 @@ def download_ytdlp(
         "--print", f"after_move:{_FILE} %(filepath)s",
         *(("--print", f"after_move:{_SPONSORBLOCK} %(sponsorblock_chapters)j") if sponsorblock.enabled else ()),
         # The chapters as published, before any is cut out.
-        *(("--print", f"before_dl:{_CHAPTERS} %(chapters)j") if chapters.cut else ()),
+        "--print", f"before_dl:{_CHAPTERS} %(chapters)j",
         "--print", f"after_move:{_VIDEO} %(width)s %(height)s %(vcodec)s",
         "-P", str(work), "-o", "media.%(ext)s",
         *(ytdlp_subtitle_options(subtitles) if subtitles_dir is not None else ()),
@@ -662,6 +685,7 @@ def download_ytdlp(
     produced: str | None = None
     segments: tuple[SponsorSegment, ...] | None = None
     cut_chapters: tuple[CutChapter, ...] | None = () if chapters.cut else None
+    site_chapters: tuple[Chapter, ...] | None = None
     video: VideoStream | None = None
     try:
         output, marked, warnings = _run(argv, progress=progress, should_cancel=should_cancel)
@@ -673,7 +697,10 @@ def download_ytdlp(
             elif line.startswith(_SPONSORBLOCK):
                 segments = _sponsor_segments(line.removeprefix(_SPONSORBLOCK).strip(), sponsorblock)
             elif line.startswith(_CHAPTERS):
-                cut_chapters = _cut_chapters(line.removeprefix(_CHAPTERS).strip(), chapters)
+                published = line.removeprefix(_CHAPTERS).strip()
+                site_chapters = _kept_chapters(published)
+                if chapters.cut:
+                    cut_chapters = _cut_chapters(published, chapters)
         separate_audio = None
         if separate_audio_dir is not None and (not produced or not Path(produced).is_file()):
             produced, separate_audio = _unmerged(work)
@@ -701,7 +728,7 @@ def download_ytdlp(
         if progress:
             progress(DownloadProgress(bytes_downloaded=size, total_bytes=size))
         return DownloadResult(path=dest_path, bytes_downloaded=size, subtitles=written, sponsorblock=segments, video=video,
-            cut_chapters=cut_chapters, info_json=info_json, separate_audio=separate_audio,
+            cut_chapters=cut_chapters, site_chapters=site_chapters, info_json=info_json, separate_audio=separate_audio,
         )
     finally:
         shutil.rmtree(work, ignore_errors=True)
@@ -726,10 +753,11 @@ def download_ytdlp_hls_bundle(
         subtitles_dir: Path | None = None,
         subtitles: YtdlpSubtitles = YtdlpSubtitles(),
         sponsorblock: YtdlpSponsorBlock = YtdlpSponsorBlock(),
+        chapters: YtdlpChapters = YtdlpChapters(),
 ) -> DownloadResult:
     """Run yt-dlp with ``ytdlp_hls_options`` and keep the files it downloads as an HLS bundle at
     ``master_path``, with a variant for each resolution the video has. Its subtitles are written as
-    SRT and WebVTT, so they can go into the bundle too."""
+    SRT and WebVTT, so they can go into the bundle too, and its chapters into the master playlist."""
     if should_cancel and should_cancel():
         raise DownloadCanceled("Download canceled")
     work = Path(master_path + ".ytdlp")
@@ -742,6 +770,8 @@ def download_ytdlp_hls_bundle(
         f"download:{_PROGRESS} %(progress.downloaded_bytes)s %(progress.total_bytes)s %(progress.total_bytes_estimate)s",
         "--print", f"after_move:{_TRACK} %(format_id)s %(width)s %(height)s %(vcodec)s %(acodec)s %(filepath)s",
         *(("--print", f"after_move:{_SPONSORBLOCK} %(sponsorblock_chapters)j") if sponsorblock.enabled else ()),
+        *(("--print", f"after_move:{_KEPT_CHAPTERS} %(chapters)j") if chapters.written(sponsorblock) else ()),
+        "--print", f"before_dl:{_CHAPTERS} %(chapters)j",
         "-P", str(work), "-o", "track-%(format_id)s.%(ext)s", "-o", "subtitle:media.%(ext)s",
         *(ytdlp_subtitle_options(subtitles, webvtt=True) if subtitles_dir is not None else ()),
         "--", url,
@@ -751,9 +781,16 @@ def download_ytdlp_hls_bundle(
         tracks: dict[str, BundleTrack] = {}
         audio: BundleTrack | None = None
         segments: tuple[SponsorSegment, ...] | None = None
+        kept_chapters: tuple[Chapter, ...] | None = () if chapters.written(sponsorblock) else None
+        site_chapters: tuple[Chapter, ...] | None = None
         for line in marked:
+            if line.startswith(_CHAPTERS):
+                site_chapters = _kept_chapters(line.removeprefix(_CHAPTERS).strip())
             if line.startswith(_SPONSORBLOCK):
                 segments = _sponsor_segments(line.removeprefix(_SPONSORBLOCK).strip(), sponsorblock)
+            if line.startswith(_KEPT_CHAPTERS):
+                # Each track prints the same chapters.
+                kept_chapters = _kept_chapters(line.removeprefix(_KEPT_CHAPTERS).strip())
             if not line.startswith(_TRACK):
                 continue
             format_id, width, height, vcodec, acodec, path = (line.removeprefix(_TRACK).strip().split(" ", 5) + ["NA"] * 6)[:6]
@@ -767,7 +804,10 @@ def download_ytdlp_hls_bundle(
         videos = list({track.height: track for track in tracks.values()}.values())
         if audio is None or not videos or not all(track.path.is_file() for track in (*videos, audio)):
             raise DownloadError("yt-dlp did not download both the video and the audio")
-        write_hls_bundle(master_path, videos=videos, audio=audio, ffmpeg_path=ffmpeg_path, should_cancel=should_cancel)
+        write_hls_bundle(
+            master_path, videos=videos, audio=audio, chapters=kept_chapters or (), ffmpeg_path=ffmpeg_path,
+            should_cancel=should_cancel,
+        )
         written: tuple[WrittenSubtitle, ...] = ()
         if subtitles_dir is not None:
             if subtitles.auto_generated == "always" and not (should_cancel and should_cancel()):
@@ -776,7 +816,10 @@ def download_ytdlp_hls_bundle(
         size = sum(track.path.stat().st_size for track in (*videos, audio))
         if progress:
             progress(DownloadProgress(bytes_downloaded=size, total_bytes=size))
-        return DownloadResult(path=master_path, bytes_downloaded=size, subtitles=written, sponsorblock=segments)
+        return DownloadResult(
+            path=master_path, bytes_downloaded=size, subtitles=written, sponsorblock=segments, chapters=kept_chapters,
+            site_chapters=site_chapters,
+        )
     finally:
         shutil.rmtree(work, ignore_errors=True)
 
