@@ -55,16 +55,12 @@ def refresh_watch_expired(
 
 
 def sweeps_metadata(source_key: str) -> bool:
-    """Whether the metadata refresh sweep looks this Source's items up again in batches, through the Source."""
+    """Whether VODLoft looks this Source's items up again after they are published: the metadata refresh sweep looks
+    them up in batches, through the Source."""
     try:
         return get_source(source_key).has(Feature.METADATA_REFRESH)
     except UnknownSourceError:
         return False
-
-
-def refreshes_metadata(source_key: str) -> bool:
-    """Whether VODLoft looks this Source's items up again after they are published."""
-    return sweeps_metadata(source_key)
 
 
 def new_item_metadata_is_final(

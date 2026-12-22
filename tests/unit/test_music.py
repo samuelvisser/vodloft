@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 from types import SimpleNamespace
 
@@ -139,6 +140,7 @@ def test_the_album_of_a_track_is_its_named_season_and_else_the_collection():
     assert collection_artist(_episode("Reborn", 4).collection) == "Kavinsky"
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_a_flac_track_gets_its_tags_and_a_square_cover(tmp_path):
     from downloader.ffmpeg import embed_media
 

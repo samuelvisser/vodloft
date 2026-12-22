@@ -3,7 +3,7 @@ from __future__ import annotations
 from itertools import product
 import re
 
-from jinja2 import StrictUndefined, nodes
+from jinja2 import Environment, StrictUndefined, nodes
 from jinja2.sandbox import ImmutableSandboxedEnvironment
 import pytest
 
@@ -309,3 +309,11 @@ def test_internal_undefined_filter_cannot_be_used_by_source_templates(environmen
     )
     assert not result.complete
     assert result.reason == "An internal analysis filter cannot be used in source templates"
+
+
+def test_constants_are_folded_in_a_sandbox_also_for_a_plain_environment():
+    """A template from another program's settings is analysed, never run: no attribute the sandbox refuses is read."""
+    [variant] = analyze_template("/d/{{ ''.__class__.__name__ }}.ext", environment=Environment()).variants
+    assert not any(isinstance(part, nodes.Const) for part in variant.parts)
+    [variant] = analyze_template("/d/{{ 'a' ~ 'b' }}.ext", environment=Environment()).variants
+    assert [part.value if isinstance(part, nodes.Const) else part for part in variant.parts] == ["/d/", "ab", ".ext"]

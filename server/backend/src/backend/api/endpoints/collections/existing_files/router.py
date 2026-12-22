@@ -13,6 +13,7 @@ from backend.services.adoption import AdoptionError
 from backend.services.existing_files import (
     ExistingFilesError,
     adopt_matches,
+    find_matched_files,
     finish_scan,
     list_folders,
     profile_review,
@@ -168,12 +169,15 @@ def existing_files_scan(collection_slug: str, body: ExistingFilesScanAPIRequest)
 @router.post("/{collection_slug}/existing-files/adopt", dependencies=_MANAGE, response_model=ExistingFilesAdoptAPIResult)
 def existing_files_adopt(collection_slug: str, body: ExistingFilesAdoptAPIRequest):
     """Adopt matched files: VODLoft records them as downloaded and won't download those episodes again."""
+    matches = [(match.path, match.episode_id) for match in body.matches]
+    found = find_matched_files(path for path, _episode_id in matches)
+
     def work(s):
         collection = _collection(s, collection_slug)
         scan = _scan(s, collection, body.local_media_profile_id)
         if scan is None or scan.status not in ("ready", "finished"):
             raise HTTPException(status_code=409, detail="There are no matches to adopt yet")
-        result = adopt_matches(s, scan, [(match.path, match.episode_id) for match in body.matches])
+        result = adopt_matches(s, scan, matches, found)
         return ExistingFilesAdoptAPIResult.model_validate(result)
 
     return run_write_transaction(work)

@@ -75,23 +75,29 @@ def apply_movie_release_lookup(item: Movie, lookup: MovieReleaseLookupResult) ->
     item.release_date_lookup_error = lookup.error
 
 
-def ensure_movie_release_metadata(s: Session, item: Movie) -> None:
-    """Run at most one TMDB lookup when The Daily Wire supplied no release instant."""
-    if item.release_date_source == DAILYWIRE_RELEASE_SOURCE:
-        return
-    if item.release_date_lookup_attempted_at is not None:
-        return
-
-    lookup = lookup_movie_release_metadata(
-        title=item.title,
-        description=item.description,
-        duration_seconds=item.duration,
+def _needs_release_lookup(item: Movie) -> bool:
+    """At most one TMDB lookup, for a movie The Daily Wire gave no release instant."""
+    return (
+        item.release_date is None
+        and item.release_date_source != DAILYWIRE_RELEASE_SOURCE
+        and item.release_date_lookup_attempted_at is None
     )
-    if lookup is None:
-        return
 
-    apply_movie_release_lookup(item, lookup)
-    s.flush()
+
+def look_up_release(s: Session, movie_data: DwMovieRecord) -> MovieReleaseLookupResult | None:
+    """TMDB's release date for a Daily Wire movie that comes without one, or None when none is due or TMDB is
+    not set up. Looked up with a read session before the write transaction that indexes the movie, which
+    gets it as ``index_dailywire_movie``'s ``release``: the request to TMDB would hold every other writer up."""
+    if movie_data.published_at is not None:
+        return None
+    item = s.query(Movie).filter(Movie.slug == movie_data.slug).one_or_none()
+    if item is not None and not _needs_release_lookup(item):
+        return None
+    return lookup_movie_release_metadata(
+        title=movie_data.title,
+        description=movie_data.description,
+        duration_seconds=movie_data.duration,
+    )
 
 
 def update_movie_extra_source_metadata(
@@ -211,7 +217,9 @@ def sync_indexed_dailywire_movie(
     *,
     movie: Movie,
     movie_data: DwMovieRecord,
+    release: MovieReleaseLookupResult | None = None,
 ) -> None:
+    """``release`` is what ``look_up_release`` found before the transaction."""
     sync_dailywire_movie_metadata(s, movie=movie, movie_data=movie_data)
     sync_movie_extras(
         s,
@@ -219,15 +227,19 @@ def sync_indexed_dailywire_movie(
         extras=movie_data.movie_extras,
         official_trailer=movie_data.trailer,
     )
-    if movie.release_date is None:
-        ensure_movie_release_metadata(s, movie)
+    if release is not None and _needs_release_lookup(movie):
+        apply_movie_release_lookup(movie, release)
+        s.flush()
 
 
 def index_dailywire_movie(
     s: Session,
     movie_data: DwMovieRecord,
+    *,
+    release: MovieReleaseLookupResult | None = None,
 ) -> tuple[Movie, bool]:
-    """Persist a Daily Wire movie by stable slug and all currently known extras."""
+    """Persist a Daily Wire movie by stable slug and all currently known extras, with the release date
+    ``look_up_release`` found before the transaction."""
     item = s.query(Movie).filter(Movie.slug == movie_data.slug).one_or_none()
     created = item is None
     if item is None:
@@ -243,5 +255,5 @@ def index_dailywire_movie(
         s.add(item)
         s.flush()
 
-    sync_indexed_dailywire_movie(s, movie=item, movie_data=movie_data)
+    sync_indexed_dailywire_movie(s, movie=item, movie_data=movie_data, release=release)
     return item, created

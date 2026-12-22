@@ -174,3 +174,25 @@ def test_a_tip_may_be_put_off_from_home_but_a_problem_may_not(db):
         assert client.post(f"/api/v1/attention/{tip}/put-off", json={"until": "later"}).status_code == 204
         assert [item["kind"] for item in client.get("/api/v1/attention").json()] == ["disk_almost_full"]
 
+
+
+def test_a_source_that_does_not_answer_once_keeps_its_sign_in_alert(db):
+    from backend.services.notifications.checks import source_problems
+    from backend.types.happenings import Happening
+
+    expired = SimpleNamespace(title="Sign in again", detail="Your sign-in expired.")
+    wire = SimpleNamespace(id="dailywire", name="The Daily Wire")
+    other = SimpleNamespace(id="ytdlp", name="yt-dlp")
+
+    source_problems(db, [(wire, [expired]), (other, [])])
+    (state,) = _states(db)
+    # The Daily Wire could not be asked this time: its alert stays open, and nobody is told again.
+    source_problems(db, [(wire, None), (other, [])])
+    assert [row.id for row in _states(db)] == [state.id]
+    source_problems(db, [(wire, [expired]), (other, [])])
+    assert [row.id for row in _states(db)] == [state.id]
+    assert len(_told(db, Happening.SIGN_IN_NEEDED)) == 1
+
+    # Once it answers without the problem, the alert closes.
+    source_problems(db, [(wire, []), (other, None)])
+    assert _states(db) == []

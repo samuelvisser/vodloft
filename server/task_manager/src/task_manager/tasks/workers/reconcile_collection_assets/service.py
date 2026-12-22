@@ -656,8 +656,10 @@ def run_reconcile_collection_assets(
 
     errors = []
     failed_pairs = set()
+    # Each picture and each NFO file counts as one file written.
+    files = max(1, len(plans) + len(nfo_plans))
     for index, plan in enumerate(plans):
-        update_progress(progress, int(index * 90 / max(1, len(plans))), f"Reconciling collection artwork ({index + 1}/{len(plans)})")
+        update_progress(progress, index * 100 // files, f"Reconciling collection artwork ({index + 1}/{len(plans)})")
         try:
             if not _refresh_asset(plan, check_canceled):
                 failed_pairs.add((plan.collection_id, plan.profile_id))
@@ -675,7 +677,7 @@ def run_reconcile_collection_assets(
             _cleanup_old_roots(collection_id, profile_id, directory, download_root, check_canceled)
     failed_nfo_pairs = set()
     for index, plan in enumerate(nfo_plans):
-        update_progress(progress, 90 + int(index * 10 / len(nfo_plans)), f"Writing show and season NFO files ({index + 1}/{len(nfo_plans)})")
+        update_progress(progress, (len(plans) + index) * 100 // files, f"Writing show and season NFO files ({index + 1}/{len(nfo_plans)})")
         try:
             if not _write_nfo(plan, check_canceled):
                 failed_nfo_pairs.add((plan.collection_id, plan.profile_id))

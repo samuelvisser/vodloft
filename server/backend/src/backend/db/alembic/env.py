@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+
 from alembic import context
 from sqlalchemy.engine import make_url
 
@@ -43,6 +45,27 @@ def _set_sqlite_foreign_keys(connection, *, enabled: bool) -> None:
         cursor.close()
 
 
+@contextmanager
+def _sqlite_transactional_ddl(connection):
+    """Let the migration's own BEGIN hold its DDL too, so a migration that fails part way leaves nothing behind.
+
+    Python's sqlite3 commits a CREATE or ALTER at once when no INSERT, UPDATE or DELETE came before it, so a
+    failed migration would keep the tables it made but not its new revision, and fail on them at every later start.
+    Without the driver's own transaction handling, the BEGIN the migration starts with holds every statement.
+    """
+    if connection.dialect.name != "sqlite":
+        yield
+        return
+    dbapi_connection = connection.connection.dbapi_connection
+    previous = dbapi_connection.isolation_level
+    dbapi_connection.isolation_level = None
+    try:
+        yield
+    finally:
+        # The connection goes back to the pool as the runtime uses it.
+        dbapi_connection.isolation_level = previous
+
+
 def run_migrations_offline() -> None:
     database_url = get_settings().resolved_database_url
     context.configure(
@@ -74,7 +97,9 @@ def run_migrations_online() -> None:
             )
             apply_settings_version_table(context.get_context())
 
-            with context.begin_transaction():
+            with _sqlite_transactional_ddl(connection), context.begin_transaction():
+                if connection.dialect.name == "sqlite":
+                    connection.exec_driver_sql("BEGIN")
                 context.run_migrations()
         finally:
             # Return pooled runtime connections with the same integrity contract

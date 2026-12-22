@@ -409,7 +409,7 @@ def _dailywire_episode(session, slug: str, status: str = "live", site=None) -> i
     episode = Episode(
         uuid=f"uuid-{slug}", type="episode", source_key="dailywire", collection=collection, season=season, index=1,
         episode_identifier=f"ep.{slug}", slug=slug, source_slug=slug, title=slug, publish_status=status,
-        metadata_is_final=False, sharing_url=f"https://www.dailywire.com/episode/{slug}",
+        metadata_is_final=False, sharing_url=f"https://www.dailywire.com/episode/{slug}", site_key=site,
     )
     session.add(episode)
     session.commit()
@@ -469,7 +469,7 @@ def test_a_daily_wire_episode_gets_its_number_once_it_is_out(monitored, session)
     from backend.db.models import Episode
 
     episode_id = _dailywire_episode(session, "live")
-    session.get(Episode, episode_id).source_number = None
+    session.get(Episode, episode_id).site_number = None
     session.get(Episode, episode_id).collection.sharing_url = "https://www.dailywire.com/show/show-live"
     session.commit()
     monitored.answers["live"] = EpisodePublishStatus.PUBLISHED_FINAL
@@ -477,7 +477,7 @@ def test_a_daily_wire_episode_gets_its_number_once_it_is_out(monitored, session)
     _sweep(session, NOW)
 
     session.expire_all()
-    assert session.get(Episode, episode_id).source_number == "12"
+    assert session.get(Episode, episode_id).site_number == "12"
 
 
 def test_a_daily_wire_episode_renamed_once_it_is_out_is_found_again_through_its_show(monitored, session, monkeypatch):

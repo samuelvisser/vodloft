@@ -15,7 +15,7 @@ from sources import (
 )
 from sources import ytdlp_runner as runner
 from sources.ytdlp import YtDlpSource
-from sources.ytdlp.source import collection_url
+from sources.ytdlp.site_implementations.youtube import collection_url
 from conftest import use_database
 from backend.services.sites import _site_of
 
@@ -81,10 +81,14 @@ def listed(monkeypatch):
 
 
 @pytest.fixture
-def session():
+def session(monkeypatch):
     from backend.db.core import Base
     import backend.api.endpoints.collections.router  # noqa: F401  (loads every model first)
 
+    # Every thread shares this database's one connection, so a task started in the background (such as the check a
+    # Seasons save queues) would run inside the test's own transaction, and its rollback could undo what the test just
+    # wrote. These tests run the work they need themselves, so nothing starts in the background.
+    monkeypatch.setattr("task_manager.scheduler.scheduler.trigger_now", lambda **kwargs: None)
     engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     use_database(engine)
@@ -301,6 +305,8 @@ def test_looking_up_the_new_videos_is_a_step_of_its_own_after_the_listing(listed
         if state(snapshot, "lookups").done is not None
     ]
     assert counts[0] == (0, 2) and (2, 2) in counts
+    # The step's label says the videos are new, so its count does not say so again.
+    assert {state(snapshot, "lookups").unit for snapshot in looking if state(snapshot, "lookups").total} == {""}
     # Once it knows how many videos it looks up, the step weighs them.
     assert state(snapshots[-1], "lookups").weight == 2 * 5.0
     final = state(snapshots[-1], "lookups")
@@ -328,7 +334,7 @@ def test_ytdlp_says_how_many_new_videos_it_looked_up_as_each_run_goes(monkeypatc
     monkeypatch.setattr(ytdlp_source.runner, "run_json_lines", lines)
     monkeypatch.setattr(ytdlp_source.pacing, "pause", lambda *args, **kwargs: None)
     reports = []
-    found = list(YtDlpSource()._from_entries(
+    found = list(YtDlpSource().from_entries(
         [{"url": link} for link in links], lambda done: reports.append(done),
     ))
 
@@ -355,7 +361,7 @@ def test_a_video_the_run_could_not_look_up_counts_once_looked_up_on_its_own(monk
     monkeypatch.setattr(ytdlp_source.runner, "run_json_lines", lines)
     monkeypatch.setattr(ytdlp_source.pacing, "pause", lambda *args, **kwargs: None)
     monkeypatch.setattr(source, "_from_entry", lambda entry: reports.append("on its own") or None)
-    found = list(source._from_entries([{"url": link} for link in links], reports.append))
+    found = list(source.from_entries([{"url": link} for link in links], reports.append))
 
     assert len(found) == 2
     assert reports[-3:] == ["on its own", 3, 3]
@@ -372,7 +378,7 @@ def test_ytdlp_counts_what_its_listing_lists(lookups):
             {"id": slug, "ie_key": "Youtube", "url": f"https://www.youtube.com/watch?v={slug}"} for slug in slugs
         ]}
     counts = []
-    unseen = source._unseen_entries(channel, frozenset({"v1"}), None, lambda done, total: counts.append((done, total)))
+    unseen = source.unseen_entries(channel, frozenset({"v1"}), None, lambda done, total: counts.append((done, total)))
 
     assert list(unseen) == ["v2", "s1"]
     # Each tab counts on from the ones before it, and the last report says how many there were in all.
@@ -458,9 +464,7 @@ def test_a_listed_episode_whose_playback_is_protected_is_not_downloaded(listed, 
         download_plans.prepare_download_plan(session, download.id, DownloadTracker())
 
 
-def test_a_listed_collection_bundle_is_seasonal_and_streams_only_downloads(listed, session):
-    from fastapi import HTTPException
-
+def test_a_listed_collection_bundle_is_seasonal(listed, session):
     from backend.services.errors import ServiceError
 
     from backend.api.endpoints.collections.as_bundle.service import create_collection_bundle
@@ -472,14 +476,6 @@ def test_a_listed_collection_bundle_is_seasonal_and_streams_only_downloads(liste
         "authorName": "A Channel", "authorSlug": "a-channel",
     }
     seasons = [{"slug": "s1", "name": "Season 1"}]
-    stream = {
-        "title": "A playlist", "enableProfile": True, "useDownloads": True, "useSourceStream": True,
-        "preferredFormat": "format_1080p", "epIdTypeList": ["ep"], "preferExactMatch": False,
-    }
-    with pytest.raises(HTTPException, match="downloaded files only"):
-        create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate({"collection": collection, "seasons": seasons, "streamProfile": stream}))
-    session.rollback()
-
     created = create_collection_bundle(session, None, CollectionAPICreateBundle.model_validate({"collection": collection, "seasons": seasons}))
     # The episode identification is the one picked in the wizard.
     assert (created.source_key, created.episode_identifier, created.membership_level) == ("listed", "numbered", "FREE")
@@ -829,7 +825,8 @@ def test_a_youtube_download_profile_marks_sponsors_and_adds_your_own_options(lis
 
 
 def test_a_creators_collection_lists_only_the_feeds_placed_in_it():
-    from sources.ytdlp.source import YtDlpSource, _feeds
+    from sources.ytdlp.site_implementations.youtube import _feeds
+    from sources.ytdlp.source import YtDlpSource
     from sources.ytdlp.youtube_api import mapping
 
     url = "https://www.youtube.com/@artist/videos"

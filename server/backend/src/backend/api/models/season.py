@@ -17,20 +17,6 @@ class SeasonAPIRequestDetached(_SeasonAPIBaseIn):
     slug: str
 
 
-class SeasonAPICreate(_SeasonAPIBaseIn):
-    """Request body for creating a season."""
-
-    collection_id: int
-    index: int
-    slug: str
-
-
-class SeasonAPIUpdate(_SeasonAPIBaseIn):
-    """Request body for updating a season."""
-
-    index: int
-
-
 # ---------- Lenient output (read) ----------
 class _SeasonAPIBaseOut(ResponseBase):
     """Fields for responses: no validators, no constraints."""

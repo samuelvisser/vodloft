@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import pytest
+from conftest import add_sites
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -41,6 +42,7 @@ def _collections(s: Session):
         )
         for index in range(4)
     ]
+    add_sites(s, "dailywire", "youtube")
     s.add_all(collections)
     s.commit()
     return collections

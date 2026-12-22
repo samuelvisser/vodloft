@@ -101,6 +101,8 @@ to many more sites, and can import an existing Pinchflat installation for you.
 - Organize your library exactly how you want with configurable naming, directory structures, and powerful Jinja templates.
 - Automatically embed metadata and artwork, generate NFO files, and download collection artwork for media servers such as Jellyfin and Plex.
 - Create private audio or video RSS feeds for your collections and use them in your favorite podcast app.
+- Watch your collections as live TV channels in an IPTV app, or open your downloads as a network drive through WebDAV.
+- Get told when something needs you, on Discord, Telegram, email or a webhook, and have Jellyfin, Emby or Plex pick up new downloads right away.
 - Automatically discover, download, refresh, and clean up media in the background.
 - Configure automatic retention rules to remove older content from your server.
 - Adopt files you already have, or import an existing Pinchflat installation, so nothing is downloaded twice.
@@ -135,6 +137,8 @@ docker compose up -d
 
 Then open http://localhost:5274.
 
+On Debian or Ubuntu you can also install VODLoft with apt, without Docker: see [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#install-on-debian-or-ubuntu).
+
 See **Volumes** and **Useful environment variables** below for persistence and configuration options. Edit the Compose file in place if you want to change anything beyond the defaults.
 
 
@@ -168,6 +172,8 @@ services:
 * `TZ` -- Container timezone. Defaults to `UTC`.
 * `VL_ADMIN_AUTH__PASSWORD` -- Set this to require a password to access the Web UI. Leave it unset for open access on your local network. Always set this when exposing VODLoft through a reverse proxy.
 * `VL_DATABASE_URL` -- Keep the database in PostgreSQL instead of SQLite, for example `postgresql+psycopg://vodloft:password@postgres/vodloft`. [`.docker/docker-compose.postgresql.yml`](.docker/docker-compose.postgresql.yml) sets this up with a PostgreSQL container. An empty PostgreSQL database is filled from the existing SQLite database on its first start. See [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#choose-a-database).
+* `PUID`, `PGID` -- Run VODLoft as this user and group, so downloads belong to them (`id` shows their numbers).
+* `UMASK` -- The permissions of new files and folders. Defaults to `022`; `002` lets the group change them too.
 * `API_URL` -- Override the API base URL given to the Web UI. This defaults to the relative `/api`, which works out of the box regardless of which host port you map. The Web UI adds the API version itself (`/api/v1/...`), so leave it out here.
 
 Literally every setting VODLoft provides can be managed by environment variables, too. However, I generally do not advise

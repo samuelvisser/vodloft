@@ -56,7 +56,9 @@ class PublicationJournal:
     def publish(
         self, source: Path, suffix: str, *,
         progress: Callable[[DownloadProgress], None], should_cancel: Callable[[], bool],
-    ) -> Path:
+    ) -> Path | None:
+        """Publish a sidecar beside the media. None when another file already has its name: that file stays, and the
+        sidecar is left out."""
         from .temporary import _claim_publication_lock, _publish_complete_file
 
         destination = self.media_path.with_name(self.media_path.stem + suffix)
@@ -78,6 +80,12 @@ class PublicationJournal:
             sleep(0.05)
         try:
             _publish_complete_file(portable, destination)
+        except FileExistsError:
+            # Such as an NFO a media server saved, or a file of another tool. Never ours to replace.
+            entry["aborted"] = True
+            self._write()
+            portable.unlink(missing_ok=True)
+            return None
         finally:
             lock.release()
         return destination

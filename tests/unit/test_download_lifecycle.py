@@ -133,8 +133,10 @@ def test_publication_collision_never_removes_identical_external_file(tmp_path):
     generated = workspace / "metadata.nfo"
     generated.write_bytes(b"same")
     journal = PublicationJournal(workspace, media)
-    with pytest.raises(FileExistsError):
-        journal.publish(generated, ".nfo", progress=lambda _: None, should_cancel=lambda: False)
+    # The sidecar is left out; the file that has its name stays.
+    assert journal.publish(generated, ".nfo", progress=lambda _: None, should_cancel=lambda: False) is None
+    assert external.read_bytes() == b"same"
+    assert not list(tmp_path.glob(".vodloft-publish-*"))
     journal.rollback()
     assert external.read_bytes() == b"same"
     assert reconcile_publication_journal(workspace, tmp_path, lambda *_: False)
@@ -219,4 +221,28 @@ def test_sidecar_retry_does_not_repeat_primary_transfer(tmp_path, monkeypatch):
         execution = coordinator.execute_download_plan(value, tracker=tracker, resources=DownloadResources())
         assert len(attempts) == 2 and len(transfers) == 1
         assert Path(execution.assets[0].path).read_bytes() == b'image'
+        execution.cleanup_workspace()
+
+
+def test_a_file_that_has_a_sidecars_name_stays_and_the_download_goes_on(tmp_path, monkeypatch):
+    from downloader import coordinator
+
+    library = tmp_path / "library"
+    library.mkdir()
+    # Such as an NFO a media server saved beside an earlier file.
+    (library / "Example.nfo").write_bytes(b"<theirs/>")
+
+    def download(_url, destination, **_kwargs):
+        Path(destination).write_bytes(b"media")
+        return DownloadResult(destination, 5)
+
+    monkeypatch.setattr(coordinator, "download_file", download)
+    with DownloadTracker() as tracker:
+        value = plan(tmp_path, tracker, assets=(SidecarSpec("nfo", "nfo", content=b"<ours/>", extension="nfo"),))
+        execution = coordinator.execute_download_plan(value, tracker=tracker, resources=DownloadResources())
+        assert Path(execution.result.path).read_bytes() == b"media"
+        assert execution.assets == ()
+        assert (library / "Example.nfo").read_bytes() == b"<theirs/>"
+        assert not list(library.glob(".vodloft-publish-*"))
+        assert any("another file is already called 'Example.nfo'" in warning for warning in tracker.snapshot().warnings)
         execution.cleanup_workspace()

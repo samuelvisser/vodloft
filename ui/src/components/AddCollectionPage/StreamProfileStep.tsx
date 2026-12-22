@@ -27,7 +27,11 @@ type Props = {
     onEpisodeTypesManuallyChanged?: () => void
     /** The wizard is adding the collection: every button waits until it is done. */
     finishing?: boolean
+    /** Streaming alone, or beside a Download Profile, whose downloads the profile then serves. */
+    action: 'stream' | 'download-stream'
 }
+
+const DOWNLOADS_ONLY = {useDownloads: true, useSourceStream: false}
 
 export default function StreamProfileStep({
     value,
@@ -43,6 +47,7 @@ export default function StreamProfileStep({
     episodeTypesManuallyChanged,
     onEpisodeTypesManuallyChanged,
     finishing = false,
+    action,
 }: Props) {
     const form = useForm<RssStreamProfileBundleIn>({
         resolver: zodResolver(RssStreamProfileBundleSchema),
@@ -81,6 +86,8 @@ export default function StreamProfileStep({
                         collectionTitle={collectionTitle}
                         sourceKey={collection?.sourceKey}
                         collectionUrl={collection?.sharingUrl}
+                        collectionType={collection?.type}
+                        siteOverrides={action === 'download-stream' ? DOWNLOADS_ONLY : undefined}
                         canOpenDownloadProfiles={false}
                     />
                     <div className="actions">

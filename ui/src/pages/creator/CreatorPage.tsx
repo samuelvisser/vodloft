@@ -24,7 +24,7 @@ import {creatorKindText} from '../../types/creator'
 import CreatorHeader from './CreatorHeader'
 import CreatorOfferings from './CreatorOfferings'
 import './CreatorPages.css'
-import {CollectionWords, wordsOf} from '../../lib/collectionWords'
+import {CollectionWords, resourceNoun, wordsOf} from '../../lib/collectionWords'
 import {nameInText} from '../../lib/nameInText'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
@@ -202,8 +202,8 @@ export default function CreatorPage() {
                 description={creator.description} titleId="creator-title"
                 stats={(creator.collections.length > 0 || creator.movies.length > 0) && (
                     <ul className="creator-stats">
-                        <li><b>{creator.collections.length}</b> {creator.collections.length === 1 ? 'collection' : 'collections'}</li>
-                        {creator.movies.length > 0 && <li><b>{creator.movies.length}</b> {creator.movies.length === 1 ? 'movie' : 'movies'}</li>}
+                        <li><b>{creator.collections.length}</b> {creator.collections.length === 1 ? resourceNoun('collection').singular : resourceNoun('collection').plural}</li>
+                        {creator.movies.length > 0 && <li><b>{creator.movies.length}</b> {creator.movies.length === 1 ? resourceNoun('movie').singular : resourceNoun('movie').plural}</li>}
                         <li><b>{episodes}</b> {episodes === 1 ? words.episode.singular : words.episode.plural}</li>
                         {since && <li>Since <b>{since}</b></li>}
                         {newest && <li>Newest <b>{timeAgo(newest)}</b></li>}

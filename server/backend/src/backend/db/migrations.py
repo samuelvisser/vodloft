@@ -8,7 +8,7 @@ from alembic.config import Config
 from alembic.script import ScriptDirectory
 from alembic.script.revision import RangeNotAncestorError, ResolutionError, RevisionError
 from alembic.util import CommandError
-from sqlalchemy import inspect as sa_inspect, text
+from sqlalchemy import inspect as sa_inspect, select, text
 from sqlalchemy.engine import Connection
 
 from .alembic_version import SETTINGS_VERSION_COLUMN, SETTINGS_VERSION_TABLE
@@ -206,10 +206,19 @@ def upgrade_database() -> None:
 
     require_database_current()
 
-    if is_initial_install and not copied_from_sqlite:
+    # Also a first start that stopped before its seed, and a copy of a SQLite database that was never seeded.
+    if not _initial_seed_done():
         from .initial_seed import seed_initial_database
 
         seed_initial_database()
+
+
+def _initial_seed_done() -> bool:
+    load_database_models()
+    from .models import Settings
+
+    with get_engine().connect() as connection:
+        return bool(connection.execute(select(Settings.initial_seed_done)).scalar())
 
 
 def _create_current_schema() -> None:

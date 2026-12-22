@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timezone
-from typing import TYPE_CHECKING, Iterable
+from functools import partial
+from typing import TYPE_CHECKING, Callable, Iterable
 
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, selectinload
@@ -149,27 +150,34 @@ def run_cancel_reason(run: TaskRun, default: str = "Canceled") -> str:
     return default
 
 
-def _terminal_callbacks_for_definition_ids(
-        session: Session,
-        definition_ids: set[int],
-) -> set:
-    """Resolve generic queue/backfill hooks for synchronously canceled runs."""
-    if not definition_ids:
-        return set()
+def _terminal_callbacks_for_runs(session: Session, runs: Iterable[TaskRun]) -> list[Callable[[], None]]:
+    """The queue/backfill hooks of synchronously canceled runs, each called as the executor calls it for a run that
+    ends: with the run's task, resource and id."""
+    runs = list(runs)
+    if not runs:
+        return []
 
     from task_manager.scheduler.registry import get_task
 
-    keys = session.scalars(
-        select(TaskDefinition.key).where(TaskDefinition.id.in_(definition_ids))
-    ).all()
-    callbacks = set()
-    for key in keys:
+    keys = dict(session.execute(
+        select(TaskDefinition.id, TaskDefinition.key).where(TaskDefinition.id.in_({run.definition_id for run in runs}))
+    ).all())
+    callbacks: list[Callable[[], None]] = []
+    for run in runs:
+        key = keys.get(run.definition_id)
         try:
             task_meta, _ = get_task(key)
         except KeyError:
             continue
         if task_meta.terminal_callback is not None:
-            callbacks.add(task_meta.terminal_callback)
+            resource_type = run.resource_type
+            callbacks.append(partial(
+                task_meta.terminal_callback,
+                task_key=key,
+                resource_type=getattr(resource_type, "value", resource_type),
+                resource_id=run.resource_id,
+                task_run_id=run.id,
+            ))
     return callbacks
 
 
@@ -201,7 +209,7 @@ def cancel_operation(
     def work(session):
         cancelable_run_ids: set[int] = set()
         released_run_ids: set[int] = set()
-        released_definition_ids: set[int] = set()
+        released_runs: list[TaskRun] = []
         operation = _load_operation(session, operation_id)
         if operation is None:
             return None
@@ -253,7 +261,7 @@ def cancel_operation(
                     # the same terminal callback itself.
                     if _task_status(run.status) == TaskStatus.CANCELED:
                         released_run_ids.add(run.id)
-                        released_definition_ids.add(run.definition_id)
+                        released_runs.append(run)
 
         runs = [link.task_run for target in operation.targets for link in target.run_links if link.task_run is not None]
         if operation.kind == "media.download" and runs and all(_task_status(run.status) == TaskStatus.SUCCEEDED for run in runs):
@@ -285,10 +293,7 @@ def cancel_operation(
         from task_manager.scheduler.operations import tell_finished
 
         tell_finished(session, operation, previous_status)
-        terminal_callbacks = _terminal_callbacks_for_definition_ids(
-            session,
-            released_definition_ids,
-        )
+        terminal_callbacks = _terminal_callbacks_for_runs(session, released_runs)
         return cancelable_run_ids, released_run_ids, terminal_callbacks, dependent_children_to_cancel
 
     outcome = run_write_transaction(work)
@@ -345,13 +350,17 @@ def cancel_operation(
     return get_operation(operation_id)
 
 
-def cancel_task_run(run_id: int, *, reason: str) -> bool:
+def cancel_task_run(run_id: int, *, reason: str, worker_gone: bool = False) -> bool:
     """Cancel one TaskRun, including an automatic run with no TaskOperation.
 
     APScheduler cannot terminate a Python thread that is already executing, so a
     running worker is marked terminal immediately and receives a durable
     cooperative cancellation request. Its next progress checkpoint and executor
     finalization both honor that request and cannot resurrect the run.
+
+    The executor then frees what the run held once its worker returns. With
+    ``worker_gone``, for a worker that did not stop when asked and may never return,
+    that happens now.
     """
     from task_manager.scheduler.operations import refresh_operations_for_run
 
@@ -360,8 +369,7 @@ def cancel_task_run(run_id: int, *, reason: str) -> bool:
         if run is None or _task_status(run.status) not in _ACTIVE_TASK_STATUSES:
             return None
 
-        was_running = _task_status(run.status) == TaskStatus.RUNNING
-        definition_id = run.definition_id
+        was_running = _task_status(run.status) == TaskStatus.RUNNING and not worker_gone
 
         meta = dict(run.meta or {})
         meta[RUN_CANCEL_REQUESTED_META_KEY] = True
@@ -376,7 +384,7 @@ def cancel_task_run(run_id: int, *, reason: str) -> bool:
             session.rollback()
             return None
         refresh_operations_for_run(session, run_id)
-        callbacks = set() if was_running else _terminal_callbacks_for_definition_ids(session, {definition_id})
+        callbacks = [] if was_running else _terminal_callbacks_for_runs(session, [run])
         return was_running, callbacks
 
     outcome = run_write_transaction(work)

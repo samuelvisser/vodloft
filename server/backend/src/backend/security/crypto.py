@@ -46,21 +46,19 @@ def _read_key_file(path: Path) -> Optional[bytes]:
             if content:
                 return _normalize_to_fernet_key(content)
     except (OSError, UnicodeDecodeError) as e:
-        logging.getLogger(__name__).warning("Failed to read the secret key file at %s", path, e)
+        logging.getLogger(__name__).warning("Failed to read the secret key file at %s: %s", path, e)
     return None
 
 
 def _write_key_file(path: Path, key: bytes) -> None:
+    """Save the key. Raises OSError when it cannot."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(key.decode("utf-8"), encoding="utf-8")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(key.decode("utf-8"), encoding="utf-8")
-        try:
-            os.chmod(path, 0o600)
-        except (OSError, PermissionError, NotImplementedError):
-            # Not fatal, especially on Windows or restricted FS
-            pass
-    except (OSError, UnicodeError) as e:
-        logging.getLogger(__name__).warning("Could not persist the secret key to %s: %s", path, e)
+        os.chmod(path, 0o600)
+    except (OSError, NotImplementedError):
+        # Not fatal, especially on Windows or restricted FS
+        pass
 
 
 def _derive_key_from_env() -> bytes:
@@ -100,10 +98,12 @@ def _derive_key_from_env() -> bytes:
         )
         return key
     except (OSError, UnicodeError) as e:
-        # Fall back to an ephemeral key
-        logging.getLogger(__name__).warning(
-            "No crypto.secret_key provided and could not persist a key to %s; using ephemeral key. Tokens will not persist across restarts.",
-            path, e
+        # Fall back to a key that lasts until VODLoft stops.
+        logging.getLogger(__name__).error(
+            "Could not save a new secret key to %s (%s). VODLoft uses a key that is lost when it stops: everyone is "
+            "signed out on every restart, and what VODLoft keeps encrypted, such as the keys of notification "
+            "destinations, can no longer be read after one. Make that folder writable, or set crypto.secret_key.",
+            path, e,
         )
         return key
 
