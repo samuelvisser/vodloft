@@ -617,7 +617,7 @@ def _apply_refresh(s: Session, collection_id: int, refresh, slugs: frozenset[str
             lock_refused(episode, access)
         if details is not None and episode.part_of is None:
             # A part keeps its chapter's title and length; the whole video's are not its own.
-            updated += apply_refreshed_details(episode, details)
+            updated += bool(apply_refreshed_details(episode, details))
             check_upgrades_after_refresh(s, episode)
     if opened:
         dispatch_queued_media_download_operations(s)
