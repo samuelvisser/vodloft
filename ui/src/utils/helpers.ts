@@ -1,3 +1,5 @@
+import {FileAccess} from '../types/schemas/file_access'
+
 export function getCurrentAppVersion(): string | undefined {
     try {
         return (window as any).publicConfig?.appVersion
@@ -6,7 +8,7 @@ export function getCurrentAppVersion(): string | undefined {
     }
 }
 
-export async function getErrorMessageFromResponse(response: any): Promise<{ error: string, firstType: string }> {
+export async function getErrorMessageFromResponse(response: any): Promise<{ error: string, firstType: string, access?: FileAccess }> {
 
     let errorMessage: string = "HTTP error"
 
@@ -22,6 +24,8 @@ export async function getErrorMessageFromResponse(response: any): Promise<{ erro
             const firstType = (typeof data.type === "string" && data.type) || "general";
             return {error: data.message, firstType};
         }
+
+        if (typeof data.detail === "string") return {error: data.detail, firstType: "unknown"};
 
         if (data.detail) {
             let firstType = "unknown";
@@ -44,7 +48,8 @@ export async function getErrorMessageFromResponse(response: any): Promise<{ erro
             });
 
             const error = parts.filter(Boolean).join("; ") || errorMessage;
-            return {error, firstType};
+            const access = FileAccess.safeParse(data.detail[0]?.ctx?.access).data
+            return {error, firstType, access};
         }
     } catch {
     }

@@ -45,6 +45,7 @@ from backend.services.download_chapters import chapter_update
 from backend.services.download_metadata import (
     build_episode_metadata, build_track_metadata, build_video_metadata, thumbnail_location, thumbnail_source,
 )
+from backend.services.download_ownership import FilesRefusedError, refused_files
 from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode
 from backend.services.unplayable_formats import downloads_unplayable_formats
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
@@ -102,6 +103,13 @@ class MetadataRewrite:
     """What the media was when this was planned: a file replaced since then is left to its own download."""
 
     @property
+    def paths(self) -> tuple[Path, ...]:
+        """The files this may write."""
+        return tuple(
+            path for path in (self.media_path, self.nfo_path, self.removed_nfo, self.artwork_sidecar) if path is not None
+        )
+
+    @property
     def writes_media(self) -> bool:
         """Whether the media file itself gets anything new."""
         return self.tags is not None or self.chapters is not None or (self.artwork is not None and self.embed_artwork)
@@ -148,9 +156,22 @@ class MetadataRewriteCounts:
     files_skipped: int = 0
     """Files whose format takes no tags, while the profile embeds them."""
     files_failed: int = 0
+    files_refused: int = 0
+    """Files VODLoft may not change; not among the ones that failed."""
+    files_refused_adopted: int = 0
+    """Of those, the files it adopted."""
     files_updated: int = 0
     """Files that got anything new."""
     failed_downloads: list[int] = field(default_factory=list)
+
+    def refuse(self, refusal: FilesRefusedError) -> None:
+        self.files_refused += 1
+        self.files_refused_adopted += bool(refusal.adopted)
+
+    @property
+    def refusal(self) -> str | None:
+        """What to tell the user of the files VODLoft may not change."""
+        return refused_files("update", self.files_refused, self.files_refused_adopted) if self.files_refused else None
 
     def add(self, written: MetadataWritten) -> None:
         self.files_updated += written.anything
@@ -183,6 +204,8 @@ class MetadataRewriteCounts:
             summary += f"; {self.files_skipped} file(s) take no tags"
         if self.files_failed:
             summary += f"; {self.files_failed} file(s) failed"
+        if self.files_refused:
+            summary += f". {self.refusal}"
         return summary
 
     def as_data(self) -> dict[str, int]:
@@ -191,7 +214,8 @@ class MetadataRewriteCounts:
             "nfos_written": self.nfos_written, "nfos_removed": self.nfos_removed,
             "chapters_written": self.chapters_written, "artwork_written": self.artwork_written,
             "files_unchanged": self.files_unchanged, "files_skipped": self.files_skipped,
-            "files_failed": self.files_failed, "files_updated": self.files_updated,
+            "files_failed": self.files_failed, "files_refused": self.files_refused,
+            "files_refused_adopted": self.files_refused_adopted, "files_updated": self.files_updated,
         }
 
 

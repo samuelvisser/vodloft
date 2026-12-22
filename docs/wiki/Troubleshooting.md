@@ -17,6 +17,14 @@ media folders, and make sure that user may write to `/config` and `/downloads`. 
 without them, so older files may belong to root; VODLoft gives the ones it downloaded to its new user on its first
 start. See [[Installation#run-as-your-own-user]], also for downloads on a network share.
 
+When VODLoft has no permission to delete, move or update a file, the download stays in VODLoft and Home shows it. For
+a file VODLoft downloaded that is a problem to fix. For a file it adopted, through an import or by matching existing
+files, it is a tip you can dismiss, since you may keep such files read-only on purpose. Both have a list of steps,
+**How do I give VODLoft access?**, with commands for exactly those files to copy and paste into a terminal. So does
+the error when you move or update such a file yourself. When you try to delete one, the steps delete it for you
+instead: run the command, then delete the download in VODLoft again. VODLoft notices within 15 minutes that it has
+access again.
+
 ## Locked out of VODLoft
 
 If nobody can sign in any more, see [[User-Accounts#locked-out]].

@@ -21,4 +21,4 @@ def run_update_outdated_files() -> TaskResult:
     # A video one of whose files failed stays marked, and is tried again.
     mark_files_up_to_date([item_id for item_id, downloads in done.items() if failed.isdisjoint(downloads)])
     summary = counts.summary("Update files with new info")
-    return TaskResult(summary=summary, data={"updated": counts.files_updated, "failed": counts.files_failed})
+    return TaskResult(summary=summary, data={"updated": counts.files_updated, "failed": len(failed)})

@@ -11,6 +11,8 @@ import {
 } from '../../types/schemas/source'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import SiteIcon from '../common/SiteIcon'
+import Instructions from '../common/Instructions'
+import {siteSteps} from './siteSteps'
 
 type AccountValues = {values: Record<string, string>}
 
@@ -31,18 +33,10 @@ function accountSchema(signIn: AccountSignInRead) {
 function SignInSteps({signIn}: {signIn: AccountSignInRead}) {
     if (!signIn.steps.length) return null
     return (
-        <details className="youtube-api-guide">
-            <summary>Where to find it</summary>
-            <ol>
-                {signIn.steps.map((step) => (
-                    <li key={step.text}>
-                        <span>{step.text}</span>
-                        {step.url && <a className="btn" href={step.url} target="_blank" rel="noreferrer">{step.button ?? 'Open'}</a>}
-                    </li>
-                ))}
-                <li><span>Fill it in above and choose Sign in.</span></li>
-            </ol>
-        </details>
+        <Instructions
+            title="Where to find it"
+            steps={[...siteSteps(signIn.steps), {text: 'Fill it in above and choose Sign in.'}]}
+        />
     )
 }
 

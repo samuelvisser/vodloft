@@ -55,6 +55,18 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+def remove_older_episodes(session, profile) -> int:
+    """What a Download Profile's run removes for its date lines: how many downloads."""
+    from task_manager.tasks.workers.download_profile_worker._helpers import expired_downloads, remove_expired_downloads
+
+    use_database(session.get_bind())
+    expired = expired_downloads(session, profile)
+    session.commit()
+    removed = remove_expired_downloads(expired)
+    session.expire_all()
+    return removed
+
+
 @pytest.fixture(autouse=True)
 def drop_postgresql_test_schemas():
     yield

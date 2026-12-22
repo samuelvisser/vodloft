@@ -14,6 +14,9 @@ import {hasSourceFeature, SourceFeature} from '../../types/schemas/source'
 import CronEditor from '../../components/Settings/CronEditor'
 import {useQuery} from '@tanstack/react-query'
 import {toast} from '../../lib/toast'
+import {getErrorMessageFromResponse} from '../../utils/helpers'
+import {RefusedError} from '../../components/common/FileAccessInstructions'
+import type {Refusal} from '../../types/schemas/file_access'
 import EffectsPreview from '../../components/common/ChangePreview/EffectsPreview'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
 import SettingsMoveDialog from '../../components/ReconcileDialog/SettingsMoveDialog'
@@ -82,6 +85,7 @@ export default function EditCollectionPage() {
   const [urlCopied, setUrlCopied] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleteFiles, setDeleteFiles] = useState(false)
+  const [deleteError, setDeleteError] = useState<Refusal | null>(null)
   const mayDeleteFiles = !!useAccess().access?.deleteFiles
   const {data: collection, isFetchedAfterMount} = useCollection(id)
   useDocumentTitle(collection ? `Edit ${collection.title}` : 'Edit collection')
@@ -248,25 +252,14 @@ export default function EditCollectionPage() {
     }
   }
 
-  const closeDeleteConfirm = () => { setDeleteConfirm(false); setDeleteFiles(false) }
+  const closeDeleteConfirm = () => { setDeleteConfirm(false); setDeleteFiles(false); setDeleteError(null) }
   const onConfirmDelete = async () => {
     if (!id) return
     const url = `${apiUrl()}/collections/${id}${deleteFiles ? '?deleteFiles=true' : ''}`
     const r = await fetch(url, { method: 'DELETE', credentials: 'include' })
     if (!r.ok) {
-      let friendly = `Failed to delete collection (HTTP ${r.status})`
-      try {
-        const data = await r.json().catch(() => null as any)
-        const details: any[] | undefined = data?.detail
-        if (Array.isArray(details)) {
-          const allErr = details.find((d) => Array.isArray(d?.loc) && d.loc[0] === 'body' && d.loc[1] === '__all__')
-          if (allErr && typeof allErr.msg === 'string' && allErr.msg.trim()) friendly = allErr.msg
-        }
-      } catch (_) {
-        // ignore JSON parse errors
-      }
-      console.error(friendly)
-      toast.error(friendly)
+      const {error, access} = await getErrorMessageFromResponse(r)
+      setDeleteError({error: `The collection was not deleted. ${error}`, access})
       return
     }
     closeDeleteConfirm()
@@ -751,6 +744,7 @@ export default function EditCollectionPage() {
           nothing="It has no downloaded files."
           failure="VODLoft could not look up its downloaded files."
         />
+        {deleteError && <RefusedError {...deleteError} onDelete={onConfirmDelete}/>}
       </ConfirmDialog>
     </section>
   )

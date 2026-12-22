@@ -9,7 +9,8 @@ from backend.app import db_session
 from backend.db.models import Collection, CollectionLocalMediaProfile, ExistingFileScan
 from backend.security.access import Area, Level
 from backend.security.deps import requires
-from backend.services.adoption import AdoptionError
+from backend.services.adoption import AdoptionError, FoundFile
+from backend.services.download_ownership import check_adopted
 from backend.services.existing_files import (
     ExistingFilesError,
     adopt_matches,
@@ -180,7 +181,9 @@ def existing_files_adopt(collection_slug: str, body: ExistingFilesAdoptAPIReques
         result = adopt_matches(s, scan, matches, found)
         return ExistingFilesAdoptAPIResult.model_validate(result)
 
-    return run_write_transaction(work)
+    result = run_write_transaction(work)
+    check_adopted(file.path for file in found.values() if isinstance(file, FoundFile))
+    return result
 
 
 @router.post("/{collection_slug}/existing-files/finish", dependencies=_MANAGE, response_model=ExistingFilesFinishAPIResult)

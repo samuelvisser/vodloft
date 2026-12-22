@@ -2456,13 +2456,6 @@ a.icon-btn { display: inline-block; text-decoration: none; }
 .youtube-api-quota__line > span:first-child { color: var(--muted); }
 .youtube-api-meter { height: 8px; border-radius: 4px; background: rgba(100, 116, 139, 0.25); overflow: hidden; }
 .youtube-api-meter > span { display: block; height: 100%; background: var(--accent, #3b82f6); }
-.youtube-api-guide { font-size: 14px; }
-.source-setting-copy > p + .youtube-api-guide { margin-top: 8px; }
-.youtube-api-guide summary { cursor: pointer; font-weight: 600; }
-.youtube-api-guide ol { display: grid; gap: 10px; margin: 10px 0; padding-left: 1.4em; }
-.youtube-api-guide li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
-.youtube-api-guide li span { flex: 1 1 260px; }
-.youtube-api-guide p { color: var(--muted); }
 .youtube-api-split__label { font-weight: 600; }
 .youtube-api-split__value { padding: 8px 0; }
 .source-feature-list { display: flex; gap: 6px; flex-wrap: wrap; margin: 10px 0 0; padding: 0; list-style: none; }

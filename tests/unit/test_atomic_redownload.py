@@ -254,6 +254,37 @@ def test_replacement_failure_before_staging_preserves_original(
         assert current.downloaded_at == downloaded_at
 
 
+def test_a_refused_replacement_keeps_the_file_and_says_vodloft_has_no_permission(old_download, monkeypatch):
+    from backend.db.models import AttentionState
+    from downloader import coordinator
+    from downloader.storage import replacement
+    from task_manager.tasks import download_adapter
+
+    factory, media_download_id, old, sidecar, _downloaded_at = old_download
+
+    def download(_url, path, **_kwargs):
+        Path(path).write_bytes(b"new raw media")
+        return DownloadResult(path, len(b"new raw media"))
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", str(old))
+
+    monkeypatch.setattr(coordinator, "download_file", download)
+    monkeypatch.setattr(coordinator, "embed_media", lambda path, **kwargs: None)
+    monkeypatch.setattr(replacement, "_stage_completed_file", refuse)
+    with factory() as session:
+        result = download_adapter.run_download(
+            session, media_download_id=media_download_id, is_redownload=True, prepare_existing_artifact=True,
+        )
+
+    assert result.outcome == "failed"
+    assert "VODLoft has no permission to replace 2 files" in result.summary
+    assert (old.read_bytes(), sidecar.read_bytes()) == (b"existing complete media", b"<old />")
+    with factory() as session:
+        [state] = session.query(AttentionState).filter_by(kind="downloads_not_ours")
+        assert {file["path"] for file in state.data["files"]} == {str(old), str(sidecar)}
+
+
 def test_retiring_replaced_hls_removes_only_owned_bundle(tmp_path):
     from downloader.storage.replacement import (
         OwnedFile, PreviousDownload, retire_superseded_files,

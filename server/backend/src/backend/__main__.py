@@ -382,8 +382,9 @@ def _handle_background_migration_command(args: argparse.Namespace) -> None:
 def _handle_downloads_command(args: argparse.Namespace) -> None:
     from backend.db import get_session
     from backend.db.core import run_write_transaction
-    from backend.services.download_ownership import give_downloads_to, unchangeable_downloads
-    from backend.services.notifications.checks import report_downloads_not_ours
+    from backend.services.download_ownership import (
+        RefusedFile, give_downloads_to, report_unchangeable, unchangeable_downloads,
+    )
 
     _configure_database_for_args(args)
     require_database_current()
@@ -407,8 +408,9 @@ def _handle_downloads_command(args: argparse.Namespace) -> None:
             found = unchangeable_downloads(session, root)
         finally:
             session.rollback()
-    # Home says so until a later check finds none.
-    run_write_transaction(lambda w: report_downloads_not_ours(w, len(found), user=os.geteuid()))
+    # Home says so until VODLoft can change them.
+    refused = [RefusedFile.look_at(path) for path in found]
+    run_write_transaction(lambda w: report_unchangeable(w, refused))
     for path in found[:_SHOWN_UNCHANGEABLE]:
         print(f"User {os.geteuid()} cannot change {path}", file=sys.stderr)
     if len(found) > _SHOWN_UNCHANGEABLE:
