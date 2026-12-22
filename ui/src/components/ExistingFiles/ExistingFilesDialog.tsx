@@ -106,6 +106,8 @@ export default function ExistingFilesDialog({collectionSlug, collectionTitle, pr
             refetch(),
             qc.invalidateQueries({queryKey: ['existingFilesScans', collectionSlug]}),
             qc.invalidateQueries({queryKey: ['mediaDownloads']}),
+            // Home says at once which adopted files VODLoft may not change.
+            qc.invalidateQueries({queryKey: ['attention']}),
             qc.invalidateQueries({queryKey: ['downloadProfilesView']}),
         ])
     }

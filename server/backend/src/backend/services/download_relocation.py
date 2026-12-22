@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models.media_download import MediaDownloadBase
+from backend.services.download_ownership import refused_change
 from backend.services.media_download_history import record_media_download_history
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.utils.file_locks import file_lock, file_lock_if_free, lock_file_path
@@ -225,8 +226,14 @@ def relocate_downloads(
             transaction.execute(lambda value: progress.set(value, 'Renaming media and auxiliary files') if progress else None)
             identities = [inspect_artifact(move.destination) for move in moves]
             run_write_transaction(lambda session: _record_relocations(session, moves, identities, reason))
-        except BaseException:
+        except BaseException as exc:
             transaction.rollback()
+            if isinstance(exc, OSError):
+                refusal = refused_change(
+                    {move.download_id: [path.source for path in move.paths] for move in moves}, action="move",
+                )
+                if refusal is not None:
+                    raise refusal from exc
             raise
         transaction.finish()
     # Only once the files are at their new place and recorded there, and only where files left in this run.

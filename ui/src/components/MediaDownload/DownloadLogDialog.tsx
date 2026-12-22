@@ -12,8 +12,11 @@ import {MediaDownloadStatusReg} from '../../types/media_download'
 import {PUBLISH_STATUS_LABELS} from '../../types/episode'
 import {MediaDownloadViewRead} from '../../types/schemas/media_download'
 import {movieExtraTypeLabel} from '../../utils/movieExtras'
+import type {Refusal} from '../../types/schemas/file_access'
+import {RefusedError} from '../common/FileAccessInstructions'
 import {faIcon} from '../../icons/faIcon'
 import {apiUrl} from '../../lib/api'
+import {deleteDownload} from '../../lib/deleteDownload'
 
 type Props = {
     row: MediaDownloadViewRead | null
@@ -53,6 +56,7 @@ export default function DownloadLogDialog({row, onClose}: Props) {
     const qc = useQueryClient()
     const [confirmDelete, setConfirmDelete] = useState(false)
     const [deleteBusy, setDeleteBusy] = useState(false)
+    const [deleteError, setDeleteError] = useState<Refusal | null>(null)
     const [checkBusy, setCheckBusy] = useState(false)
 
     // Locked media: the user may have gained access, or the video may be open for everyone now.
@@ -81,43 +85,17 @@ export default function DownloadLogDialog({row, onClose}: Props) {
         }
     }
 
-    const deleteDownload = async () => {
+    const onDelete = async () => {
         if (!row || deleteBusy) return
         setDeleteBusy(true)
-        try {
-            const base = apiUrl()
-            const response = await fetch(`${base}/media-downloads/${row.id}/files`, {
-                method: 'DELETE',
-                credentials: 'include',
-            })
-            if (!response.ok) {
-                const {error} = await getErrorMessageFromResponse(response)
-                toast.error(error || 'Could not delete the download')
-                return
-            }
-
-            setConfirmDelete(false)
-            onClose()
-            toast.success('Download, history and files deleted')
-            qc.removeQueries({queryKey: ['mediaDownloadHistory', row.id], exact: true})
-            // A download is shown in multiple places, not just the Downloads page.
-            for (const queryKey of [
-                ['mediaDownloads'],
-                ['mediaDownloadsView'],
-                ['episodeDownloads'],
-                ['collectionDownloads'],
-                ['movieDownloads'],
-                ['videoDownloads'],
-                ['movies'],
-                ['localMediaProfiles'],
-            ]) {
-                void qc.invalidateQueries({queryKey})
-            }
-        } catch {
-            toast.error('Could not delete the download')
-        } finally {
-            setDeleteBusy(false)
-        }
+        // It stays in the dialog, where the steps that help can be followed before trying again.
+        const refusal = await deleteDownload(qc, row.id)
+        setDeleteBusy(false)
+        setDeleteError(refusal)
+        if (refusal) return
+        setConfirmDelete(false)
+        onClose()
+        toast.success('Download, history and files deleted')
     }
 
     if (!row) return null
@@ -217,7 +195,10 @@ export default function DownloadLogDialog({row, onClose}: Props) {
                         type="button"
                         className="btn btn-danger log-dialog-delete"
                         disabled={deleteBusy}
-                        onClick={() => setConfirmDelete(true)}
+                        onClick={() => {
+                            setDeleteError(null)
+                            setConfirmDelete(true)
+                        }}
                     >
                         Delete download
                     </button>
@@ -246,7 +227,7 @@ export default function DownloadLogDialog({row, onClose}: Props) {
                 iconTone="danger"
                 confirmButton={{
                     label: deleteBusy ? 'Deleting…' : 'Delete download',
-                    onClick: deleteDownload,
+                    onClick: onDelete,
                     className: 'btn btn-danger',
                     disabled: deleteBusy,
                     icon: deleteBusy ? faIcon('fass', 'spinner') : undefined,
@@ -271,6 +252,7 @@ export default function DownloadLogDialog({row, onClose}: Props) {
                     This action cannot be undone.
                     {row.removedBy ? '' : ' A Download Profile that covers this episode may download it again.'}
                 </p>
+                {deleteError && <RefusedError {...deleteError} onDelete={onDelete}/>}
             </ConfirmDialog>
         </>
     )

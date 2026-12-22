@@ -327,6 +327,104 @@ def test_delete_collection_downloads_worker_all_scope_disables_only_profiles_wit
         engine.dispose()
 
 
+def _refuse_to_delete(monkeypatch, refused: Path) -> None:
+    unlink = Path.unlink
+
+    def guarded(path, *args, **kwargs):
+        if path == refused:
+            raise PermissionError(13, "Permission denied", str(path))
+        unlink(path, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "unlink", guarded)
+
+
+def _refused_on_home(session) -> list[str]:
+    from backend.db.models import AttentionState
+    from backend.types.happenings import Happening
+
+    return [
+        path for state in session.query(AttentionState).filter_by(kind=Happening.DOWNLOADS_NOT_OURS.value)
+        for path in [file["path"] for file in state.data["files"]]
+    ]
+
+
+def test_a_download_whose_file_cannot_be_deleted_stays_and_home_says_so(tmp_path, monkeypatch):
+    from backend.db.models.media_download import EpisodeMediaDownload
+    from backend.services.download_actions import delete_media_download_artifact_action
+    from backend.services.download_ownership import FilesRefusedError
+    from task_manager.tasks.workers.delete_collection_downloads_worker.service import (
+        run_delete_collection_downloads_worker,
+    )
+
+    session, engine = _session()
+    try:
+        collection, *_, audio_download, video_download, audio_path, video_path = _library(session, tmp_path)
+        audio_id, video_id = audio_download.id, video_download.id
+        _refuse_to_delete(monkeypatch, audio_path)
+
+        result = run_delete_collection_downloads_worker(session, collection_id=collection.id)
+
+        assert (result["episode_files"], result["files_refused"]) == (1, 1)
+        assert audio_path.exists() and not video_path.exists()
+        session.expire_all()
+        assert session.get(EpisodeMediaDownload, audio_id).artifact_status == "available"
+        assert session.get(EpisodeMediaDownload, video_id).artifact_status == "absent"
+        assert _refused_on_home(session) == [str(audio_path)]
+
+        session.rollback()
+        with pytest.raises(FilesRefusedError, match="no permission to delete"):
+            delete_media_download_artifact_action(audio_id)
+        session.expire_all()
+        assert session.get(EpisodeMediaDownload, audio_id).artifact_status == "available"
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_an_episode_that_left_stays_while_its_file_cannot_be_deleted(tmp_path, monkeypatch):
+    from backend.db.models import Episode
+    from task_manager.tasks.workers.remove_left_episodes import service as worker
+
+    session, engine = _session()
+    try:
+        collection, *_, audio_path, _video_path = _library(session, tmp_path)
+        episode_id = session.query(Episode).one().id
+        monkeypatch.setattr(worker, "leaving_outside", lambda s, _collection: s.query(Episode).all())
+        monkeypatch.setattr(worker, "held_back", lambda _episode: False)
+        _refuse_to_delete(monkeypatch, audio_path)
+
+        assert worker.run_remove_left_episodes(session, collection_id=collection.id) == 0
+        session.expire_all()
+        assert session.get(Episode, episode_id) is not None
+        assert audio_path.exists() and _refused_on_home(session) == [str(audio_path)]
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_a_collection_is_not_deleted_with_files_vodloft_may_not_delete(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from backend.api.endpoints.collections import router
+    from backend.db.models import Collection
+    from backend.services import download_ownership
+
+    session, engine = _session()
+    try:
+        collection, *_, audio_path, video_path = _library(session, tmp_path)
+        slug = collection.slug
+        session.rollback()
+        monkeypatch.setattr(download_ownership, "can_change", lambda path: path != audio_path)
+        with pytest.raises(download_ownership.FilesRefusedError) as exc:
+            router.collection_delete(slug, delete_files=True, access=SimpleNamespace(delete_files=True))
+        assert str(audio_path) in str(exc.value)
+        assert session.query(Collection).count() == 1
+        assert audio_path.exists() and video_path.exists()
+    finally:
+        session.close()
+        engine.dispose()
+
+
 def test_delete_collection_downloads_worker_is_not_automatically_retried():
     from task_manager.tasks.workers.delete_collection_downloads_worker import (
         delete_collection_downloads_worker,

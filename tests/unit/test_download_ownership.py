@@ -2,9 +2,12 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
+import pytest
+from conftest import use_database
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -49,6 +52,7 @@ def _download(session, profile, slug: str, path: Path, *, sidecar: Path | None =
     if imported:
         session.add(MediaDownloadHistory(media_download_id=download.id, action=MediaDownloadHistoryAction.IMPORTED.value))
     session.flush()
+    return download
 
 
 def test_only_the_files_and_folders_vodloft_wrote_change_owner(tmp_path, monkeypatch):
@@ -98,7 +102,7 @@ def test_only_the_files_and_folders_vodloft_wrote_change_owner(tmp_path, monkeyp
         engine.dispose()
 
 
-def test_a_share_that_keeps_its_owners_is_only_a_problem_where_the_user_cannot_change_the_files(tmp_path, monkeypatch):
+def test_what_vodloft_cannot_change_is_what_the_share_refuses_whoever_owns_it(tmp_path, monkeypatch):
     from backend.db.models import VideoLocalMediaProfile
     from backend.services import download_ownership
 
@@ -109,49 +113,256 @@ def test_a_share_that_keeps_its_owners_is_only_a_problem_where_the_user_cannot_c
                                          output_template="/downloads/{{ title }}.ext")
         session.add(profile)
         session.flush()
-        # A folder everyone may write in, and one only its owner may.
-        open_file, closed_file = root / "Open" / "Open.mp4", root / "Closed" / "Closed.mp4"
-        _download(session, profile, "open", open_file)
-        _download(session, profile, "closed", closed_file)
+        private, locked, in_locked = root / "Open" / "Private.mp4", root / "Open" / "Locked.mp4", root / "Closed" / "Film.mp4"
+        for slug, path in (("private", private), ("locked", locked), ("film", in_locked)):
+            _download(session, profile, slug, path)
+        _download(session, profile, "gone", root / "Open" / "Gone.mp4")
+        (root / "Open" / "Gone.mp4").unlink()
+        _download(session, profile, "adopted", root / "Closed" / "Adopted.mp4", imported=True)
         session.commit()
-        open_file.chmod(0o666)
-        open_file.parent.chmod(0o777)
-        closed_file.chmod(0o644)
-        closed_file.parent.chmod(0o755)
+        # The share lets VODLoft write a file whose permissions say otherwise, and refuses one that looks open.
+        private.chmod(0o400)
+        locked.chmod(0o777)
+        refused = {locked, in_locked.parent}
+        monkeypatch.setattr(download_ownership.os, "access", lambda path, _mode: Path(path) not in refused)
+
+        assert download_ownership.unchangeable_downloads(session, root) == [in_locked, locked]
 
         def refuse(*_args, **_kwargs):
             raise PermissionError(1, "Operation not permitted")
 
+        # A share that refuses new owners does not stop the hand-over.
         monkeypatch.setattr(download_ownership.os, "chown", refuse, raising=False)
-        previous = os.lstat(root).st_uid
         change = download_ownership.give_downloads_to(
-            session, root, user=previous + 1, group=os.lstat(root).st_gid + 1, previous_user=previous,
+            session, root, user=1000, group=1000, previous_user=os.lstat(root).st_uid,
         )
-
         assert (change.files, change.folders) == (0, 0)
-        assert [problem.split(":")[0] for problem in change.failed] == [
-            str(closed_file.absolute()), str(closed_file.parent.absolute()),
-        ]
     finally:
         session.close()
         engine.dispose()
 
 
-def test_home_says_which_downloads_vodloft_cannot_change_until_it_can(monkeypatch):
+def _state(session, kind="downloads_not_ours"):
     from backend.db.models import AttentionState
-    from backend.services.notifications.checks import report_downloads_not_ours
-    from backend.types.happenings import Happening
     from sqlalchemy import select
 
-    session, engine = _session()
-    try:
-        report_downloads_not_ours(session, 2, user=1000)
-        session.flush()
-        state = session.scalar(select(AttentionState).where(AttentionState.kind == Happening.DOWNLOADS_NOT_OURS.value))
-        assert state.title == "VODLoft can't change 2 files it downloaded" and state.resolved_at is None
+    session.rollback()
+    session.expire_all()
+    return session.scalar(select(AttentionState).where(
+        AttentionState.kind == kind, AttentionState.resolved_at.is_(None),
+    ))
 
-        report_downloads_not_ours(session, 0, user=1000)
-        assert state.resolved_at is not None
+
+def _refused_paths(session) -> list[str]:
+    return [file["path"] for file in _state(session).data["files"]]
+
+
+def _movie_profile(session):
+    from backend.db.models import VideoLocalMediaProfile
+
+    profile = VideoLocalMediaProfile(slug="movies", name="Movies", preferred_format="format_1080p",
+                                     output_template="/downloads/{{ title }}.ext")
+    session.add(profile)
+    session.flush()
+    return profile
+
+
+def test_home_says_which_downloads_vodloft_cannot_change_until_it_can(tmp_path, monkeypatch):
+    from backend.db.core import run_write_transaction
+    from backend.services import download_ownership
+    from backend.services.notifications.checks import run_checks
+
+    session, engine = _session()
+    use_database(engine)
+    # The checks beside it ask GitHub and the disks.
+    monkeypatch.setattr("backend.services.notifications.checks.latest_release", lambda: None)
+    monkeypatch.setattr("backend.services.notifications.checks.sources_with_problems", list)
+    try:
+        found = [tmp_path / "one.mp4", tmp_path / "two.mp4"]
+        for path in found:
+            path.write_bytes(b"media")
+        refused = set(found)
+        monkeypatch.setattr(download_ownership.os, "access", lambda path, _mode: Path(path) not in refused)
+        run_write_transaction(lambda w: download_ownership.report_unchangeable(
+            w, [download_ownership.RefusedFile.look_at(path) for path in found],
+        ))
+        assert _state(session).title == "VODLoft can't change 2 files it downloaded"
+
+        refused.discard(found[0])
+        run_checks(include_slow=True)
+        assert _state(session) is not None
+        refused.clear()
+        run_checks(include_slow=True)
+        assert _state(session) is None
+
+        run_write_transaction(lambda w: download_ownership.report_unchangeable(
+            w, [download_ownership.RefusedFile.look_at(tmp_path / f"{number}.mp4") for number in range(1000)],
+        ))
+        assert _state(session).title == "VODLoft can't change more than 200 files it downloaded"
+        assert len(_state(session).data["files"]) == 201
     finally:
         session.close()
         engine.dispose()
+
+
+def test_a_refusal_is_a_problem_for_what_vodloft_downloaded_and_a_tip_for_an_adopted_file(tmp_path, monkeypatch):
+    from backend.db.models.media_download import MediaDownloadHistory
+    from backend.services import download_ownership
+    from backend.services.notifications.checks import downloads_changeable_check
+    from backend.db.core import run_write_transaction
+    from backend.types.media_download_history_types import MediaDownloadHistoryAction
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        ours, adopted = tmp_path / "Ours.mp4", tmp_path / "Adopted.mp4"
+        ours_id = _download(session, profile, "ours", ours).id
+        adopted_id = _download(session, profile, "adopted", adopted, imported=True).id
+        session.commit()
+
+        # It failed for a reason that has nothing to do with what VODLoft may change.
+        assert download_ownership.refused_change({ours_id: [ours]}, RuntimeError("ffmpeg failed")) is None
+        assert _state(session) is None
+        # A share that refuses what it said it allows.
+        refusal = download_ownership.refused_change(
+            {ours_id: [ours]}, PermissionError(13, "Permission denied", str(ours)), action="delete",
+        )
+        assert str(refusal) == f"VODLoft has no permission to delete {ours}. It may belong to another user."
+        assert _refused_paths(session) == [str(ours)]
+        assert download_ownership.changeable_again() == [False]
+
+        monkeypatch.setattr(download_ownership.os, "access", lambda *_args: False)
+        refusal = download_ownership.refused_change({adopted_id: [adopted]}, action="delete")
+        assert str(refusal) == (
+            f"VODLoft has no permission to delete {adopted}. VODLoft adopted this file instead of downloading it, so it "
+            "may belong to another user or be read-only."
+        )
+        assert _refused_paths(session) == [str(ours)]
+        assert _state(session, "adopted_not_ours").title == "VODLoft can't change 1 file it adopted"
+        run_write_transaction(lambda w: downloads_changeable_check(w, [True]))
+        assert _state(session, "adopted_not_ours") is None and _state(session) is not None
+
+        # Once VODLoft downloaded it again, the file is its own.
+        session.add(MediaDownloadHistory(media_download_id=adopted_id, action=MediaDownloadHistoryAction.COMPLETED.value))
+        session.commit()
+        download_ownership.refused_change({adopted_id: [adopted]})
+        assert _refused_paths(session) == [str(adopted), str(ours)]
+        assert _state(session, "adopted_not_ours") is None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_adopted_files_are_checked_right_away(tmp_path, monkeypatch):
+    from backend.db.models.media_download import MediaDownloadAsset
+    from backend.services import download_ownership
+    from backend.services.attention import FOREVER, put_off
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        fine, closed = tmp_path / "Fine.mp4", tmp_path / "Closed.mp4"
+        subtitles, playlist = tmp_path / "Closed.en.srt", tmp_path / "Bundle.m3u8"
+        segment = download_ownership.hls_asset_root(playlist) / "1.ts"
+        _download(session, profile, "fine", fine, imported=True)
+        download = _download(session, profile, "closed", closed, imported=True)
+        download.assets.append(MediaDownloadAsset(asset_key="subtitles-en", kind="subtitle", path=str(subtitles), suffix=".en.srt"))
+        bundle_id = _download(session, profile, "bundle", playlist, imported=True).id
+        for path in (subtitles, segment):
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(b"media")
+        session.commit()
+        refused = {closed, subtitles, segment}
+        monkeypatch.setattr(download_ownership.os, "access", lambda path, _mode: Path(path) not in refused)
+
+        download_ownership.check_adopted([fine])
+        assert _state(session, "adopted_not_ours") is None
+        download_ownership.check_adopted([fine, closed, playlist])
+        state = _state(session, "adopted_not_ours")
+        assert state.title == "VODLoft can't change 3 files it adopted"
+        # The files of an HLS bundle are named by their folder.
+        assert state.data["access"]["bundles"] == [str(segment.parent)]
+        assert state.data["access"]["paths"] == sorted([str(closed), str(subtitles)])
+        assert _state(session) is None
+        assert {file["downloadId"] for file in state.data["files"]} == {download.id, bundle_id}
+        assert download_ownership.changeable_again() == []
+
+        # A tip that was dismissed comes back for other files, not for the same ones.
+        for path, stays_away in ((closed, True), (fine, False)):
+            refused.add(path)
+            put_off(session, state.id, FOREVER)
+            session.commit()
+            download_ownership.check_adopted([path])
+            state = _state(session, "adopted_not_ours")
+            assert (state.put_off_until is not None) == stays_away
+        refused.clear()
+        assert download_ownership.changeable_again() == [True]
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_a_refused_move_or_metadata_update_is_told_on_home(tmp_path, monkeypatch):
+    from backend.services import download_ownership, download_relocation
+    from backend.services.metadata_rewrite import MetadataRewrite, MetadataRewritePlan
+    from downloader.storage.relocation import PathMove
+    from task_manager.tasks.helpers import metadata_files
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        moved, tagged = tmp_path / "Moved.mp4", tmp_path / "Tagged.mp4"
+        moved_id = _download(session, profile, "moved", moved).id
+        tagged_id = _download(session, profile, "tagged", tagged).id
+        session.commit()
+
+        def refuse(*_args, **_kwargs):
+            raise PermissionError(13, "Permission denied")
+
+        monkeypatch.setattr(download_ownership.os, "access", lambda *_args: False)
+        monkeypatch.setattr(download_relocation.RelocationTransaction, "execute", refuse)
+        monkeypatch.setattr(metadata_files, "rewrite_metadata", refuse)
+
+        target = tmp_path / "New.mp4"
+        with pytest.raises(download_ownership.FilesRefusedError, match="no permission to move"):
+            download_relocation.relocate_downloads([download_relocation.DownloadRelocation(
+                download_id=moved_id, source=moved, destination=target, paths=(PathMove(moved, target),), assets=(),
+            )])
+        assert _refused_paths(session) == [str(moved)]
+        counts = metadata_files.write_planned_files(MetadataRewritePlan(rewrites=[MetadataRewrite(
+            download_id=tagged_id, media_path=tagged, tags={}, cleared_tags=(), nfo=None, nfo_path=None,
+        )]))
+        assert counts.failed_downloads == [tagged_id]
+        assert (counts.files_failed, counts.files_refused) == (0, 1)
+        assert _refused_paths(session) == [str(tagged), str(moved)]
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_the_access_steps_name_exactly_the_refused_files_and_the_folders_vodloft_needs(tmp_path, monkeypatch):
+    from backend.services import download_ownership
+
+    open_folder, closed_folder = tmp_path / "open", tmp_path / "closed"
+    files = [open_folder / "one.mp4", closed_folder / "two.mp4", closed_folder / "three.mp4"]
+    for path in files:
+        path.parent.mkdir(exist_ok=True)
+        path.write_bytes(b"media")
+    monkeypatch.setattr(download_ownership.os, "access", lambda path, _mode: Path(path) == open_folder)
+    monkeypatch.setattr(download_ownership.os, "geteuid", lambda: 1000)
+    monkeypatch.setattr(download_ownership.os, "getegid", lambda: 1001)
+    refused = [download_ownership.RefusedFile.look_at(path) for path in files]
+    assert [download_ownership.RefusedFile.from_data(file.as_data()) for file in refused] == refused
+
+    access = download_ownership.file_access(refused)
+    assert access["user"] == "1000:1001"
+    assert access["paths"] == sorted(str(path) for path in [*files, closed_folder])
+    assert download_ownership.file_access(refused, delete=True)["paths"] == sorted(str(path) for path in files)
+    owned = [replace(file, owner="1026:100") for file in refused]
+    assert download_ownership.file_access(owned)["owner"] == "1026:100"
+    # VODLoft cannot run as root, nor as several owners.
+    assert download_ownership.file_access([replace(file, owner="0:0") for file in refused])["owner"] is None
+    assert download_ownership.file_access([owned[0], replace(owned[1], owner="1027:100")])["owner"] is None

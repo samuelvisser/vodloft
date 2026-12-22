@@ -142,17 +142,29 @@ def add_links_only_collection(
     return collection
 
 
-def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, tuple[str, ...]]]:
-    """The files on disk of the collection's downloads: each media file, with the files VODLoft wrote beside it, such
-    as subtitles and thumbnails, and the collection's own artwork and NFO files."""
+def _downloads_with_files(s: Session, collection: Collection) -> list[MediaDownloadBase]:
     episodes = select(Episode.id).where(Episode.collection_id == collection.id).scalar_subquery()
-    downloads = s.scalars(select(MediaDownloadBase).where(
+    return list(s.scalars(select(MediaDownloadBase).where(
         MediaDownloadBase.media_item_id.in_(episodes),
         # An absent or missing download has no file of its own: another download may have its path now.
         MediaDownloadBase.artifact_status.not_in((
             MediaDownloadArtifactStatus.ABSENT.value, MediaDownloadArtifactStatus.MISSING.value,
         )),
-    )).all()
+    )))
+
+
+def download_paths_of(s: Session, collection: Collection) -> dict[int, tuple[Path, ...]]:
+    """The files on disk of each of the collection's downloads, by the download's id."""
+    return {
+        download.id: (Path(download.file_path), *(Path(asset.path) for asset in download.assets))
+        for download in _downloads_with_files(s, collection) if download.file_path
+    }
+
+
+def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, tuple[str, ...]]]:
+    """The files on disk of the collection's downloads: each media file, with the files VODLoft wrote beside it, such
+    as subtitles and thumbnails, and the collection's own artwork and NFO files."""
+    downloads = _downloads_with_files(s, collection)
     own = s.scalars(select(CollectionLocalAsset.file_path).where(CollectionLocalAsset.collection_id == collection.id))
     return [
         *((download.file_path, tuple(asset.path for asset in download.assets)) for download in downloads if download.file_path),

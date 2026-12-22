@@ -193,3 +193,18 @@ def test_every_service_refusal_names_its_field_as_the_form_does() -> None:
                     names = [key.value for key in keyword.value.keys if isinstance(key, ast.Constant)]
                 wrong += [f"{path.relative_to(root)}:{node.lineno} {name}" for name in names if isinstance(name, str) and "_" in name]
     assert wrong == []
+
+
+def test_a_file_refusal_has_the_type_the_ui_shows_the_access_steps_for() -> None:
+    from pathlib import Path
+
+    from backend.api.errors import files_refused_handler
+    from backend.services.download_ownership import FilesRefusedError, RefusedFile
+
+    refusal = FilesRefusedError("delete", [RefusedFile.look_at(Path("/downloads/a.mp4"))], adopted=1)
+    response = asyncio.run(files_refused_handler(None, refusal))  # type: ignore[arg-type]
+
+    assert response.status_code == 409
+    assert json.loads(response.body)["detail"] == [
+        {"loc": ["body", "__all__"], "msg": str(refusal), "type": "files_refused", "ctx": {"access": refusal.access}},
+    ]

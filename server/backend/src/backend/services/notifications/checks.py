@@ -18,6 +18,7 @@ from backend.services.attention import (
     Found, is_open, open_state, remind_open_states, resolve_others, resolve_state, sync_states,
 )
 from backend.services.disk_space import read_only_disks
+from backend.services.download_ownership import changeable_again, report_unchangeable
 from backend.services.health import disk_almost_full, disk_space
 from config import get_settings
 from sources import all_sources
@@ -102,22 +103,10 @@ def read_only_check(session: Session, paths: list[str]) -> None:
     })
 
 
-def report_downloads_not_ours(session: Session, count: int, *, user: int) -> None:
-    """``count`` downloads VODLoft wrote as another user could not be given to ``user``, who cannot change them
-    either. It stays a problem until a later start finds none."""
-    if not count:
-        resolve_state(session, Happening.DOWNLOADS_NOT_OURS, "downloads")
-        return
-    files = "1 file" if count == 1 else f"{count} files"
-    open_state(
-        session, Happening.DOWNLOADS_NOT_OURS, "downloads", title=f"VODLoft can't change {files} it downloaded",
-        body=(
-            f"VODLoft downloaded them as another user, and the download folder does not let user {user}, which it runs "
-            "as now, rename, rewrite or delete them. Set PUID and PGID to the user that owns them, or let that user "
-            "write there. VODLoft checks again each time it starts."
-        ),
-        url="/settings?tab=downloads",
-    )
+def downloads_changeable_check(session: Session, changeable: list[bool]) -> None:
+    """``changeable`` is what ``changeable_again()`` returned: which of the files Home named can be changed now."""
+    for adopted in changeable:
+        report_unchangeable(session, (), adopted=adopted)
 
 
 def sources_with_problems() -> list[tuple[object, list | None]]:
@@ -197,8 +186,8 @@ def run_checks(*, now: datetime | None = None, include_sources: bool = False, in
     asks = [(sources_with_problems, source_problems)] if include_sources or include_slow else []
     if include_slow:
         asks += [
-            (lambda: now, failing_tasks), (disk_space, disk_check), (read_only_disks, read_only_check), (latest_release, update_check),
-            (lambda: now, remind_open_states),
+            (lambda: now, failing_tasks), (disk_space, disk_check), (read_only_disks, read_only_check),
+            (changeable_again, downloads_changeable_check), (latest_release, update_check), (lambda: now, remind_open_states),
         ]
     for ask, check in asks:
         try:

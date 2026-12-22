@@ -49,6 +49,8 @@ export default function ProfileExistingFilesDialog({localMediaProfileId, localMe
             qc.invalidateQueries({queryKey: ['existingFilesScans']}),
             qc.invalidateQueries({queryKey: ['existingFilesOpen']}),
             qc.invalidateQueries({queryKey: ['mediaDownloads']}),
+            // Home says at once which adopted files VODLoft may not change.
+            qc.invalidateQueries({queryKey: ['attention']}),
             qc.invalidateQueries({queryKey: ['downloadProfilesView']}),
         ])
     }

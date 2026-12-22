@@ -23,7 +23,7 @@ import {
 import {EpisodeIndexedActivityRead} from '../types/schemas/episode'
 import {MediaDownloadViewRead} from '../types/schemas/media_download'
 import {movieExtraTypeLabel} from '../utils/movieExtras'
-import {AttentionAlert, CreatorSuggestionCard, alertClass} from '../components/HealthMessages/HealthMessages'
+import {AttentionAlert, CreatorSuggestionCard, FileAccessCard, alertClass} from '../components/HealthMessages/HealthMessages'
 import type {AttentionRead} from '../types/schemas/attention'
 import {useDocumentTitle} from '../lib/useDocumentTitle'
 
@@ -241,6 +241,9 @@ export default function HomePage() {
                             }
                             case 'creators_to_group':
                                 return <CreatorSuggestionCard key={state.id} state={state}/>
+                            case 'downloads_not_ours':
+                            case 'adopted_not_ours':
+                                return <FileAccessCard key={state.id} state={state}/>
                             default:
                                 return <AttentionAlert key={state.id} state={state}/>
                         }

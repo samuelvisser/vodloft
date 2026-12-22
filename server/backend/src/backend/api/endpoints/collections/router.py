@@ -1,3 +1,4 @@
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import APIRouter, Body, HTTPException, Query, status
@@ -77,7 +78,8 @@ from backend.security.access import Access, Area, Level
 from backend.security.deps import may_delete_files, requires, signed_in
 from backend.db.core import run_write_transaction
 from backend.db.models import Collection
-from backend.services.collections import downloaded_files_of, remove_downloaded_files
+from backend.services.collections import download_paths_of, downloaded_files_of, remove_downloaded_files
+from backend.services.download_ownership import refused_change
 from sqlalchemy import select
 
 router = APIRouter(prefix="/collections", tags=["Collections"])
@@ -501,6 +503,7 @@ def collection_delete(
     too. Returns the deleted collection's information for confirmation.
     """
     files: list[tuple[str, tuple[str, ...]]] = []
+    downloads: dict[int, tuple[Path, ...]] = {}
     if delete_files:
         if not access.delete_files:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You may not delete downloaded files from disk.")
@@ -508,6 +511,10 @@ def collection_delete(
             collection = s.scalar(select(Collection).where(Collection.slug == collection_slug))
             if collection is not None:
                 files = downloaded_files_of(s, collection)
+                downloads = download_paths_of(s, collection)
+        # Nothing would know of a file that stayed once the collection is gone, so it asks first.
+        if (refusal := refused_change(downloads, action="delete")) is not None:
+            raise refusal
 
     def work(s):
         return delete_collection(s, collection_slug)
