@@ -39,7 +39,7 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
-HEAD_REVISION = "4bfcea42a91c"
+HEAD_REVISION = "436d957b40cf"
 
 
 @pytest.fixture
@@ -2413,3 +2413,43 @@ def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database)
         assert connection.execute(text("SELECT key FROM task_definitions")).scalars().all() == ["file_watcher"]
         assert connection.execute(text("SELECT id FROM task_runs")).scalars().all() == [3]
 
+
+def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their_link(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "4bfcea42a91c")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO sites (key, name, domains, position) VALUES ('mytube', 'MyTube', '[\"mytube.example\"]', 9)"
+        ))
+        # 1 is a channel collection on a Site; 2 a custom collection, which is on no Site of its own.
+        connection.execute(text(
+            "INSERT INTO collections (id, uuid, slug, title, sharing_url, site_key, membership_level, type, "
+            "episode_identifier, author_name, author_slug, source_key, episode_order, kind, outside_videos) VALUES "
+            "(1, 'uuid-1', 'c', 'C', 'https://mytube.example/@c', 'mytube', 'free', 'series', 'numbered', 'Host', 'host', "
+            "'ytdlp', 'oldest_first', 'channel', 'add'), "
+            "(2, 'uuid-2', 'mix', 'Mix', NULL, NULL, 'free', 'series', 'numbered', 'Mix', 'mix', 'ytdlp', "
+            "'oldest_first', 'custom', 'only')"
+        ))
+        connection.execute(text(
+            "INSERT INTO seasons (id, collection_id, \"index\", slug, name, season_type, season_number) "
+            "VALUES (1, 1, 1, 'c-1', 'Videos', 'season', 1), (2, 2, 1, 'mix-1', 'Playlist', 'season', 1)"
+        ))
+        # 3 is in the channel collection, but came through another Source, so it waits for its link like 2.
+        for episode_id, collection_id, source_key in ((1, 1, "ytdlp"), (2, 2, "ytdlp"), (3, 1, "other")):
+            connection.execute(text(
+                "INSERT INTO media_items (id, uuid, type, source_key) VALUES (:id, 'e-' || :id, 'episode', :source)"
+            ), {"id": episode_id, "source": source_key})
+            connection.execute(text(
+                "INSERT INTO media_items_episode (id, collection_id, season_id, \"index\", episode_identifier, slug, "
+                "publish_status, sharing_url, source_slug) VALUES (:id, :collection, :collection, :id, 'ep.' || :id, "
+                "'e' || :id, 'published_final', 'https://mytube.example/v' || :id, 'v' || :id)"
+            ), {"id": episode_id, "collection": collection_id})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        found = connection.execute(text("SELECT id, site_key FROM media_items_episode ORDER BY id")).all()
+    assert [tuple(row) for row in found] == [(1, "mytube"), (2, None), (3, None)]

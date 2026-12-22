@@ -199,7 +199,7 @@ export default function EpisodePage() {
     const collectionProfiles = profiles?.filter((profile) => (
         isCollectionLocalMediaProfileAvailableFor(profile, collection?.type)
         // A profile limited to other Sites or collections still shows the download it already made.
-        && ((isLocalMediaProfileAvailableForSite(profile, collection?.site?.key) && isLocalMediaProfileChosenFor(profile, collection))
+        && ((isLocalMediaProfileAvailableForSite(profile, episode?.site?.key) && isLocalMediaProfileChosenFor(profile, collection))
             || !!downloads?.some((download) => download.localMediaProfileId === profile.id))
     ))
     const metadataRefreshOperation = useActiveOperation(
@@ -284,7 +284,7 @@ export default function EpisodePage() {
             ? download.firstDownloadedAt
             : first
     }, null)
-    const siteLabel = collection.site?.name ?? (episode.sharingUrl ? siteName(episode.sharingUrl) : null) ?? sourceName
+    const siteLabel = episode.site?.name ?? (episode.sharingUrl ? siteName(episode.sharingUrl) : null) ?? sourceName
     const detailsChecked = episode.metadataRefreshedAt
         ? `Details checked ${formatDate(episode.metadataRefreshedAt)}`
         : undefined
@@ -319,7 +319,7 @@ export default function EpisodePage() {
                     ]}/>
                     <div className="episode-title-actions">
                         {episode.sharingUrl && (
-                            <SiteLink className="btn-secondary episode-open-link" url={episode.sharingUrl} siteName={siteLabel} site={collection.site}/>
+                            <SiteLink className="btn-secondary episode-open-link" url={episode.sharingUrl} siteName={siteLabel} site={episode.site}/>
                         )}
                         <ActionMenu
                             items={[
@@ -456,7 +456,7 @@ export default function EpisodePage() {
                         {!locked && !downloadStateError && profiles !== undefined && !collectionProfiles?.length && (
                             <p>
                                 {profiles.length ? `No Local Media Profile fits ${nameInText(collection.title)} yet.` : 'No Local Media Profiles configured yet.'}{' '}
-                                <Link to={addLocalMediaProfilePath({collectionType: collection.type, siteKey: collection.site?.key, from: collection.title, collectionId: collection.id, returnTo: `${location.pathname}${location.search}`})}>Add one</Link>
+                                <Link to={addLocalMediaProfilePath({collectionType: collection.type, siteKey: episode.site?.key, from: collection.title, collectionId: collection.id, returnTo: `${location.pathname}${location.search}`})}>Add one</Link>
                                 {' '}to download this {words.episode.singular}.
                             </p>
                         )}

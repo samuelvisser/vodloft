@@ -80,7 +80,7 @@ def episode_view_columns():
         CreatorTier.name.label("creator_tier_name"),
         CreatorTier.amount.label("creator_tier_amount"),
         CreatorTier.rank.label("creator_tier_rank"),
-        Collection.site_key.label("site_key"),
+        Episode.site_key.label("site_key"),
         Episode.access_refused_at.label("access_refused_at"),
         Episode.access_check_at.label("access_check_at"),
         Episode.removed_from_source.label("removed_from_source"),
