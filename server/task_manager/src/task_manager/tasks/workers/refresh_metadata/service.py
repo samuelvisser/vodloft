@@ -40,6 +40,7 @@ from backend.db.core import run_write_transaction
 from backend.db.models import Collection, Episode, Site, Video
 from backend.services.creator_tiers import keep_tiers, unknown_tiers
 from backend.services.media_access import lock_refused
+from backend.services.metadata_rewrite import MetadataRewriteCounts
 from backend.services.removed_downloads import back_at_source, left_source
 from backend.services.sites import episode_site_key
 from backend.services.metadata_refresh import (
@@ -53,6 +54,7 @@ from backend.services.source_options import ytdlp_call_options
 from sources import Feature, ItemRef, VideoDetails, all_sources, get_source
 from task_manager.tasks.media_download_operations import dispatch_queued_media_download_operations
 from ...helpers.locked_media import open_up
+from ...helpers.metadata_files import write_media_files
 from ...helpers.episodes.events import queue_episode_status_events
 from ...helpers.refreshed_metadata import apply_refreshed_details, check_upgrades_after_refresh, take_site_number
 
@@ -80,13 +82,16 @@ class SweepResult:
     sites: dict[str, SiteCounts] = field(default_factory=dict)
 
     skipped: bool = False
+    files: Optional[MetadataRewriteCounts] = None
+    """What Refresh info wrote into the files, when it was asked to."""
 
     def summary(self) -> str:
         if self.skipped:
             return "Skipped: another metadata refresh was still running"
         checked = {name: counts for name, counts in self.sites.items() if counts.checked}
+        files = f"; {self.files.summary('files')}" if self.files is not None else ""
         if not checked:
-            return "No metadata refresh is due"
+            return ("No metadata refresh is due" + files) if self.files is None else self.files.summary("Files")
         parts = []
         for name, counts in sorted(checked.items()):
             text = f"{name}: looked up {counts.checked}, {counts.updated} changed"
@@ -95,7 +100,7 @@ class SweepResult:
             if counts.failed:
                 text += f", {counts.failed} could not be looked up"
             parts.append(text)
-        return "; ".join(parts)
+        return "; ".join(parts) + files
 
     def as_data(self) -> dict:
         sites = list(self.sites.values())
@@ -106,6 +111,7 @@ class SweepResult:
             "removed": sum(counts.removed for counts in sites),
             "failed": sum(counts.failed for counts in sites),
             "sites": {name: vars(counts) for name, counts in self.sites.items()},
+            **({"files": self.files.as_data()} if self.files is not None else {}),
         }
 
 
@@ -216,7 +222,7 @@ def _ask(source, refs: list[ItemRef]) -> _Answers:
     return answers
 
 
-def _refresh(s: Session, due: list[_Watched], now: datetime) -> dict[str, SiteCounts]:
+def _refresh(s: Session, due: list[_Watched], now: datetime, *, update_files: bool = True) -> dict[str, SiteCounts]:
     # No transaction stays open while the Sources look items up.
     s.rollback()
     answers: dict[str, _Answers] = {}
@@ -237,7 +243,9 @@ def _refresh(s: Session, due: list[_Watched], now: datetime) -> dict[str, SiteCo
         counts = sites.setdefault(item.site_name, SiteCounts())
         counts.checked += 1
         failed = counts.failed
-        stored = run_write_transaction(lambda w, item=item: _store(w, item, answers[item.source_key], now))
+        stored = run_write_transaction(
+            lambda w, item=item: _store(w, item, answers[item.source_key], now, update_files=update_files),
+        )
         for name in ("updated", "removed", "failed", "finished"):
             setattr(counts, name, getattr(counts, name) + getattr(stored, name))
         if counts.failed > failed:
@@ -253,8 +261,9 @@ def _told_access(answer: _Answers, slug: str) -> str | None:
     return details.access if details is not None else answer.refused.get(slug)
 
 
-def _store(w: Session, item: _Watched, answer: _Answers, now: datetime) -> SiteCounts:
-    """Store what the Source said about one item. Returns what changed, to add to its Site's counts."""
+def _store(w: Session, item: _Watched, answer: _Answers, now: datetime, *, update_files: bool) -> SiteCounts:
+    """Store what the Source said about one item. Returns what changed, to add to its Site's counts. With
+    ``update_files``, what changed goes into the item's downloaded files too."""
     counts = SiteCounts()
     row = w.get(item.model, item.id)
     if row is None or row.metadata_is_final:
@@ -276,7 +285,7 @@ def _store(w: Session, item: _Watched, answer: _Answers, now: datetime) -> SiteC
         row.metadata_refreshed_at = now
         # A part of a split video keeps its chapter's title and length.
         if details is not None and not (isinstance(row, Episode) and row.part_of is not None):
-            counts.updated += apply_refreshed_details(row, details, now=now)
+            counts.updated += apply_refreshed_details(row, details, now=now, update_files=update_files)
             if isinstance(row, Episode):
                 if details.publish_status in PENDING_EPISODE_PUBLISH_STATUSES:
                     _pending_again(w, row, details)
@@ -347,11 +356,17 @@ def _sweep(s: Session, now: Optional[datetime]) -> SweepResult:
     return SweepResult(sites)
 
 
-def refresh_episode_now(s: Session, episode_id: int, *, now: Optional[datetime] = None) -> SweepResult:
-    """Look one published episode up again right away, as Refresh now asks.
+def refresh_episode_now(
+        s: Session, episode_id: int, *, write_files: bool = False, local_media_profile_id: Optional[int] = None,
+        now: Optional[datetime] = None,
+) -> SweepResult:
+    """Look one published episode up again right away, as Refresh info asks.
 
     Its metadata is no longer final, so the sweep follows it again for as long as
-    its Site's schedule says.
+    its Site's schedule says. An episode its daily catalogue refresh keeps up to date is not looked up. With
+    ``write_files``, its downloaded files of every Local Media Profile, or only of
+    ``local_media_profile_id``, then get what VODLoft knows now, and lose what their profile no longer asks for, also
+    when the Source could not be asked. Without, its files stay as they are.
     """
     now = utc_datetime(now or datetime.now(timezone.utc))
 
@@ -359,10 +374,13 @@ def refresh_episode_now(s: Session, episode_id: int, *, now: Optional[datetime] 
         episode = w.get(Episode, episode_id)
         if episode is None or episode.publish_status != EpisodePublishStatus.PUBLISHED_FINAL.value:
             return None
+        if not sweeps_metadata(episode.source_key):
+            # Its daily catalogue refresh keeps it up to date: only its files are.
+            return None
         episode.metadata_is_final = False
         return _watched_episode(episode)
 
     item = run_write_transaction(follow_again)
-    if item is None:
-        return SweepResult()
-    return SweepResult(_refresh(s, [item], now))
+    sites = _refresh(s, [item], now, update_files=False) if item is not None else {}
+    files = write_media_files([episode_id], local_media_profile_id=local_media_profile_id) if write_files else None
+    return SweepResult(sites, files=files)

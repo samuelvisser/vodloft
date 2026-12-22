@@ -67,8 +67,12 @@ def test_embed_thumbnail_uses_attached_picture_stream_for_audio(tmp_path, monkey
     class Completed:
         returncode = 0
         stdout = ""
+        stderr = ""
 
     def fake_run(command, **_kwargs):
+        if command[-2:] == ["-i", str(media)]:
+            # Reading which streams are artwork already: the file has none.
+            return Completed()
         commands.append(command)
         with open(command[-1], "wb") as handle:
             handle.write(b"embedded")

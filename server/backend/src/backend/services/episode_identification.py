@@ -60,7 +60,7 @@ _FIELD = "episodeIdentifier"
 _ACTIVE = (OperationStatus.QUEUED.value, OperationStatus.RUNNING.value, OperationStatus.WAITING.value)
 # Work on the collection that reads or writes its episodes' numbers or files while it runs.
 _BUSY_KINDS = (
-    "collection.index", "collection.sync", "collection.rename_files", "collection.rewrite_metadata",
+    "collection.index", "collection.sync", "collection.rename_files", "collection.refresh_metadata",
     "collection.change_identification", "collection.renumber", "collection.download_all", "collection.redownload_episodes",
     "collection.delete_downloads", "collection.remove_left_episodes",
 )

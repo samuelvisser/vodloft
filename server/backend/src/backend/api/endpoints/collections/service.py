@@ -35,7 +35,7 @@ from backend.api.endpoints.media_downloads.service import create_new_episode_dow
 from config import get_settings
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
 from backend.services.collection_file_moves import move_after_settings_change, naming_settings, preview_settings_change
-from backend.services.metadata_refresh import refreshes_metadata
+from backend.services.metadata_refresh import check_files_to_write, refreshes_metadata
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.episode import episode_identifier_type_predicate
 from backend.utils.episode_download_scope import EpisodeDownloadScope
@@ -51,9 +51,8 @@ from task_manager.tasks.helpers.download_profiles import (
 from task_manager.tasks.media_download_operations import attach_redownload_dependencies
 from task_manager.scheduler.types import OperationSource
 
-from backend.api.models.operations import CollectionMetadataRewriteOperationAccepted, TaskOperationAccepted
+from backend.api.models.operations import TaskOperationAccepted
 from backend.services.episode_identification import preview_identification, request_identification_change
-from backend.services.metadata_rewrite import request_metadata_rewrite
 from backend.services.collections import (
     add_collection, add_links_only_collection, delete_episodes_of, index_new_collection, set_kind,
 )
@@ -448,8 +447,10 @@ def request_collection_sync(s: Session, collection_slug: str) -> dict[str, bool 
 def request_collection_metadata_refresh(
         s: Session,
         collection_slug: str,
+        body: MetadataRefreshAPIRequest,
 ) -> dict[str, bool | int | str]:
-    """Queue the normal metadata refresh flow for every episode in one collection."""
+    """Queue the normal metadata refresh flow for every episode in one collection. On a Source whose episodes the daily
+    catalogue refresh keeps up to date, it only writes what VODLoft knows into their files."""
     collection = (
         s.query(Collection)
         .filter_by(slug=collection_slug)
@@ -457,7 +458,8 @@ def request_collection_metadata_refresh(
     )
     if collection is None:
         raise HTTPException(status_code=404, detail="Collection not found")
-    if not refreshes_metadata(collection.source_key):
+    refreshes = refreshes_metadata(collection.source_key)
+    if not refreshes and not body.write_files:
         raise HTTPException(
             status_code=409,
             detail=f"The episodes of {name_in_text(collection.title)} are kept up to date by the daily catalogue refresh",
@@ -468,9 +470,13 @@ def request_collection_metadata_refresh(
         .filter_by(collection_id=collection.id)
         .all()
     )
+    if body.write_files:
+        check_files_to_write(s, [episode.id for episode in episodes], body.local_media_profile_id)
     operation = create_operation(
         s,
-        CollectionMetadataRefreshOperation(collection, episodes),
+        CollectionMetadataRefreshOperation(
+            collection, episodes, write_files=body.write_files, local_media_profile_id=body.local_media_profile_id,
+        ),
     )
 
     if not episodes:
@@ -482,7 +488,7 @@ def request_collection_metadata_refresh(
         )
     else:
         for episode in episodes:
-            if queue_operation_target_dispatch(s, operation.id, f"episode:{episode.id}"):
+            if queue_operation_target_dispatch(s, operation.id, f"episode:{episode.id}") and refreshes:
                 episode.metadata_is_final = False
 
     s.flush()
@@ -914,11 +920,3 @@ def change_collection_identification(
     )
     return TaskOperationAccepted(queued=True, operation_id=operation.id)
 
-
-def request_collection_metadata_rewrite(
-        s: Session, collection_slug: str, local_media_profile_id: int | None,
-) -> CollectionMetadataRewriteOperationAccepted:
-    request = request_metadata_rewrite(s, _collection_or_404(s, collection_slug), local_media_profile_id)
-    return CollectionMetadataRewriteOperationAccepted(
-        queued=True, operation_id=request.operation_id, local_media_profiles_queued=request.local_media_profiles_queued,
-    )

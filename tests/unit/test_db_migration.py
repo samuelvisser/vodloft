@@ -27,6 +27,7 @@ RELEASE_REVISIONS = (
     ("0.10.0", "4c7e19a2b6d0"),
     ("0.10.1", "c41e7d09b2a8"),
     ("1.0.0", "53ccf2a15914"),
+    ("1.0.0rc2", "f84458809710"),
 )
 VODLOFT_0_1_0_REVISION = "f4abb559e3ab"
 VODLOFT_0_5_0_REVISION = "817515eb8209"
@@ -37,7 +38,7 @@ VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
-HEAD_REVISION = "f84458809710"
+HEAD_REVISION = "5cbc956a5e2c"
 
 
 @pytest.fixture
@@ -2187,7 +2188,7 @@ def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_the
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "4515d3acf58f")
+    command.upgrade(config, "53ccf2a15914")
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "

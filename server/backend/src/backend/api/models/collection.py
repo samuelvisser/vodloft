@@ -380,9 +380,11 @@ class CollectionIdentificationPreviewAPIRead(ChangePreviewAPIRead):
     become_auxiliary: int
 
 
-class CollectionMetadataRewriteAPIRequest(RequestBase):
-    """Select one Local Media Profile, or every profile with downloaded files that keeps metadata."""
+class MetadataRefreshAPIRequest(RequestBase):
+    """Refresh info of an episode or a collection: whether to write what VODLoft knows then into the downloaded files,
+    and the Local Media Profile whose files to write, or None for every profile with downloaded files."""
 
+    write_files: bool = True
     local_media_profile_id: Optional[int] = Field(default=None, gt=0)
 
 

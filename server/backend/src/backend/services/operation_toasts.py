@@ -145,21 +145,6 @@ def _renamed(title: str, operation: Operation) -> str:
     return f"File Rename finished for {name_in_text(title)}: {_files(renamed)} renamed{already}{kept}"
 
 
-def _metadata_written(operation: Operation) -> str:
-    retagged = _number(_result(operation, "files_retagged"))
-    nfos = _number(_result(operation, "nfos_written"))
-    failed = _number(_result(operation, "files_failed"))
-    if retagged + nfos == 0 and failed == 0:
-        return f"No downloaded files of {_collection(operation)} needed new metadata"
-    parts = [
-        f"updated the tags of {_files(retagged)}" if retagged else "",
-        f"wrote {nfos:,} NFO {'file' if nfos == 1 else 'files'}" if nfos else "",
-    ]
-    done = " and ".join(part for part in parts if part) or "nothing changed"
-    kept = f"; {_files(failed)} kept their old metadata" if failed else ""
-    return f"Writing metadata into files finished for {_collection(operation)}: {done}{kept}"
-
-
 def _with_summary(otherwise: str) -> Words:
     """The task's own summary after the collection's name, or ``otherwise`` about the collection."""
     def words(operation: Operation) -> str:
@@ -247,7 +232,6 @@ WORDS: dict[str, ActionWords] = {
         "Info refresh", lambda op: f"Info refresh completed for {_context(op, 'episode_title') or op.title}",
     ),
     "collection.rename_files": ActionWords("File Rename", lambda op: _renamed(_context(op, "collection_title") or op.title, op)),
-    "collection.rewrite_metadata": ActionWords("Writing metadata into files", _metadata_written),
     "collection.change_identification": ActionWords(
         "Episode identification change", _with_summary("numbers its episodes the new way"),
     ),
