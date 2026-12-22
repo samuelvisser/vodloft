@@ -153,7 +153,8 @@ def listing_steps(s: Session, collection: Collection) -> list[StageSpec]:
             # How many new videos there are to look up is only known once they are listed: the step weighs them then.
             steps.append(StageSpec(
                 id="lookups", code="look_up_videos", weight=work_weights.DEFAULT,
-                label=f"Looking up the new {media.plural}", unit=media.plural,
+                # The label already says what it counts, so its count is only how many of how many.
+                label=f"Looking up the new {media.plural}",
             ))
     if link_seasons_on(collection):
         lists = section_list_names(collection).plural
@@ -231,7 +232,7 @@ def _list_new_episodes(
             "lookups" if lookups["started"] else "videos", None, done=done, unit=f"{media.plural} listed",
         ))
         looked_up_so_far = _now_and_then(lambda done, total: plan.progress(
-            "lookups", done / max(1, total), done=done, total=total, unit=f"new {media.plural}",
+            "lookups", done / max(1, total), done=done, total=total, unit="",
         ))
         found_so_far = _now_and_then(
             lambda done, _total: plan.progress("videos", None, done=done, unit=f"new {media.plural}"),
