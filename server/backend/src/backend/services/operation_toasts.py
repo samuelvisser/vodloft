@@ -15,7 +15,7 @@ from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
-from backend.services.download_ownership import NO_PERMISSION, access_refused_since, refused_files
+from backend.services.download_ownership import LEFT_TO_YOU, NO_PERMISSION, access_refused_since, refused_files
 from backend.types.collection_contracts import DEFAULT_WORDS, collection_contract
 from backend.types.happenings import Happening
 from backend.utils.helpers import name_in_text
@@ -198,6 +198,7 @@ def _file_changes(operation: Operation) -> list[str]:
         ("files_retagged", "Tags updated in {}"), ("chapters_written", "Chapters written into {}"),
         ("artwork_written", "New artwork in {}"), ("nfos_written", "NFO written for {}"),
         ("nfos_removed", "NFO removed for {}"), ("files_failed", "Could not update {}"),
+        ("files_left", "Left {} as they are, as VODLoft doesn't change downloaded files"),
     ]
     return [
         words.format(_files(count)) for key, words in told if (count := _number(_result(operation, key)))
@@ -454,7 +455,9 @@ def _generic(operation: Operation, words: ActionWords | None) -> str:
         return _summary(operation) or operation.message or f"{title} completed"
     if operation.status == "PARTIAL":
         total = _number(_result(operation, "total"), operation.progress_total)
-        refused = f". {operation.error}" if NO_PERMISSION in (operation.error or "") else ""
+        refused = f". {operation.error}" if any(
+            words in (operation.error or "") for words in (NO_PERMISSION, LEFT_TO_YOU)
+        ) else ""
         return f"{label} partially completed for {title}: {_completed(operation)}/{total} tasks succeeded{refused}"
     if operation.status == "CANCELED":
         if operation.message and operation.message != "Canceled by user":
@@ -497,8 +500,9 @@ def tell_operation_finished(session: Session, operation: Operation) -> None:
     changes = outcome_changes(operation)
     told = "\n".join((words, *changes))
     access = access_refused_since(
-        session, operation.started_at or operation.created_at, delete=f"{NO_PERMISSION} delete" in told,
-    ) if NO_PERMISSION in told else None
+        session, operation.started_at or operation.created_at,
+        delete=f"{NO_PERMISSION} delete" in told or LEFT_TO_YOU in told,
+    ) if NO_PERMISSION in told or LEFT_TO_YOU in told else None
     emit(
         session, Happening.OPERATION_FAILED if failed else Happening.OPERATION_FINISHED,
         # The body tells the changes where a list cannot be shown, such as in a push.

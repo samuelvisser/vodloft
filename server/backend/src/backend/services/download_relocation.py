@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models.media_download import MediaDownloadBase
+from backend.services.download_options import changes_downloaded_files
 from backend.services.download_ownership import refused_change
 from backend.services.media_download_history import record_media_download_history
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
@@ -205,7 +206,12 @@ def relocate_downloads(
     moves: list[DownloadRelocation], *, progress=None, skip_existing: bool = False,
     reason: str = 'output_template_rename',
 ) -> tuple[int, int]:
-    """Move the files, then record where they went. No transaction stays open while files are copied."""
+    """Move the files, then record where they went. No transaction stays open while files are copied.
+
+    Where VODLoft does not change downloaded files, every file stays where it is and is counted as skipped: a new name
+    or place only applies to new downloads."""
+    if not changes_downloaded_files():
+        return 0, len(moves)
     destinations = [path.destination for move in moves for path in move.paths]
     if len(destinations) != len(set(destinations)):
         raise FileExistsError('Multiple managed artifacts resolve to the same destination')
@@ -257,6 +263,9 @@ def remove_folders_left_empty(folders: Iterable[Path], *, keep: Iterable[Path] =
     itself, VODLoft's own folders and the ``keep`` paths always stay; see ``downloader.storage.empty_folders``
     for what makes it impossible to remove a folder that still holds a file.
     """
+    if not changes_downloaded_files():
+        # A folder is part of what VODLoft leaves as it is.
+        return []
     download_settings = get_settings().download_settings
     own = [Path(getattr(download_settings, setting)) for setting in _OWN_FOLDER_SETTINGS]
     try:

@@ -8,6 +8,7 @@ import SimpleSelect from '../common/SimpleSelect'
 import {useLocalMediaProfiles, useSiteOptions} from '../../lib/queries'
 import type {UpgradeImprovement} from '../../types/schemas/download_profile'
 import NumberInput from '../common/NumberInput'
+import {LEFT_ALONE_REASON, useLeavesFilesAlone} from '../../lib/leftFiles'
 import './UpgradeCheckCard.css'
 
 type Props = {
@@ -43,6 +44,8 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
         name: ['downloadWithCountdown', 'upgradeCheck', 'upgradeAfterDays', 'upgradeImprovements', 'localMediaProfileId'],
     }) as [boolean, boolean, number, UpgradeImprovement[] | undefined, number | string | undefined]
 
+    // A new file would take the place of one VODLoft leaves as it is.
+    const leavesFilesAlone = useLeavesFilesAlone()
     const {data: site} = useSiteOptions({collectionId, sourceKey, url: collectionUrl})
     // A profile that already downloads with the countdown keeps the switches, so it can turn them off.
     const offersCountdown = !!site?.settings.includes('downloadWithCountdown') || !!withCountdown
@@ -103,9 +106,16 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
                     <div className="upgrade-check-row">
                         <label htmlFor="redownload-final">Download again as <b>the final version</b></label>
                         <Controller control={control} name="redownloadFinal" render={({field}) => (
-                            <Switch id="redownload-final" checked={!!field.value} onChange={field.onChange} {...SWITCH}/>
+                            <Switch
+                                id="redownload-final" checked={!leavesFilesAlone && !!field.value} onChange={field.onChange}
+                                disabled={leavesFilesAlone} {...SWITCH}
+                            />
                         )}/>
-                        <div className="help">As soon as it is out, usually 1.5 to 2 hours after the episode was published.</div>
+                        <div className="help">
+                            {leavesFilesAlone
+                                ? LEFT_ALONE_REASON
+                                : 'As soon as it is out, usually 1.5 to 2 hours after the episode was published.'}
+                        </div>
                     </div>
                 )}
 
@@ -115,21 +125,24 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
                     <div className="upgrade-check-row">
                         <label htmlFor="upgrade-check-on">Download again when a better version is out</label>
                         <Controller control={control} name="upgradeCheck" render={({field}) => (
-                            <Switch id="upgrade-check-on" checked={!!field.value} onChange={field.onChange} {...SWITCH}/>
+                            <Switch
+                                id="upgrade-check-on" checked={!leavesFilesAlone && !!field.value} onChange={field.onChange}
+                                disabled={leavesFilesAlone} {...SWITCH}
+                            />
                         )}/>
                         <div className="help">
-                            <ReadMore summary={<span>The new file replaces the old one only when it is better</span>}>
+                            {leavesFilesAlone ? LEFT_ALONE_REASON : <ReadMore summary={<span>The new file replaces the old one only when it is better</span>}>
                                 Sites often change a video after it is uploaded: a higher resolution can appear hours later,
                                 SponsorBlock segments and subtitles are added over days, and a long live stream can be cut down.
                                 VODLoft first asks the site what it has now, and only downloads again when one of the changes you
                                 check below is there. A different length is also checked as soon as the metadata refresh sees one.
                                 The old file stays until the new one is complete. Kept downloads are checked too.
-                            </ReadMore>
+                            </ReadMore>}
                         </div>
                     </div>
                 )}
 
-                {offersUpgrades && upgradeCheck && (
+                {offersUpgrades && upgradeCheck && !leavesFilesAlone && (
                     <>
                         <div className="upgrade-check-fields">
                             <div className="upgrade-check-field">

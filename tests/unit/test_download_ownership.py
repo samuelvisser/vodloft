@@ -390,3 +390,151 @@ def test_outside_a_container_vodloft_can_join_the_group_that_has_all_of_the_file
     assert "group" not in download_ownership.file_access([file], delete=True)
     monkeypatch.setattr(download_ownership, "_in_container", lambda: True)
     assert "group" not in download_ownership.file_access([file])
+
+
+@pytest.fixture
+def files_left_alone(monkeypatch):
+    """VODLoft set to leave downloaded files as they are."""
+    from config import get_settings
+
+    monkeypatch.setattr(get_settings().download_settings, "change_downloaded_files", False)
+
+
+def test_where_vodloft_leaves_files_alone_it_never_deletes_one_and_home_lists_them(tmp_path, files_left_alone):
+    from backend.services import download_ownership
+    from backend.services.notifications.checks import left_files_check
+    from backend.db.core import run_write_transaction
+    from task_manager.tasks.media_download_operations import ArtifactRemoval, delete_download_files
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        media, nfo = tmp_path / "Film.mp4", tmp_path / "Film.nfo"
+        download_id = _download(session, profile, "film", media, sidecar=nfo).id
+        session.commit()
+        removal = ArtifactRemoval(str(media), (str(nfo),))
+
+        with pytest.raises(download_ownership.FilesRefusedError) as refused:
+            delete_download_files(download_id, removal)
+        assert str(refused.value) == f"VODLoft doesn't change downloaded files, so delete 2 files, such as {media} yourself."
+        assert refused.value.access["deletes"] == [download_id]
+        assert refused.value.access["paths"] == sorted([str(media), str(nfo)])
+        # It did not even try.
+        assert media.exists() and nfo.exists()
+        state = _state(session, "files_to_delete")
+        assert state.title == "2 files for you to delete"
+        assert state.data["access"]["deletes"] == [download_id]
+        # Nothing says VODLoft lacks access: it needs none.
+        assert _state(session) is None
+
+        # The user deleted one; the list follows once Home looks again.
+        nfo.unlink()
+        run_write_transaction(lambda w: left_files_check(w, download_ownership.left_files_still_there()))
+        assert [file["path"] for file in _state(session, "files_to_delete").data["files"]] == [str(media)]
+        # Once they are all gone, deleting the download in VODLoft goes through, and Home says no more.
+        media.unlink()
+        delete_download_files(download_id, removal)
+        assert _state(session, "files_to_delete") is None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_files_that_are_no_longer_a_downloads_need_no_delete_in_vodloft(tmp_path, files_left_alone):
+    from backend.services import download_ownership
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        old = tmp_path / "Old.mp4"
+        old.write_bytes(b"media")
+        refusal = download_ownership.left_to_delete([(None, old)])
+        assert refusal.access["deletes"] == []
+        refusal = download_ownership.left_to_delete([(7, old)], then="Then download it again.", tell_home=False)
+        assert refusal.access["then"] == "Then download it again."
+        assert download_ownership.left_to_delete([(None, tmp_path / "Gone.mp4")], tell_home=False) is None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_where_vodloft_leaves_files_alone_nothing_moves_or_is_rewritten(tmp_path, files_left_alone):
+    from backend.services import download_relocation
+    from backend.services.download_options import effective_download_mode
+    from backend.services.metadata_rewrite import MetadataRewrite, MetadataRewritePlan
+    from config.settings.submodels import DownloadMode
+    from downloader.storage.relocation import PathMove
+    from task_manager.tasks.helpers import metadata_files
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        profile.download_mode = "direct"
+        media = tmp_path / "Film.mp4"
+        download_id = _download(session, profile, "film", media).id
+        session.commit()
+
+        assert effective_download_mode(profile) is DownloadMode.TEMPORARY
+        target = tmp_path / "New" / "Film.mp4"
+        assert download_relocation.relocate_downloads([download_relocation.DownloadRelocation(
+            download_id=download_id, source=media, destination=target, paths=(PathMove(media, target),), assets=(),
+        )]) == (0, 1)
+        assert media.exists() and not target.exists()
+
+        before = media.read_bytes()
+        counts = metadata_files.write_planned_files(MetadataRewritePlan(rewrites=[MetadataRewrite(
+            download_id=download_id, media_path=media, tags={"title": "New"}, cleared_tags=(), nfo=None, nfo_path=None,
+        )]))
+        assert (counts.files_left, counts.files_updated, counts.files_failed) == (1, 0, 0)
+        # Not written, so it stays outdated, for when VODLoft may change files again.
+        assert counts.failed_downloads == [download_id]
+        assert media.read_bytes() == before
+        assert "left 1 file(s) as they are" in counts.summary()
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_setting_vodloft_to_leave_files_alone_ends_what_home_says_about_access(tmp_path, monkeypatch):
+    from config import get_settings
+    from backend.db.core import run_write_transaction
+    from backend.services import download_ownership
+
+    session, engine = _session()
+    use_database(engine)
+    try:
+        profile = _movie_profile(session)
+        media = tmp_path / "Film.mp4"
+        download_id = _download(session, profile, "film", media).id
+        session.commit()
+        monkeypatch.setattr(download_ownership.os, "access", lambda *_args: False)
+        download_ownership.refused_change({download_id: [media]})
+        assert _state(session) is not None
+
+        monkeypatch.setattr(get_settings().download_settings, "change_downloaded_files", False)
+        run_write_transaction(download_ownership.files_left_alone_changed)
+        assert _state(session) is None
+        # Nor does adopting a file it may not change say so.
+        download_ownership.check_adopted([media])
+        assert _state(session, "adopted_not_ours") is None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_a_preview_shows_no_files_moving_where_vodloft_leaves_them_alone(files_left_alone):
+    from backend.services.change_preview import ChangePreview, Effects, MovedFile, MovedPart, ProfileFilesChange, RenamedFiles
+    from sources import Names
+
+    preview = ChangePreview(effects=Effects(
+        moved=[MovedPart("Shorts", Names("short", "shorts"), 2, "Season 2", ["A"], files_moved=1,
+                         files=[MovedFile("A", "/a.mp4", "/b.mp4")])],
+        renamed=[RenamedFiles("Show", 1, [MovedFile("B", "/c.mp4", "/d.mp4")])],
+        profile_files=[ProfileFilesChange("Videos", 1, 1)],
+    ), no_room="No room")
+    # The videos still move to their new season in VODLoft; their files stay where they are.
+    assert preview.effects.moved[0].count == 2
+    assert (preview.effects.moved[0].files_moved, preview.effects.moved[0].files) == (0, [])
+    assert (preview.effects.renamed, preview.effects.profile_files, preview.no_room) == ([], [], None)

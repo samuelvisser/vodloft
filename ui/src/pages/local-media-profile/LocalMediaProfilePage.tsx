@@ -1,4 +1,6 @@
 import {useState} from 'react'
+import LeftFilesNote from '../../components/common/LeftFilesNote'
+import {LEFT_ALONE_REASON, useLeavesFilesAlone} from '../../lib/leftFiles'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
@@ -57,6 +59,7 @@ export default function LocalMediaProfilePage() {
     const [renameConfirm, setRenameConfirm] = useState(false)
     const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
     const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
+    const leavesFilesAlone = useLeavesFilesAlone()
     const [deleteProfileConfirm, setDeleteProfileConfirm] = useState(false)
     const [deletingProfile, setDeletingProfile] = useState(false)
     const [operationControlBusy, setOperationControlBusy] = useState<string | null>(null)
@@ -254,9 +257,9 @@ export default function LocalMediaProfilePage() {
             label: 'Rename all managed files',
             separatorBefore: true,
             icon: faIcon('fass', 'file-pen'),
-            disabled: Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
+            disabled: leavesFilesAlone || Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
                 || statistics.managedMediaCount === 0,
-            disabledReason: renameOperation
+            disabledReason: leavesFilesAlone ? LEFT_ALONE_REASON : renameOperation
                 ? 'A file rename operation is running for this profile.'
                 : deleteDownloadsOperation
                     ? 'A delete downloads operation is running for this profile.'
@@ -470,16 +473,18 @@ export default function LocalMediaProfilePage() {
                     Delete every downloaded file managed by "{profile.name}". MediaDownload
                     records remain attached to the profile so their history is preserved.
                 </p>
-                <RedownloadSwitch
-                    label="Re-download the deleted files"
-                    checked={redownloadAfterDelete}
-                    onChange={setRedownloadAfterDelete}
-                    help={redownloadAfterDelete
-                        ? 'VODLoft downloads each deleted file again right away. Media that has never been downloaded will not be added.'
-                        : statistics.downloadProfileCount > 0
-                            ? 'VODLoft will disable Download Profiles that use this Local Media Profile before deleting files so automatic downloads do not immediately recreate them.'
-                            : 'The files are not downloaded again.'}
-                />
+                {leavesFilesAlone ? <LeftFilesNote/> : (
+                    <RedownloadSwitch
+                        label="Re-download the deleted files"
+                        checked={redownloadAfterDelete}
+                        onChange={setRedownloadAfterDelete}
+                        help={redownloadAfterDelete
+                            ? 'VODLoft downloads each deleted file again right away. Media that has never been downloaded will not be added.'
+                            : statistics.downloadProfileCount > 0
+                                ? 'VODLoft will disable Download Profiles that use this Local Media Profile before deleting files so automatic downloads do not immediately recreate them.'
+                                : 'The files are not downloaded again.'}
+                    />
+                )}
             </ActionConfirmDialogue>
 
             <ConfirmDialog

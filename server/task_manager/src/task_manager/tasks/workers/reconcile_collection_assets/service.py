@@ -15,7 +15,7 @@ from backend.db.models import DownloadProfile, Episode, EpisodeMediaDownload, Co
 from backend.db.core import run_write_transaction
 from backend.db.models.CollectionLocalAsset import CollectionLocalAsset
 from backend.services.download_relocation import remove_folders_left_empty
-from backend.services.download_options import effective_filename_mode
+from backend.services.download_options import changes_downloaded_files, effective_filename_mode
 from backend.services.thumbnails import is_own_thumbnail, own_thumbnail_file
 from backend.services.collection_assets import (
     CollectionNfoFile, collection_nfo_files, resolve_collection_media_directory, shared_root_conflict,
@@ -254,6 +254,9 @@ def _cleanup_obsolete_variants(
     current_target: Path,
     check_canceled: Callable[[], None],
 ) -> None:
+    if not changes_downloaded_files():
+        # VODLoft leaves the files it wrote as they are.
+        return
     with db_session() as session:
         obsolete = [
             (row_id, Path(file_path))
@@ -370,6 +373,8 @@ def _publish_owned_file(
     new_hash = asset_file_hash(prepared)
     if new_hash is None:
         raise ValueError("Prepared collection file disappeared before publication")
+    if not changes_downloaded_files() and target.exists():
+        raise UserArtworkKept(f"VODLoft doesn't change downloaded files, so it left {target} as it is")
     check_canceled()
     with asset_file_lock(plan.download_root, target, check_canceled):
         def claim(session) -> tuple[list[int], str | None] | None:
@@ -474,6 +479,9 @@ def _cleanup_unwanted_nfos(
     collection_id: int, profile_id: int, wanted: set[Path], download_root: Path, check_canceled: Callable[[], None],
 ) -> None:
     """Remove the NFO files VODLoft wrote for the profile that it no longer wants, such as a renamed season's."""
+    if not changes_downloaded_files():
+        # VODLoft leaves the files it wrote as they are.
+        return
     with db_session() as session:
         unwanted = [
             (row_id, Path(file_path))
@@ -516,6 +524,9 @@ def _cleanup_old_roots(
     collection_id: int, profile_id: int, current_root: Path, download_root: Path,
     check_canceled: Callable[[], None],
 ) -> None:
+    if not changes_downloaded_files():
+        # VODLoft leaves the files it wrote as they are.
+        return
     with db_session() as session:
         obsolete = [
             (row_id, Path(file_path))

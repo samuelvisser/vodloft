@@ -10,8 +10,19 @@ from config import get_settings
 from config.settings.submodels import DownloadMode, FilenameRestrictionMode, MetadataMode, ThumbnailMode
 
 
+def changes_downloaded_files() -> bool:
+    """Whether VODLoft may rename, move, rewrite and delete a file once it is downloaded. When it may not, it leaves
+    every file as it was downloaded: a change only applies to new downloads, and the user deletes files themselves."""
+    return get_settings().download_settings.change_downloaded_files
+
+
 def effective_download_mode(local_media_profile) -> DownloadMode:
-    """Resolve a Local Media Profile override against the current system default."""
+    """Resolve a Local Media Profile override against the current system default.
+
+    Where VODLoft may not change files, a download is always made in the temporary folder, so its file is only ever
+    written once in the download folder: yt-dlp and ffmpeg change a file in its folder while they make it."""
+    if not changes_downloaded_files():
+        return DownloadMode.TEMPORARY
     system_mode = DownloadMode(get_settings().download_settings.download_mode)
     profile_mode = LocalMediaProfileStorageMode(
         getattr(

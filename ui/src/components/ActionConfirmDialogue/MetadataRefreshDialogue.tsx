@@ -4,6 +4,7 @@ import type {FrontendOperationDefinition} from '../../lib/operationDefinitions'
 import {faIcon} from '../../icons/faIcon'
 import ActionConfirmDialogue, {type ActionConfirmDialogueLocalMediaProfile} from './ActionConfirmDialogue'
 import RedownloadSwitch from './RedownloadSwitch'
+import {useLeavesFilesAlone} from '../../lib/leftFiles'
 
 type MetadataRefreshDialogueProps = {
     open: boolean
@@ -41,7 +42,9 @@ export default function MetadataRefreshDialogue({
     useEffect(() => {
         if (open) setWriteFiles(true)
     }, [open])
-    const hasFiles = localMediaProfiles.length > 0
+    // Where VODLoft leaves downloaded files as they are, only VODLoft itself is updated.
+    const leavesFilesAlone = useLeavesFilesAlone()
+    const hasFiles = !leavesFilesAlone && localMediaProfiles.length > 0
     // Without a lookup there is only the files to write.
     const writes = hasFiles && (writeFiles || !refreshes)
     return (

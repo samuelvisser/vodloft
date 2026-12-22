@@ -6,6 +6,7 @@ import type {
     ThumbnailMode,
 } from '../../types/schemas/settings'
 import ReadMore from '../../utils/ReadMore'
+import {CHANGE_FILES_SETTING, LEFT_ALONE_REASON} from '../../lib/leftFiles'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import {FilenameRestrictionModeReg} from '../../types/local_media_profile'
 import {AutoSubtitlesReg} from '../../types/quality'
@@ -257,11 +258,37 @@ export default function DownloadsSettingsTab({
                     })}
                     help="Cached video expires after this much time without being served. Serving a cached MP4 refreshes its retention period."
                 />
+                <ToggleField
+                    id="settings-change-downloaded-files"
+                    label={CHANGE_FILES_SETTING}
+                    checked={draft.downloadSettings.changeDownloadedFiles}
+                    environmentVariable={environmentVariableFor('downloadSettings.changeDownloadedFiles')}
+                    onChange={(checked) => updateDraft((next) => {
+                        next.downloadSettings.changeDownloadedFiles = checked
+                        // A download made in its folder is changed there while it is made.
+                        if (!checked) next.downloadSettings.downloadMode = 'temporary'
+                    })}
+                    help={
+                        <ReadMore summary="Whether VODLoft may rename, move, rewrite and delete a file once it is downloaded.">
+                            <p>
+                                Turn this off when VODLoft may add files to your download folder but not change them,
+                                such as on a share that only lets it write new files.
+                            </p>
+                            <p>
+                                VODLoft then leaves every file as it was downloaded. It always downloads to the
+                                temporary folder first. A change of a name, a folder or metadata only applies to new
+                                downloads, and nothing is downloaded again over a file that is there. Where VODLoft
+                                would delete a file, it shows how to delete it yourself.
+                            </p>
+                        </ReadMore>
+                    }
+                />
                 <SelectField
                     id="settings-download-mode"
                     label="Default download behavior"
                     value={draft.downloadSettings.downloadMode}
                     registry={DownloadModeReg}
+                    disabledOptions={draft.downloadSettings.changeDownloadedFiles ? undefined : {direct: LEFT_ALONE_REASON}}
                     error={errorFor('downloadSettings.downloadMode')}
                     environmentVariable={environmentVariableFor('downloadSettings.downloadMode')}
                     onChange={(value) => updateDraft((next) => {
@@ -495,7 +522,9 @@ export default function DownloadsSettingsTab({
                     onChange={(checked) => updateDraft((next) => {
                         next.downloadProfileDefaults.upgradeCheck = checked
                     })}
-                    help="Download an episode again later, and keep the new file only when it is better."
+                    help={draft.downloadSettings.changeDownloadedFiles
+                        ? 'Download an episode again later, and keep the new file only when it is better.'
+                        : `Off while ${CHANGE_FILES_SETTING} is off: VODLoft doesn't change downloaded files, so it checks for no upgrades.`}
                 />
                 <NumberField
                     id="settings-default-upgrade-after-days"

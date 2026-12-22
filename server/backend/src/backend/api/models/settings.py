@@ -97,6 +97,7 @@ SettingFieldPath = Literal[
     "downloadSettings.downloadTimeoutSeconds",
     "downloadSettings.downloadRoot",
     "downloadSettings.downloadMode",
+    "downloadSettings.changeDownloadedFiles",
     "downloadSettings.thumbnailMode",
     "downloadSettings.metadataMode",
     "downloadSettings.downloadCollectionAssets",
@@ -211,6 +212,7 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "downloadSettings.downloadTimeoutSeconds",
     "downloadSettings.downloadRoot",
     "downloadSettings.downloadMode",
+    "downloadSettings.changeDownloadedFiles",
     "downloadSettings.thumbnailMode",
     "downloadSettings.metadataMode",
     "downloadSettings.downloadCollectionAssets",
@@ -396,6 +398,7 @@ class DownloadSettingsValue(_SettingsValueModel):
     download_timeout_seconds: int = Field(ge=1)
     download_root: Path
     download_mode: DownloadMode
+    change_downloaded_files: bool
     thumbnail_mode: ThumbnailMode
     metadata_mode: MetadataMode
     download_collection_assets: bool
@@ -721,6 +724,8 @@ class LibraryDefaultsAPIRead(ResponseBase):
     """The few settings library pages show next to their own choices, for people without Settings."""
 
     download_mode: DownloadMode
+    change_downloaded_files: bool
+    """Off when VODLoft leaves files alone once they are downloaded."""
     thumbnail_mode: ThumbnailMode
     metadata_mode: MetadataMode
     download_collection_assets: bool

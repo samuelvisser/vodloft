@@ -84,9 +84,15 @@ export function accessSteps(access: FileAccess): InstructionStep[] {
 export function deleteSteps(access: FileAccess, onDelete?: () => Promise<unknown>): InstructionStep[] {
     const paths = [...access.paths, ...access.bundles]
     const remove = rootStep([[access.bundles.length > 0 ? 'rm -r' : 'rm', paths]], access)
-    return [
+    const steps: InstructionStep[] = [
         {...remove, text: `Delete ${paths.length === 1 ? 'the file' : 'the files'} yourself. ${remove.text}`},
         {text: `${REFUSED_TOO} Delete them there instead, such as in the file manager of the NAS.`},
+    ]
+    if (access.then) return [...steps, {text: access.then}]
+    // Files that no longer belong to a download leave nothing to do in VODLoft.
+    if (access.deletes?.length === 0) return steps
+    return [
+        ...steps,
         {
             text: `${onDelete ? 'Then press Delete here' : 'Then delete again in VODLoft'}, so VODLoft removes the download too. `
                 + 'Otherwise it sees a missing file, which it may download again.',

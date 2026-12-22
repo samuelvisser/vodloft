@@ -17,7 +17,8 @@ from backend.db.models import Episode
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase
 from backend.services.collection_cookies import note_failed_download
 from backend.services.download_metadata import thumbnail_source
-from backend.services.download_ownership import FilesRefusedError, refused_change
+from backend.services.download_options import changes_downloaded_files
+from backend.services.download_ownership import FilesRefusedError, left_to_delete, refused_change
 from backend.services.download_plans import prepare_download_plan
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.unplayable_formats import downloads_unplayable_formats, tries_unplayable_formats
@@ -203,6 +204,10 @@ def _retire_previous_after_commit(media_download_id: int, previous: PreviousDown
         path for path in (previous.media.path, *(asset.path for asset in previous.assets))
         if str(path) not in retained and path.exists()
     ]
+    if not changes_downloaded_files():
+        # They are no longer the download's: the user deletes them, and nothing is left to do in VODLoft.
+        left_to_delete([(None, path) for path in superseded])
+        return
     retire_superseded_files(previous, retained_paths=retained)
     refused_change({media_download_id: [path for path in superseded if path.exists()]})
     # A new name can put the download in another folder; the old one goes when nothing at all is left in it.
@@ -351,6 +356,12 @@ def run_download(
                 file_path, size_bytes, fingerprint = current.file_path, current.artifact_size_bytes, current.artifact_fingerprint
                 assets = tuple((asset.path, asset.size_bytes, asset.fingerprint) for asset in current.assets)
                 session.rollback()
+                if preserving_artifact and not changes_downloaded_files() and (refusal := left_to_delete(
+                    [(media_download_id, Path(path)) for path in (file_path, *(path for path, _, _ in assets)) if path],
+                    then="Then download it again.",
+                )) is not None:
+                    # Its new file would take the place of files VODLoft leaves as they are.
+                    raise refusal
                 if preserving_artifact:
                     previous = capture_previous_download(
                         file_path, size_bytes=size_bytes, fingerprint=fingerprint, assets=assets,

@@ -17,8 +17,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
+from backend.services.download_options import changes_downloaded_files
 from backend.services.errors import ServiceError
 from backend.types.move_cause_types import MoveCause
 from sources import Names
@@ -192,6 +193,15 @@ class ChangePreview:
     """The ids of the work on what changes that saving stops, and starts again with what the change needs."""
     no_room: str | None = None
     """Why saving is refused: the files moving to another disk do not fit there."""
+
+    def __post_init__(self) -> None:
+        if not changes_downloaded_files():
+            # VODLoft leaves downloaded files where they are and as they are: a change only applies to new downloads.
+            object.__setattr__(self, "effects", replace(
+                self.effects, moved=[replace(part, files_moved=0, files=[]) for part in self.effects.moved],
+                renamed=[], profile_files=[],
+            ))
+            object.__setattr__(self, "no_room", None)
 
     @property
     def fingerprint(self) -> str:

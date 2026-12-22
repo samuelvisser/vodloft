@@ -389,6 +389,10 @@ def _handle_downloads_command(args: argparse.Namespace) -> None:
     _configure_database_for_args(args)
     require_database_current()
     root = Path(get_settings().download_settings.download_root).expanduser()
+    if not get_settings().download_settings.change_downloaded_files:
+        # Set to leave downloaded files alone, VODLoft needs to change none of them, and gives none away either.
+        print("VODLoft does not change downloaded files: it leaves their owners as they are")
+        return
 
     if args.downloads_command == "give-to":
         with get_session() as session:

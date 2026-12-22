@@ -58,6 +58,7 @@ class Happening(StrEnum):
     DISK_READ_ONLY = "disk_read_only"
     DOWNLOADS_NOT_OURS = "downloads_not_ours"
     ADOPTED_NOT_OURS = "adopted_not_ours"
+    FILES_TO_DELETE = "files_to_delete"
     UPDATE_AVAILABLE = "update_available"
     QUICK_DOWNLOAD_FINISHED = "quick_download_finished"
     OPERATION_FINISHED = "operation_finished"
@@ -172,6 +173,10 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
     HappeningDefinition(
         Happening.ADOPTED_NOT_OURS, "VODLoft can't change some of the files it adopted", Severity.TIP, Tone.INFO,
         Shape.STATE, may_put_off=True,
+    ),
+    HappeningDefinition(
+        Happening.FILES_TO_DELETE, "VODLoft leaves files for me to delete", Severity.TIP, Tone.INFO, Shape.STATE,
+        may_put_off=True,
     ),
     HappeningDefinition(Happening.UPDATE_AVAILABLE, "a VODLoft update is out", Severity.NEWS, Tone.INFO),
     HappeningDefinition(

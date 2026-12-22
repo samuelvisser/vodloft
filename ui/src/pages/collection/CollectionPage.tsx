@@ -1,4 +1,6 @@
 import {sourceControls} from '../../lib/sourceControls'
+import LeftFilesNote from '../../components/common/LeftFilesNote'
+import {LEFT_ALONE_REASON, useLeavesFilesAlone} from '../../lib/leftFiles'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {showsSeasons} from '../../types/schemas/collection'
 import type {SameVideoEpisode} from '../../types/schemas/episode'
@@ -200,6 +202,7 @@ export default function CollectionPage() {
   )
   const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
   const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
+  const leavesFilesAlone = useLeavesFilesAlone()
   const [downloadAllConfirm, setDownloadAllConfirm] = useState(false)
   const [creatorDialog, setCreatorDialog] = useState<'add' | 'remove' | null>(null)
   const [syncLogOpen, setSyncLogOpen] = useState(false)
@@ -536,7 +539,7 @@ export default function CollectionPage() {
   const identificationDisabledReason = identificationOperation
     ? `VODLoft is numbering the ${words.episode.plural} of ${nameInText(collection.title)} again and renaming their files.`
     : undefined
-  const fileRenameDisabledReason = fileRenameOperation
+  const fileRenameDisabledReason = leavesFilesAlone ? LEFT_ALONE_REASON : fileRenameOperation
     ? fileRenameOperation.status === 'WAITING'
       ? fileRenameOperation.message || OPERATION_WAITING_MESSAGE
       : `A File Rename operation is running for ${nameInText(collection.title)}.`
@@ -636,7 +639,7 @@ export default function CollectionPage() {
       icon: faIcon('fass', 'circle-user') as [string, string],
       onSelect: () => setCreatorDialog('add'),
     }] : []),
-    ...(refreshesInfo || downloadLocalMediaProfiles.length > 0 ? [{
+    ...(refreshesInfo || (!leavesFilesAlone && downloadLocalMediaProfiles.length > 0) ? [{
       // Without a lookup at the Site, it only writes what VODLoft knows into the files.
       label: refreshesInfo ? `Refresh info from ${openOnName}` : 'Write new metadata into files',
       icon: faIcon('fass', 'clipboard-list') as [string, string],
@@ -1120,22 +1123,24 @@ export default function CollectionPage() {
         <p>
           Delete downloaded {fileWords.episode.singular} files in "{collection.title}".
         </p>
-        <RedownloadSwitch
-          label={`Re-download the deleted ${fileWords.episode.plural}`}
-          checked={redownloadAfterDelete}
-          onChange={setRedownloadAfterDelete}
-          help={redownloadAfterDelete ? (
-            <>
-              VODLoft downloads each deleted {fileWords.episode.singular} again right away.
-              This can take a long time, use significant bandwidth, and is usually not needed.
-            </>
-          ) : (
-            <>
-              When you delete everything, VODLoft first disables any Download Profiles attached to the selected Local Media Profile or Profiles. Re-enable a disabled Download Profile whenever you want VODLoft to download its eligible {fileWords.episode.plural} again.
-              Deleting only older {fileWords.episode.plural} leaves Download Profiles on, so they may download those {fileWords.episode.plural} again.
-            </>
-          )}
-        />
+        {leavesFilesAlone ? <LeftFilesNote/> : (
+          <RedownloadSwitch
+            label={`Re-download the deleted ${fileWords.episode.plural}`}
+            checked={redownloadAfterDelete}
+            onChange={setRedownloadAfterDelete}
+            help={redownloadAfterDelete ? (
+              <>
+                VODLoft downloads each deleted {fileWords.episode.singular} again right away.
+                This can take a long time, use significant bandwidth, and is usually not needed.
+              </>
+            ) : (
+              <>
+                When you delete everything, VODLoft first disables any Download Profiles attached to the selected Local Media Profile or Profiles. Re-enable a disabled Download Profile whenever you want VODLoft to download its eligible {fileWords.episode.plural} again.
+                Deleting only older {fileWords.episode.plural} leaves Download Profiles on, so they may download those {fileWords.episode.plural} again.
+              </>
+            )}
+          />
+        )}
       </ActionConfirmDialogue>
 
     </section>

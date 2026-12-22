@@ -258,6 +258,7 @@ export function SelectField({
     help,
     error,
     environmentVariable,
+    disabledOptions,
 }: {
     id: string
     label: string
@@ -267,6 +268,8 @@ export function SelectField({
     help?: ReactNode
     error?: string
     environmentVariable?: string
+    /** Choices that may not be picked now, each with why. */
+    disabledOptions?: Partial<Record<string, string>>
 }) {
     const errorId = `${id}-errors`
     return (
@@ -280,6 +283,7 @@ export function SelectField({
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? errorId : undefined}
                 onChange={onChange}
+                disabledOptions={disabledOptions}
             />
             {error ? (
                 <div id={errorId} className="error" role="alert" aria-live="polite">

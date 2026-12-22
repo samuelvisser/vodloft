@@ -67,6 +67,7 @@ export function useSettings(enabled = true) {
 
 export const LibraryDefaultsSchema = z.object({
     downloadMode: DownloadModeSchema,
+    changeDownloadedFiles: z.boolean(),
     thumbnailMode: ThumbnailModeSchema,
     metadataMode: MetadataModeSchema,
     downloadCollectionAssets: z.boolean(),

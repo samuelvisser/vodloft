@@ -468,6 +468,12 @@ class DownloadSettings(SubmodelBase):
         default=DownloadMode.TEMPORARY,
         description="Whether downloads are written directly to their destination or staged in a temporary directory first",
     )
+    change_downloaded_files: bool = Field(
+        default=True,
+        description="Whether VODLoft may rename, move, rewrite and delete files once they are downloaded. Off for a "
+                    "download folder where it may add files but not change them: downloads then always go to the "
+                    "temporary folder first, and VODLoft shows how to delete a file instead of deleting it",
+    )
     thumbnail_mode: ThumbnailMode = Field(
         default=ThumbnailMode.EMBED,
         description="Whether downloaded media embeds its thumbnail, writes a sidecar image, does both, or stores no thumbnail",
