@@ -6,7 +6,9 @@ artwork and chapters, is brought up to date by a task of its own (``backend.serv
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Any
 
 from sqlalchemy.orm import Session, object_session
 
@@ -29,11 +31,28 @@ _IN_FILES = frozenset({"title", "description", "author_name", "thumbnail_landsca
 """What changes what VODLoft writes into downloaded files, apart from the chapters."""
 
 
+@dataclass(frozen=True)
+class RefreshedChange:
+    """One thing a refresh changed, such as the title, with what it was and is now where that is short enough to tell."""
+
+    what: str
+    before: Any = None
+    after: Any = None
+
+    def as_data(self) -> dict[str, Any]:
+        return {"what": self.what, "before": self.before, "after": self.after}
+
+
+_TOLD = {"title": "title", "author_name": "author_name", "duration": "duration"}
+"""The fields whose old and new values a change tells; the others only say that they changed."""
+_NAMED = {"description": "description", "thumbnail_landscape_path": "picture"}
+
+
 def apply_refreshed_details(
         item: Episode | Video, details: VideoDetails, *, now: datetime | None = None, update_files: bool = True,
-) -> bool:
-    """Take the title, description, uploader, length, picture and chapters the Source has now. Returns whether any
-    changed. With ``update_files``, what changed goes into the item's downloaded files too, by a task of its own once
+) -> list[RefreshedChange]:
+    """Take the title, description, uploader, length, picture and chapters the Source has now. Returns what
+    changed, empty when nothing did. With ``update_files``, what changed goes into the item's downloaded files too, by a task of its own once
     this commits; otherwise the caller writes them, or leaves them as they are.
     An episode on a Site that names episodes from their description takes the title made from it.
 
@@ -55,17 +74,23 @@ def apply_refreshed_details(
     if details.image_url and not is_own_thumbnail(item.thumbnail_landscape_path):
         changes |= {"thumbnail_landscape_path": details.image_url, "background_image_path": details.image_url}
     picture = thumbnail_source(item)
-    changed = in_files = False
+    changed: list[RefreshedChange] = []
+    in_files = False
     for name, value in changes.items():
         if value is not None and getattr(item, name) != value:
+            if name in _TOLD:
+                changed.append(RefreshedChange(_TOLD[name], getattr(item, name), value))
+            elif name in _NAMED:
+                changed.append(RefreshedChange(_NAMED[name]))
             setattr(item, name, value)
-            changed = True
             in_files = in_files or name in _IN_FILES
     if details.chapters is not None and not (isinstance(item, Episode) and item.part_of is not None):
         chapters = site_chapters(details.chapters)
         if item.site_chapters is None or not same_site_chapters(item.site_chapters, chapters):
+            before = len(item.site_chapters) if item.site_chapters is not None else None
             item.site_chapters = chapters
-            changed = in_files = True
+            changed.append(RefreshedChange("chapters", before, len(chapters)))
+            in_files = True
     if thumbnail_source(item) != picture:
         for download in item.downloads:
             if download.artwork_source is None:
@@ -77,11 +102,12 @@ def apply_refreshed_details(
     if details.access is not None:
         stored = (item.access, item.creator_tier)
         set_access(item, details.access)
-        changed = changed or (item.access, item.creator_tier) != stored
+        if (item.access, item.creator_tier) != stored:
+            changed.append(RefreshedChange("access"))
     if details.access_refused and details.access is not None and item.access_refused_at is None:
         # The Source refused it for lack of the access, as a download would be.
         lock_refused(item, details.access, now=item.metadata_refreshed_at)
-        changed = True
+        changed.append(RefreshedChange("locked"))
     return changed
 
 

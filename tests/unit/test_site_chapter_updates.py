@@ -376,7 +376,7 @@ def test_refresh_info_writes_into_the_files_of_the_chosen_profile(session, tmp_p
     from task_manager.tasks.workers.refresh_metadata import service
     from downloader.ffmpeg import media_chapters
 
-    monkeypatch.setattr(service, "_refresh", lambda s, due, now, update_files: {})
+    monkeypatch.setattr(service, "_refresh", lambda s, due, now, update_files: ({}, []))
     monkeypatch.setattr(metadata_files, "media_downloads_with_an_operation", lambda s: set())
     media = _sound(tmp_path)
     site = [{"title": "Start", "start": 0.0, "end": 8.0}]
@@ -394,7 +394,7 @@ def test_refresh_info_writes_into_the_files_of_the_chosen_profile(session, tmp_p
     )
     assert result.files.chapters_written == 1
     assert media_chapters(str(media)) == (_chapter("Start", 0, 8),)
-    assert result.as_data()["files"]["files_updated"] == 1
+    assert result.as_data()["files_updated"] == 1
 
 
 def test_refresh_info_refuses_a_profile_without_files_here(session, tmp_path):

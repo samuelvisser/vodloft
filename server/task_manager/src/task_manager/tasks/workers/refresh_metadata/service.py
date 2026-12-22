@@ -56,7 +56,12 @@ from task_manager.tasks.media_download_operations import dispatch_queued_media_d
 from ...helpers.locked_media import open_up
 from ...helpers.metadata_files import write_media_files
 from ...helpers.episodes.events import queue_episode_status_events
-from ...helpers.refreshed_metadata import apply_refreshed_details, check_upgrades_after_refresh, take_site_number
+from ...helpers.refreshed_metadata import (
+    RefreshedChange,
+    apply_refreshed_details,
+    check_upgrades_after_refresh,
+    take_site_number,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -84,6 +89,8 @@ class SweepResult:
     skipped: bool = False
     files: Optional[MetadataRewriteCounts] = None
     """What Refresh info wrote into the files, when it was asked to."""
+    changes: Optional[tuple[RefreshedChange, ...]] = None
+    """What Refresh info changed about its episode, so its outcome can say so."""
 
     def summary(self) -> str:
         if self.skipped:
@@ -111,7 +118,19 @@ class SweepResult:
             "removed": sum(counts.removed for counts in sites),
             "failed": sum(counts.failed for counts in sites),
             "sites": {name: vars(counts) for name, counts in self.sites.items()},
-            **({"files": self.files.as_data()} if self.files is not None else {}),
+            # Flat, so the counts of a collection's Refresh info add up over its episodes.
+            **(self.files.as_data() if self.files is not None else {}),
+            **(self._changes_data() if self.changes is not None else {}),
+        }
+
+    def _changes_data(self) -> dict:
+        changes = self.changes or ()
+        return {
+            "changes": [change.as_data() for change in changes],
+            # Apart from "failed", which a collection's Refresh info adds to the count of its episodes' failed tasks.
+            "not_looked_up": sum(counts.failed for counts in self.sites.values()),
+            # One per kind of change, which add up to how many episodes of a collection each kind changed.
+            **{f"changed_{what}": 1 for what in dict.fromkeys(change.what for change in changes)},
         }
 
 
@@ -222,7 +241,10 @@ def _ask(source, refs: list[ItemRef]) -> _Answers:
     return answers
 
 
-def _refresh(s: Session, due: list[_Watched], now: datetime, *, update_files: bool = True) -> dict[str, SiteCounts]:
+def _refresh(
+        s: Session, due: list[_Watched], now: datetime, *, update_files: bool = True,
+) -> tuple[dict[str, SiteCounts], list[RefreshedChange]]:
+    """Look the items up and store what their Sources say. Returns the counts per Site, and what changed."""
     # No transaction stays open while the Sources look items up.
     s.rollback()
     answers: dict[str, _Answers] = {}
@@ -239,20 +261,22 @@ def _refresh(s: Session, due: list[_Watched], now: datetime, *, update_files: bo
         run_write_transaction(lambda w: [keep_tiers(w, site_key, site_tiers) for site_key, site_tiers in tiers])
 
     sites: dict[str, SiteCounts] = {}
+    changes: list[RefreshedChange] = []
     for item in due:
         counts = sites.setdefault(item.site_name, SiteCounts())
         counts.checked += 1
         failed = counts.failed
-        stored = run_write_transaction(
+        stored, changed = run_write_transaction(
             lambda w, item=item: _store(w, item, answers[item.source_key], now, update_files=update_files),
         )
+        changes += changed
         for name in ("updated", "removed", "failed", "finished"):
             setattr(counts, name, getattr(counts, name) + getattr(stored, name))
         if counts.failed > failed:
             _failed[item.key] = now
         else:
             _failed.pop(item.key, None)
-    return sites
+    return sites, changes
 
 
 def _told_access(answer: _Answers, slug: str) -> str | None:
@@ -261,39 +285,52 @@ def _told_access(answer: _Answers, slug: str) -> str | None:
     return details.access if details is not None else answer.refused.get(slug)
 
 
-def _store(w: Session, item: _Watched, answer: _Answers, now: datetime, *, update_files: bool) -> SiteCounts:
-    """Store what the Source said about one item. Returns what changed, to add to its Site's counts. With
+def _store(
+        w: Session, item: _Watched, answer: _Answers, now: datetime, *, update_files: bool,
+) -> tuple[SiteCounts, list[RefreshedChange]]:
+    """Store what the Source said about one item. Returns the counts to add to its Site's, and what changed. With
     ``update_files``, what changed goes into the item's downloaded files too."""
     counts = SiteCounts()
+    changes: list[RefreshedChange] = []
     row = w.get(item.model, item.id)
     if row is None or row.metadata_is_final:
-        return counts
+        return counts, changes
     if item.ref.slug in answer.removed:
         row.metadata_refreshed_at = now
         if not row.removed_from_source:
             counts.removed += 1
+            changes.append(RefreshedChange("removed"))
         if isinstance(row, Episode):
             if left_source(w, row, now=now):
-                return counts
+                return counts, [RefreshedChange("deleted")]
         else:
             row.removed_from_source = True
     elif (details := answer.details.get(item.ref.slug)) is not None or item.ref.slug in answer.refused:
         if isinstance(row, Episode):
-            back_at_source(row)
+            returned = back_at_source(row)
         else:
-            row.removed_from_source = False
+            returned, row.removed_from_source = row.removed_from_source, False
+        if returned:
+            changes.append(RefreshedChange("returned"))
         row.metadata_refreshed_at = now
         # A part of a split video keeps its chapter's title and length.
         if details is not None and not (isinstance(row, Episode) and row.part_of is not None):
-            counts.updated += apply_refreshed_details(row, details, now=now, update_files=update_files)
+            changed = apply_refreshed_details(row, details, now=now, update_files=update_files)
+            counts.updated += bool(changed)
+            changes += changed
             if isinstance(row, Episode):
                 if details.publish_status in PENDING_EPISODE_PUBLISH_STATUSES:
                     _pending_again(w, row, details)
-                    return counts
+                    changes.append(RefreshedChange("publish_status", after=details.publish_status.value))
+                    return counts, changes
+                number = row.source_number
                 take_site_number(w, row, details)
+                if row.source_number != number:
+                    changes.append(RefreshedChange("site_number", number, row.source_number))
                 check_upgrades_after_refresh(w, row)
         if (access := answer.refused.get(item.ref.slug)) is not None and row.access_refused_at is None:
             lock_refused(row, access, now=now)
+            changes.append(RefreshedChange("locked"))
         if item.ref.slug in answer.open and open_up(w, row):
             dispatch_queued_media_download_operations(w)
     else:
@@ -301,7 +338,7 @@ def _store(w: Session, item: _Watched, answer: _Answers, now: datetime, *, updat
     if refresh_watch_expired(item.published, item.offsets, now=now):
         row.metadata_is_final = True
         counts.finished += 1
-    return counts
+    return counts, changes
 
 
 def _pending_again(w: Session, episode: Episode, details: VideoDetails) -> None:
@@ -338,7 +375,7 @@ def _sweep(s: Session, now: Optional[datetime]) -> SweepResult:
         elif refresh_watch_expired(item.published, item.offsets, now=now):
             finished.append(item)
 
-    sites = _refresh(s, due, now)
+    sites, _ = _refresh(s, due, now)
 
     def finish(w: Session) -> list[str]:
         """The Site of each item whose watch ended."""
@@ -381,6 +418,6 @@ def refresh_episode_now(
         return _watched_episode(episode)
 
     item = run_write_transaction(follow_again)
-    sites = _refresh(s, [item], now, update_files=False) if item is not None else {}
+    sites, changes = _refresh(s, [item], now, update_files=False) if item is not None else ({}, [])
     files = write_media_files([episode_id], local_media_profile_id=local_media_profile_id) if write_files else None
-    return SweepResult(sites, files=files)
+    return SweepResult(sites, files=files, changes=tuple(changes))

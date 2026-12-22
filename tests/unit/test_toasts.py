@@ -128,3 +128,56 @@ def test_a_file_rename_that_found_every_name_right_says_so(task_database):
     operation.status = "SUCCEEDED"
     operation.result = {"summary": "Files already have the expected names", "data": {"files_considered": 3, "files_unchanged": 3}}
     assert outcome_words(operation) == "The files of Cursed Controls already had the right names"
+
+
+def test_an_info_refresh_lists_what_it_changed(task_database):
+    from task_manager.scheduler.operations import complete_operation
+
+    session = task_database()
+    _operation(session, kind="episode.refresh_metadata", context={"episode_title": "Pilot"})
+    complete_operation(session, "op-UI-episode.refresh_metadata", summary="Tube: looked up 1, 1 changed", data={
+        "failed": 0, "not_looked_up": 0, "changed_title": 1, "changed_duration": 1, "changed_chapters": 1,
+        "changes": [
+            {"what": "title", "before": "Pilot (live)", "after": "Pilot"},
+            {"what": "duration", "before": 8400.4, "after": 8683},
+            {"what": "chapters", "before": None, "after": 12},
+        ],
+        "files_retagged": 2,
+    })
+    [event] = _events(session)
+    changes = ["Title: “Pilot (live)” → “Pilot”", "Length: 2:20:00 → 2:24:43", "Chapters added (12)", "Tags updated in 2 files"]
+    assert event.title == "Info refresh completed for Pilot"
+    assert event.data["changes"] == changes
+    # Where a list cannot be shown, such as in a push, the body tells them.
+    assert event.body == "\n".join(f"• {change}" for change in changes)
+
+
+def test_an_info_refresh_that_changed_nothing_says_so(task_database):
+    from task_manager.scheduler.operations import complete_operation
+
+    session = task_database()
+    _operation(session, kind="episode.refresh_metadata", context={"episode_title": "Pilot"})
+    complete_operation(session, "op-UI-episode.refresh_metadata", summary="Tube: looked up 1, 0 changed", data={
+        "failed": 0, "not_looked_up": 0, "changes": [],
+    })
+    [event] = _events(session)
+    assert event.title == "Info refresh completed for Pilot: nothing changed"
+    assert "changes" not in event.data and event.body == ""
+
+
+def test_a_collections_info_refresh_counts_what_it_changed(task_database):
+    from backend.services.operation_toasts import outcome_changes, outcome_words
+
+    session = task_database()
+    operation = _operation(session, kind="collection.refresh_metadata", context={"collection_title": "Test Show"})
+    operation.status, operation.progress_total = "SUCCEEDED", 5
+    # What the episodes' refreshes said, added up.
+    operation.result = {"summary": "Completed 5 tasks", "data": {
+        "completed": 5, "failed": 1, "total": 5, "not_looked_up": 1, "changed_title": 3, "changed_picture": 1,
+        "nfos_written": 1,
+    }}
+    assert outcome_words(operation) == "Info refresh completed for 5 episodes in Test Show"
+    assert outcome_changes(operation) == [
+        "New title: 3 episodes", "New thumbnail: 1 episode", "Could not be looked up at their Site: 1 episode",
+        "NFO written for 1 file",
+    ]
