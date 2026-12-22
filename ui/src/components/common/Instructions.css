@@ -4,11 +4,17 @@
 .instructions ol { display: grid; gap: 10px; margin: 10px 0; padding-left: 1.4em; }
 .instructions-step { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
 .instructions-step > span { flex: 1 1 260px; min-width: 0; }
-.instructions-choices { margin-top: 8px; }
-.instructions-choices > .segmented-options { margin-bottom: 10px; }
-.instructions-choices .segmented-content { align-content: start; padding: 10px 20px; }
-/* Between two ways stands "or", so they read as one or the other and not as tabs with more to do in each. */
-.instructions-choices .segmented-option + .segmented-option::before { content: "or"; position: absolute; top: 50%; left: 0; transform: translate(-50%, -50%); padding: 2px 7px 3px; border: 1px solid rgba(148, 163, 184, 0.6); border-radius: 999px; background: var(--bg); font-size: 12px; font-weight: 700; line-height: 1.2; }
+.instructions-choices { display: grid; gap: 8px; margin-top: 8px; }
+.instructions-choice { border: 1px solid rgba(148, 163, 184, .45); border-radius: 10px; background: color-mix(in srgb, var(--bg) 70%, transparent); }
+.instructions-choice.is-chosen { border-color: #3b82f6; background: color-mix(in srgb, #3b82f6 12%, var(--bg)); }
+.instructions-choice:has(> label input:focus-visible) { outline: 2px solid #60a5fa; outline-offset: 2px; }
+.instructions-choice > label { display: flex; gap: 10px; padding: 11px 12px; cursor: pointer; }
+.instructions-choice input { flex: none; width: 17px; height: 17px; margin: 1px 0 0; color-scheme: light dark; accent-color: #3b82f6; cursor: inherit; }
+.instructions-choice input:focus-visible { outline: none; }
+.instructions-choice > label > span { display: grid; gap: 2px; }
+.instructions-choice-when { color: var(--muted); font-size: 13px; }
+/* Under the name of the way, past its radio button. */
+.instructions-choice-step { padding: 0 12px 12px 39px; }
 .instructions-action { margin-top: 8px; }
 .code-box { position: relative; margin-top: 6px; border: 1px solid var(--border); border-radius: 7px; background: rgba(100,116,139,.14); }
 /* A terminal runs every line on its own, so a long line scrolls sideways, beside the copy button, and never

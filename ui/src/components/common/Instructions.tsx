@@ -1,6 +1,5 @@
 import {useId, useState, type ReactNode} from 'react'
 import ReadOnlyOutputTemplateCode from '../LocalMediaProfile/ReadOnlyOutputTemplateCode'
-import {SegmentedOptions} from '../SegmentedOptions/SegmentedOptions'
 import CodeBox from './CodeBox'
 import './Instructions.css'
 
@@ -24,8 +23,8 @@ export type StepChoice = StepContent & {
 }
 
 export type InstructionStep = StepContent & {
-    /** The ways to do this step when the user takes exactly one of them, the usual one first. Only the chosen one is
-     *  shown, so nobody follows two that undo each other. */
+    /** The ways to do this step when the user takes exactly one of them, the usual one first. Only the picked one
+     *  opens, so nobody follows two that undo each other. */
     choices?: StepChoice[]
 }
 
@@ -66,12 +65,16 @@ function StepChoices({choices}: {choices: StepChoice[]}) {
     const name = useId()
     const [chosen, setChosen] = useState(0)
     return (
-        <div className="instructions-choices">
-            <SegmentedOptions<number>
-                name={name} ariaLabel="Ways to do this step" value={chosen} onChange={(value) => setChosen(value as number)}
-                options={choices.map(({label, when}, index) => ({value: index, label, description: when}))}
-            />
-            <Step key={chosen} {...choices[chosen]}/>
+        <div className="instructions-choices" role="radiogroup" aria-label="Ways to do this step">
+            {choices.map(({label, when, ...step}, index) => (
+                <div key={label} className={`instructions-choice${index === chosen ? ' is-chosen' : ''}`}>
+                    <label>
+                        <input type="radio" name={name} checked={index === chosen} onChange={() => setChosen(index)}/>
+                        <span><strong>{label}</strong><span className="instructions-choice-when">{when}</span></span>
+                    </label>
+                    {index === chosen && <div className="instructions-choice-step"><Step {...step}/></div>}
+                </div>
+            ))}
         </div>
     )
 }

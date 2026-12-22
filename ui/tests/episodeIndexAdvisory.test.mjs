@@ -68,7 +68,6 @@ function component(advisories) {
     }
     mocks['./ReadOnlyOutputTemplateCode'] = load('src/components/LocalMediaProfile/ReadOnlyOutputTemplateCode.tsx', mocks)
     mocks['../LocalMediaProfile/ReadOnlyOutputTemplateCode'] = mocks['./ReadOnlyOutputTemplateCode']
-    mocks['../SegmentedOptions/SegmentedOptions'] = load('src/components/SegmentedOptions/SegmentedOptions.tsx', mocks)
     mocks['./CodeBox'] = load('src/components/common/CodeBox.tsx', mocks)
     mocks['../common/Instructions'] = load('src/components/common/Instructions.tsx', mocks)
     const {default: Advisory} = load('src/components/LocalMediaProfile/CustomIndexAdvisories.tsx', mocks)
