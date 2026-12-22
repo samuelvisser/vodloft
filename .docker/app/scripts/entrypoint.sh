@@ -94,23 +94,33 @@ if [ "$new_install" = true ] || [ "$previous_owner" = "$PUID:$PGID" ]; then
 fi
 chown "$PUID:$PGID" "$OWNER_FILE" 2>/dev/null || true
 
+# While this file is there, the downloads still have to be checked: VODLoft's user could not change all of them yet.
+UNCHECKED_FILE="$(dirname "$CONFIG_FILE")/.downloads-unchecked"
+
 give_downloads_to() {
-    if [ "$(cat "$OWNER_FILE" 2>/dev/null)" = "$PUID:$PGID" ]; then
+    if [ "$(cat "$OWNER_FILE" 2>/dev/null)" != "$PUID:$PGID" ]; then
+        touch "$UNCHECKED_FILE"
+        previous_uid="${previous_owner%%:*}"
+        echo "[entrypoint] Giving the files VODLoft wrote as user $previous_uid to user $PUID and group $PGID"
+        # As root: only root may change who owns a file.
+        backend-api downloads give-to --user "$PUID" --group "$PGID" --from-user "$previous_uid" ||
+            echo "[entrypoint] Could not give the files VODLoft wrote to user $PUID; it tries again on its next start" >&2
+        # Reading the database as root may have made SQLite's -wal and -shm files root's.
+        give_to_user "$(dirname "$DATABASE_PATH")" needed
+        give_to_user "$(dirname "$CONFIG_FILE")" needed
+    fi
+    if [ ! -e "$UNCHECKED_FILE" ]; then
         return
     fi
-    previous_uid="${previous_owner%%:*}"
-    echo "[entrypoint] Giving the files VODLoft wrote as user $previous_uid to user $PUID and group $PGID"
-    # As root: only root may change who owns a file.
-    if backend-api downloads give-to --user "$PUID" --group "$PGID" --from-user "$previous_uid"; then
+    # As VODLoft's user: a share may have kept its owners, and only that user finds out what it lets them do.
+    if "${as_user[@]}" backend-api downloads check; then
         echo "$PUID:$PGID" > "$OWNER_FILE"
         chown "$PUID:$PGID" "$OWNER_FILE" 2>/dev/null || true
+        rm -f "$UNCHECKED_FILE"
     else
-        echo "[entrypoint] Not every file could be given to user $PUID, such as on a share that does not allow it," \
-            "and that user cannot rename or delete them. VODLoft's Home page says so, and it tries again on its next start." >&2
+        echo "[entrypoint] User $PUID cannot change every file VODLoft downloaded. VODLoft's Home page says so, and" \
+            "it checks again on its next start." >&2
     fi
-    # Reading the database as root may have made SQLite's -wal and -shm files root's.
-    give_to_user "$(dirname "$DATABASE_PATH")" needed
-    give_to_user "$(dirname "$CONFIG_FILE")" needed
 }
 
 as_user=()

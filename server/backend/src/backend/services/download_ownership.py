@@ -2,7 +2,8 @@
 
 VODLoft's container ran as root before it had a user of its own, and the user can change PUID. The files VODLoft wrote
 as that earlier user then belong to someone VODLoft no longer is, and it cannot rename or delete them. The container's
-entrypoint, which runs as root, calls ``give_downloads_to`` once after such a change.
+entrypoint, which runs as root, calls ``give_downloads_to`` after such a change. A share may keep its own owners, so
+``unchangeable_downloads``, which runs as the new user, then finds what that user still cannot change.
 
 Only what VODLoft wrote itself changes owner: the files of its downloads, their sidecars and HLS bundles, and the
 collection artwork it saved, each only while it still belongs to the earlier user. A download an import adopted keeps
@@ -35,8 +36,6 @@ _OWN_WORK_PREFIX = ".vodloft-"
 class OwnershipChange:
     files: int = 0
     folders: int = 0
-    failed: list[str] = field(default_factory=list)
-    """What could not be changed, such as on a share that does not allow it, and the user cannot change either."""
     kept_folders: list[str] = field(default_factory=list)
     """Folders that hold VODLoft's files and something else, and so keep their owner."""
 
@@ -74,26 +73,39 @@ def _bundle_files(path: Path) -> list[Path]:
     return found
 
 
-def _may_write(stat: os.stat_result, user: int, group: int) -> bool:
-    if stat.st_uid == user:
-        return bool(stat.st_mode & 0o200)
-    if stat.st_gid == group:
-        return bool(stat.st_mode & 0o020)
-    return bool(stat.st_mode & 0o002)
+def _written_paths(session: Session, root: Path) -> set[Path]:
+    """Every file in ``root`` VODLoft wrote, with what is in its HLS bundles."""
+    paths: set[Path] = set()
+    for path in _written_files(session):
+        path = path.absolute()
+        if root in path.parents:
+            paths.add(path)
+            paths.update(_bundle_files(path))
+    return paths
 
 
-def _can_change(path: Path, user: int, group: int) -> bool:
-    """Whether ``user`` can rewrite, rename and delete the file ``path``, or save and delete in the folder ``path``,
-    although it belongs to someone else, as on a share that is open to everyone. A share that keeps its own owners
-    is not a problem then."""
+def _can_change(path: Path) -> bool:
+    """Whether this process may rewrite, rename and delete ``path``; what is no longer there needs no change.
+
+    It asks the system rather than reading the permissions: a share decides itself what a user may do, which can be
+    more or less than the permissions it shows.
+    """
     try:
-        own, folder = os.lstat(path), os.stat(path.parent)
+        own = os.lstat(path)
+        folder = os.stat(path.parent)
+    except FileNotFoundError:
+        return True
     except OSError:
         return False
-    if stat.S_ISDIR(own.st_mode):
-        return _may_write(own, user, group)
-    sticky = bool(folder.st_mode & stat.S_ISVTX) and user not in (own.st_uid, folder.st_uid)
-    return _may_write(own, user, group) and _may_write(folder, user, group) and not sticky
+    # In a sticky folder, only the owner of a file or of the folder may rename or delete it.
+    if folder.st_mode & stat.S_ISVTX and os.geteuid() not in (0, own.st_uid, folder.st_uid):
+        return False
+    return os.access(path, os.W_OK) and os.access(path.parent, os.W_OK | os.X_OK)
+
+
+def unchangeable_downloads(session: Session, download_root: Path) -> list[Path]:
+    """What VODLoft wrote in ``download_root`` that the user this runs as cannot change, whoever owns it."""
+    return [path for path in sorted(_written_paths(session, download_root.absolute())) if not _can_change(path)]
 
 
 def give_downloads_to(
@@ -102,13 +114,7 @@ def give_downloads_to(
     """Give what VODLoft wrote in ``download_root`` as ``previous_user`` to ``user`` and ``group``."""
     root = download_root.absolute()
     change = OwnershipChange()
-    owned: set[Path] = set()
-    for path in _written_files(session):
-        path = path.absolute()
-        if root not in path.parents:
-            continue
-        owned.add(path)
-        owned.update(_bundle_files(path))
+    owned = _written_paths(session, root)
 
     def give(path: Path) -> bool:
         try:
@@ -116,11 +122,8 @@ def give_downloads_to(
                 return False
             os.chown(path, user, group, follow_symlinks=False)
             return True
-        except FileNotFoundError:
-            return False
-        except OSError as exc:
-            if not _can_change(path, user, group):
-                change.failed.append(f"{path}: {exc}")
+        except OSError:
+            # Gone, or on a share that keeps its own owners, which is fine while the user can change it anyway.
             return False
 
     for path in sorted(owned):

@@ -146,6 +146,9 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     give_parser.add_argument("--user", type=int, required=True, help="The user VODLoft runs as now")
     give_parser.add_argument("--group", type=int, required=True, help="The group VODLoft runs as now")
     give_parser.add_argument("--from-user", type=int, required=True, help="The user VODLoft wrote the files as")
+    downloads_subparsers.add_parser(
+        "check", help="Find the files VODLoft wrote that the user running this cannot change, and show them on Home",
+    )
 
     subparsers.add_parser("stop", help="Stop all running backend-api processes")
     return parser.parse_args(argv)
@@ -189,6 +192,8 @@ def _reload_startup_marker(supervisor_pid: str) -> Path:
 
 
 _STOP_SIGTERM_TIMEOUT_S = 5.0
+# How many of the downloads VODLoft cannot change are named in the log; Home has the number of all of them.
+_SHOWN_UNCHANGEABLE = 20
 
 
 def _matches_backend_api(cmdline: Optional[list[str]]) -> bool:
@@ -377,27 +382,38 @@ def _handle_background_migration_command(args: argparse.Namespace) -> None:
 def _handle_downloads_command(args: argparse.Namespace) -> None:
     from backend.db import get_session
     from backend.db.core import run_write_transaction
-    from backend.services.download_ownership import give_downloads_to
+    from backend.services.download_ownership import give_downloads_to, unchangeable_downloads
     from backend.services.notifications.checks import report_downloads_not_ours
 
     _configure_database_for_args(args)
     require_database_current()
     root = Path(get_settings().download_settings.download_root).expanduser()
+
+    if args.downloads_command == "give-to":
+        with get_session() as session:
+            try:
+                change = give_downloads_to(
+                    session, root, user=args.user, group=args.group, previous_user=args.from_user,
+                )
+            finally:
+                session.rollback()
+        print(f"Gave {change.files} file(s) and {change.folders} folder(s) VODLoft wrote to user {args.user}")
+        for folder in change.kept_folders:
+            print(f"Kept the owner of {folder}: it holds files VODLoft did not write")
+        return
+
     with get_session() as session:
         try:
-            change = give_downloads_to(
-                session, root, user=args.user, group=args.group, previous_user=args.from_user,
-            )
+            found = unchangeable_downloads(session, root)
         finally:
             session.rollback()
-    print(f"Gave {change.files} file(s) and {change.folders} folder(s) VODLoft wrote to user {args.user}")
-    for folder in change.kept_folders:
-        print(f"Kept the owner of {folder}: it holds files VODLoft did not write. VODLoft may not be able to write in it.")
-    for problem in change.failed:
-        print(f"Could not change the owner of {problem}", file=sys.stderr)
-    # Home says so until a later start could give them, or the user can change them after all.
-    run_write_transaction(lambda w: report_downloads_not_ours(w, len(change.failed), user=args.user))
-    if change.failed:
+    # Home says so until a later check finds none.
+    run_write_transaction(lambda w: report_downloads_not_ours(w, len(found), user=os.geteuid()))
+    for path in found[:_SHOWN_UNCHANGEABLE]:
+        print(f"User {os.geteuid()} cannot change {path}", file=sys.stderr)
+    if len(found) > _SHOWN_UNCHANGEABLE:
+        print(f"... and {len(found) - _SHOWN_UNCHANGEABLE} more", file=sys.stderr)
+    if found:
         sys.exit(1)
 
 

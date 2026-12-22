@@ -98,7 +98,7 @@ def test_only_the_files_and_folders_vodloft_wrote_change_owner(tmp_path, monkeyp
         engine.dispose()
 
 
-def test_a_share_that_keeps_its_owners_is_only_a_problem_where_the_user_cannot_change_the_files(tmp_path, monkeypatch):
+def test_what_vodloft_cannot_change_is_what_the_share_refuses_whoever_owns_it(tmp_path, monkeypatch):
     from backend.db.models import VideoLocalMediaProfile
     from backend.services import download_ownership
 
@@ -109,35 +109,36 @@ def test_a_share_that_keeps_its_owners_is_only_a_problem_where_the_user_cannot_c
                                          output_template="/downloads/{{ title }}.ext")
         session.add(profile)
         session.flush()
-        # A folder everyone may write in, and one only its owner may.
-        open_file, closed_file = root / "Open" / "Open.mp4", root / "Closed" / "Closed.mp4"
-        _download(session, profile, "open", open_file)
-        _download(session, profile, "closed", closed_file)
+        private, locked, in_locked = root / "Open" / "Private.mp4", root / "Open" / "Locked.mp4", root / "Closed" / "Film.mp4"
+        for slug, path in (("private", private), ("locked", locked), ("film", in_locked)):
+            _download(session, profile, slug, path)
+        _download(session, profile, "gone", root / "Open" / "Gone.mp4")
+        (root / "Open" / "Gone.mp4").unlink()
+        _download(session, profile, "adopted", root / "Closed" / "Adopted.mp4", imported=True)
         session.commit()
-        open_file.chmod(0o666)
-        open_file.parent.chmod(0o777)
-        closed_file.chmod(0o644)
-        closed_file.parent.chmod(0o755)
+        # The share lets VODLoft write a file whose permissions say otherwise, and refuses one that looks open.
+        private.chmod(0o400)
+        locked.chmod(0o777)
+        refused = {locked, in_locked.parent}
+        monkeypatch.setattr(download_ownership.os, "access", lambda path, _mode: Path(path) not in refused)
+
+        assert download_ownership.unchangeable_downloads(session, root) == [in_locked, locked]
 
         def refuse(*_args, **_kwargs):
             raise PermissionError(1, "Operation not permitted")
 
+        # A share that refuses new owners does not stop the hand-over.
         monkeypatch.setattr(download_ownership.os, "chown", refuse, raising=False)
-        previous = os.lstat(root).st_uid
         change = download_ownership.give_downloads_to(
-            session, root, user=previous + 1, group=os.lstat(root).st_gid + 1, previous_user=previous,
+            session, root, user=1000, group=1000, previous_user=os.lstat(root).st_uid,
         )
-
         assert (change.files, change.folders) == (0, 0)
-        assert [problem.split(":")[0] for problem in change.failed] == [
-            str(closed_file.absolute()), str(closed_file.parent.absolute()),
-        ]
     finally:
         session.close()
         engine.dispose()
 
 
-def test_home_says_which_downloads_vodloft_cannot_change_until_it_can(monkeypatch):
+def test_home_says_which_downloads_vodloft_cannot_change_until_it_can():
     from backend.db.models import AttentionState
     from backend.services.notifications.checks import report_downloads_not_ours
     from backend.types.happenings import Happening
