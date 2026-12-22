@@ -32,6 +32,7 @@ import {clearFormDraft, loadFormDraft, saveFormDraft} from '../components/FormDr
 import UnsavedChangesBar from '../components/FormDraft/UnsavedChangesBar'
 import './SettingsPage.css'
 import './SettingsEnvironmentOverrides.css'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 
 type SettingsTab = 'general' | 'downloads' | 'quick-download' | 'automation' | 'notifications' | 'sources' | 'users' | 'import' | 'advanced'
@@ -121,6 +122,7 @@ function errorAtPath(errors: FieldErrors<SettingsValues>, path: SettingsErrorPat
 }
 
 export default function SettingsPage() {
+    useDocumentTitle('Settings')
     const settingsQuery = useSettings()
     const queryClient = useQueryClient()
     const [params, setParams] = useSearchParams()

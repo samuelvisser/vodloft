@@ -1,5 +1,6 @@
 import {ChangeEvent, useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
+import {useSearchParams} from 'react-router-dom'
 import {useForm} from 'react-hook-form'
 import {z} from 'zod'
 import {zodResolver} from '@hookform/resolvers/zod'
@@ -248,11 +249,13 @@ function badges(site: SiteAuthenticationRead, apiKey: ReturnType<typeof useApiKe
     return shown
 }
 
-function SiteAuthenticationRow({site, onSaved, alone}: {
+function SiteAuthenticationRow({site, onSaved, alone, wanted}: {
     site: SiteAuthenticationRead
     onSaved: (site: SiteAuthenticationRead) => void
     /** The only Site listed. */
     alone: boolean
+    /** The Site a link to its settings names, such as to add its API key. */
+    wanted: boolean
 }) {
     const {ApiKey} = site.apiKeySourceKey ? sourceComponents(site.apiKeySourceKey) : {}
     const apiKeyBadge = useApiKeyBadge(ApiKey ? site.apiKeySourceKey : null)
@@ -260,7 +263,7 @@ function SiteAuthenticationRow({site, onSaved, alone}: {
     return (
         <SiteRow
             siteKey={site.key} name={site.name} domains={site.domains} badges={badges(site, apiKeyBadge)}
-            removable={site.removable} alone={alone}
+            removable={site.removable} alone={alone} wanted={wanted}
             bodyClassName="source-section__body site-authentication__body"
         >
             {ApiKey ? <ApiKey/> : null}
@@ -277,6 +280,8 @@ function SiteAuthenticationRow({site, onSaved, alone}: {
 export function SiteAuthentication({addSites = true}: {addSites?: boolean} = {}) {
     const queryClient = useQueryClient()
     const {data: sites, isLoading, error: loadError} = useSiteAuthentication()
+    const [params] = useSearchParams()
+    const wanted = params.get('site')
 
     const saved = (site: SiteAuthenticationRead) => {
         queryClient.setQueryData<SiteAuthenticationRead[]>(['siteAuthentication'], (current) => {
@@ -296,7 +301,7 @@ export function SiteAuthentication({addSites = true}: {addSites?: boolean} = {})
             {loadError && <p className="source-setting-error" role="alert">Could not load the sites: {loadError.message}</p>}
             {sites?.length ? (
                 <SiteRows>
-                    {sites.map((site) => <SiteAuthenticationRow key={site.key} site={site} onSaved={saved} alone={sites.length === 1}/>)}
+                    {sites.map((site) => <SiteAuthenticationRow key={site.key} site={site} onSaved={saved} alone={sites.length === 1} wanted={site.key === wanted}/>)}
                 </SiteRows>
             ) : null}
             {addSites ? <AddSiteByLink/> : null}

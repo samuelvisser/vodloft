@@ -16,6 +16,7 @@ from backend.db.models import DownloadProfile, Episode, EpisodeMediaDownload, Co
 from backend.db.models.CollectionLocalAsset import CollectionLocalAsset
 from backend.services.download_metadata import build_season_metadata, build_show_metadata
 from backend.services.example_episodes import EXAMPLE_SOURCE_PREFIX
+from backend.services.thumbnails import is_own_thumbnail
 from backend.services.download_options import effective_filename_mode
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.custom_metadata import custom_metadata_template_values, get_custom_metadata
@@ -262,8 +263,12 @@ def collection_asset_sources(collection: Collection) -> tuple[CollectionAssetSou
     )
     sources = []
     for kind, candidates, forced_format in choices:
+        # A picture VODLoft keeps itself is the one the user gave a custom collection.
         url = next(
-            (value for value in candidates if isinstance(value, str) and value.startswith(("https://", "http://"))),
+            (
+                value for value in candidates
+                if isinstance(value, str) and (value.startswith(("https://", "http://")) or is_own_thumbnail(value))
+            ),
             None,
         )
         if url is not None:

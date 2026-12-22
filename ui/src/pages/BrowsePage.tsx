@@ -14,6 +14,7 @@ import {
     DailywireCatalogMovieRead,
     DailywireCatalogShowRead,
 } from '../types/schemas/dailywire_catalog'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 type ShowGrouping = 'alphabetical' | 'host'
 
@@ -50,6 +51,7 @@ export default function BrowsePage({onboarding = false, onCollectionSelect, onMo
     // A catalogue is only browsed while its Site is added to VODLoft.
     const catalogShown = !catalogSource || sourceShown(catalogSource)
     const canBrowse = mayUse && catalogShown && (!catalogSource || sourceHas(catalogSource, SourceFeature.BROWSE))
+    useDocumentTitle(onboarding ? 'Add your first media' : canBrowse ? `Browse ${sourceName}` : 'Browse')
     const initialType = params.get('type') === 'movies' ? 'movies' : 'collections'
     const [activeType, setActiveType] = useState<MediaType>(initialType)
     const [grouping, setGrouping] = useState<ShowGrouping>('host')

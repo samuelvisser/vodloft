@@ -21,6 +21,7 @@ import {useBulkSelection} from '../components/ProfileBulkEdit/useBulkSelection'
 import {ProfileTableActions, SelectAll} from '../components/ProfileBulkEdit/BulkEditControls'
 import ProfileBulkEdit, {tableSelection} from '../components/ProfileBulkEdit/ProfileBulkEdit'
 import type {BulkFieldSpec} from '../components/ProfileBulkEdit/BulkChangeDialog'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 const BULK_FIELDS: BulkFieldSpec[] = [
     {key: 'enableProfile', label: 'Enabled', kind: 'switch', defaultValue: true},
@@ -37,6 +38,7 @@ const STREAMS_FROM_OPTIONS = [
 ]
 
 export default function StreamProfilesPage() {
+    useDocumentTitle('Stream Profiles')
     const queryClient = useQueryClient()
 
     const [filters, setFilters] = useState<StreamProfileTableFilters>({})

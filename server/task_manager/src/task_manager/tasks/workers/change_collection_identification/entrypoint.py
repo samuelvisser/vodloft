@@ -19,7 +19,7 @@ from task_manager.tasks.helpers.custom_index_readiness import (
 )
 from task_manager.tasks.helpers.progress import PlanStep, report_plan, update_progress
 from task_manager.tasks.workers.rename_collection_profile_files.service import run_rename_collection_profile_files
-from task_manager.tasks.workers.rewrite_collection_profile_metadata.service import run_rewrite_collection_profile_metadata
+from task_manager.tasks.helpers.metadata_files import run_rewrite_collection_profile_metadata
 
 logger = logging.getLogger(__name__)
 

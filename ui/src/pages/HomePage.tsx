@@ -25,6 +25,7 @@ import {MediaDownloadViewRead} from '../types/schemas/media_download'
 import {movieExtraTypeLabel} from '../utils/movieExtras'
 import {AttentionAlert, CreatorSuggestionCard, alertClass} from '../components/HealthMessages/HealthMessages'
 import type {AttentionRead} from '../types/schemas/attention'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 const IN_PROGRESS = ['preparing', 'waiting', 'canceling', 'downloading', 'local_processing'] as const
 const QUEUED = ['pending'] as const
@@ -76,6 +77,7 @@ function summarize(states: AttentionRead[]) {
 }
 
 export default function HomePage() {
+    useDocumentTitle('Home')
     const {data: collections} = useCollections()
     const {data: movies} = useMovies()
     const {data: storage} = useLocalMediaProfilesStorage()

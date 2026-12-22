@@ -10,7 +10,7 @@ from backend.utils.custom_index import CustomIndexNotReadyError
 from task_manager.scheduler.registry import task
 from task_manager.scheduler.results import TaskResult
 
-from task_manager.tasks.workers.rewrite_collection_profile_metadata.service import run_rewrite_collection_profile_metadata
+from task_manager.tasks.helpers.metadata_files import run_rewrite_collection_profile_metadata
 
 from .service import run_rename_collection_profile_files
 

@@ -143,6 +143,8 @@ class DownloadResult:
     chapters: tuple[Chapter, ...] | None = None
     """The chapters an HLS bundle holds in its master playlist, as yt-dlp found them after any cuts. A single file
     holds its own, which ``media_chapters`` reads."""
+    site_chapters: tuple[Chapter, ...] | None = None
+    """The video's chapters as its Site published them, before any cut, when yt-dlp said."""
     info_json: str | None = None
     """The video's info file yt-dlp wrote, when the download asked for one."""
     separate_audio: str | None = None
