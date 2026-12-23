@@ -22,19 +22,22 @@ export type FileChangeRules = {
     deletes: boolean
     /** May give a downloaded file a new name within its folder. */
     renames: boolean
-    /** May move a downloaded file to another folder and write new metadata into it. */
-    modifies: boolean
+    /** May move a downloaded file to another folder, and remove the folders that leaves empty. */
+    moves: boolean
+    /** May write into a downloaded file: its tags, NFO, artwork and chapters. */
+    rewrites: boolean
 }
 
 export function fileChangeRules(mode: FileChanges): FileChangeRules {
     return {
         deletes: mode !== 'download_only',
         renames: mode !== 'download_only',
-        modifies: mode === 'modify_files',
+        moves: mode === 'modify_files',
+        rewrites: mode === 'modify_files',
     }
 }
 
-/** Why something that modifies downloaded files may not be picked while VODLoft does not modify them. */
+/** Why something that writes into downloaded files may not be picked while VODLoft does not write into them. */
 export const NOT_MODIFIED_REASON = `VODLoft doesn't modify downloaded files, so this is off. Set ${FILE_CHANGES_SETTING} `
     + `to ${FileChangesReg.getLabel('modify_files')} in ${FILE_CHANGES_PLACE} to use it.`
 

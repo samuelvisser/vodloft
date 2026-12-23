@@ -20,6 +20,7 @@ import {
 } from '../../types/schemas/local_media_profile_move'
 import './MoveEpisodesDialog.css'
 import {apiUrl} from '../../lib/api'
+import {FILE_CHANGES_SETTING} from '../../lib/fileChanges'
 import {previewChanged, usePreview} from '../../lib/usePreview'
 import {collectionWords, Noun} from '../../lib/collectionWords'
 
@@ -46,6 +47,7 @@ function outcomeLabel(outcome: EpisodeMoveOutcome, target: string, noun: Noun): 
         case 'same_path': return `Same new path as another ${noun.singular}`
         case 'file_missing': return 'Stays: the file is missing'
         case 'busy': return 'Stays: a download is running for it'
+        case 'not_allowed': return `Stays: ${FILE_CHANGES_SETTING} doesn't let VODLoft move its file there`
     }
 }
 

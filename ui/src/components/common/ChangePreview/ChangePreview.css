@@ -91,13 +91,38 @@
 }
 
 .change-preview .change-preview-step {
+    border: 1px solid var(--change-preview-line);
+    border-radius: 10px;
+    container-type: inline-size;
+}
+
+/* The step's own line: its icon, what it is, its count, and a chevron where it opens. */
+.change-preview .change-preview-step-head {
+    width: 100%;
+    box-sizing: border-box;
     display: grid;
     grid-template-columns: 28px minmax(0, 1fr) auto;
     gap: 12px;
     align-items: start;
     padding: 10px 12px;
-    border: 1px solid var(--change-preview-line);
+}
+
+.change-preview .change-preview-step.opens .change-preview-step-head {
+    grid-template-columns: 28px minmax(0, 1fr) auto 20px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
     border-radius: 10px;
+}
+
+.change-preview .change-preview-step-chevron {
+    align-self: center;
+    color: var(--muted);
+    font-size: 12px;
+    text-align: center;
 }
 
 .change-preview .change-preview-step.is-danger {
@@ -140,14 +165,56 @@
     font-variant-numeric: tabular-nums;
 }
 
-.change-preview .is-danger b,
+.change-preview .is-danger .change-preview-step-text b,
 .change-preview .is-danger .change-preview-step-count {
     color: var(--change-preview-danger);
 }
 
+/* An opened step's items, inside the step under a line, in line with its words. */
 .change-preview .change-preview-step-more {
-    grid-column: 2 / -1;
+    margin: 0 12px;
+    padding: 8px 0 10px 40px;
+    border-top: 1px solid var(--change-preview-line);
     min-width: 0;
+}
+
+.change-preview .is-danger .change-preview-step-more {
+    border-top-color: var(--change-preview-danger-line);
+}
+
+.change-preview .change-preview-items {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 13.5px;
+}
+
+/* Once the others are shown, the list scrolls on its own. */
+.change-preview .change-preview-items.is-all {
+    max-height: 320px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-right: 6px;
+}
+
+.change-preview .change-preview-item {
+    padding: 5px 0;
+    overflow-wrap: anywhere;
+}
+
+.change-preview .change-preview-item + .change-preview-item {
+    border-top: 1px solid var(--change-preview-line);
+}
+
+/* A file that is deleted: the episode, with its path below it. */
+.change-preview .change-preview-item.is-file {
+    display: grid;
+    gap: 1px;
+}
+
+.change-preview .change-preview-item.is-file code {
+    color: var(--muted);
+    font-size: 12px;
 }
 
 /* The renumbered episodes: old number, new number, title */
@@ -204,24 +271,14 @@
     }
 }
 
-/* On the smallest screens, the episodes take the row's full width. */
+/* On the smallest screens, the items take the step's full width. */
 @container (max-width: 300px) {
     .change-preview .change-preview-step-more {
-        grid-column: 1 / -1;
+        padding-left: 0;
     }
 }
 
-/* Opened up, the list holds every renumbered episode and scrolls on its own. */
-.change-preview .change-preview-examples.is-all {
-    max-height: 240px;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-right: 6px;
-    border-top: 1px solid var(--change-preview-line);
-    border-bottom: 1px solid var(--change-preview-line);
-}
-
-.change-preview .change-preview-examples li.change-preview-end {
+.change-preview .change-preview-items li.change-preview-end {
     display: flex;
     align-items: center;
     gap: 8px;
@@ -235,21 +292,6 @@
     gap: 6px;
     margin-top: 8px;
     font-size: 13px;
-}
-
-.change-preview .change-preview-show-fewer {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    margin-top: 6px;
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--muted);
-    font: inherit;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
 }
 
 /* The order to list the episodes in */
@@ -281,33 +323,4 @@
     letter-spacing: 0.04em;
 }
 
-/* Episodes named by their titles alone */
-.change-preview .change-preview-examples li.is-title-only .change-preview-title {
-    grid-column: 1 / -1;
-    padding-left: 0;
-}
 
-/* A step that folds to one line, on a phone: the whole line opens it. */
-.change-preview .change-preview-step.is-foldable {
-    padding: 0;
-}
-
-.change-preview .change-preview-step-fold {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: 28px minmax(0, 1fr) auto;
-    gap: 12px;
-    align-items: start;
-    padding: 10px 12px;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: left;
-    cursor: pointer;
-}
-
-.change-preview .change-preview-step.is-foldable .change-preview-step-more {
-    padding: 0 12px 10px 52px;
-    grid-column: 1 / -1;
-}

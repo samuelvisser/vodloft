@@ -386,8 +386,8 @@ class FilenameRestrictionMode(StrEnum):
 
 
 class FileChanges(StrEnum):
-    """What VODLoft may do to a file once it is downloaded. Code asks one of the questions below, never which mode it
-    is, so each mode's rules are written here once."""
+    """What VODLoft may do to a file once it is downloaded. Code asks one of the questions below (``deletes``,
+    ``renames``, ``moves``, ``rewrites``), never which mode it is, so each mode's rules are written here once."""
     DOWNLOAD_ONLY = "download_only"
     ALLOW_RETENTION = "allow_retention"
     MODIFY_FILES = "modify_files"
@@ -405,10 +405,16 @@ class FileChanges(StrEnum):
         return self is not FileChanges.DOWNLOAD_ONLY
 
     @property
-    def modifies(self) -> bool:
-        """Whether VODLoft may move a downloaded file to another folder and write into it (tags, NFO, artwork,
-        chapters). Without it, a new folder or new metadata only applies to new downloads, and every download is
-        made in the temporary folder, so its file is written in the download folder once."""
+    def moves(self) -> bool:
+        """Whether VODLoft may move a downloaded file to another folder, and remove the folders that leaves empty.
+        Without it, a new folder only applies to new downloads."""
+        return self is FileChanges.MODIFY_FILES
+
+    @property
+    def rewrites(self) -> bool:
+        """Whether VODLoft may write into a downloaded file: its tags, NFO, artwork and chapters, and a collection's
+        artwork and NFOs. Without it, new metadata only applies to new downloads, and every download is made in the
+        temporary folder, so its file is written in the download folder once."""
         return self is FileChanges.MODIFY_FILES
 
 
@@ -580,9 +586,9 @@ class DownloadSettings(SubmodelBase):
     @property
     def system_download_mode(self) -> DownloadMode:
         """How a download is made where its Local Media Profile follows the system: always in the temporary folder
-        when VODLoft may not modify downloaded files, as yt-dlp and ffmpeg change a file in its folder while they make
+        when VODLoft may not write into downloaded files, as yt-dlp and ffmpeg change a file in its folder while they make
         it."""
-        return self.download_mode if self.file_changes.modifies else DownloadMode.TEMPORARY
+        return self.download_mode if self.file_changes.rewrites else DownloadMode.TEMPORARY
 
     @property
     def stream_cache_folder(self) -> Path:

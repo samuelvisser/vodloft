@@ -373,7 +373,7 @@ def _publish_owned_file(
     new_hash = asset_file_hash(prepared)
     if new_hash is None:
         raise ValueError("Prepared collection file disappeared before publication")
-    if not file_changes().modifies and target.exists():
+    if not file_changes().rewrites and target.exists():
         raise UserArtworkKept(f"VODLoft doesn't modify downloaded files, so it left {target} as it is")
     check_canceled()
     with asset_file_lock(plan.download_root, target, check_canceled):
@@ -479,7 +479,7 @@ def _cleanup_unwanted_nfos(
     collection_id: int, profile_id: int, wanted: set[Path], download_root: Path, check_canceled: Callable[[], None],
 ) -> None:
     """Remove the NFO files VODLoft wrote for the profile that it no longer wants, such as a renamed season's."""
-    if not file_changes().modifies:
+    if not file_changes().moves:
         # The episodes stay in the folders they are in, and these files with them.
         return
     with db_session() as session:
@@ -524,7 +524,7 @@ def _cleanup_old_roots(
     collection_id: int, profile_id: int, current_root: Path, download_root: Path,
     check_canceled: Callable[[], None],
 ) -> None:
-    if not file_changes().modifies:
+    if not file_changes().moves:
         # The episodes stay in the folders they are in, and the artwork with them.
         return
     with db_session() as session:

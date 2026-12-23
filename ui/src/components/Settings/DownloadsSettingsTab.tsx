@@ -276,7 +276,7 @@ export default function DownloadsSettingsTab({
                     onChange={(value) => updateDraft((next) => {
                         next.downloadSettings.fileChanges = value as typeof next.downloadSettings.fileChanges
                         // A download made in its folder is changed there while it is made.
-                        if (!fileChangeRules(value as typeof next.downloadSettings.fileChanges).modifies) next.downloadSettings.downloadMode = 'temporary'
+                        if (!fileChangeRules(value as typeof next.downloadSettings.fileChanges).rewrites) next.downloadSettings.downloadMode = 'temporary'
                     })}
                     help={
                         <ReadMore summary="What VODLoft may do to a file once it is downloaded.">
@@ -307,7 +307,7 @@ export default function DownloadsSettingsTab({
                     label="Default download behavior"
                     value={draft.downloadSettings.downloadMode}
                     registry={DownloadModeReg}
-                    disabledOptions={fileRules.modifies ? undefined : {direct: NOT_MODIFIED_REASON}}
+                    disabledOptions={fileRules.rewrites ? undefined : {direct: NOT_MODIFIED_REASON}}
                     error={errorFor('downloadSettings.downloadMode')}
                     environmentVariable={environmentVariableFor('downloadSettings.downloadMode')}
                     onChange={(value) => updateDraft((next) => {

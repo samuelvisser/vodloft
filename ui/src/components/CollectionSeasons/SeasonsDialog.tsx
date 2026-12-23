@@ -289,7 +289,10 @@ export default function SeasonsDialog({open, collectionSlug, collectionTitle, on
         busy: (found) => !!found.busy,
     })
     const reviewReady = !!review && !review.busy
-    const moves = reviewReady && (review.effects.moved.length > 0 || review.effects.renamed.length > 0)
+    // Downloaded files that saving moves or renames, as far as VODLoft may: the review leaves out the others, which
+    // stay where they are.
+    const moves = reviewReady
+        && (review.effects.moved.some((part) => part.filesMoved > 0) || review.effects.renamed.length > 0)
 
     // The seasons saving the dialog would leave, as the server works them out, so the list below shows a change
     // as soon as it is made. The names play no part in it, so typing one asks nothing.

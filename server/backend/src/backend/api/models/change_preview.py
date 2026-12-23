@@ -21,12 +21,21 @@ class BusyAPIRead(ResponseBase):
 class VideosAPIRead(ResponseBase):
     count: int = 0
     examples: list[str] = Field(default_factory=list)
-    """Their titles, newest first, up to a few dozen."""
+    """Their titles, newest first."""
+
+
+class DeletedFileAPIRead(ResponseBase):
+    """A downloaded file that a change deletes."""
+
+    title: str
+    path: str
 
 
 class FilesDeletedAPIRead(VideosAPIRead):
     profiles: list[str] = Field(default_factory=list)
     """The Local Media Profiles their files are in."""
+    files: list[DeletedFileAPIRead] = Field(default_factory=list)
+    """Every file, newest first."""
 
 
 class MovedFileAPIRead(ResponseBase):
@@ -47,11 +56,11 @@ class MovedPartAPIRead(ResponseBase):
     count: int
     to_season: str
     examples: list[str]
-    """The titles of the videos, newest first, up to a few dozen."""
+    """The titles of the videos, newest first."""
     files_moved: int = 0
     """Downloaded files that get another path in their new season."""
     files: list[MovedFileAPIRead] = Field(default_factory=list)
-    """Those files, with the path each has now and gets, newest first, up to a few hundred."""
+    """Those files, with the path each has now and gets, newest first."""
 
 
 class RenamedFilesAPIRead(ResponseBase):
@@ -80,6 +89,8 @@ class DownloadProfileChangeAPIRead(ResponseBase):
     name: str
     removed: int = 0
     """Downloads on disk the profile's cleanup would delete, which it would not have before."""
+    removed_titles: list[str] = Field(default_factory=list)
+    """Their episodes' titles, newest first."""
     no_longer_wanted: int = 0
     """Other downloads on disk the profile's filters would leave out; they stay until someone deletes them."""
     newly_wanted: int = 0

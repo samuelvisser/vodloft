@@ -23,7 +23,7 @@ def write_planned_files(plan: MetadataRewritePlan, *, progress=None) -> Metadata
     """Write each file of the plan outside any transaction and record what it holds now. One file that cannot be
     written leaves the others to go on; it keeps what it had, and the download what it knew of it."""
     rewrites = plan.rewrites
-    if not file_changes().modifies:
+    if not file_changes().rewrites:
         # The files keep what they were written with.
         return MetadataRewriteCounts(
             files_considered=len(rewrites) + plan.unchanged, files_skipped=plan.untaggable,

@@ -326,3 +326,24 @@ def test_a_frame_vodloft_took_from_the_video_becomes_the_thumbnail_beside_it(lib
     media = Path(download.file_path)
     assert media.with_name(f"{media.stem}.jpg").read_bytes() == b"frame"
     assert [(asset.kind, asset.suffix) for asset in download.assets] == [("thumbnail", ".jpg")]
+
+
+def test_a_download_whose_file_may_not_move_stays_with_its_own_profile(library, monkeypatch):
+    from backend.db.models.media_download import EpisodeMediaDownload
+    from backend.services.profile_moves import move_collection_downloads, plan_profile_move
+    from config import get_settings
+    from config.settings.submodels import FileChanges
+
+    session, collection, source, target, episodes, downloads, root = library
+    monkeypatch.setattr(get_settings().download_settings, "file_changes", FileChanges("allow_retention"))
+
+    (plan,) = plan_profile_move(session, source, target)
+    assert {item.outcome.value for item in plan.episodes} == {"not_allowed"}
+
+    result = move_collection_downloads(
+        source_id=source.id, target_id=target.id, collection_id=collection.id, move_download_profile=False,
+    )
+    session.expire_all()
+    assert (result.moved, result.skipped) == (0, 4)
+    stayed = session.get(EpisodeMediaDownload, downloads[0].id)
+    assert stayed.local_media_profile_id == source.id and Path(stayed.file_path).exists()

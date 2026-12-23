@@ -606,16 +606,16 @@ def test_a_preview_shows_no_file_changes_with_download_only(download_only):
     assert (preview.effects.deleted_files.count, preview.effects.downloads[0].removed) == (0, 0)
 
 
-@pytest.mark.parametrize(("mode", "deletes", "renames", "modifies"), [
-    ("download_only", False, False, False),
-    ("allow_retention", True, True, False),
-    ("modify_files", True, True, True),
+@pytest.mark.parametrize(("mode", "deletes", "renames", "moves", "rewrites"), [
+    ("download_only", False, False, False, False),
+    ("allow_retention", True, True, False, False),
+    ("modify_files", True, True, True, True),
 ])
-def test_each_mode_answers_what_vodloft_may_do(mode, deletes, renames, modifies):
+def test_each_mode_answers_what_vodloft_may_do(mode, deletes, renames, moves, rewrites):
     from config.settings.submodels import FileChanges
 
     rules = FileChanges(mode)
-    assert (rules.deletes, rules.renames, rules.modifies) == (deletes, renames, modifies)
+    assert (rules.deletes, rules.renames, rules.moves, rules.rewrites) == (deletes, renames, moves, rewrites)
 
 
 @pytest.mark.parametrize("mode", ["download_only", "allow_retention"])
@@ -691,3 +691,48 @@ def test_without_modify_files_whose_files_are_does_not_count(tmp_path, monkeypat
     finally:
         session.close()
         engine.dispose()
+
+
+@pytest.mark.parametrize(("mode", "removed"), [
+    ("download_only", False), ("allow_retention", True), ("modify_files", True),
+])
+def test_a_folder_files_left_goes_where_vodloft_deletes_or_moves_them(tmp_path, monkeypatch, mode, removed):
+    from backend.services.download_relocation import remove_folders_left_empty
+    from config import get_settings
+
+    _file_changes(monkeypatch, mode)
+    monkeypatch.setattr(get_settings().download_settings, "download_root", tmp_path)
+    emptied = tmp_path / "Show" / "Season 1"
+    emptied.mkdir(parents=True)
+    remove_folders_left_empty([emptied])
+    assert emptied.exists() is not removed
+
+
+@pytest.mark.parametrize(("mode", "in_folder", "renamed", "rewritten"), [
+    ("modify_files", False, 3, 5),
+    ("allow_retention", True, 3, 0),
+    ("allow_retention", False, 0, 0),
+    ("download_only", True, 0, 0),
+])
+def test_a_preview_keeps_each_file_change_vodloft_may_make(mode, in_folder, renamed, rewritten):
+    from backend.services.change_preview import Effects, ProfileFilesChange
+    from config.settings.submodels import FileChanges
+
+    effects = Effects(profile_files=[
+        ProfileFilesChange("Plex", files_renamed=3, metadata_rewritten=5, renamed_in_folder=in_folder),
+    ]).allowed_by(FileChanges(mode))
+    assert [(change.files_renamed, change.metadata_rewritten) for change in effects.profile_files] == (
+        [(renamed, rewritten)] if renamed or rewritten else []
+    )
+
+
+@pytest.mark.parametrize(("template", "in_folder"), [
+    ("{{ collection_title }}/Season {{ season_number }}/{{ episode_identifier }} - {{ title }}", True),
+    ("{{ collection_title }}/{{ episode_identifier }}/{{ title }}", False),
+    ("{{ collection_title }}/{{ 'a/b' }} {{ episode_identifier }}", True),
+    ("{{ episode_identifier }} - {{ title }}", True),
+])
+def test_a_new_number_keeps_a_file_in_its_folder_unless_the_folders_are_named_by_it(template, in_folder):
+    from backend.services.episode_identification import _numbers_only_name_files
+
+    assert _numbers_only_name_files(template) is in_folder
