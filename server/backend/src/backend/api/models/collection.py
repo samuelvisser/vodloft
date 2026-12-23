@@ -404,8 +404,8 @@ class CollectionBulkChangesIn(BulkChangesIn):
 
     @field_validator("check_frequency")
     @classmethod
-    def _no_own_schedule_in_demo(cls, value: Optional[CheckFrequency]) -> Optional[CheckFrequency]:
-        if value == CheckFrequency.OWN and demo_mode():
+    def _no_schedule_in_demo(cls, value: Optional[CheckFrequency]) -> Optional[CheckFrequency]:
+        if value is not None and demo_mode():
             raise ValueError(DEMO_LOCKS.schedules)
         return value
 

@@ -1,0 +1,19 @@
+.vl-locked {
+    display: block;
+    cursor: not-allowed;
+}
+
+span.vl-locked {
+    display: inline-flex;
+}
+
+/* The controls take no pointer, so a tap on them reaches the explanation around them. */
+.vl-locked__controls {
+    display: contents;
+    pointer-events: none;
+}
+
+/* Links and buttons don't look unavailable by themselves when a fieldset turns them off. */
+.vl-locked__controls :is(a, .btn, button) {
+    opacity: 0.55;
+}

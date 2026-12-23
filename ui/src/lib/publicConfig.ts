@@ -1,4 +1,4 @@
-import { ConfigPublic, ConfigPublicSchema } from '../types/schemas/config_public'
+import { ConfigPublic, ConfigPublicSchema, type DemoLocks } from '../types/schemas/config_public'
 import {apiUrl} from './api'
 
 export async function loadPublicConfig(): Promise<ConfigPublic> {
@@ -13,4 +13,9 @@ export async function loadPublicConfig(): Promise<ConfigPublic> {
 
 export function getPublicConfig(): ConfigPublic | undefined {
   return (window as any).publicConfig as ConfigPublic | undefined
+}
+
+/** In the public demo, why it keeps this part of VODLoft as it is; elsewhere nothing. */
+export function demoLock(part: keyof DemoLocks): string | undefined {
+  return getPublicConfig()?.demo?.locks[part]
 }

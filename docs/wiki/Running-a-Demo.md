@@ -15,11 +15,15 @@ that downloads nothing and starts over every hour.
   and a test video in place of anything that would come from the site.
 - **Looking things up still works.** Adding a channel, a playlist or a video looks it up at the site, so visitors see
   their own choices. Only sites yt-dlp knows work: the demo does not read pages of other websites.
-- **Some things can't be changed.** Settings, user accounts and passwords, site sign-ins, cookies and API keys,
-  your own yt-dlp options, notification destinations, imports from other programs (they need an upload) and updating
-  yt-dlp are refused with a message that says so, and the log can't be read. Everything else, from adding collections
-  to changing profiles, works as usual. Anything new in a later VODLoft stays shut in a demo until it is made to
-  work there.
+- **Some things can't be changed.** Settings (task schedules and the log level included), user accounts and
+  passwords, site sign-ins, cookies and API keys, your own yt-dlp options, notification destinations, imports from
+  other programs (they need an upload), updating yt-dlp, when each collection is checked, and where files end up:
+  Local Media Profiles keep their output paths, and no new ones can be added. These show as locked, and tapping one
+  says why. VODLoft itself refuses them too, so they can't be changed past the page either. The log can't be read.
+  Everything else, from adding collections to changing the rest of a profile, works as usual. Anything new in a
+  later VODLoft stays shut in a demo until it is made to work there.
+- **It fetches at most 50 GB an hour.** Pictures, artwork and the test videos count, so nobody can fill the disk on
+  purpose. Once it is reached, downloads fail with a message saying so until the demo starts over.
 - **It starts over every hour**, on the hour. A banner on every page says when. The page opens again by itself once
   the demo is back, which takes about half a minute.
 

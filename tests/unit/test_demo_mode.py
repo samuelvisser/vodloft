@@ -623,6 +623,12 @@ def test_the_demo_keeps_every_output_path(profile_session, monkeypatch):
             name="Renamed", preferred_format="format_720p", output_template=_DEMO_TEMPLATE,
         ))
         assert changed.name == "Renamed"
+        with pytest.raises(ServiceError, match="Where files end up") as refused:
+            update_video_local_media_profile(profile_session, changed.slug, VideoLocalMediaProfileAPIUpdate(
+                name="Renamed", preferred_format="format_720p", output_template=_DEMO_TEMPLATE,
+                filename_restriction_mode="restricted",
+            ))
+        assert refused.value.field == "filenameRestrictionMode"
         with pytest.raises(ServiceError, match="Where files end up"):
             update_video_local_media_profile(profile_session, changed.slug, VideoLocalMediaProfileAPIUpdate(
                 name="Renamed", preferred_format="format_720p", output_template="/downloads/other/{{ title }} [{{ slug }}].ext",
@@ -631,7 +637,7 @@ def test_the_demo_keeps_every_output_path(profile_session, monkeypatch):
         demo_config.demo_mode.cache_clear()
 
 
-def test_the_demo_gives_no_collection_a_schedule_of_its_own(demo):
+def test_the_demo_keeps_when_each_collection_is_checked(demo):
     from types import SimpleNamespace
 
     from backend.services.demo import keep_schedule_in_demo
@@ -639,25 +645,27 @@ def test_the_demo_gives_no_collection_a_schedule_of_its_own(demo):
     from backend.types.collection_types import CheckFrequency
 
     usual = SimpleNamespace(check_frequency=CheckFrequency.DEFAULT, check_cron=None)
-    keep_schedule_in_demo(usual, CheckFrequency.LESS_OFTEN, None)
-    with pytest.raises(ServiceError, match="checks and runs its tasks") as refused:
-        keep_schedule_in_demo(usual, CheckFrequency.OWN, "* * * * *")
-    assert refused.value.field == "checkFrequency"
-    # One it started with stays, but can't be changed.
+    keep_schedule_in_demo(usual, CheckFrequency.DEFAULT, None)
+    keep_schedule_in_demo(usual, None, None)
+    for frequency in (CheckFrequency.LESS_OFTEN, CheckFrequency.OWN):
+        with pytest.raises(ServiceError, match="checks and runs its tasks") as refused:
+            keep_schedule_in_demo(usual, frequency, "* * * * *")
+        assert refused.value.field == "checkFrequency"
     own = SimpleNamespace(check_frequency=CheckFrequency.OWN, check_cron="0 * * * *")
     keep_schedule_in_demo(own, CheckFrequency.OWN, "0 * * * *")
-    with pytest.raises(ServiceError):
+    with pytest.raises(ServiceError) as refused:
         keep_schedule_in_demo(own, CheckFrequency.OWN, "* * * * *")
+    assert refused.value.field == "checkCron"
 
 
-def test_the_demo_bulk_edit_gives_no_schedule_of_its_own(demo):
+def test_the_demo_bulk_edit_keeps_when_collections_are_checked(demo):
     from pydantic import ValidationError
 
     from backend.api.models.collection import CollectionBulkChangesIn
 
-    CollectionBulkChangesIn(check_frequency="less_often")
+    CollectionBulkChangesIn(episode_order="newest_first")
     with pytest.raises(ValidationError, match="checks and runs its tasks"):
-        CollectionBulkChangesIn(check_frequency="own")
+        CollectionBulkChangesIn(check_frequency="less_often")
 
 
 def test_the_ui_gets_the_words_the_demo_refuses_with(demo, monkeypatch):

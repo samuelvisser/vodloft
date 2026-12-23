@@ -1,4 +1,6 @@
 import {useState} from 'react'
+import Locked from '../../components/common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import FilesStayNote from '../../components/common/FilesStayNote'
 import {DOWNLOAD_ONLY_REASON, useFileChangeRules} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
@@ -351,10 +353,12 @@ export default function LocalMediaProfilePage() {
                             <FontAwesomeIcon icon={faIcon('fass', 'pen-to-square')} aria-hidden="true"/>
                             <span>Edit</span>
                         </Link>
-                        <Link className="btn" to={`/add-local-media-profile?duplicate=${encodeURIComponent(profile.slug)}`}>
-                            <FontAwesomeIcon icon={faIcon('fass', 'copy')} aria-hidden="true"/>
-                            <span>Duplicate</span>
-                        </Link>
+                        <Locked reason={demoLock('outputPaths')} as="span" placement="below">
+                            <Link className="btn" to={`/add-local-media-profile?duplicate=${encodeURIComponent(profile.slug)}`}>
+                                <FontAwesomeIcon icon={faIcon('fass', 'copy')} aria-hidden="true"/>
+                                <span>Duplicate</span>
+                            </Link>
+                        </Locked>
                         <DisabledReason reason={deleteDisabledReason} placement="below">
                             {({describedBy, explain}) => (
                                 <button

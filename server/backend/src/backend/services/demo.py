@@ -63,17 +63,23 @@ def sample_file(kind: SampleKind) -> Path:
 
 
 def keep_schedule_in_demo(collection, frequency: CheckFrequency | None, cron: str | None) -> None:
-    """In the demo, refuse to give ``collection`` a schedule of its own it does not have yet: a visitor could have it
-    checked every minute. Checking it as usual, or less often, is fine."""
-    if not demo_mode() or frequency != CheckFrequency.OWN:
+    """In the demo, refuse to change when ``collection`` is checked: a visitor could have it checked every minute.
+    What is left out stays as it is."""
+    if not demo_mode():
         return
-    if collection is not None and collection.check_frequency == CheckFrequency.OWN and cron == collection.check_cron:
-        return
-    raise ServiceError(DEMO_LOCKS.schedules, field="checkFrequency")
+    if frequency is not None and frequency != collection.check_frequency:
+        raise ServiceError(DEMO_LOCKS.schedules, field="checkFrequency")
+    if frequency == CheckFrequency.OWN and cron != collection.check_cron:
+        raise ServiceError(DEMO_LOCKS.schedules, field="checkCron")
 
 
-def keep_output_path_in_demo(template: str, current: str | None = None) -> None:
-    """In the demo, refuse an output path a visitor wrote: a profile keeps its own. A new profile would need one of
-    its own, since no two profiles may make the same file, so the demo adds none."""
-    if demo_mode() and template != current:
+def keep_output_path_in_demo(fields, profile=None) -> None:
+    """In the demo, refuse where a visitor would have files end up: a profile keeps its output path and how it makes
+    names safe. A new profile would need an output path of its own, since no two profiles may make the same file, so
+    the demo adds none."""
+    if not demo_mode():
+        return
+    if profile is None or fields.output_template != profile.output_template:
         raise ServiceError(DEMO_LOCKS.output_paths, field="outputTemplate")
+    if fields.filename_restriction_mode != profile.filename_restriction_mode:
+        raise ServiceError(DEMO_LOCKS.output_paths, field="filenameRestrictionMode")

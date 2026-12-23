@@ -42,6 +42,8 @@ import {nameInText} from '../../lib/nameInText'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import DialogSwitch from '../../components/common/DialogSwitch'
 import DisabledReason from '../../components/common/DisabledReason'
+import Locked, {LockedArea} from '../../components/common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import Switch from 'react-switch'
 import {useAccess} from '../../lib/access'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
@@ -534,6 +536,7 @@ export default function EditCollectionPage() {
         {usesYtdlp && (
           <div className="form-row">
             <label htmlFor="collection-ytdlp-options">Your own yt-dlp options</label>
+            <Locked reason={demoLock('ytdlp')}>
             <Controller name="ytdlpOptions" control={control} render={({field}) => (
               <OptionsEditor
                 id="collection-ytdlp-options"
@@ -544,6 +547,7 @@ export default function EditCollectionPage() {
                 describedBy={errors.ytdlpOptions ? 'collection-ytdlp-options-errors' : 'collection-ytdlp-options-help'}
               />
             )}/>
+            </Locked>
             {errors.ytdlpOptions && (
               <div id="collection-ytdlp-options-errors" className="error" role="alert" aria-live="polite">{errors.ytdlpOptions.message}</div>
             )}
@@ -558,10 +562,12 @@ export default function EditCollectionPage() {
 
         <div className="form-row">
           <label htmlFor="collection-check-frequency">Look for new {words.episode.plural}</label>
-          <Controller name="checkFrequency" control={control} render={({field}) => (
-            <SimpleSelect inputId="collection-check-frequency" registry={CheckFrequencyReg} value={field.value} onChange={field.onChange}
-                          aria-invalid={!!errors.checkFrequency}/>
-          )}/>
+          <Locked reason={demoLock('schedules')}>
+            <Controller name="checkFrequency" control={control} render={({field}) => (
+              <SimpleSelect inputId="collection-check-frequency" registry={CheckFrequencyReg} value={field.value} onChange={field.onChange}
+                            aria-invalid={!!errors.checkFrequency}/>
+            )}/>
+          </Locked>
           {errors.checkFrequency && <div className="error" role="alert">{errors.checkFrequency.message}</div>}
           <div className="help">
             {values.checkFrequency === 'less_often'
@@ -576,13 +582,15 @@ export default function EditCollectionPage() {
         {values.checkFrequency === 'own' && (
           <div className="form-row">
             <Controller name="checkCron" control={control} render={({field}) => (
-              <CronEditor
-                id="collection-check-cron"
-                label="Check schedule"
-                value={field.value ?? ''}
-                error={errors.checkCron?.message}
-                onChange={field.onChange}
-              />
+              <LockedArea reason={demoLock('schedules')}>
+                <CronEditor
+                  id="collection-check-cron"
+                  label="Check schedule"
+                  value={field.value ?? ''}
+                  error={errors.checkCron?.message}
+                  onChange={field.onChange}
+                />
+              </LockedArea>
             )}/>
           </div>
         )}
