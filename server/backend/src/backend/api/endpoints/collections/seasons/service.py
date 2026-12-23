@@ -291,7 +291,8 @@ def seasons_view(s: Session, collection_slug: str) -> CollectionSeasonsAPIRead:
 
 def _seasons(state: SeasonsState) -> list[_Season]:
     """The collection's seasons in their order, with what each holds."""
-    counts = Counter(episode.season_id for episode in state.episodes.values())
+    # A video that left the collection, whose files wait for the Home page's answer, is in no season any more.
+    counts = Counter(episode.season_id for episode in state.episodes.values() if not episode.left_collection)
     by_season = {season_id: [link.title for link in links] for season_id, links in lists_by_season(state).items()}
     # A feed's own season holds the feed, such as Shorts, before the lists put together with it.
     for feed in _feeds(state.collection):

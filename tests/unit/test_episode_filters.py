@@ -641,3 +641,28 @@ def test_a_collection_counts_as_indexed_once_any_search_for_its_episodes_finishe
     assert collection_indexed(session, collection.id)
     session.close()
     engine.dispose()
+
+
+def test_an_answer_holds_when_a_check_changed_the_question_meanwhile(db_session):
+    import pytest
+
+    from backend.api.endpoints.media_downloads.service import answer_keep_questions
+    from backend.api.models.media_download import KeepQuestionAnswerAPIRequest
+    from backend.services.errors import ServiceError
+    from backend.services.removed_downloads import answer_keep_question
+
+    collection, season = _collection(db_session)
+    back = _episode(db_session, collection, season, 1, "Back", days_ago=60)
+    profile = _profile(db_session, collection, downloaded_days(30), delete_older_episodes=True)
+    _download(db_session, profile, back, downloaded_at=NOW - timedelta(days=40))
+    db_session.flush()
+
+    # Home asked while the episode was gone; a check found it back before the user's answer arrived. The answer still
+    # holds for the download the user was asked about.
+    assert answer_keep_question(db_session, [back.id], keep=False) == 1
+    assert back.downloads[0].removal_answered_at is not None
+
+    # An answer that has nothing left to answer, as when someone answered already, is refused rather than ignored.
+    with pytest.raises(ServiceError) as refused:
+        answer_keep_questions(db_session, KeepQuestionAnswerAPIRequest(episode_ids=[back.id], keep=True))
+    assert refused.value.status_code == 409

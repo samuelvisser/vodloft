@@ -199,7 +199,7 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
         Shape.STATE, collections=True, personal=True, audience=(Area.LIBRARY, Level.MANAGE),
     ),
     HappeningDefinition(
-        Happening.KEEP_QUESTION, "a downloaded episode leaves its Source", Severity.NEEDS_YOU, Tone.INFO, Shape.STATE,
+        Happening.KEEP_QUESTION, "a downloaded episode leaves its Site or collection", Severity.NEEDS_YOU, Tone.INFO, Shape.STATE,
         collections=True, personal=True, audience=(Area.MANAGED_DOWNLOADS, Level.VIEW),
     ),
     HappeningDefinition(
