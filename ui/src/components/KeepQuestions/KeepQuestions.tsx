@@ -41,6 +41,8 @@ function useKeepAnswer() {
             void queryClient.invalidateQueries({queryKey: ['mediaDownloadsView']})
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : 'Could not save the answer')
+            // The question may be out of date: show what still waits.
+            void queryClient.invalidateQueries({queryKey: ['attention']})
         } finally {
             setBusy(null)
         }

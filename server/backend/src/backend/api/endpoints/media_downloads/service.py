@@ -58,6 +58,7 @@ from backend.services.local_media_profile_chosen import profile_chosen_for_colle
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.attention_checks import keep_questions
 from backend.services.removed_downloads import answer_keep_question
+from backend.services.errors import ServiceError
 from backend.services.sites import episode_site, episode_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
@@ -894,6 +895,12 @@ def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownl
 
 def answer_keep_questions(s: Session, body: KeepQuestionAnswerAPIRequest) -> KeepQuestionAnswerAPIRead:
     answered = answer_keep_question(s, body.episode_ids, keep=body.keep)
+    if not answered:
+        # Someone answered already, or the downloads are gone: the question the user saw is out of date.
+        raise ServiceError(
+            "These downloads no longer wait for an answer: someone answered already, or their files are gone. Home "
+            "shows what still waits.", status_code=409,
+        )
     s.flush()
     # The question leaves Needs attention with the answer.
     keep_questions(s, datetime.now(timezone.utc))

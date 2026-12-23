@@ -157,14 +157,21 @@ def downloads_awaiting_keep_answer(s: Session) -> list[EpisodeMediaDownload]:
 
 
 def answer_keep_question(s: Session, episode_ids: Iterable[int], *, keep: bool) -> int:
-    """Answer for every open download of these episodes. Returns how many were answered."""
+    """Answer for every open download of these episodes. Returns how many were answered.
+
+    The answer is the user's about the downloads they were asked about, so it holds also when a check meanwhile
+    changed whether VODLoft asks, such as one that found the episode back at its Site a moment before: it applies to
+    every download of theirs nobody answered for yet."""
     ids = list(episode_ids)
     if not ids:
         return 0
     downloads = s.scalars(
         select(EpisodeMediaDownload)
         .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)
-        .where(_awaiting(), Episode.id.in_(ids))
+        .where(
+            Episode.id.in_(ids), EpisodeMediaDownload.kept.is_(False), EpisodeMediaDownload.removal_answered_at.is_(None),
+            EpisodeMediaDownload.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value,
+        )
     ).all()
     now = datetime.now(timezone.utc)
     for download in downloads:
