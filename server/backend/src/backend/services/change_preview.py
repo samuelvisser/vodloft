@@ -37,10 +37,19 @@ class Busy:
 
 @dataclass(frozen=True)
 class Videos:
-    """Videos or episodes a change touches: how many, and the titles of the newest of them."""
+    """Videos or episodes a change touches: how many, and their titles, newest first."""
 
     count: int = 0
     examples: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class DeletedFile:
+    """A downloaded file that a change deletes."""
+
+    title: str
+    """The episode's title."""
+    path: str
 
 
 @dataclass(frozen=True)
@@ -49,6 +58,8 @@ class FilesDeleted(Videos):
 
     profiles: list[str] = field(default_factory=list)
     """The Local Media Profiles the files are in, by name."""
+    files: list[DeletedFile] = field(default_factory=list)
+    """Every file, newest first."""
 
 
 @dataclass(frozen=True)
@@ -72,11 +83,11 @@ class MovedPart:
     count: int
     to_season: str
     examples: list[str]
-    """The titles of the videos, newest first, up to a few dozen."""
+    """The titles of the videos, newest first."""
     files_moved: int = 0
     """Downloaded files that get another path in their new season."""
     files: list[MovedFile] = field(default_factory=list)
-    """Those files, with the path each has now and gets, newest first, up to a few hundred."""
+    """Those files, with the path each has now and gets, newest first."""
 
 
 @dataclass(frozen=True)
@@ -87,7 +98,7 @@ class RenamedFiles:
     """The collection's title."""
     count: int
     files: list[MovedFile] = field(default_factory=list)
-    """Those files, newest first, up to a few hundred."""
+    """Those files, newest first."""
 
 
 @dataclass(frozen=True)
@@ -118,6 +129,8 @@ class DownloadProfileChange:
     name: str
     removed: int = 0
     """Downloads on disk its cleanup would delete, which it would not have before."""
+    removed_titles: list[str] = field(default_factory=list)
+    """Their episodes' titles, newest first."""
     no_longer_wanted: int = 0
     """Other downloads on disk its filters would leave out; they stay until someone deletes them."""
     newly_wanted: int = 0
@@ -180,7 +193,7 @@ class Effects:
             profile_files=[change for change in profile_files if change.files_renamed or change.metadata_rewritten],
             **({} if rules.deletes else {
                 "deleted_files": FilesDeleted(),
-                "downloads": [replace(change, removed=0) for change in self.downloads],
+                "downloads": [replace(change, removed=0, removed_titles=[]) for change in self.downloads],
             }),
         )
 

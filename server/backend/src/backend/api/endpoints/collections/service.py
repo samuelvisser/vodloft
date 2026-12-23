@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from backend.db.models import Episode, Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.types.episode_types import EpisodePublishStatus
-from backend.services.change_preview import ChangePreview, Effects, FilesDeleted, check_unchanged
+from backend.services.change_preview import ChangePreview, DeletedFile, Effects, FilesDeleted, check_unchanged
 from backend.services.errors import ServiceError
 from backend.services.unplayable_formats import collection_allows_unplayable_formats
 from backend.services.access_checks import ask_for_check, refused_media
@@ -689,10 +689,6 @@ def _select_collection_downloads_older_than(
     raise HTTPException(status_code=422, detail="Invalid Delete older than option")
 
 
-# Titles a preview names of the files it deletes, newest first.
-_DELETED_EXAMPLES = 30
-
-
 def preview_collection_download_delete(
         s: Session,
         collection_slug: str,
@@ -703,7 +699,7 @@ def preview_collection_download_delete(
         delete_older_than_latest_downloads: int | None = None,
 ) -> ChangePreview:
     """Which downloaded files deleting the collection's downloads would delete, as ``request_collection_download_delete``
-    picks them: how many, the newest of them, and the Local Media Profiles they are in. Reading only."""
+    picks them: how many, each of them, and the Local Media Profiles they are in. Reading only."""
     _collection, scope = _resolve_collection_download_maintenance_scope(s, collection_slug, local_media_profile_id)
     scope = _select_collection_downloads_older_than(
         s,
@@ -724,8 +720,9 @@ def preview_collection_download_delete(
     newest = sorted(files, key=published, reverse=True)
     return ChangePreview(effects=Effects(deleted_files=FilesDeleted(
         len(files),
-        list(dict.fromkeys(download.media.title for download in newest))[:_DELETED_EXAMPLES],
+        list(dict.fromkeys(download.media.title for download in newest)),
         sorted({download.local_media_profile.name for download in files}, key=str.casefold),
+        [DeletedFile(download.media.title, download.file_path) for download in newest],
     )))
 
 
