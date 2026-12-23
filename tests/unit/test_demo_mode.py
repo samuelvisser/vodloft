@@ -505,3 +505,71 @@ def test_an_update_migrates_the_starting_state_once(demo_install):
     saved = (config / "demo-start" / "database.db").stat().st_mtime_ns
     assert upgrade_start() is False
     assert (config / "demo-start" / "database.db").stat().st_mtime_ns == saved
+
+
+def test_the_demo_empties_its_other_folders_wherever_they_are(demo_install, tmp_path, monkeypatch):
+    from backend.demo_start import restore_start, save_start
+
+    config, _downloads = demo_install
+    save_start()
+    elsewhere = tmp_path / "elsewhere"
+    for name in ("thumbnails", "cache", "quick"):
+        (elsewhere / name).mkdir(parents=True)
+        (elsewhere / name / "left-by-a-visitor.jpg").write_bytes(b"picture")
+    monkeypatch.setenv("VL_DOWNLOAD_SETTINGS__THUMBNAIL_ROOT", str(elsewhere / "thumbnails"))
+    monkeypatch.setenv("VL_DOWNLOAD_SETTINGS__STREAM_CACHE_ROOT", str(elsewhere / "cache"))
+    monkeypatch.setenv("VL_DOWNLOAD_SETTINGS__QUICK_DOWNLOAD_ROOT", str(elsewhere / "quick"))
+    reload_settings()
+
+    restore_start()
+
+    assert sorted(path.name for path in elsewhere.rglob("*") if path.is_file()) == []
+
+
+@pytest.fixture
+def small_fetch_limit():
+    from downloader import budget
+
+    budget.limit_fetched_bytes(1000, "The demo fetched enough")
+    yield
+    budget.limit_fetched_bytes(None)
+
+
+def test_the_demo_stops_fetching_at_its_limit(small_fetch_limit):
+    from downloader import budget
+
+    budget.spend(600)
+    with pytest.raises(budget.FetchLimitReached, match="fetched enough"):
+        budget.spend(600)
+    budget.spend(400)
+    with pytest.raises(budget.FetchLimitReached):
+        budget.spend(1)
+
+
+@needs_ffmpeg
+def test_a_test_file_counts_toward_the_limit(small_fetch_limit, tmp_path):
+    from downloader import budget
+
+    destination = tmp_path / "video.mp4"
+    with pytest.raises(budget.FetchLimitReached):
+        simulate_download("https://example.com/watch", str(destination), extension="mp4", audio_only=False, transfer_seconds=0.01)
+    assert not destination.exists()
+
+
+def test_without_a_limit_nothing_is_counted():
+    from downloader import budget
+
+    budget.limit_fetched_bytes(None)
+    budget.spend(10 ** 15)
+
+
+def test_the_demo_app_limits_what_it_fetches(demo, monkeypatch):
+    from config.demo import FETCH_LIMIT_BYTES
+    from downloader import budget
+    from backend.app import create_app
+
+    try:
+        create_app()
+        assert budget._limit == FETCH_LIMIT_BYTES
+    finally:
+        budget.limit_fetched_bytes(None)

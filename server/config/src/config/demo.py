@@ -14,6 +14,15 @@ DEMO_MODE_VARIABLE = "VL_DEMO_MODE"
 RESET_INTERVAL = timedelta(hours=1)
 """How often the demo starts over, on the hour."""
 
+FETCH_LIMIT_BYTES = 50 * 1000 ** 3
+"""How much the demo may fetch and write between two resets: pictures, test files and whatever else it keeps, so
+nobody can fill its disk or keep its connection busy on purpose."""
+
+FETCH_LIMIT_MESSAGE = (
+    "The VODLoft demo has fetched as much as it may this hour (50 GB). It starts over on the hour, and then this "
+    "works again."
+)
+
 
 @cache
 def demo_mode() -> bool:

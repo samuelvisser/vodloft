@@ -19,6 +19,7 @@ from pathlib import Path
 import requests
 
 from config import get_settings
+from downloader import budget
 from downloader.ytdlp import error_message
 from .. import ytdlp_runner as runner
 from .sites import cookies_for
@@ -131,6 +132,7 @@ def as_jpeg(url: str) -> bytes | None:
     if result.returncode != 0 or not result.stdout:
         logger.warning("Could not keep the picture %s: %s", url, result.stderr.decode(errors="replace").strip()[-300:])
         return None
+    budget.spend(len(result.stdout))
     return result.stdout
 
 
@@ -180,4 +182,5 @@ def first_frame(url: str) -> bytes | None:
     if result.returncode != 0 or not result.stdout:
         logger.warning("Not taking a frame of %s: %s", url, result.stderr.decode(errors="replace").strip()[-300:])
         return None
+    budget.spend(len(result.stdout))
     return result.stdout

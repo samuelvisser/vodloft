@@ -14,6 +14,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
+from . import budget
 from .errors import DownloadCanceled
 from .ffmpeg import write_test_media
 from .hls_bundle import BundleTrack, write_hls_bundle
@@ -159,6 +160,7 @@ def simulate_download(
             should_cancel=should_cancel,
         )
         written = _size(staging)
+        budget.spend(written)
         total = picked.size if picked is not None and picked.size else written
         for step in range(1, _STEPS + 1):
             time.sleep(transfer_seconds / _STEPS)

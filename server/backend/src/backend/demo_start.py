@@ -64,10 +64,18 @@ def _database_files(database: Path) -> set[str]:
     return {database.name, *(database.name + suffix for suffix in ("-wal", "-shm", "-journal"))}
 
 
-def _download_root() -> Path:
-    root = Path(get_settings().download_settings.download_root).resolve()
+def _clearable(folder: Path, what: str) -> Path:
+    """``folder``, which the demo empties when it starts over: never a whole disk, nor one that holds the config."""
+    folder = folder.resolve()
     config = config_folder().resolve()
-    if root == Path(root.anchor) or root == config or config.is_relative_to(root) or root.is_relative_to(config):
+    if folder == Path(folder.anchor) or folder == config or config.is_relative_to(folder):
+        raise DemoError(f"The demo empties its {what} when it starts over, which {folder} can not be")
+    return folder
+
+
+def _download_root() -> Path:
+    root = _clearable(Path(get_settings().download_settings.download_root), "download folder")
+    if root.is_relative_to(config_folder().resolve()):
         raise DemoError(f"The demo empties its download folder when it starts over, which {root} can not be")
     return root
 
@@ -120,7 +128,18 @@ def restore_start() -> None:
     if not (saved / "config").is_dir():
         raise DemoError(f"The demo has no starting state in {saved}: run 'backend-api demo save' first")
     database = _database()
+    # Wherever they are, nothing a visitor left in VODLoft's other folders stays: pictures it kept, its stream cache,
+    # quick downloads, half-done downloads. Emptied first: by default they are in the config
+    # or download folder, which then get what was saved.
     settings = get_settings().download_settings
+    for folder, what in (
+        (settings.temporary_download_root, "folder for downloads in progress"),
+        (settings.lock_root, "lock folder"),
+        (settings.thumbnail_root, "thumbnail folder"),
+        (settings.stream_cache_root, "stream cache"),
+        (settings.quick_download_root, "quick download folder"),
+    ):
+        _clear(_clearable(Path(folder), what))
     _clear(config_folder(), keep=_KEPT | {f"{START_FOLDER}.part"})
     for name in _database_files(database):
         (database.parent / name).unlink(missing_ok=True)
@@ -135,8 +154,6 @@ def restore_start() -> None:
     _clear(downloads)
     if (saved / "downloads").is_dir():
         _copy_folder(saved / "downloads", downloads)
-    for folder in (settings.temporary_download_root, settings.lock_root):
-        _clear(Path(folder))
 
 
 def _backend(*arguments: str) -> list[str]:

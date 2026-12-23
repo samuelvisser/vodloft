@@ -33,7 +33,8 @@ from backend.security.access import LinkNotAllowed
 from backend.services.errors import ServiceError
 from task_manager.scheduler.requester import current_requester
 from config import get_settings
-from config.demo import demo_mode
+from config.demo import FETCH_LIMIT_BYTES, FETCH_LIMIT_MESSAGE, demo_mode
+from downloader.budget import limit_fetched_bytes
 from config.network import NO_INTERNET_CONNECTION_MESSAGE, is_no_internet_error
 
 
@@ -186,6 +187,9 @@ def create_app() -> FastAPI:
     settings = get_settings()
     install_application_log_handler(settings.log_level)
     configure_log_file(settings)
+    if demo_mode():
+        # The demo restarts on every reset, which starts the count again.
+        limit_fetched_bytes(FETCH_LIMIT_BYTES, FETCH_LIMIT_MESSAGE)
 
     app = FastAPI(
         title="VODLoft API",
