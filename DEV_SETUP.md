@@ -94,6 +94,68 @@ which then offers to save it to that file (created with permissions
 restricted to your user only) so later runs don't ask again. The token is
 never passed as a CLI argument and never printed.
 
+## Automatic deploys
+
+Every push to `main`, to a `pre-release/*` branch or to `test` is installed on the maintainer's own VODLoft server by
+[`deploy.yml`](.github/workflows/deploy.yml). `test` is for a build you want on the server without calling it a
+pre-release. Open pull requests are not installed: deploy those by hand, as before. The workflow runs on a
+self-hosted GitHub Actions runner on that server, which only connects out to GitHub, so no port is opened and the
+server needs no GitHub login. The job:
+
+1. builds the image `vodloft:deploy-<commit>` from the pushed commit (with the Pro icons from the deploy folder's
+   `secrets/npmrc`), and stops if the migrations have more than one head;
+2. refuses to go on when the server's database is at a revision this commit's migrations do not have, for Alembic and
+   for background migrations. So the database only ever stays the same or is upgraded: an older branch, such as
+   `main` while a newer pre-release runs, or a commit without the migration of a pull request you installed by hand,
+   is never installed over it. The run turns red and says why;
+3. copies a SQLite database to `backups/before-deploy/` in the config folder (the newest 10 copies are kept);
+4. restarts VODLoft with the compose files it was started with and waits until it is healthy;
+5. checks that the new commit is live, and adds a line to `deployed.log` in the deploy folder.
+
+Only the newest push of a branch is installed, and installs run one at a time. If the build, the check or the backup
+fails, the running version is left alone. If the new version does not become healthy, nothing is rolled back,
+because the database may already be upgraded: look at `docker logs vodloft` on the server.
+
+The workflow file only works on branches that have it, so it starts working on `main` with the next release.
+
+### Keeping server details out of GitHub
+
+Run logs are readable by anyone. These repository secrets (**Settings → Secrets and variables → Actions**) hold the
+server's details, and GitHub masks their values in the logs:
+
+| Secret        | Value                                                                       |
+|---------------|-----------------------------------------------------------------------------|
+| `DEPLOY_DIR`  | The folder on the server with `deployed.log` and `secrets/npmrc`            |
+| `SITE_URL`    | Optional: VODLoft's public address, such as `https://vodloft.example.com`   |
+| `SERVER_NAME` | Optional: what `hostname` prints on the server (only used to mask it)       |
+
+Never print container logs, the environment or the compose configuration in the workflow.
+
+### Setting up the runner
+
+Use a separate user that is in the `docker` group. Put the Font Awesome `.npmrc` in `secrets/npmrc` in the deploy
+folder, copy [`scripts/server/setup-runner.sh`](scripts/server/setup-runner.sh) to the server and run it once while
+VODLoft runs:
+
+```bash
+sudo ./setup-runner.sh <deploy folder> <runner user> <registration token>
+```
+
+The token comes from **Settings → Actions → Runners → New self-hosted runner** and works for an hour. The script
+installs the runner as a service and lets its user read the compose files VODLoft was started with, their `.env` and
+`secrets/npmrc`. An editor that replaces one of those files can drop that permission; restore it with
+`setfacl -m u:<runner user>:r <file>`. Do not run `update.sh` while a deploy is running.
+
+### Keeping the runner safe
+
+The repository is public, so anyone can open a pull request with a workflow that asks for this runner. The runner
+refuses every job except this repository's deploy workflow on `main`, `pre-release/*` or `test`, pushed or started by
+hand (a check on the server that the repository cannot change). Also:
+
+- set **Settings → Actions → General → Approval for running fork pull request workflows** to **Require approval for
+  all external contributors**;
+- add a ruleset that lets only the maintainer push to `main`, `pre-release/*` and `test`.
+
 ## Development
 ### UI (React 19, Vite + TypeScript)
 
