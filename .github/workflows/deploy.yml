@@ -155,7 +155,8 @@ jobs:
           } >> "$GITHUB_ENV"
           echo "OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$CONTAINER")" >> "$GITHUB_ENV"
           live="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$CONTAINER")"
-          echo "The server runs ${live:0:7}${live:-a build without a commit label}; this run installs ${GITHUB_SHA::7}."
+          running="${live:0:7}"
+          echo "The server runs ${running:-a build without a commit label}; this run installs ${GITHUB_SHA::7}."
 
           # The checks below run the new image beside VODLoft, with VODLoft's own settings and folders, as the user
           # that owns its config folder, so they read the database exactly as VODLoft would.
