@@ -10,14 +10,8 @@ from __future__ import annotations
 
 import re
 
-_SETTINGS = "Settings can't be changed in the VODLoft demo."
-_ACCOUNTS = "Accounts and passwords can't be changed in the VODLoft demo."
-_SIGN_INS = "The VODLoft demo keeps no sign-ins, cookies or API keys: it downloads nothing from a Site."
-_NOTIFICATIONS = "The VODLoft demo sends no notifications."
-_YTDLP = "The VODLoft demo keeps the yt-dlp it came with, and its own options for it."
-_START_OVER = "The VODLoft demo starts over by itself every hour."
-_UPLOADS = "Nothing can be uploaded to the VODLoft demo, so importing from another program is off."
-_LOGS = "The VODLoft demo's log is kept for its server."
+from backend.types.demo_locks import DEMO_LOCKS
+
 _NOT_IN_DEMO = "This can't be done in the VODLoft demo."
 
 _READS = frozenset(("GET", "HEAD", "OPTIONS"))
@@ -26,18 +20,18 @@ _WRITES = "PUT POST PATCH DELETE"
 # Refusals that say why: method, path in the API version, reason. Reads are refused only here.
 _REFUSED: tuple[tuple[frozenset[str], re.Pattern[str], str], ...] = tuple(
     (frozenset(methods.split()), re.compile(pattern), reason) for methods, pattern, reason in (
-        (_WRITES, r"/settings(/(?!cron/[^/]+/run$).*)?", _SETTINGS),
-        (_WRITES, r"/auth/password", _ACCOUNTS),
-        (_WRITES, r"/users(/.*)?", _ACCOUNTS),
-        (_WRITES, r"/sources/authentication(/.*)?", _SIGN_INS),
-        (_WRITES, r"/sources/[^/]+/api/key(/.*)?", _SIGN_INS),
-        (_WRITES, r"/sources/[^/]+/program/update", _YTDLP),
-        (_WRITES, r"/sources/[^/]+/ytdlp-options", _YTDLP),
-        (_WRITES, r"/notifications/destinations(/.*)?", _NOTIFICATIONS),
-        (_WRITES, r"/push/.*", _NOTIFICATIONS),
-        (_WRITES, r"/onboarding/start-fresh", _START_OVER),
-        (_WRITES, r"/imports(/.*)?", _UPLOADS),
-        ("GET HEAD", r"/logs(/.*)?", _LOGS),
+        (_WRITES, r"/settings(/(?!cron/[^/]+/run$).*)?", DEMO_LOCKS.settings),
+        (_WRITES, r"/auth/password", DEMO_LOCKS.accounts),
+        (_WRITES, r"/users(/.*)?", DEMO_LOCKS.accounts),
+        (_WRITES, r"/sources/authentication(/.*)?", DEMO_LOCKS.sign_ins),
+        (_WRITES, r"/sources/[^/]+/api/key(/.*)?", DEMO_LOCKS.sign_ins),
+        (_WRITES, r"/sources/[^/]+/program/update", DEMO_LOCKS.ytdlp),
+        (_WRITES, r"/sources/[^/]+/ytdlp-options", DEMO_LOCKS.ytdlp),
+        (_WRITES, r"/notifications/destinations(/.*)?", DEMO_LOCKS.notifications),
+        (_WRITES, r"/push/.*", DEMO_LOCKS.notifications),
+        (_WRITES, r"/onboarding/start-fresh", DEMO_LOCKS.start_over),
+        (_WRITES, r"/imports(/.*)?", DEMO_LOCKS.uploads),
+        ("GET HEAD", r"/logs(/.*)?", DEMO_LOCKS.logs),
     )
 )
 

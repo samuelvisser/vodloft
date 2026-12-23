@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from config import get_settings
+from backend.types.demo_locks import DEMO_LOCKS
 from config.demo import demo_mode, next_reset
 
 from backend.db import get_session
@@ -26,7 +27,7 @@ def get_public_config() -> ConfigPublicRead:
         ),
         user_accounts=PublicUserAccounts(enabled=_accounts_enabled()),
         collection_contracts=get_collection_contracts(),
-        demo=PublicDemo(next_reset=next_reset()) if demo_mode() else None,
+        demo=PublicDemo(next_reset=next_reset(), locks=DEMO_LOCKS) if demo_mode() else None,
     )
 
     return config

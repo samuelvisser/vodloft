@@ -573,3 +573,99 @@ def test_the_demo_app_limits_what_it_fetches(demo, monkeypatch):
         assert budget._limit == FETCH_LIMIT_BYTES
     finally:
         budget.limit_fetched_bytes(None)
+
+
+@pytest.fixture
+def profile_session():
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from backend.db.core import Base
+    import backend.api.endpoints.videos.router  # noqa: F401  (loads every model first)
+    from conftest import use_database
+
+    engine = create_engine("sqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    use_database(engine)
+    session = sessionmaker(bind=engine)()
+    yield session
+    session.close()
+    engine.dispose()
+
+
+_DEMO_TEMPLATE = "/downloads/videos/{{ title }} [{{ slug }}].ext"
+
+
+def _video_profile(name: str, template: str, quality: str = "format_1080p"):
+    from backend.api.models.video_local_media_profile import VideoLocalMediaProfileAPICreate
+
+    return VideoLocalMediaProfileAPICreate(name=name, preferred_format=quality, output_template=template)
+
+
+def test_the_demo_keeps_every_output_path(profile_session, monkeypatch):
+    from backend.api.endpoints.video_local_media_profiles.service import (
+        create_video_local_media_profile, update_video_local_media_profile,
+    )
+    from backend.api.models.video_local_media_profile import VideoLocalMediaProfileAPIUpdate
+    from backend.services.errors import ServiceError
+
+    first = create_video_local_media_profile(profile_session, _video_profile("Videos", _DEMO_TEMPLATE))
+    demo_config.demo_mode.cache_clear()
+    monkeypatch.setenv(demo_config.DEMO_MODE_VARIABLE, "true")
+    try:
+        # A new profile needs an output path of its own.
+        with pytest.raises(ServiceError, match="Where files end up") as refused:
+            create_video_local_media_profile(profile_session, _video_profile("Elsewhere", "/downloads/mine/{{ title }} [{{ slug }}].ext"))
+        assert refused.value.field == "outputTemplate"
+        # A profile keeps its own, while the rest of it can change.
+        changed = update_video_local_media_profile(profile_session, first.slug, VideoLocalMediaProfileAPIUpdate(
+            name="Renamed", preferred_format="format_720p", output_template=_DEMO_TEMPLATE,
+        ))
+        assert changed.name == "Renamed"
+        with pytest.raises(ServiceError, match="Where files end up"):
+            update_video_local_media_profile(profile_session, changed.slug, VideoLocalMediaProfileAPIUpdate(
+                name="Renamed", preferred_format="format_720p", output_template="/downloads/other/{{ title }} [{{ slug }}].ext",
+            ))
+    finally:
+        demo_config.demo_mode.cache_clear()
+
+
+def test_the_demo_gives_no_collection_a_schedule_of_its_own(demo):
+    from types import SimpleNamespace
+
+    from backend.services.demo import keep_schedule_in_demo
+    from backend.services.errors import ServiceError
+    from backend.types.collection_types import CheckFrequency
+
+    usual = SimpleNamespace(check_frequency=CheckFrequency.DEFAULT, check_cron=None)
+    keep_schedule_in_demo(usual, CheckFrequency.LESS_OFTEN, None)
+    with pytest.raises(ServiceError, match="checks and runs its tasks") as refused:
+        keep_schedule_in_demo(usual, CheckFrequency.OWN, "* * * * *")
+    assert refused.value.field == "checkFrequency"
+    # One it started with stays, but can't be changed.
+    own = SimpleNamespace(check_frequency=CheckFrequency.OWN, check_cron="0 * * * *")
+    keep_schedule_in_demo(own, CheckFrequency.OWN, "0 * * * *")
+    with pytest.raises(ServiceError):
+        keep_schedule_in_demo(own, CheckFrequency.OWN, "* * * * *")
+
+
+def test_the_demo_bulk_edit_gives_no_schedule_of_its_own(demo):
+    from pydantic import ValidationError
+
+    from backend.api.models.collection import CollectionBulkChangesIn
+
+    CollectionBulkChangesIn(check_frequency="less_often")
+    with pytest.raises(ValidationError, match="checks and runs its tasks"):
+        CollectionBulkChangesIn(check_frequency="own")
+
+
+def test_the_ui_gets_the_words_the_demo_refuses_with(demo, monkeypatch):
+    from backend.api.models.config_public import PublicDemo
+    from backend.types.demo_locks import DEMO_LOCKS
+    from config.demo import next_reset
+
+    locks = PublicDemo(next_reset=next_reset(), locks=DEMO_LOCKS).model_dump(by_alias=True)["locks"]
+    assert locks["settings"] == demo_refusal("PUT", "/settings")
+    assert locks["signIns"] == demo_refusal("POST", "/sources/authentication/cookies")
+    assert locks["outputPaths"] == DEMO_LOCKS.output_paths

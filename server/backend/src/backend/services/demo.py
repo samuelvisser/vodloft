@@ -8,6 +8,9 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Literal
 
+from backend.services.errors import ServiceError
+from backend.types.collection_types import CheckFrequency
+from backend.types.demo_locks import DEMO_LOCKS
 from config import get_settings
 from config.demo import demo_mode
 from downloader.plan import ResolvedDownloadSource, YtdlpChapters, YtdlpSponsorBlock, YtdlpSubtitles
@@ -57,3 +60,20 @@ def sample_file(kind: SampleKind) -> Path:
                 ffmpeg_path=get_settings().download_settings.ffmpeg_path,
             )
     return path
+
+
+def keep_schedule_in_demo(collection, frequency: CheckFrequency | None, cron: str | None) -> None:
+    """In the demo, refuse to give ``collection`` a schedule of its own it does not have yet: a visitor could have it
+    checked every minute. Checking it as usual, or less often, is fine."""
+    if not demo_mode() or frequency != CheckFrequency.OWN:
+        return
+    if collection is not None and collection.check_frequency == CheckFrequency.OWN and cron == collection.check_cron:
+        return
+    raise ServiceError(DEMO_LOCKS.schedules, field="checkFrequency")
+
+
+def keep_output_path_in_demo(template: str, current: str | None = None) -> None:
+    """In the demo, refuse an output path a visitor wrote: a profile keeps its own. A new profile would need one of
+    its own, since no two profiles may make the same file, so the demo adds none."""
+    if demo_mode() and template != current:
+        raise ServiceError(DEMO_LOCKS.output_paths, field="outputTemplate")

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.services.check_frequency import check_suggestion
+from backend.services.demo import keep_schedule_in_demo
 from backend.api.models.collection import *
 from backend.api.models.source import EpisodeTagAPIRead
 from fastapi import HTTPException
@@ -312,6 +313,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
             "Give the collection its link: only a collection that holds what its playlists have can go without",
             field="sharingUrl",
         )
+    keep_schedule_in_demo(collection, body.check_frequency, body.check_cron)
     moved = link != collection.sharing_url
     _apply_settings(collection, body)
     if moved:
