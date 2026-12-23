@@ -104,10 +104,12 @@ server needs no GitHub login. The job:
 
 1. builds the image `vodloft:deploy-<commit>` from the pushed commit (with the Pro icons from the deploy folder's
    `secrets/npmrc`), and stops if the migrations have more than one head;
-2. refuses to go on when the server's database is at a revision this commit's migrations do not have, for Alembic and
-   for background migrations. So the database only ever stays the same or is upgraded: an older branch, such as
-   `main` while a newer pre-release runs, or a commit without the migration of a pull request you installed by hand,
-   is never installed over it. The run turns red and says why;
+2. refuses to go on unless the server's database stays the same or is upgraded. Every image carries the database and
+   background migration revisions it brings a database to as the labels `vodloft.database-revision` and
+   `vodloft.background-migration-revision`; the new commit is only installed when its migrations hold the running
+   image's revisions. So an older branch, such as `main` while a newer pre-release runs, or a commit without the
+   migration of a pull request you installed by hand, is never installed over it. An image without those labels is
+   refused too, rather than run to find out. The run turns red and says why;
 3. copies a SQLite database to `backups/before-deploy/` in the config folder (the newest 10 copies are kept);
 4. restarts VODLoft with the compose files it was started with and waits until it is healthy;
 5. checks that the new commit is live, and adds a line to `deployed.log` in the deploy folder.
@@ -145,6 +147,19 @@ The token comes from **Settings → Actions → Runners → New self-hosted runn
 installs the runner as a service and lets its user read the compose files VODLoft was started with, their `.env` and
 `secrets/npmrc`. An editor that replaces one of those files can drop that permission; restore it with
 `setfacl -m u:<runner user>:r <file>`. Do not run `update.sh` while a deploy is running.
+
+Builds by hand must carry the revision labels too, or the next automatic install refuses to replace them.
+[`.docker/migration-revisions.py`](.docker/migration-revisions.py) prints both revisions, and the build checks them
+against the code. In a build script:
+
+```bash
+read -r database background <<< "$(python3 .docker/migration-revisions.py)"
+docker build ... --build-arg VODLOFT_DATABASE_REVISION="$database" \
+  --build-arg VODLOFT_BACKGROUND_MIGRATION_REVISION="$background" ...
+```
+
+`deploy.sh` does this for the published images. To see the revisions of an image without running it:
+`docker image inspect --format '{{index .Config.Labels "vodloft.database-revision"}}' <image>`.
 
 ### Keeping the runner safe
 

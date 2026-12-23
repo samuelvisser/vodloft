@@ -8,9 +8,10 @@ name: Deploy
 # address and the machine name are repository secrets (DEPLOY_DIR, SITE_URL, SERVER_NAME), which GitHub masks in the
 # logs. Never print container logs, the container's environment or the compose configuration here.
 #
-# A commit is only installed when its database migrations include the revision the server's database is at, so the
-# database stays the same or is upgraded. A branch that is behind (an older pre-release, or main while a newer
-# pre-release runs) is never installed over a newer database; that run says so and turns red.
+# Every image carries the database and background migration revisions it brings a database to as labels. A commit is
+# only installed when its migrations include the revisions of the running image, so the database stays the same or is
+# upgraded. A branch that is behind (an older pre-release, or main while a newer pre-release runs) is never installed
+# over a newer database, and neither is anything over an image without those labels; that run says so and turns red.
 # DEV_SETUP.md ("Automatic deploys") says how to set up the runner and the secrets.
 on:
   push:
@@ -58,6 +59,10 @@ jobs:
 
       - name: Build the image
         run: |
+          # Two pull requests that each add a migration can merge cleanly and still leave two heads, which VODLoft
+          # refuses to start with. The script stops on that, before the running VODLoft is touched.
+          revisions="$(python3 .docker/migration-revisions.py)"
+          read -r database_revision background_revision <<< "$revisions"
           version="$(sed -nE 's/^version = "([^"]*)"/\1/p' pyproject.toml | head -n 1)"
           # main is a release and shows its plain version; other branches show their name after it.
           label="$GITHUB_REF_NAME"
@@ -74,27 +79,14 @@ jobs:
           docker build --quiet --file .docker/Dockerfile \
             --build-arg VODLOFT_VERSION="$version" \
             --build-arg VODLOFT_REVISION="$GITHUB_SHA" \
+            --build-arg VODLOFT_DATABASE_REVISION="$database_revision" \
+            --build-arg VODLOFT_BACKGROUND_MIGRATION_REVISION="$background_revision" \
             --build-arg VODLOFT_BUILD_LABEL="$label" \
             --build-arg VODLOFT_PRO_ICONS="$pro_icons" \
             "${secret[@]}" \
             --label "vodloft.deployed-ref=$GITHUB_REF_NAME" \
             --tag "$IMAGE" . >/dev/null
           echo "Built VODLoft $version ${label:+($label) }at ${GITHUB_SHA::7}, Pro icons: $pro_icons."
-
-      # Two pull requests that each add a migration can merge cleanly and still leave two heads, which VODLoft
-      # refuses to start with. Stop here, before the running VODLoft is touched.
-      - name: Check the migrations have one head
-        run: |
-          docker run --rm -i --network none -e HOME=/tmp --entrypoint python "$IMAGE" - <<'PY'
-          import sys
-          from backend.db.migrations import get_head_revisions
-
-          heads = sorted(get_head_revisions())
-          if len(heads) != 1:
-              sys.exit(f"::error::The migrations have {len(heads)} heads ({', '.join(heads)}). "
-                       "Add a migration that joins them before deploying.")
-          print(f"One migration head: {heads[0]}")
-          PY
 
   # Installs run one at a time, never cancelled halfway. Of the waiting ones GitHub keeps only the newest.
   install:
@@ -140,93 +132,77 @@ jobs:
             echo "::error::There is no $CONTAINER container. Start VODLoft once on the server, then re-run this job."
             exit 1
           fi
+          label() { docker inspect --format "{{index .Config.Labels \"$1\"}}" "$CONTAINER"; }
           # VODLoft is restarted with the compose project and files it was started from, by update.sh or by hand.
-          compose_label() { docker inspect --format "{{index .Config.Labels \"com.docker.compose.$1\"}}" "$CONTAINER"; }
-          service="$(compose_label service)"
+          service="$(label com.docker.compose.service)"
           if [[ -z "$service" ]]; then
             echo "::error::The $CONTAINER container was not started with docker compose."
             exit 1
           fi
+          old_image="$(docker inspect --format '{{.Image}}' "$CONTAINER")"
           {
             echo "SERVICE=$service"
-            echo "COMPOSE_PROJECT=$(compose_label project)"
-            echo "COMPOSE_DIR=$(compose_label project.working_dir)"
-            echo "COMPOSE_FILES=$(compose_label project.config_files)"
+            echo "COMPOSE_PROJECT=$(label com.docker.compose.project)"
+            echo "COMPOSE_DIR=$(label com.docker.compose.project.working_dir)"
+            echo "COMPOSE_FILES=$(label com.docker.compose.project.config_files)"
+            echo "OLD_IMAGE=$old_image"
+            echo "DATABASE_REVISION=$(label vodloft.database-revision)"
+            echo "BACKGROUND_MIGRATION_REVISION=$(label vodloft.background-migration-revision)"
+            echo "CONFIG_OWNER=$(docker run --rm --network none --volumes-from "$CONTAINER" --entrypoint stat "$old_image" -c %u:%g /config)"
           } >> "$GITHUB_ENV"
-          echo "OLD_IMAGE=$(docker inspect --format '{{.Image}}' "$CONTAINER")" >> "$GITHUB_ENV"
-          live="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$CONTAINER")"
-          running="${live:0:7}"
+          running="$(label org.opencontainers.image.revision)"
+          running="${running:0:7}"
           echo "The server runs ${running:-a build without a commit label}; this run installs ${GITHUB_SHA::7}."
 
-          # The checks below run the new image beside VODLoft, with VODLoft's own settings and folders, as the user
-          # that owns its config folder, so they read the database exactly as VODLoft would.
-          ( umask 077; docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER" \
-              | grep -v '^$' > "$RUNNER_TEMP/vodloft.env" )
-          owner="$(docker run --rm --network none --volumes-from "$CONTAINER" --entrypoint stat "$IMAGE" -c %u:%g /config)"
-          echo "CONFIG_OWNER=$owner" >> "$GITHUB_ENV"
-          if [[ "$(docker inspect --format '{{.State.Running}}' "$CONTAINER")" == true ]]; then
-            # Shares VODLoft's network, so a PostgreSQL database is reached the way VODLoft reaches it.
-            echo "CHECK_NETWORK=container:$CONTAINER" >> "$GITHUB_ENV"
-          else
-            echo "::warning::VODLoft is not running; its database is read from its folders."
-            echo "CHECK_NETWORK=none" >> "$GITHUB_ENV"
-          fi
+      # Only the migration files and the script that reads them.
+      - name: Check out the migrations
+        if: steps.newest.outputs.superseded != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            .docker/migration-revisions.py
+            server/backend/src/backend/db/alembic/versions/
+            server/backend/src/backend/db/background_migrations/versions/
 
-      # The guard against downgrades: the new version must know the revisions the database is at, which it only does
-      # when the database is at its own revision or at an older one it upgrades from. Then the database is copied.
-      - name: Check the database is the same or an upgrade, and back it up
+      # The guard against downgrades. The running image's labels say which revisions it brought the database to; this
+      # commit is only installed when its migrations hold both, so the database stays the same or is upgraded. An image
+      # without those labels is refused rather than run to find out.
+      - name: Check the database stays the same or is upgraded
         if: steps.newest.outputs.superseded != 'true'
         run: |
-          docker run --rm -i --network "$CHECK_NETWORK" --volumes-from "$CONTAINER" \
-            --env-file "$RUNNER_TEMP/vodloft.env" -e HOME=/tmp -u "$CONFIG_OWNER" \
-            --entrypoint python "$IMAGE" - "${GITHUB_SHA::7}" "$KEEP_BACKUPS" <<'PY'
+          if [[ -z "$DATABASE_REVISION" || -z "$BACKGROUND_MIGRATION_REVISION" ]]; then
+            echo "::error::Not installed: the running image does not say which database revision it is at. Install a build with the migration revision labels by hand first (DEV_SETUP.md, Automatic deploys)."
+            exit 1
+          fi
+          if ! python3 .docker/migration-revisions.py --upgrades "$DATABASE_REVISION" "$BACKGROUND_MIGRATION_REVISION"; then
+            echo "::error::Not installed: this would be a downgrade of the server's database."
+            exit 1
+          fi
+
+      - name: Back up the database
+        if: steps.newest.outputs.superseded != 'true'
+        run: |
+          # Run by the running image, with VODLoft's folders, as the user that owns its config folder. SQLite's backup
+          # API takes a consistent copy while VODLoft keeps running, WAL included.
+          database="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER" \
+            | sed -n 's/^VL_DATABASE_PATH=//p' | tail -n 1)"
+          docker run --rm -i --network none --volumes-from "$CONTAINER" -u "$CONFIG_OWNER" \
+            --entrypoint python "$OLD_IMAGE" - "${database:-/config/vodloft.db}" "${GITHUB_SHA::7}" "$KEEP_BACKUPS" <<'PY'
           import os, sqlite3, sys
           from contextlib import closing
           from datetime import datetime
+          from pathlib import Path
 
-          from sqlalchemy import inspect, text
-
-          from backend.db.background_migrations import get_background_migration_history
-          from backend.db.core import get_database_label, get_engine, get_sqlite_database_path
-          from backend.db.migrations import get_current_revisions, get_head_revision, validate_database_migration_state
-
-          head = get_head_revision()
-          try:
-              validate_database_migration_state()
-          except Exception as exc:
-              label = get_database_label()
-              message = str(exc).replace(f"Database '{label}'", "The server's database").replace(label, "the database")
-              sys.exit(f"::error::Not installed: this would be a downgrade. {message} "
-                       "Only a version whose migrations include the database's revision can be installed.")
-          current = ", ".join(get_current_revisions()) or "empty"
-          state = "the same" if current == head else "an upgrade"
-          print(f"Database revision {current}; this version is at {head}: {state}.")
-
-          # Background migrations are numbered the same way, and VODLoft refuses a revision it does not know.
-          engine = get_engine()
-          schema = inspect(engine)
-          if schema.has_table("settings") and "background_migration_version" in {
-              column["name"] for column in schema.get_columns("settings")
-          }:
-              with engine.connect() as connection:
-                  stored = connection.execute(text("SELECT background_migration_version FROM settings")).scalar()
-              known = {migration.revision for migration in get_background_migration_history()}
-              if stored and stored not in known:
-                  sys.exit(f"::error::Not installed: this would be a downgrade. The database is at background "
-                           f"migration {stored}, which this version does not have.")
-
-          path = get_sqlite_database_path()
-          if path is None:
-              print("::notice::VODLoft runs on PostgreSQL, so this deploy does not copy the database.")
+          path, commit, keep = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+          if not path.is_file():
+              print("::notice::There is no SQLite database to copy (a new install, or VODLoft runs on PostgreSQL).")
               sys.exit(0)
-          if not path.exists():
-              print("There is no database yet to back up.")
-              sys.exit(0)
-          # SQLite's backup API takes a consistent copy while VODLoft keeps running, WAL included.
           os.umask(0o077)
           folder = path.parent / "backups" / "before-deploy"
           folder.mkdir(parents=True, exist_ok=True)
-          name = f"vodloft-{datetime.now():%Y%m%d-%H%M%S}-before-{sys.argv[1]}.db"
+          name = f"vodloft-{datetime.now():%Y%m%d-%H%M%S}-before-{commit}.db"
           partial = folder / (name + ".partial")
           with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(partial)) as target:
               source.backup(target)
@@ -235,7 +211,7 @@ jobs:
                   partial.unlink()
                   sys.exit("::error::The database copy is damaged; not installing.")
           partial.rename(folder / name)
-          for old in sorted(folder.glob("vodloft-*-before-*.db"))[:-int(sys.argv[2])]:
+          for old in sorted(folder.glob("vodloft-*-before-*.db"))[:-keep]:
               old.unlink()
           print(f"Saved backups/before-deploy/{name} in the config folder.")
           PY
@@ -292,7 +268,6 @@ jobs:
       - name: Remove this run's image when it was not installed
         if: always()
         run: |
-          rm -f "$RUNNER_TEMP/vodloft.env"
           if [[ "$(docker inspect --format '{{.Config.Image}}' "$CONTAINER" 2>/dev/null)" != "$IMAGE" ]]; then
             docker image rm "$IMAGE" >/dev/null 2>&1 || true
           fi
