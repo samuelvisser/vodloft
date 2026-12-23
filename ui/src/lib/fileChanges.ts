@@ -41,10 +41,6 @@ export function fileChangeRules(mode: FileChanges): FileChangeRules {
 export const NOT_MODIFIED_REASON = `VODLoft doesn't modify downloaded files, so this is off. Set ${FILE_CHANGES_SETTING} `
     + `to ${FileChangesReg.getLabel('modify_files')} in ${FILE_CHANGES_PLACE} to use it.`
 
-/** Why something that moves downloaded files to another folder may not be picked while VODLoft does not move them. */
-export const NOT_MOVED_REASON = `VODLoft doesn't move downloaded files to another folder, so this is off. Set `
-    + `${FILE_CHANGES_SETTING} to ${FileChangesReg.getLabel('modify_files')} in ${FILE_CHANGES_PLACE} to use it.`
-
 /** Why something that deletes, replaces or renames downloaded files may not be picked in Download only. */
 export const DOWNLOAD_ONLY_REASON = `VODLoft only downloads new files, so this is off. Set ${FILE_CHANGES_SETTING} to `
     + `${FileChangesReg.getLabel('allow_retention')} or ${FileChangesReg.getLabel('modify_files')} in ${FILE_CHANGES_PLACE} to use it.`

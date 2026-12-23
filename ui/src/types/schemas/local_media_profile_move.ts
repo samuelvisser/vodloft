@@ -2,7 +2,7 @@ import {z} from 'zod'
 import {ChangePreviewSchema} from './change_preview'
 
 export const EpisodeMoveOutcomeSchema = z.enum([
-    'move', 'replace', 'target_has_file', 'path_taken', 'same_path', 'file_missing', 'busy',
+    'move', 'replace', 'target_has_file', 'path_taken', 'same_path', 'file_missing', 'busy', 'not_allowed',
 ])
 export type EpisodeMoveOutcome = z.infer<typeof EpisodeMoveOutcomeSchema>
 
