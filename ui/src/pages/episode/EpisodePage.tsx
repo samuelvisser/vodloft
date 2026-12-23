@@ -1,4 +1,5 @@
 import {sourceControls} from '../../lib/sourceControls'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import {useState} from 'react'
 import {Link, useLocation, useParams} from 'react-router-dom'
 import toast from '../../lib/toast'
@@ -37,11 +38,13 @@ import {apiUrl} from '../../lib/api'
 import DurationPill from '../../components/common/DurationPill'
 import EpisodeTypePill from '../../components/Episode/EpisodeTypePill'
 import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
-import {addLocalMediaProfilePath} from '../../types/local_media_profile'
+import {addLocalMediaProfilePath, preferredFormatLabel} from '../../types/local_media_profile'
+import MetadataRefreshDialogue from '../../components/ActionConfirmDialogue/MetadataRefreshDialogue'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import LinkedText from '../../components/common/LinkedText'
 import {KeepQuestionNotice} from '../../components/KeepQuestions/KeepQuestions'
 import {nameInText} from '../../lib/nameInText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 import {placeholderImage} from '../../lib/placeholderImage'
 
 
@@ -160,9 +163,11 @@ function EpisodePageSkeleton() {
 }
 
 export default function EpisodePage() {
+    const rewritesFiles = useFileChangeRules().rewrites
     const {id: collectionId, episodeId} = useParams()
     const startOperation = useStartOperation()
     const [metadataRefreshStarting, setMetadataRefreshStarting] = useState(false)
+    const [metadataRefreshConfirm, setMetadataRefreshConfirm] = useState(false)
 
     const {data: collection, isPending: isCollectionPending, isFetching: isCollectionFetching, error} = useCollection(collectionId)
     const words = wordsFor(collection)
@@ -172,6 +177,7 @@ export default function EpisodePage() {
         isPending: isEpisodePending,
         isFetching: isEpisodeFetching,
     } = useEpisode(episodeId)
+    useDocumentTitle(episode?.title)
     const {data: profiles, error: profilesError} = useLocalMediaProfiles()
     // A Music collection's files are tracks while only profiles for Music that download audio only are offered for it.
     const fileWords = fileWordsFor(collection, profiles
@@ -199,7 +205,7 @@ export default function EpisodePage() {
     const collectionProfiles = profiles?.filter((profile) => (
         isCollectionLocalMediaProfileAvailableFor(profile, collection?.type)
         // A profile limited to other Sites or collections still shows the download it already made.
-        && ((isLocalMediaProfileAvailableForSite(profile, collection?.site?.key) && isLocalMediaProfileChosenFor(profile, collection))
+        && ((isLocalMediaProfileAvailableForSite(profile, episode?.site?.key) && isLocalMediaProfileChosenFor(profile, collection))
             || !!downloads?.some((download) => download.localMediaProfileId === profile.id))
     ))
     const metadataRefreshOperation = useActiveOperation(
@@ -284,11 +290,20 @@ export default function EpisodePage() {
             ? download.firstDownloadedAt
             : first
     }, null)
-    const siteLabel = collection.site?.name ?? (episode.sharingUrl ? siteName(episode.sharingUrl) : null) ?? sourceName
+    const siteLabel = episode.site?.name ?? (episode.sharingUrl ? siteName(episode.sharingUrl) : null) ?? sourceName
     const detailsChecked = episode.metadataRefreshedAt
         ? `Details checked ${formatDate(episode.metadataRefreshedAt)}`
         : undefined
 
+    const refreshesInfo = sourceControls(collection).metadataRefresh
+    // The profiles whose files of this episode Refresh info can write into.
+    const refreshProfiles = (profiles ?? [])
+        .filter((profile) => downloads?.some((download) => (
+            download.localMediaProfileId === profile.id && download.artifactStatus === 'available'
+        )))
+        .map((profile) => ({id: profile.id, label: `${profile.name} · ${preferredFormatLabel(profile.preferredFormat)}`}))
+
+    /** Look the episode up again at once, leaving its files as they are, as Recheck now asks. */
     const refreshMetadata = async () => {
         if (metadataRefreshBusy) return
 
@@ -297,7 +312,7 @@ export default function EpisodePage() {
             const base = apiUrl()
             await startOperation(
                 `${base}/episodes/${encodeURIComponent(episode.slug)}/refresh-metadata`,
-                {method: 'POST'},
+                {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({writeFiles: false})},
             )
             toast.success('Info refresh started')
         } catch (error) {
@@ -310,6 +325,24 @@ export default function EpisodePage() {
 
     return (
         <section className="view episode-view" aria-labelledby="episode-title">
+            <MetadataRefreshDialogue
+                open={metadataRefreshConfirm}
+                operationDefinition={frontendOperationDefinitions['episode.refresh_metadata']}
+                onStartingChange={setMetadataRefreshStarting}
+                requestPath={`/episodes/${encodeURIComponent(episode.slug)}/refresh-metadata`}
+                resourceLabel={episode.title}
+                title={refreshesInfo ? `Refresh info from ${siteLabel}` : 'Write new metadata into files'}
+                onDismiss={() => setMetadataRefreshConfirm(false)}
+                disabled={metadataRefreshBusy}
+                refreshes={refreshesInfo}
+                localMediaProfiles={refreshProfiles}
+            >
+                <p>
+                    {refreshesInfo
+                        ? `Look this ${words.episode.singular} up at ${siteLabel} again, so a changed title, description, thumbnail or chapters reach VODLoft.`
+                        : `Write the title, description, number and other details VODLoft has now into the downloaded files of this ${words.episode.singular}, as their Local Media Profile keeps them, and remove what the profile no longer asks for.`}
+                </p>
+            </MetadataRefreshDialogue>
             <article className="episode-details" aria-label={`${words.episode.Singular} details`}>
                 {/* The buttons share the breadcrumb's row, so the title below gets the full width. */}
                 <div className="episode-topbar">
@@ -319,22 +352,23 @@ export default function EpisodePage() {
                     ]}/>
                     <div className="episode-title-actions">
                         {episode.sharingUrl && (
-                            <SiteLink className="btn-secondary episode-open-link" url={episode.sharingUrl} siteName={siteLabel} site={collection.site}/>
+                            <SiteLink className="btn-secondary episode-open-link" url={episode.sharingUrl} siteName={siteLabel} site={episode.site}/>
                         )}
                         <ActionMenu
                             items={[
-                                ...(sourceControls(collection).metadataRefresh ? [{
-                                    label: `Refresh info from ${siteLabel}`,
+                                ...(refreshesInfo || (rewritesFiles && refreshProfiles.length > 0) ? [{
+                                    // Without a lookup at the Site, it only writes what VODLoft knows into the files.
+                                    label: refreshesInfo ? `Refresh info from ${siteLabel}` : 'Write new metadata into files',
                                     description: detailsChecked,
                                     icon: faIcon('fass', 'arrows-rotate'),
                                     disabled: metadataRefreshBusy,
                                     disabledReason: metadataRefreshStarting
                                         ? OPERATION_STARTING_MESSAGE
                                         : metadataRefreshOperation
-                                            ? `VODLoft is refreshing the info of this ${words.episode.singular}.`
+                                            ? `VODLoft is refreshing the info of this ${words.episode.singular}${refreshesInfo ? '' : ' in its files'}.`
                                             : undefined,
                                     operation: metadataRefreshOperation,
-                                    onSelect: () => void refreshMetadata(),
+                                    onSelect: () => setMetadataRefreshConfirm(true),
                                 }] : []),
                                 ...(moved && can('library', 'manage') ? [{
                                     label: `Move to its new ${words.season.singular}`,
@@ -343,7 +377,7 @@ export default function EpisodePage() {
                                     onSelect: () => setReconciling(true),
                                 }] : []),
                             ]}
-                            note={sourceControls(collection).metadataRefresh ? undefined : detailsChecked}
+                            note={refreshesInfo ? undefined : detailsChecked}
                         />
                     </div>
                 </div>
@@ -428,7 +462,7 @@ export default function EpisodePage() {
                         {!drmBlocked && episode.accessLocked && (
                             <AccessNotice
                                 item={episode}
-                                action={sourceControls(collection).metadataRefresh && (
+                                action={refreshesInfo && (
                                     <ProgressButton
                                         definition={frontendOperationDefinitions['episode.refresh_metadata']}
                                         resourceId={episode.id}
@@ -456,7 +490,7 @@ export default function EpisodePage() {
                         {!locked && !downloadStateError && profiles !== undefined && !collectionProfiles?.length && (
                             <p>
                                 {profiles.length ? `No Local Media Profile fits ${nameInText(collection.title)} yet.` : 'No Local Media Profiles configured yet.'}{' '}
-                                <Link to={addLocalMediaProfilePath({collectionType: collection.type, siteKey: collection.site?.key, from: collection.title, collectionId: collection.id, returnTo: `${location.pathname}${location.search}`})}>Add one</Link>
+                                <Link to={addLocalMediaProfilePath({collectionType: collection.type, siteKey: episode.site?.key, from: collection.title, collectionId: collection.id, returnTo: `${location.pathname}${location.search}`})}>Add one</Link>
                                 {' '}to download this {words.episode.singular}.
                             </p>
                         )}

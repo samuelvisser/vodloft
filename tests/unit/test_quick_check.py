@@ -263,3 +263,32 @@ def test_scheduled_scans_leave_quick_checked_collections_to_the_daily_rescan(qui
 @pytest.fixture
 def listed_too(quick):
     return registry.register(ListedSource())
+
+
+def test_a_quick_check_leaves_a_collection_its_index_is_listing_and_reports_a_first_index(quick, session):
+    """A channel whose first index runs is not listed a second time by a quick check; a channel that never had an
+    index gets its first one from the check, which says what it found, so the stalled-work check sees it working."""
+    from task_manager.scheduler.db import TaskOperation
+    from task_manager.scheduler.types import OperationStatus
+    from task_manager.tasks.workers.fetch_new_episodes.quick_check import run_quick_check
+
+    indexing = _collection(session, "UC1")
+    never_indexed = _collection(session, "UC2")
+    session.add(TaskOperation(
+        id="index-UC1", kind="collection.index", source="ui", resource_type="collection", resource_id=indexing.id,
+        title="Index", status=OperationStatus.RUNNING.value, progress=0, context={},
+    ))
+    session.commit()
+    quick.videos = [_video("v1", 1), _video("v2", 2)]
+
+    class Progress:
+        messages: list[str] = []
+
+        def set(self, percent, message=None, meta=None):
+            self.messages.append(message)
+
+    progress = Progress()
+    result = run_quick_check(session, now=datetime(2024, 2, 1, tzinfo=timezone.utc), progress=progress)
+
+    assert [checked.collection_id for checked in result.collections] == [never_indexed.id]
+    assert any(message and message.startswith("Found 2 new episodes") for message in progress.messages)

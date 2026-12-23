@@ -5,8 +5,8 @@ import {faIcon} from '../../../icons/faIcon'
 import type {Noun} from '../../../lib/collectionWords'
 import {capitalized} from '../../../types/creator'
 import type {Effects, MovedPart, RenamedFiles} from '../../../types/schemas/change_preview'
-import {ChangeList, names, ProfileFileSteps, Step, TitleList} from './ChangeSteps'
-import PathChangeList from './PathChangeList'
+import {changeItems, deletedFileItems, names, ProfileFileSteps, Step, titleItems, type StepItems} from './ChangeSteps'
+import {PathPair} from './PathChangeList'
 
 /** What a preview's words for its collection are: what it calls its seasons and episodes, and its videos, such as
  * an artist's tracks, where the change adds or drops them. */
@@ -48,16 +48,15 @@ export default function EffectSteps({effects, words, renumber = true, filesFollo
                 <Step
                     icon={faIcon('fass', 'clock')} headline="Already waiting to move"
                     detail="Of the downloads that move, these already waited to move before your changes, such as after a creator moved them to another list. They move along when you save."
-                    value={effects.alreadyWaiting.count}
-                >
-                    <TitleList titles={effects.alreadyWaiting.examples} total={effects.alreadyWaiting.count}/>
-                </Step>
+                    value={effects.alreadyWaiting.count} items={titleItems(effects.alreadyWaiting.examples)}
+                />
             )}
             {effects.moved.map((part, index) => <MovedStep key={index} part={part} season={season.singular}/>)}
             {renumbered.length > 0 && (
-                <Step icon={faIcon('fass', 'list-ol')} headline={`${episode.Plural} get a new number`} detail={renumberedDetail ?? null} value={renumbered.length}>
-                    <ChangeList changes={renumbered}/>
-                </Step>
+                <Step
+                    icon={faIcon('fass', 'list-ol')} headline={`${episode.Plural} get a new number`}
+                    detail={renumberedDetail ?? null} value={renumbered.length} items={changeItems(renumbered)}
+                />
             )}
             <ProfileFileSteps profiles={effects.profileFiles} renames={touched && renumber} rewrites={touched}/>
             {effects.renamed.map((files, index) => <RenamedStep key={index} files={files} alone={effects.renamed.length === 1}/>)}
@@ -72,34 +71,30 @@ export default function EffectSteps({effects, words, renumber = true, filesFollo
                 <Step
                     icon={faIcon('fass', 'arrow-right-from-bracket')} headline={`${capitalized(videos)} leave the collection`}
                     detail="No setting you chose has them any more."
-                    value={effects.leaving.count}
-                >
-                    <TitleList titles={effects.leaving.examples} total={effects.leaving.count}/>
-                </Step>
+                    value={effects.leaving.count} items={titleItems(effects.leaving.examples)}
+                />
             )}
             {effects.extra.count > 0 && (
                 <Step
                     icon={faIcon('fass', 'clone')} headline={`Extra ${episode.plural} go`}
                     detail={`Each was a second ${episode.singular} of ${words.video ? `a ${words.video}` : 'a video'} that stays in another ${season.singular}.`}
-                    value={effects.extra.count}
-                >
-                    <TitleList titles={effects.extra.examples} total={effects.extra.count}/>
-                </Step>
+                    value={effects.extra.count} items={titleItems(effects.extra.examples)}
+                />
             )}
             {effects.deletedFiles.count > 0 && (
                 <Step
                     icon={faIcon('fass', 'trash')} headline="Downloaded files will be deleted" danger
                     detail={deletedDetail(effects, episode)}
                     value={effects.deletedFiles.count}
-                >
-                    <TitleList titles={effects.deletedFiles.examples} total={effects.deletedFiles.count}/>
-                </Step>
+                    items={effects.deletedFiles.files.length > 0
+                        ? deletedFileItems(effects.deletedFiles.files) : titleItems(effects.deletedFiles.examples)}
+                />
             )}
             {removed.map((profile) => (
                 <Step
                     key={`removed-${profile.name}`} danger icon={faIcon('fass', 'triangle-exclamation')} headline="Downloads deleted"
                     detail={`${profile.name}'s filters leave them out after this change, and its cleanup deletes them.`}
-                    value={profile.removed}
+                    value={profile.removed} items={titleItems(profile.removedTitles)}
                 />
             ))}
             {noLongerWanted.map((profile) => (
@@ -178,11 +173,8 @@ function MovedStep({part, season}: {part: MovedPart, season: string}) {
             headline={`${capitalized(what)} ${part.count === 1 ? 'moves' : 'move'} to the ${season} ${part.toSeason}`}
             detail={`${label}${files}`.trim() || undefined}
             value={part.count}
-        >
-            {part.files.length > 0
-                ? <FileChanges files={part.files} later="Worked out when the move runs"/>
-                : part.examples.length > 0 && <TitleList titles={part.examples} total={part.count}/>}
-        </Step>
+            items={part.files.length > 0 ? fileItems(part.files, 'Worked out when the move runs') : titleItems(part.examples)}
+        />
     )
 }
 
@@ -193,22 +185,27 @@ function RenamedStep({files, alone}: {files: RenamedFiles, alone: boolean}) {
             icon={faIcon('fass', 'file-pen')}
             headline={alone ? 'Files get a new path' : `Files of ${files.collection} get a new path`}
             detail={alone ? `${files.collection}.` : undefined}
-            value={files.count}
-        >
-            {files.files.length > 0 && <FileChanges files={files.files} later="Worked out when renaming runs"/>}
-        </Step>
+            value={files.count} items={fileItems(files.files, 'Worked out when renaming runs')}
+        />
     )
 }
 
-function FileChanges({files, later}: {files: RenamedFiles['files'], later: string}) {
-    return (
-        <PathChangeList
-            changes={files.map((file, index) => ({
-                key: index, from: file.fromPath, to: file.toPath,
-                toNote: file.toPath === null ? later : undefined,
-                header: <b>{file.title}</b>,
-            }))}
-            fromLabel="Now" toLabel="After" endless
-        />
-    )
+/** Files with the path each has now and gets. */
+function fileItems(files: RenamedFiles['files'], later: string): StepItems {
+    return {
+        count: files.length,
+        className: 'path-change-list',
+        render: (index) => {
+            const file = files[index]
+            return (
+                <PathPair
+                    change={{
+                        key: index, from: file.fromPath, to: file.toPath, header: <b>{file.title}</b>,
+                        toNote: file.toPath === null ? later : undefined,
+                    }}
+                    fromLabel="Now" toLabel="After"
+                />
+            )
+        },
+    }
 }

@@ -12,6 +12,8 @@ from backend.db.models.media_download import EpisodeMediaDownload, MediaDownload
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
+from backend.services.download_options import file_changes
+from backend.services.download_ownership import FilesRefusedError
 from backend.services.episode_download_delay import (
     episode_download_delay_passed,
     episode_download_delay_ready_at,
@@ -26,6 +28,8 @@ from task_manager.tasks.media_download_operations import (
     get_active_media_download_operation,
     ArtifactRemoval,
     artifact_removal,
+    delete_download_files,
+    delete_media_download_artifact,
     is_media_download_publication_delay_wait,
     prepare_media_download_artifact,
 )
@@ -380,10 +384,13 @@ def delete_media_download_action(
         if found is False:
             return False
         removal, had_file = found
-        if removal is not None:
+        # Where VODLoft may not delete files (Download only), it forgets the download and its files stay.
+        if removal is not None and file_changes().deletes:
             # Outside the transaction, so the writer is not held while the files go.
             try:
-                removal.remove(raise_on_error=True)
+                delete_download_files(media_download_id, removal)
+            except FilesRefusedError:
+                raise
             except OSError as exc:
                 raise DownloadActionError(
                     "conflict",
@@ -405,20 +412,19 @@ def delete_media_download_artifact_action(
         missing_ok=missing_ok,
     )
 
-    def delete(s: Session) -> bool:
-        download = s.get(MediaDownloadBase, media_download_id)
-        if download is None:
-            if missing_ok:
-                return False
-            raise DownloadActionError("missing", "Media download not found")
-
-        prepare_media_download_artifact(s, download)
-        # A profile-wide delete is explicit user intent. Keep automatic
-        # reconciliation from immediately replacing this artifact even if a
-        # stale worker or profile sweep observes the row before its parent
-        # Download Profile disable becomes visible.
-        download.automatic_retry_suppressed = True
-        return True
-
     with serialize_download_attempt(media_download_id):
-        return run_write_transaction(delete)
+        try:
+            # A profile-wide delete is explicit user intent. Keep automatic
+            # reconciliation from immediately replacing this artifact even if a
+            # stale worker or profile sweep observes the row before its parent
+            # Download Profile disable becomes visible.
+            deleted = delete_media_download_artifact(media_download_id, suppress_automatic_retry=True)
+        except FilesRefusedError:
+            raise
+        except OSError as exc:
+            raise DownloadActionError(
+                "conflict", f"Not all of the download's files could be removed, so it was kept: {exc}",
+            ) from exc
+    if not deleted and not missing_ok:
+        raise DownloadActionError("missing", "Media download not found")
+    return deleted

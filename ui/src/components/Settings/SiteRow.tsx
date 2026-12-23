@@ -1,4 +1,4 @@
-import {useState, type MouseEvent, type ReactNode} from 'react'
+import {useEffect, useRef, useState, type MouseEvent, type ReactNode} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
@@ -70,8 +70,9 @@ function RemoveSiteDialog({siteKey, name, onDone}: {siteKey: string; name: strin
 /** One Site in a card of per-Site settings: its name, domains and badges, opened to show its body.
  *  ``forceOpen`` keeps it open, such as while one of its settings shows an error. The ``alone`` Site of a card
  *  that lists only one is always open, with nothing to fold. An opened ``removable`` Site, one with nothing in
- *  VODLoft, has a trash button in its header. */
-export default function SiteRow({siteKey, name, domains, badges, removable = false, forceOpen = false, alone = false, bodyClassName, children}: {
+ *  VODLoft, has a trash button in its header. A ``wanted`` Site, such as the one a link to its settings names, starts
+ *  open and is scrolled to. */
+export default function SiteRow({siteKey, name, domains, badges, removable = false, forceOpen = false, alone = false, wanted = false, bodyClassName, children}: {
     siteKey: string
     name: string
     domains: readonly string[]
@@ -79,16 +80,22 @@ export default function SiteRow({siteKey, name, domains, badges, removable = fal
     removable?: boolean
     forceOpen?: boolean
     alone?: boolean
+    wanted?: boolean
     bodyClassName?: string
     children: ReactNode
 }) {
-    const [open, setOpen] = useState(false)
+    const [open, setOpen] = useState(wanted)
     // Outside the row: a click in a dialog inside its header would open or close the row.
     const [removing, setRemoving] = useState(false)
     const shown = open || forceOpen || alone
+    const row = useRef<HTMLDetailsElement>(null)
+    useEffect(() => {
+        if (wanted) row.current?.scrollIntoView({block: 'start', behavior: 'smooth'})
+    }, [wanted])
     return (
         <>
         <details
+            ref={row}
             className={[
                 'site-settings-site', shown && removable ? 'site-settings-site--removable' : null,
                 alone ? 'site-settings-site--alone' : null,

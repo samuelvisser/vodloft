@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models.media_download import MediaDownloadBase
+from backend.services.download_options import file_changes, may_give_path
+from backend.services.download_ownership import refused_change
 from backend.services.media_download_history import record_media_download_history
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.utils.file_locks import file_lock, file_lock_if_free, lock_file_path
@@ -204,7 +206,15 @@ def relocate_downloads(
     moves: list[DownloadRelocation], *, progress=None, skip_existing: bool = False,
     reason: str = 'output_template_rename',
 ) -> tuple[int, int]:
-    """Move the files, then record where they went. No transaction stays open while files are copied."""
+    """Move the files, then record where they went. No transaction stays open while files are copied.
+
+    Only the downloads whose every file VODLoft may give its new path move (``may_give_path``, as their preview
+    showed). The others stay where they are and are counted as skipped: their new place only applies to new
+    downloads."""
+    kept = [move for move in moves if all(may_give_path(path.source, path.destination) for path in move.paths)]
+    left, moves = len(moves) - len(kept), kept
+    if not moves:
+        return 0, left
     destinations = [path.destination for move in moves for path in move.paths]
     if len(destinations) != len(set(destinations)):
         raise FileExistsError('Multiple managed artifacts resolve to the same destination')
@@ -225,8 +235,14 @@ def relocate_downloads(
             transaction.execute(lambda value: progress.set(value, 'Renaming media and auxiliary files') if progress else None)
             identities = [inspect_artifact(move.destination) for move in moves]
             run_write_transaction(lambda session: _record_relocations(session, moves, identities, reason))
-        except BaseException:
+        except BaseException as exc:
             transaction.rollback()
+            if isinstance(exc, OSError):
+                refusal = refused_change(
+                    {move.download_id: [path.source for path in move.paths] for move in moves}, action="move",
+                )
+                if refusal is not None:
+                    raise refusal from exc
             raise
         transaction.finish()
     # Only once the files are at their new place and recorded there, and only where files left in this run.
@@ -234,7 +250,7 @@ def relocate_downloads(
         (path.source.parent for path in transaction.moves),
         keep=(path.destination for path in transaction.moves),
     )
-    return len(moves), len(skipped)
+    return len(moves), len(skipped) + left
 
 
 # Folders VODLoft uses for itself. They stay, also when they are empty.
@@ -250,6 +266,10 @@ def remove_folders_left_empty(folders: Iterable[Path], *, keep: Iterable[Path] =
     itself, VODLoft's own folders and the ``keep`` paths always stay; see ``downloader.storage.empty_folders``
     for what makes it impossible to remove a folder that still holds a file.
     """
+    rules = file_changes()
+    if not (rules.deletes or rules.moves):
+        # A folder that files left goes with deleting or moving them; where VODLoft may do neither, it stays.
+        return []
     download_settings = get_settings().download_settings
     own = [Path(getattr(download_settings, setting)) for setting in _OWN_FOLDER_SETTINGS]
     try:

@@ -10,7 +10,6 @@ from backend.db.models import DownloadProfile, Episode
 from backend.db.core import run_write_transaction
 from backend.db.models.media_download import MediaDownloadBase
 from backend.services.episode_download_delay import episode_download_delay_ready_at
-from backend.services.collections import remove_downloaded_files
 from backend.services.episode_filters import has_latest_count
 from task_manager.scheduler.types import OperationSource
 from task_manager.tasks.helpers.download_profiles import lock_enabled_download_profile
@@ -24,12 +23,13 @@ from task_manager.tasks.media_download_operations import (
 )
 
 from ._helpers import (
-    RetentionCleanup,
-    cleanup_older_episodes,
+    ExpiredDownload,
     dismissed_episodes,
     ensure_episode_download,
     episodes_with_nothing_to_do,
+    expired_downloads,
     get_download_profile_episodes,
+    remove_expired_downloads,
     resolve_target_profiles,
 )
 
@@ -153,8 +153,8 @@ def _reconcile_profile(s: Session, profile_id: int, only_episode_id: Optional[in
         created += made
 
     if cleanup:
-        retention = run_write_transaction(lambda w: _cleanup_older_episodes(w, profile_id, version))
-        remove_downloaded_files(list(retention.files))
+        # Finding a file the user renamed records its new name, so this is a write transaction too.
+        remove_expired_downloads(run_write_transaction(lambda w: _expired_downloads(w, profile_id, version)))
     return created
 
 
@@ -216,6 +216,6 @@ def _reconcile_episodes(s: Session, profile_id: int, version: tuple, episode_ids
     return created
 
 
-def _cleanup_older_episodes(s: Session, profile_id: int, version: tuple) -> RetentionCleanup:
+def _expired_downloads(s: Session, profile_id: int, version: tuple) -> list[ExpiredDownload]:
     profile = _locked_profile(s, profile_id, version)
-    return cleanup_older_episodes(s, profile) if profile is not None else RetentionCleanup()
+    return expired_downloads(s, profile) if profile is not None else []

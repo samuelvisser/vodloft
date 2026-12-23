@@ -53,8 +53,8 @@ rm -rf "$PREFIX"/python/*/lib/python3.*/{test,idlelib,tkinter,turtledemo,turtle.
     printf '%s\n' \
         "# Default VODLoft configuration, copied to /var/lib/vodloft/config.yml when VODLoft starts and" \
         "# finds none. Safe to edit in-place afterwards: it is only ever copied once."
-    # The first four lines say where the Docker image copies the file; the lines above replace them.
-    sed '1,4d' "$SRC/config/config.yml.default"
+    # The first two lines say where the Docker image copies the file; the lines above replace them.
+    sed '1,2d' "$SRC/config/config.yml.default"
 } | sed -e 's#/config/#/var/lib/vodloft/#g' \
       -e 's#downloadRoot: /downloads#downloadRoot: /var/lib/vodloft/downloads#' \
       -e 's#^  \# on the /downloads volume: anything outside a mounted volume is lost when#  \# on a disk with room for your media. The vodloft user must be able to write#' \
@@ -91,9 +91,10 @@ fi
     printf ' -- %s  %s\n' "$(sed -n 's/^Maintainer: //p' "$SRC/.debian/control")" \
         "$(date -u -R -d "@$(stat -c %Y "$SRC/pyproject.toml")")"
 } | gzip -9n > "$PKG/usr/share/doc/vodloft/changelog.gz"
-# The apt repository postinst adds: the latest release's, or for a release candidate its own release's.
+# The apt repository postinst adds: the latest release's, or for a release candidate the beta channel, which
+# then brings the next candidates and the release itself.
 case "$VERSION" in
-    *rc*) apt_repository="https://github.com/samuelvisser/vodloft/releases/download/v$VERSION/" ;;
+    *rc*) apt_repository="https://github.com/samuelvisser/vodloft/releases/download/beta/" ;;
     *) apt_repository="https://github.com/samuelvisser/vodloft/releases/latest/download/" ;;
 esac
 for script in postinst prerm postrm; do

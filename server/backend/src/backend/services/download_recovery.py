@@ -128,6 +128,7 @@ def _commit_abandoned_replacement(
         download.artifact_fingerprint = final_media_identity.fingerprint
         # Which metadata the replacement file has is not known, so the next rewrite writes it.
         download.tags_fingerprint = download.nfo_fingerprint = None
+        download.artwork_source = download.site_chapters = None
         download.chapters = None
         download.artifact_status = MediaDownloadArtifactStatus.AVAILABLE.value
         download.artifact_error = None
@@ -194,7 +195,7 @@ def recover_download_filesystem(download_settings) -> DownloadFilesystemRecovery
 
     # Unfinished quick downloads cannot resume, so their folders go; ready
     # files stay until they expire.
-    quick = sweep_quick_downloads(download_settings.quick_download_root, remove_unfinished=True)
+    quick = sweep_quick_downloads(download_settings.quick_download_folder, remove_unfinished=True)
     # Finish or roll back interrupted re-download swaps before cleaning any
     # workspace, so a replacement that was mid-publish is not thrown away.
     replacements = recover_abandoned_download_replacements(download_settings.download_root)
@@ -209,7 +210,7 @@ def recover_download_filesystem(download_settings) -> DownloadFilesystemRecovery
             download_settings.download_root,
         ) + temporary.cleanup_abandoned_temporary_downloads(
             # Quick downloads are prepared in their own folder; only their workspaces are there.
-            download_settings.quick_download_root, download_settings.download_root,
+            download_settings.quick_download_folder, download_settings.download_root,
             is_committed=_is_committed_download_artifact,
         ),
         stream_cache_files=cleanup_expired_stream_cache(),

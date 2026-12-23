@@ -37,6 +37,8 @@ import {getErrorMessageFromResponse} from '../utils/helpers'
 import {movieExtraTypeLabel} from '../utils/movieExtras'
 import './DownloadsPage.css'
 import {apiUrl} from '../lib/api'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
+import {useFileChangeRules} from '../lib/fileChanges'
 
 type BulkAction = 'retry' | 'cancel' | 'delete-unavailable'
 
@@ -107,6 +109,9 @@ function isDeletableDownload(row: MediaDownloadViewRead): boolean {
 }
 
 export default function DownloadsPage() {
+    useDocumentTitle('Downloads')
+    // Download only replaces no file, so a finished download is not downloaded again.
+    const replacesFiles = useFileChangeRules().deletes
     const [searchParams, setSearchParams] = useSearchParams()
     const qc = useQueryClient()
     const startOperation = useStartOperation()
@@ -631,7 +636,7 @@ export default function DownloadsPage() {
                                 text: 'Prioritize',
                                 classes: 'btn',
                             })
-                        } else if (isRetryableDownload(row) || isRedownloadableDownload(row)) {
+                        } else if (isRetryableDownload(row) || (replacesFiles && isRedownloadableDownload(row))) {
                             actions.push({
                                 onClick: () => void retry(row),
                                 icon: faIcon('fass', 'rotate-right'),

@@ -1,4 +1,6 @@
 import {useEffect, useMemo, useRef, useState} from 'react'
+import FilesStayNote from '../../components/common/FilesStayNote'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import {addedByLabel, can} from '../../lib/access'
@@ -47,6 +49,7 @@ import {type DownloadStarts, startLabel, useDownloadStarts} from '../../lib/down
 import {refreshFrontendPuller} from '../../lib/puller'
 import {addLocalMediaProfilePath} from '../../types/local_media_profile'
 import LinkedText from '../../components/common/LinkedText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 type MovieExtraSummary = {
     id?: number
@@ -129,6 +132,7 @@ export default function MoviePage() {
         error: dailywireMovieError,
     } = useDailywireMovie(localMovies && !localMovie ? slug : undefined)
     const movie = localMovie ?? dailywireMovie
+    useDocumentTitle(movie?.title)
     // A movie that is not in the library yet is previewed from The Daily Wire, the only Source with movies so far.
     const sourceKey = localMovie?.sourceKey ?? DAILYWIRE_SOURCE_KEY
     const sources = useSourceLookup()
@@ -181,6 +185,7 @@ export default function MoviePage() {
     const [confirmDelete, setConfirmDelete] = useState(false)
     const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
     const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
+    const deletesFiles = useFileChangeRules().deletes
     const [deleting, setDeleting] = useState(false)
     const [retryingMetadata, setRetryingMetadata] = useState(false)
     const [refreshingExtrasStarting, setRefreshingExtrasStarting] = useState(false)
@@ -759,14 +764,16 @@ export default function MoviePage() {
                 <p>
                     Delete every downloaded file for "{movie.title}", including the main movie and movie extras.
                 </p>
-                <RedownloadSwitch
-                    label="Re-download the deleted files"
-                    checked={redownloadAfterDelete}
-                    onChange={setRedownloadAfterDelete}
-                    help={redownloadAfterDelete
-                        ? 'VODLoft downloads each deleted file again right away. Media that has never been downloaded will not be added.'
-                        : 'The files are not downloaded again until you download them yourself.'}
-                />
+                {!deletesFiles ? <FilesStayNote/> : (
+                    <RedownloadSwitch
+                        label="Re-download the deleted files"
+                        checked={redownloadAfterDelete}
+                        onChange={setRedownloadAfterDelete}
+                        help={redownloadAfterDelete
+                            ? 'VODLoft downloads each deleted file again right away. Media that has never been downloaded will not be added.'
+                            : 'The files are not downloaded again until you download them yourself.'}
+                    />
+                )}
             </ActionConfirmDialogue>
 
             <ConfirmDialog

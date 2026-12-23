@@ -1,4 +1,6 @@
 import {sourceControls} from '../../lib/sourceControls'
+import FilesStayNote from '../../components/common/FilesStayNote'
+import {DOWNLOAD_ONLY_REASON, useFileChangeRules} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {showsSeasons} from '../../types/schemas/collection'
 import type {SameVideoEpisode} from '../../types/schemas/episode'
@@ -8,6 +10,7 @@ import CreatorLink from '../../components/Creator/CreatorLink'
 import ReconcileDialog from '../../components/ReconcileDialog/ReconcileDialog'
 import {useMovedEpisodes} from '../../components/Episode/SeasonPlaceNote'
 import {addedByLabel, can} from '../../lib/access'
+import ApiKeyIndexingNote from '../../components/ApiKeyNote/ApiKeyIndexingNote'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -18,13 +21,14 @@ import { toast } from '../../lib/toast'
 import EpisodeCard, {groupDownloadsByEpisodeSlug} from '../../components/Episode/EpisodeCard'
 import ActionConfirmDialogue, {type ActionConfirmDialogueLocalMediaProfile} from '../../components/ActionConfirmDialogue/ActionConfirmDialogue'
 import RedownloadSwitch from '../../components/ActionConfirmDialogue/RedownloadSwitch'
+import MetadataRefreshDialogue from '../../components/ActionConfirmDialogue/MetadataRefreshDialogue'
 import ActionMenu, {type ActionMenuItem} from '../../components/ActionMenu/ActionMenu'
 import {useActiveOperation} from '../../components/OperationNotifier/OperationNotifier'
 import RunningActions from '../../components/RunningActions/RunningActions'
 import CollectionSyncLogModal from '../../components/CollectionSyncLogModal/CollectionSyncLogModal'
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
 import {OperationControlError, type OperationControlAction, useControlOperation, useStartOperation, useStartingOperations} from '../../lib/operations'
-import {PreferredFormatReg} from '../../types/local_media_profile'
+import {preferredFormatLabel} from '../../types/local_media_profile'
 import {getEpisodePreviewTotal, loadEpisodePreviewFromStorage} from '../../lib/cache'
 import SimpleSelect from '../../components/common/SimpleSelect'
 import CollectionDownloadAllDialog from './CollectionDownloadAllDialog'
@@ -44,6 +48,7 @@ import {ApiError, apiFetch, apiUrl, publicAddress} from '../../lib/api'
 import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
 import {isCollectionLocalMediaProfileAvailableFor, type CollectionLocalMediaProfileContext} from '../../types/local_media_profile'
 import {nameInText} from '../../lib/nameInText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const EPISODE_TYPE_FILTER_STORAGE_PREFIX = 'collectionEpisodeTypeFilter:'
 
@@ -117,12 +122,6 @@ function useShowLocked(collectionSlug: string | undefined) {
   return [current.shown, update] as const
 }
 
-function preferredFormatLabel(value?: string | null) {
-  if (!value) return 'Unknown'
-  const label = PreferredFormatReg.getLabelLoose(value)
-  return label === 'Audio Only' ? 'Audio' : label
-}
-
 /** Whether every word of the search is in the title, as the server matches it. */
 function titleMatches(title: string, search: string) {
   const lower = title.toLowerCase()
@@ -147,6 +146,7 @@ export default function CollectionPage() {
 
   const { data: collection, isLoading, error } = useCollection(id)
   const words = wordsFor(collection)
+  useDocumentTitle(collection?.title)
   // Count each visit once, so the Library can list the most used Collections first.
   const countedVisit = useRef<string | null>(null)
   useEffect(() => {
@@ -163,7 +163,6 @@ export default function CollectionPage() {
   const [syncStarting, setSyncStarting] = useState(false)
   const [metadataRefreshConfirm, setMetadataRefreshConfirm] = useState(false)
   const [fileRenameConfirm, setFileRenameConfirm] = useState(false)
-  const [metadataRewriteConfirm, setMetadataRewriteConfirm] = useState(false)
   const [renameSeasonFolders, setRenameSeasonFolders] = useState(true)
   const [fileRenameProfileId, setFileRenameProfileId] = useState<number | undefined>(undefined)
   const [searchParams, setSearchParams] = useSearchParams()
@@ -203,6 +202,8 @@ export default function CollectionPage() {
   )
   const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
   const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
+  const fileRules = useFileChangeRules()
+  const rewritesFiles = fileRules.rewrites
   const [downloadAllConfirm, setDownloadAllConfirm] = useState(false)
   const [creatorDialog, setCreatorDialog] = useState<'add' | 'remove' | null>(null)
   const [syncLogOpen, setSyncLogOpen] = useState(false)
@@ -390,7 +391,6 @@ export default function CollectionPage() {
   const deleteDownloadsOperation = useActiveOperation('collection.delete_downloads', 'collection', operationResourceId)
   const redownloadOperation = useActiveOperation('collection.redownload_episodes', 'collection', operationResourceId)
   const downloadAllOperation = useActiveOperation('collection.download_all', 'collection', operationResourceId)
-  const metadataRewriteOperation = useActiveOperation('collection.rewrite_metadata', 'collection', operationResourceId)
   const identificationOperation = useActiveOperation('collection.change_identification', 'collection', operationResourceId)
   const renumberOperation = useActiveOperation('collection.renumber', 'collection', operationResourceId)
   const removeLeftOperation = useActiveOperation('collection.remove_left_episodes', 'collection', operationResourceId)
@@ -520,10 +520,11 @@ export default function CollectionPage() {
 
   const openOnName = collection.site?.name ?? (sources.get(collection.sourceKey)?.domains.includes('*') ? (collection.sharingUrl ? siteName(collection.sharingUrl) : null) ?? sources.name(collection.sourceKey) : sources.name(collection.sourceKey))
 
+  const refreshesInfo = sourceControls(collection).metadataRefresh
   const metadataRefreshDisabledReason = metadataRefreshOperation
     ? metadataRefreshOperation.status === 'WAITING'
       ? metadataRefreshOperation.message || OPERATION_WAITING_MESSAGE
-      : `VODLoft is refreshing the info of ${nameInText(collection.title)} from ${openOnName}.${metadataRefreshOperation.progressTotal > 0
+      : `VODLoft is refreshing the info of ${nameInText(collection.title)}${refreshesInfo ? ` from ${openOnName}` : ''}.${metadataRefreshOperation.progressTotal > 0
         ? ` ${metadataRefreshOperation.progressCurrent}/${metadataRefreshOperation.progressTotal} ${words.episode.plural} have finished.`
         : ''}`
     : undefined
@@ -539,15 +540,10 @@ export default function CollectionPage() {
   const identificationDisabledReason = identificationOperation
     ? `VODLoft is numbering the ${words.episode.plural} of ${nameInText(collection.title)} again and renaming their files.`
     : undefined
-  const fileRenameDisabledReason = fileRenameOperation
+  const fileRenameDisabledReason = !fileRules.renames ? DOWNLOAD_ONLY_REASON : fileRenameOperation
     ? fileRenameOperation.status === 'WAITING'
       ? fileRenameOperation.message || OPERATION_WAITING_MESSAGE
       : `A File Rename operation is running for ${nameInText(collection.title)}.`
-    : identificationDisabledReason ?? downloadStateDisabledReason
-  const metadataRewriteDisabledReason = metadataRewriteOperation
-    ? metadataRewriteOperation.status === 'WAITING'
-      ? metadataRewriteOperation.message || OPERATION_WAITING_MESSAGE
-      : `VODLoft is writing the metadata of ${nameInText(collection.title)} into its files.`
     : identificationDisabledReason ?? downloadStateDisabledReason
   const bulkDeleteOperation = deleteDownloadsOperation ?? redownloadOperation
   const deleteDownloadsDisabledReason = bulkDeleteOperation
@@ -644,8 +640,9 @@ export default function CollectionPage() {
       icon: faIcon('fass', 'circle-user') as [string, string],
       onSelect: () => setCreatorDialog('add'),
     }] : []),
-    ...(sourceControls(collection).metadataRefresh ? [{
-      label: `Refresh info from ${openOnName}`,
+    ...(refreshesInfo || (rewritesFiles && downloadLocalMediaProfiles.length > 0) ? [{
+      // Without a lookup at the Site, it only writes what VODLoft knows into the files.
+      label: refreshesInfo ? `Refresh info from ${openOnName}` : 'Write new metadata into files',
       icon: faIcon('fass', 'clipboard-list') as [string, string],
       disabled: metadataRefreshBusy,
       disabledReason: metadataRefreshDisabledReason,
@@ -669,16 +666,6 @@ export default function CollectionPage() {
       starting: isStarting('collection.rename_files'),
       controls: operationControls(fileRenameOperation, 'File Rename'),
       onSelect: () => setFileRenameConfirm(true),
-    },
-    {
-      label: 'Write metadata into files',
-      icon: faIcon('fass', 'file-lines'),
-      disabled: metadataRewriteDisabledReason !== undefined,
-      disabledReason: metadataRewriteDisabledReason,
-      operation: metadataRewriteOperation,
-      starting: isStarting('collection.rewrite_metadata'),
-      controls: operationControls(metadataRewriteOperation, 'writing metadata into files'),
-      onSelect: () => setMetadataRewriteConfirm(true),
     },
     {
       label: 'Match existing files',
@@ -810,6 +797,7 @@ export default function CollectionPage() {
               ...actionItems,
             ]}
           />
+          {indexingOperation && collection.site ? <ApiKeyIndexingNote siteKey={collection.site.key}/> : null}
 
           {(attachedDownloadProfiles.length > 0 || attachedStreamProfiles.length > 0) && (
             <div className="collection-profile-summary" aria-label="Profiles attached to this show">
@@ -849,7 +837,7 @@ export default function CollectionPage() {
                       )
                       const what = {rss: 'RSS URL', iptv: 'playlist URL', webdav: 'share URL'}[impl.type]
                       const copied = copiedStreamProfileId === profile.id
-                      const label = `${profile.type.toUpperCase()} ${preferredFormatLabel(profile.preferredFormat)}`
+                      const label = `${profile.type.toUpperCase()} ${[...new Set(profile.sites.map((site) => preferredFormatLabel(site.preferredFormat)))].join(' / ')}`
                       return (
                         <div key={`${profile.type}-${profile.id}`} className="collection-profile-chip-group">
                           <Link
@@ -1051,24 +1039,24 @@ export default function CollectionPage() {
         onDismiss={() => setCreatorDialog(null)}
       />
 
-      <ActionConfirmDialogue
+      <MetadataRefreshDialogue
         open={metadataRefreshConfirm}
         operationDefinition={frontendOperationDefinitions['collection.refresh_metadata']}
         onStartingChange={onStartingChange('collection.refresh_metadata')}
         requestPath={`/collections/${encodeURIComponent(id)}/refresh-metadata`}
         resourceLabel={collection.title}
-        title={`Refresh info from ${openOnName}`}
+        title={refreshesInfo ? `Refresh info from ${openOnName}` : 'Write new metadata into files'}
         onDismiss={() => setMetadataRefreshConfirm(false)}
-        icon={faIcon('fass', 'arrows-rotate')}
-        confirmLabel="Refresh info"
         disabled={metadataRefreshBusy}
+        refreshes={refreshesInfo}
+        localMediaProfiles={actionLocalMediaProfiles}
       >
         <p>
-          Look every {words.episode.singular} in "{collection.title}" up at {openOnName} again, so changed titles,
-          descriptions and thumbnails reach VODLoft. This can take a while and is usually not needed. Downloaded files
-          keep their tags: use Write metadata into files for those.
+          {refreshesInfo
+            ? `Look every ${words.episode.singular} in "${collection.title}" up at ${openOnName} again, so changed titles, descriptions, thumbnails and chapters reach VODLoft. This can take a while.`
+            : `Write the titles, descriptions, numbers and other details VODLoft has now into the downloaded files of "${collection.title}", as their Local Media Profile keeps them, and remove what the profile no longer asks for.`}
         </p>
-      </ActionConfirmDialogue>
+      </MetadataRefreshDialogue>
 
       <ReconcileDialog
         open={reconciling}
@@ -1117,28 +1105,6 @@ export default function CollectionPage() {
       </ActionConfirmDialogue>
 
       <ActionConfirmDialogue
-        open={metadataRewriteConfirm}
-        operationDefinition={frontendOperationDefinitions['collection.rewrite_metadata']}
-        onStartingChange={onStartingChange('collection.rewrite_metadata')}
-        requestPath={`/collections/${encodeURIComponent(id)}/rewrite-metadata`}
-        resourceLabel={collection.title}
-        title="Write metadata into files"
-        onDismiss={() => setMetadataRewriteConfirm(false)}
-        icon={faIcon('fass', 'file-lines')}
-        confirmLabel="Write metadata"
-        disabled={metadataRewriteOperation !== undefined}
-        scope_by_local_media_profile
-        localMediaProfiles={actionLocalMediaProfiles}
-      >
-        <p>
-          Write the titles, descriptions, numbers and other details VODLoft has now into the downloaded files of
-          "{collection.title}" and their NFO files, as the Local Media Profile keeps them. Nothing is looked up at
-          {' '}{openOnName} and nothing is downloaded again:
-          each file is copied once with its new details, so this needs free space for the largest file.
-        </p>
-      </ActionConfirmDialogue>
-
-      <ActionConfirmDialogue
         open={deleteDownloadsConfirm}
         operationDefinition={frontendOperationDefinitions[redownloadAfterDelete ? 'collection.redownload_episodes' : 'collection.delete_downloads']}
         onStartingChange={onStartingChange(redownloadAfterDelete ? 'collection.redownload_episodes' : 'collection.delete_downloads')}
@@ -1158,22 +1124,24 @@ export default function CollectionPage() {
         <p>
           Delete downloaded {fileWords.episode.singular} files in "{collection.title}".
         </p>
-        <RedownloadSwitch
-          label={`Re-download the deleted ${fileWords.episode.plural}`}
-          checked={redownloadAfterDelete}
-          onChange={setRedownloadAfterDelete}
-          help={redownloadAfterDelete ? (
-            <>
-              VODLoft downloads each deleted {fileWords.episode.singular} again right away.
-              This can take a long time, use significant bandwidth, and is usually not needed.
-            </>
-          ) : (
-            <>
-              When you delete everything, VODLoft first disables any Download Profiles attached to the selected Local Media Profile or Profiles. Re-enable a disabled Download Profile whenever you want VODLoft to download its eligible {fileWords.episode.plural} again.
-              Deleting only older {fileWords.episode.plural} leaves Download Profiles on, so they may download those {fileWords.episode.plural} again.
-            </>
-          )}
-        />
+        {!fileRules.deletes ? <FilesStayNote/> : (
+          <RedownloadSwitch
+            label={`Re-download the deleted ${fileWords.episode.plural}`}
+            checked={redownloadAfterDelete}
+            onChange={setRedownloadAfterDelete}
+            help={redownloadAfterDelete ? (
+              <>
+                VODLoft downloads each deleted {fileWords.episode.singular} again right away.
+                This can take a long time, use significant bandwidth, and is usually not needed.
+              </>
+            ) : (
+              <>
+                When you delete everything, VODLoft first disables any Download Profiles attached to the selected Local Media Profile or Profiles. Re-enable a disabled Download Profile whenever you want VODLoft to download its eligible {fileWords.episode.plural} again.
+                Deleting only older {fileWords.episode.plural} leaves Download Profiles on, so they may download those {fileWords.episode.plural} again.
+              </>
+            )}
+          />
+        )}
       </ActionConfirmDialogue>
 
     </section>

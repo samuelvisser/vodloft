@@ -416,7 +416,7 @@ def execute_download_plan(
         tracker.ensure_active()
         successful = True
         return DownloadExecution(
-            DownloadResult(str(destination), result.bytes_downloaded, result.segments_downloaded, sponsorblock=result.sponsorblock, video=result.video, subtitles=result.subtitles, cut_chapters=result.cut_chapters, chapters=result.chapters),
+            DownloadResult(str(destination), result.bytes_downloaded, result.segments_downloaded, sponsorblock=result.sponsorblock, video=result.video, subtitles=result.subtitles, cut_chapters=result.cut_chapters, chapters=result.chapters, site_chapters=result.site_chapters),
             plan.source.format_downloaded, identity, tuple(published), workspace, journal,
             replacement_journal=replacement_journal,
         )

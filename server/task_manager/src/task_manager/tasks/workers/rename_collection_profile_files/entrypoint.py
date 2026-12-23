@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 from backend.db.core import run_write_transaction
 from backend.services.collection_assets import request_collection_asset_reconciliation
 from task_manager.tasks.helpers.custom_index_readiness import (
     custom_index_pair_lock, pair_is_ready, request_missing_index_repair,
     wait_for_custom_index_pair,
 )
+from backend.services.download_ownership import refused_files
 from backend.utils.custom_index import CustomIndexNotReadyError
 from task_manager.scheduler.registry import task
 from task_manager.scheduler.results import TaskResult
 
-from task_manager.tasks.workers.rewrite_collection_profile_metadata.service import run_rewrite_collection_profile_metadata
+from task_manager.tasks.helpers.metadata_files import run_rewrite_collection_profile_metadata
 
 from .service import run_rename_collection_profile_files
 
@@ -51,9 +54,16 @@ async def rename_collection_profile_files(
                 )
                 if rewrite_metadata:
                     # Files that were downloaded under an episode's old place also have its old metadata.
-                    run_rewrite_collection_profile_metadata(
+                    rewritten = run_rewrite_collection_profile_metadata(
                         collection_id=resource_id, local_media_profile_id=local_media_profile_id, episode_ids=episode_ids,
                     )
+                    if refused := rewritten.data["files_refused"]:
+                        imported = rewritten.data["files_refused_adopted"]
+                        result = replace(
+                            result, summary=f"{result.summary}. {refused_files('update', refused, imported)}",
+                            data={**result.data, "files_refused": refused, "files_refused_adopted": imported},
+                            outcome="partial",
+                        )
                 run_write_transaction(lambda session: request_collection_asset_reconciliation(session, resource_id))
                 return result
     except CustomIndexNotReadyError as exc:

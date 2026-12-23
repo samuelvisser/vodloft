@@ -16,7 +16,7 @@ from backend.services.attention import Found, sync_states
 from backend.services.media_access import media_locked
 from backend.services.media_download_collection import latest_download_runs
 from backend.services.removed_downloads import downloads_awaiting_keep_answer
-from backend.services.sites import collection_site
+from backend.services.sites import episode_site
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.happenings import Happening
 from task_manager.scheduler.db.TaskDefinition import TaskDefinition
@@ -104,7 +104,7 @@ def keep_questions(session: Session, now: datetime) -> None:
             found[subject].data["profiles"].append(download.local_media_profile.name)
             continue
         collection = episode.collection
-        site = collection_site(collection).name
+        site = episode_site(episode).name
         left = also_in = None
         if episode.removed_from_source and not episode.removed_by_retention:
             reason, body = "site", f"{site} no longer has it."

@@ -528,6 +528,32 @@ def save_lists(s: Session, collection: Collection, listing: LinkListing) -> list
     return asked
 
 
+def give_links_pictures(s: Session, collection: Collection) -> None:
+    """A link of a collection without a link of its own that its Site gives no picture, such as a new YouTube
+    playlist, takes the picture of the first of its videos that has one. The collection shows its default link's
+    picture, or else the first link's that has one, so it never goes without while its links have videos.
+
+    ``s`` is a write transaction's session, after the links' videos are saved."""
+    if collection.sharing_url is not None:
+        return
+    for link in collection.lists:
+        if link.image_path or link.id is None:
+            continue
+        picture = s.scalar(
+            select(Episode.thumbnail_landscape_path)
+            .join(CollectionListItem, CollectionListItem.source_slug == Episode.video_slug)
+            .where(
+                CollectionListItem.list_id == link.id, Episode.collection_id == collection.id,
+                # A picture VODLoft keeps itself needs a signed-in browser, which a podcast app is not.
+                Episode.thumbnail_landscape_path.startswith("http"),
+            )
+            .order_by(CollectionListItem.position)
+            .limit(1)
+        )
+        if picture:
+            link.image_path = picture
+
+
 class SeasonNumbers:
     """The episode numbers each season of the collection already uses: by its episodes, and by a downloaded episode
     elsewhere that still has the season's number from before the seasons were numbered again, such as S01E02 in
@@ -1198,10 +1224,13 @@ def _drop_outside(state: SeasonsState, *, by_user: bool = False, extras: set[int
         if not episode.has_files:
             state.remove_episode(episode)
             continue
-        if not by_user:
+        # One that had left already, while the Home page asks about its files, did not leave because of the user's
+        # change: it keeps waiting for the answer, also when the user saves something else.
+        own = by_user and not episode.left_collection
+        if not own:
             # The Home page asks whether to keep the files.
             episode.left_collection = True
-        state.leaving[episode.id] = Leaving(episode, by_user)
+        state.leaving[episode.id] = Leaving(episode, own)
 
 
 def seasons_with_parts(state: SeasonsState) -> set[int]:

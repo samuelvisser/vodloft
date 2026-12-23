@@ -8,9 +8,10 @@ from typing import Optional, Sequence, cast
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, lazyload, selectinload
 
+from backend.db.core import run_write_transaction
 from backend.db.models import DownloadProfile, Episode, LocalMediaProfileBase, Metadata
 from backend.db.models.media_item.Episode import DOWNLOAD_DISMISSED_META_PREFIX
-from backend.db.models.media_download import EpisodeMediaDownload
+from backend.db.models.media_download import EpisodeMediaDownload, MediaDownloadBase
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.types.episode_types import EpisodePublishStatus
@@ -18,9 +19,14 @@ from backend.services.notifications.emitters import episode_deleted
 from backend.services.episode_filters import EpisodeSelection, evaluate, is_date_line, retention_downloads, retention_removes, wanted_episodes
 from backend.types.media_types import MediaType
 from backend.services.media_download_history import automatic_retry_at, gives_up_retrying, record_media_download_history
-from backend.services.download_options import effective_filename_mode
+from backend.services.download_options import effective_filename_mode, file_changes
+from backend.services.download_relocation import remove_folders_left_empty
 from backend.utils.output_template import resolve_episode_output_path
 from task_manager.tasks.media_download_operations import (
+    ArtifactRemoval,
+    artifact_removal,
+    delete_download_files,
+    files_still_there,
     get_active_media_download_operation,
     media_downloads_with_an_operation,
     prepare_media_download_artifact,
@@ -282,6 +288,15 @@ def ensure_episode_download(
         s.flush()
         return DownloadAction(existing.id, False)
 
+    if (
+        not file_changes().deletes
+        and existing.artifact_status != MediaDownloadArtifactStatus.ABSENT.value
+        and files_still_there(s, existing)
+    ):
+        # Downloading it again would replace a file VODLoft may not replace.
+        s.flush()
+        return DownloadAction(existing.id, False)
+
     if defer_artifact_preparation:
         needs_preparation = (
             existing.artifact_status != MediaDownloadArtifactStatus.ABSENT.value
@@ -310,57 +325,76 @@ def _folder_is_there(file_path: str | None) -> bool:
 
 
 @dataclass(frozen=True)
-class RetentionCleanup:
-    """What a profile's retention took away: how many downloads it forgot, and the files on disk to delete.
-
-    The files go only once the transaction that forgot their downloads has committed (``remove_downloaded_files``).
-    Deleted any earlier, a transaction that runs again, or a file check that runs meanwhile, finds the download
-    still recorded with its file gone, and marks it missing.
-    """
-    removed: int = 0
-    files: tuple[tuple[str, tuple[str, ...]], ...] = ()
+class ExpiredDownload:
+    """A download its profile's retention takes away, with the files to delete first."""
+    id: int
+    removal: ArtifactRemoval | None
+    deleted_file: str | None
+    """The file the Episode deleted notification names; None when the download had none."""
+    reason: str
 
 
-def cleanup_older_episodes(s: Session, profile: DownloadProfile) -> RetentionCleanup:
-    """Forget the downloads that a date line of the profile now leaves out.
+def expired_downloads(s: Session, profile: DownloadProfile) -> list[ExpiredDownload]:
+    """The downloads that a date line of the profile now leaves out.
 
     Only date lines delete: changing the other filters later never deletes anything,
     and downloads kept by hand or by a Keep filter are never removed. With manual downloads
     included, the Collection's manual downloads in the profile's Local Media Profile go too. A download that
     is not on disk yet goes as soon as a date line leaves it out; one that is, only when
-    the profile deletes older episodes. Its files are returned to delete after the commit.
+    the profile deletes older episodes.
     """
     if not any(is_date_line(item) for item in profile.filters):
-        return RetentionCleanup()
+        return []
     evaluation = evaluate(s, EpisodeSelection.of_profile(profile))
-    rows = [
-        row
-        for row in retention_downloads(s, profile)
-        if retention_removes(evaluation, row, delete_older_episodes=profile.delete_older_episodes)
-    ]
-    files: list[tuple[str, tuple[str, ...]]] = []
-    for row in rows:
+    expired = []
+    for row in retention_downloads(s, profile):
+        if not retention_removes(evaluation, row, delete_older_episodes=profile.delete_older_episodes):
+            continue
+        removal = deleted_file = None
         if profile.delete_older_episodes:
-            had_file = row.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value
-            path = row.file_path
-            # Find a file the user renamed in its folder, as any other removal does.
-            resolved = (
-                resolve_media_download_file(s, row)
-                if row.artifact_status != MediaDownloadArtifactStatus.ABSENT.value else None
-            )
-            removed_path = str(resolved) if resolved is not None else row.file_path
-            if removed_path:
-                # Temporary files of an unfinished attempt go too, also when nothing finished on disk.
-                files.append((removed_path, tuple(asset.path for asset in row.assets)))
-            if had_file:
-                episode_deleted(s, row.media, path=path, reason=(
-                    "It fell outside its Download Profile's limit." if row.download_profile_id is not None
-                    else "It fell outside the limit of a Download Profile that also deletes manual downloads."
-                ))
+            if row.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value:
+                deleted_file = row.file_path
+            # Finds a file the user renamed in its folder, as any other removal does. Temporary files of an
+            # unfinished attempt go too, also when nothing finished on disk.
+            removal = artifact_removal(s, row)
+        expired.append(ExpiredDownload(row.id, removal, deleted_file, (
+            "It fell outside its Download Profile's limit." if row.download_profile_id is not None
+            else "It fell outside the limit of a Download Profile that also deletes manual downloads."
+        )))
+    return expired
 
-        # Retention cleanup is the end of this managed download's lifetime.
-        s.delete(row)
 
-    if rows:
-        s.flush()
-    return RetentionCleanup(removed=len(rows), files=tuple(files))
+def remove_expired_downloads(expired: list[ExpiredDownload]) -> int:
+    """Delete the files of these downloads and then forget them. Runs outside any transaction.
+
+    One whose files cannot be deleted stays in VODLoft, and the next run tries it again."""
+    gone: list[ExpiredDownload] = []
+    folders: set[Path] = set()
+    for download in expired:
+        # Where VODLoft may not delete files, retention only forgets downloads that have no file yet.
+        if download.removal is not None and file_changes().deletes:
+            try:
+                delete_download_files(download.id, download.removal)
+            except OSError as exc:
+                logger.warning("Kept download %s, whose files could not be deleted: %s", download.id, exc)
+                continue
+            folders.update(path.parent for path in download.removal.paths)
+        gone.append(download)
+    if not gone:
+        return 0
+    remove_folders_left_empty(folders)
+
+    def forget(s: Session) -> int:
+        forgotten = 0
+        for download in gone:
+            row = s.get(MediaDownloadBase, download.id)
+            if row is None:
+                continue
+            if download.deleted_file is not None:
+                episode_deleted(s, row.media, path=download.deleted_file, reason=download.reason)
+            # Retention cleanup is the end of this managed download's lifetime.
+            s.delete(row)
+            forgotten += 1
+        return forgotten
+
+    return run_write_transaction(forget)

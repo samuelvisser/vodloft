@@ -27,7 +27,7 @@ function splitAtDifference(left: string, right: string): number {
     return boundary >= 0 ? boundary + 1 : 0
 }
 
-function PathPair({change, fromLabel, toLabel}: {change: PathChange, fromLabel: string, toLabel: string}) {
+export function PathPair({change, fromLabel, toLabel}: {change: PathChange, fromLabel: string, toLabel: string}) {
     const {from, to} = change
     const at = to === null ? from.length : splitAtDifference(from, to)
     return (

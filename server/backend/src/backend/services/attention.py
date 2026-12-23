@@ -41,6 +41,12 @@ def is_open(session: Session, kind: Happening, subject_key: str) -> bool:
     return _open(session, kind, subject_key) is not None
 
 
+def open_data(session: Session, kind: Happening, subject_key: str) -> dict[str, Any] | None:
+    """What the open state of ``kind`` about ``subject_key`` keeps, or None when none is open."""
+    row = _open(session, kind, subject_key)
+    return row.data if row is not None else None
+
+
 def _set(row: AttentionState, **values: Any) -> None:
     for name, value in values.items():
         if getattr(row, name) != value:

@@ -5,6 +5,7 @@ import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Optional
 
 from sqlalchemy import case, event, exists, func, select
@@ -18,6 +19,8 @@ from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.types.media_types import MediaType
+from backend.services.download_options import ensure_allowed, file_changes
+from backend.services.download_ownership import KeptFilesError, refused_change
 from backend.services.episode_download_delay import episode_download_delay_ready_at
 from backend.services.health import DiskSpace, disk_almost_full, disk_space
 from backend.services.media_access import media_site_key
@@ -153,13 +156,18 @@ def _release_download_dispatch_lock(session: Session, transaction) -> None:
 
 @dataclass(frozen=True)
 class ArtifactRemoval:
-    """The files of a download to remove once the transaction that forgot them has committed."""
+    """The files of a download to remove, outside any transaction."""
     file_path: str
     sidecar_paths: tuple[str, ...] = ()
     # Only an attempt's temporary files: the download does not own the media file at its path.
     keep_media_file: bool = False
 
+    @property
+    def paths(self) -> tuple[Path, ...]:
+        return Path(self.file_path), *(Path(path) for path in self.sidecar_paths)
+
     def remove(self, *, raise_on_error: bool = False) -> None:
+        ensure_allowed(file_changes().deletes, "delete", self.file_path)
         remove_download_artifacts(
             self.file_path,
             sidecar_paths=self.sidecar_paths,
@@ -168,43 +176,79 @@ class ArtifactRemoval:
         )
 
 
-def prepare_media_download_artifact(
-    session: Session,
-    download: MediaDownloadBase,
-    *,
-    remove_existing_artifacts: bool = True,
-) -> None:
+def prepare_media_download_artifact(session: Session, download: MediaDownloadBase) -> None:
     """Prepare domain state for an attempt without encoding any execution state.
 
-    The download's files go once the transaction commits, not while it holds the writer."""
-    removal = forget_media_download_artifact(
-        session, download, remove_existing_artifacts=remove_existing_artifacts,
-    )
+    The download's files go once the transaction commits, not while it holds the writer. Where VODLoft may not
+    delete files (Download only): a download whose file is still there is refused, as its new file would replace it, and what an
+    earlier attempt left stays where it is."""
+    previous_status = download.artifact_status
+    removal = artifact_removal(session, download)
+    if removal is not None and not file_changes().deletes:
+        if not removal.keep_media_file and Path(removal.file_path).exists():
+            raise KeptFilesError(removal.file_path)
+        removal = None
+    _forget_media_download_artifact(session, download, removal, previous_status=previous_status)
     if removal is not None:
         call_after_commit(session, removal.remove)
 
 
-def forget_media_download_artifact(
-    session: Session,
-    download: MediaDownloadBase,
-    *,
-    remove_existing_artifacts: bool = True,
-) -> ArtifactRemoval | None:
-    """Record that the download has no file any more, and return the files the caller removes after the commit."""
-    removal = None
-    if remove_existing_artifacts:
-        artifact_status_before_removal = download.artifact_status
-        removal = artifact_removal(session, download)
-        if removal is not None and not removal.keep_media_file:
-            record_media_download_history(
-                session,
-                download.id,
-                MediaDownloadHistoryAction.ARTIFACT_REMOVED,
-                metadata={
-                    "file_path": removal.file_path,
-                    "previous_artifact_status": artifact_status_before_removal,
-                },
-            )
+def delete_media_download_artifact(media_download_id: int, *, suppress_automatic_retry: bool = False) -> bool:
+    """Delete a download's files and record that it has none any more. Returns False when the download is gone.
+
+    The files go first, outside any transaction: when one cannot be deleted this raises the ``OSError``, and the
+    download keeps its file in VODLoft too. Its active work must have been stopped."""
+    def find(session: Session) -> tuple[ArtifactRemoval | None, str] | None:
+        download = session.get(MediaDownloadBase, media_download_id)
+        if download is None:
+            return None
+        previous_status = download.artifact_status
+        return artifact_removal(session, download), previous_status
+
+    found = run_write_transaction(find)
+    if found is None:
+        return False
+    removal, previous_status = found
+    if removal is not None and file_changes().deletes:
+        delete_download_files(media_download_id, removal)
+
+    def forget(session: Session) -> bool:
+        download = session.get(MediaDownloadBase, media_download_id)
+        if download is None:
+            return False
+        _forget_media_download_artifact(session, download, removal, previous_status=previous_status)
+        download.automatic_retry_suppressed = suppress_automatic_retry
+        return True
+
+    return run_write_transaction(forget)
+
+
+def delete_download_files(media_download_id: int, removal: ArtifactRemoval) -> None:
+    """Remove the files of a download that is still recorded. When one cannot be removed, the
+    ``OSError`` goes to the caller, which keeps the download; a ``FilesRefusedError`` when VODLoft may not remove it. Runs outside any transaction.
+
+    Callers ask ``file_changes().deletes`` first: where VODLoft may not delete files, the download only goes from its
+    database and its files stay."""
+    try:
+        removal.remove(raise_on_error=True)
+    except OSError as exc:
+        refusal = refused_change({media_download_id: removal.paths}, exc, action="delete")
+        if refusal is not None:
+            raise refusal from exc
+        raise
+
+
+def _forget_media_download_artifact(
+    session: Session, download: MediaDownloadBase, removal: ArtifactRemoval | None, *, previous_status: str,
+) -> None:
+    """Record that the download has no file any more."""
+    if removal is not None and not removal.keep_media_file:
+        record_media_download_history(
+            session,
+            download.id,
+            MediaDownloadHistoryAction.ARTIFACT_REMOVED,
+            metadata={"file_path": removal.file_path, "previous_artifact_status": previous_status},
+        )
 
     download.artifact_status = MediaDownloadArtifactStatus.ABSENT.value
     download.artifact_error = None
@@ -219,7 +263,6 @@ def forget_media_download_artifact(
     download.assets.clear()
     if isinstance(download, EpisodeMediaDownload):
         download.downloaded_publish_status = None
-    return removal
 
 
 def artifact_removal(session: Session, download: MediaDownloadBase) -> ArtifactRemoval | None:
@@ -233,11 +276,17 @@ def artifact_removal(session: Session, download: MediaDownloadBase) -> ArtifactR
     return ArtifactRemoval(str(resolved_path), tuple(asset.path for asset in download.assets))
 
 
+def files_still_there(session: Session, download: MediaDownloadBase) -> bool:
+    """Whether the download's own media file is still on disk, which downloading it again would replace."""
+    removal = artifact_removal(session, download)
+    return removal is not None and not removal.keep_media_file and Path(removal.file_path).exists()
+
+
 def remove_attempt_leftovers(session: Session, download: MediaDownloadBase) -> None:
     """Remove what an earlier attempt of a download without a file of its own left behind, once the
-    transaction commits."""
+    transaction commits. Where VODLoft may not delete files (Download only) that stays where it is."""
     removal = attempt_leftovers(session, download)
-    if removal is not None:
+    if removal is not None and file_changes().deletes:
         call_after_commit(session, removal.remove)
 
 

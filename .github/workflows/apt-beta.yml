@@ -1,0 +1,146 @@
+name: Update the apt beta channel
+
+# The beta channel is one GitHub Release, tagged `beta`, that always holds the newest published VODLoft release or
+# release candidate: its Debian packages and their signed apt index, as copied from that release. apt reads it at
+# https://github.com/samuelvisser/vodloft/releases/download/beta, so a tester follows every release candidate and
+# every release without editing their apt sources. A release reaches it when it is published, never as a draft.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Published VODLoft release to put in the beta channel (for example v1.0.0rc2 or v1.0.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apt-beta
+  cancel-in-progress: false
+
+env:
+  CHANNEL_TAG: beta
+  APT_FILES: "Packages Packages.gz Release InRelease Release.gpg vodloft-archive-keyring.gpg"
+
+jobs:
+  beta:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Determine the release
+        id: release
+        shell: bash
+        env:
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          MANUAL_TAG: ${{ inputs.tag }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            release_tag="$MANUAL_TAG"
+          else
+            release_tag="$EVENT_TAG"
+          fi
+          # 0.x releases have no Debian packages, and the channel's own release is not a VODLoft version.
+          if [[ ! "$release_tag" =~ ^v[1-9][0-9]*\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?$ ]]; then
+            echo "$release_tag is not a VODLoft release with Debian packages; the beta channel stays as it is."
+            exit 0
+          fi
+          echo "tag=$release_tag" >> "$GITHUB_OUTPUT"
+
+      - name: Take its packages and apt index
+        if: steps.release.outputs.tag
+        id: packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          mkdir new
+          patterns=(--pattern 'vodloft_*.deb')
+          for file in $APT_FILES; do
+            patterns+=(--pattern "$file")
+          done
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir new "${patterns[@]}"
+          for file in $APT_FILES; do
+            if [ ! -f "new/$file" ]; then
+              echo "$RELEASE_TAG has no $file: its Debian packages are not attached yet. Run this workflow again for it once they are." >&2
+              exit 1
+            fi
+          done
+          ls new/vodloft_*.deb >/dev/null
+          # Every package of a release has the same version, such as 1.0.0~rc2.
+          echo "version=$(sed -n 's/^Version: //p' new/Packages | head -n1)" >> "$GITHUB_OUTPUT"
+
+      - name: Compare with the channel
+        if: steps.release.outputs.tag
+        id: channel
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NEW_VERSION: ${{ steps.packages.outputs.version }}
+        run: |
+          if ! gh release view "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+            echo "update=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+          mkdir current
+          if gh release download "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" --dir current --pattern Packages; then
+            current="$(sed -n 's/^Version: //p' current/Packages | head -n1)"
+          else
+            current=""
+          fi
+          # A fix to an older release, published after a newer candidate, must not take the channel back.
+          if [ -n "$current" ] && dpkg --compare-versions "$NEW_VERSION" lt "$current"; then
+            echo "The beta channel already holds $current, which is newer than $NEW_VERSION; it stays as it is."
+            echo "update=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "update=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Make the channel's release
+        if: steps.release.outputs.tag && steps.channel.outputs.exists == 'false'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          # A pre-release, so it is never the latest release that the stable channel reads.
+          gh release create "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" \
+            --prerelease --latest=false --title "VODLoft beta channel" --notes "Being filled."
+
+      - name: Put the release in the channel
+        if: steps.release.outputs.tag && steps.channel.outputs.update == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.release.outputs.tag }}
+          NEW_VERSION: ${{ steps.packages.outputs.version }}
+        run: |
+          old_packages="$(gh release view "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" --json assets \
+            --jq '.assets[].name | select(startswith("vodloft_") and endswith(".deb"))')"
+          cd new
+          # The new packages first and the index after them, so apt never reads an index whose packages are missing.
+          gh release upload "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" --clobber vodloft_*.deb
+          # shellcheck disable=SC2086
+          gh release upload "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" --clobber $APT_FILES
+          for package in $old_packages; do
+            if [ ! -f "$package" ]; then
+              gh release delete-asset "$CHANNEL_TAG" "$package" --repo "$GITHUB_REPOSITORY" --yes
+            fi
+          done
+          repository="https://github.com/$GITHUB_REPOSITORY/releases/download/$CHANNEL_TAG"
+          {
+            printf "VODLoft's apt beta channel: it holds the newest published release or release candidate, now "
+            printf '[%s](https://github.com/%s/releases/tag/%s) (`%s`).\n\n' "${RELEASE_TAG#v}" "$GITHUB_REPOSITORY" "$RELEASE_TAG" "$NEW_VERSION"
+            printf 'To follow it with apt on Debian or Ubuntu:\n\n'
+            printf '```bash\n'
+            printf 'curl -fsSL %s/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null\n' "$repository"
+            printf 'echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] %s ./" | sudo tee /etc/apt/sources.list.d/vodloft.list\n' "$repository"
+            printf 'sudo apt update && sudo apt install vodloft\n```\n'
+          } > "$RUNNER_TEMP/notes.md"
+          gh release edit "$CHANNEL_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+          echo "The beta channel now holds VODLoft $NEW_VERSION."

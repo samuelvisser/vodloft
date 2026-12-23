@@ -31,11 +31,13 @@ from ..fetch_new_episodes.service import run_fetch_new_episodes
     allowed_resource_types=("system",),
     default_max_retries=0,
     tracks_progress=False,
+    # Listing a whole channel waits on its Site one lookup at a time, which YouTube can slow down for long.
+    stall_patience=3,
     findings=("found", "failed"),
 )
 async def quick_check_new_videos(*, resource_id: int | None = None, progress=None) -> TaskResult:
     with db_session() as s:
-        result = run_quick_check(s)
+        result = run_quick_check(s, progress=progress)
     return TaskResult(
         summary=result.summary(),
         data={
@@ -65,6 +67,8 @@ async def quick_check_new_videos(*, resource_id: int | None = None, progress=Non
     allowed_resource_types=("collection",),
     default_max_retries=3,
     tracks_progress=False,
+    # Listing a whole channel waits on its Site one lookup at a time, which YouTube can slow down for long.
+    stall_patience=3,
     findings=("episodes_found", "refresh.updated", "refresh.removed", "refresh.returned", "refresh.failed"),
 )
 async def rescan_quick_checked_collections(*, resource_id: int | None = None, by_user: bool = False, progress=None) -> TaskResult:

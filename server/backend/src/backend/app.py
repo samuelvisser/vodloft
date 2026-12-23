@@ -22,8 +22,10 @@ from sqlalchemy.exc import IntegrityError
 from backend.api.demo_refusals import demo_refusal
 from backend.api.versions import CURRENT_API_PREFIX, api_version_of
 from backend.api.errors import (
-    collection_already_added_handler, integrity_error_handler, source_request_error_handler, validation_error_handler,
+    collection_already_added_handler, files_refused_handler, integrity_error_handler, source_request_error_handler,
+    validation_error_handler,
 )
+from backend.services.download_ownership import FilesRefusedError
 from backend.services.sites import CollectionAlreadyAddedError
 from backend.services.source_requests import SourceRequestError
 from backend.utils.custom_index import CustomIndexNotReadyError
@@ -202,6 +204,7 @@ def create_app() -> FastAPI:
     app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(SourceRequestError, source_request_error_handler)
+    app.add_exception_handler(FilesRefusedError, files_refused_handler)
     app.add_exception_handler(CollectionAlreadyAddedError, collection_already_added_handler)
     app.add_exception_handler(StarletteHTTPException, _network_aware_http_exception_handler)
 
@@ -229,7 +232,7 @@ def create_app() -> FastAPI:
             return JSONResponse({"detail": str(error)}, status_code=error.status_code)
         return JSONResponse(
             {"detail": [
-                {"loc": ["body", field], "msg": message, "type": error.kind}
+                {"loc": ["body", *(field if isinstance(field, tuple) else (field,))], "msg": message, "type": error.kind}
                 for field, message in {error.field: str(error), **error.other_fields}.items()
             ]},
             status_code=error.status_code,

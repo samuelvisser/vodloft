@@ -65,7 +65,7 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                     onChange={(value) => updateDraft((next) => {
                         next.scheduler.stalledTaskTimeoutMinutes = value
                     })}
-                    help="Cancel a task or operation when its progress percentage has not changed for this long."
+                    help="Cancel a task or operation when it has reported nothing new for this long."
                 />
                 <NumberField
                     id="settings-scheduler-retries"
@@ -244,8 +244,8 @@ export default function AutomationSettingsTab({draft, updateDraft, environmentVa
                             <p>
                                 Creators often change a title, description or thumbnail after publishing. VODLoft looks each
                                 new episode and video up again at these offsets after publication, and after the last one its
-                                metadata is final. Only what VODLoft shows and serves in its feeds changes: downloaded files keep their
-                                names and metadata.
+                                metadata is final. What changed, such as a new title, thumbnail or chapters, also goes into the files
+                                already downloaded, as their Local Media Profile keeps it. The files keep their names.
                             </p>
                             <p>
                                 Value is a list of comma-separated offsets after publication. Use s, m, h or d, for example: 120s,30m,3h,2d

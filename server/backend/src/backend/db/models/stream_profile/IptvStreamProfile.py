@@ -4,6 +4,7 @@ from sqlalchemy import ForeignKey, String
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .StreamProfileBase import StreamProfileBase
+from .StreamProfileSite import StreamProfileSite
 from backend.types.local_media_profile_types import PreferredFormat
 from backend.types.stream_profile_types import IptvBetweenLiveEpisodes, StreamMediaKind, StreamProfileType
 
@@ -16,6 +17,8 @@ class IptvStreamProfile(StreamProfileBase):
 
     # The channel plays one media of an episode at a time, so it needs only one of them.
     plays_every_media_kind = False
+    # A channel plays live episodes as they air.
+    live_by_default = True
 
     id: Mapped[int] = mapped_column(
         ForeignKey("stream_profiles.id", ondelete="CASCADE"),
@@ -37,9 +40,8 @@ class IptvStreamProfile(StreamProfileBase):
         default=False, comment="Whether the channel's episodes are also listed on their own, in the episode playlist",
     )
 
-    @property
-    def media_kinds(self) -> tuple[StreamMediaKind, ...]:
-        if self.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value:
+    def media_kinds(self, settings: StreamProfileSite) -> tuple[StreamMediaKind, ...]:
+        if settings.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value:
             return ("audio",)
         # HLS plays live and is what IPTV apps expect; a downloaded MP4 plays where there is no HLS.
         return ("hls", "mp4")

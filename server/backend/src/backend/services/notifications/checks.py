@@ -18,6 +18,7 @@ from backend.services.attention import (
     Found, is_open, open_state, remind_open_states, resolve_others, resolve_state, sync_states,
 )
 from backend.services.disk_space import read_only_disks
+from backend.services.download_ownership import changeable_again, report_unchangeable
 from backend.services.health import disk_almost_full, disk_space
 from config import get_settings
 from sources import all_sources
@@ -102,6 +103,12 @@ def read_only_check(session: Session, paths: list[str]) -> None:
     })
 
 
+def downloads_changeable_check(session: Session, changeable: list[bool]) -> None:
+    """``changeable`` is what ``changeable_again()`` returned: which of the files Home named can be changed now."""
+    for adopted in changeable:
+        report_unchangeable(session, (), adopted=adopted)
+
+
 def sources_with_problems() -> list[tuple[object, list | None]]:
     """Each Source with the problems it reports, or None when it could not be asked. Asking may go out to the
     Source."""
@@ -179,8 +186,8 @@ def run_checks(*, now: datetime | None = None, include_sources: bool = False, in
     asks = [(sources_with_problems, source_problems)] if include_sources or include_slow else []
     if include_slow:
         asks += [
-            (lambda: now, failing_tasks), (disk_space, disk_check), (read_only_disks, read_only_check), (latest_release, update_check),
-            (lambda: now, remind_open_states),
+            (lambda: now, failing_tasks), (disk_space, disk_check), (read_only_disks, read_only_check),
+            (changeable_again, downloads_changeable_check), (latest_release, update_check), (lambda: now, remind_open_states),
         ]
     for ask, check in asks:
         try:

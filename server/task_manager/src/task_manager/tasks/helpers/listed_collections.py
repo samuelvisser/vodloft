@@ -62,15 +62,16 @@ from backend.db.models import Collection, Episode
 from backend.db.core import run_write_transaction
 from backend.services.collection_assets import update_collection_artwork_metadata
 from backend.services.creator_tiers import keep_tiers, tiers_at_source
+from backend.services.download_chapters import site_chapters
 from backend.services.media_access import lock_refused, set_access
 from backend.types.season_types import SeasonOrigin
 from backend.services.collection_health import note_new_lists
 from backend.services.season_order import arrange
 from backend.services.season_state import EpisodeDraft, SeasonDraft, apply_state, load_state
 from backend.services.source_options import ytdlp_call_options
-from backend.services.sites import collection_site
+from backend.services.sites import collection_site, site_record
 from backend.services.link_seasons import (
-    SeasonFinder, holds_only_link_seasons, list_lists, lists_own_link, numbered_in_list_order, own_feeds, section_list_names, place_in_link_seasons, link_seasons_on,
+    SeasonFinder, holds_only_link_seasons, list_lists, lists_own_link, numbered_in_list_order, own_feeds, section_list_names, place_in_link_seasons, give_links_pictures, link_seasons_on,
     save_lists,
 )
 from backend.services.episode_numbering import Numbering, identify
@@ -148,6 +149,13 @@ def listing_steps(s: Session, collection: Collection) -> list[StageSpec]:
             id="videos", code="list_videos", weight=max(work_weights.DEFAULT, known * work_weights.LIST_VIDEO),
             label=f"Listing the {media.plural} of {collection.title}", unit=f"new {media.plural}",
         ))
+        if get_source(collection.source_key).looks_up_listed:
+            # How many new videos there are to look up is only known once they are listed: the step weighs them then.
+            steps.append(StageSpec(
+                id="lookups", code="look_up_videos", weight=work_weights.DEFAULT,
+                # The label already says what it counts, so its count is only how many of how many.
+                label=f"Looking up the new {media.plural}",
+            ))
     if link_seasons_on(collection):
         lists = section_list_names(collection).plural
         on = sum(1 for playlist in collection.lists if playlist.enabled)
@@ -194,21 +202,49 @@ def _list_new_episodes(
     if plan is not None:
         plan.start("videos")
         media = collection_contract(collection.type).media_names_on(collection_site(collection))
-        # A Source can't say how many videos there are, so the step counts the new ones it found, and before it
-        # found one, how many its listing has listed so far.
+        planned = {stage.id for stage in plan.snapshot().stages}
+        # The listing step counts how many videos the listing has listed so far. A Source that looks the new ones up
+        # after listing them says how many of how many it looked up, as a step of its own; from one that can't say,
+        # the listing step counts the new videos it found.
+        lookups = {"started": False}
+
+        def to_lookups() -> None:
+            if not lookups["started"]:
+                lookups["started"] = True
+                plan.complete("videos")
+                plan.start("lookups")
+
+        def on_listed(done: int, _total: int | None) -> None:
+            # A Source that lists again once it looked videos up, such as for what its API leaves out, says so on
+            # the step it is at.
+            if lookups["started"] or not found:
+                listed_so_far(done, _total)
+
+        def on_looking_up(done: int, total: int) -> None:
+            if "lookups" not in planned:
+                return
+            if not lookups["started"]:
+                to_lookups()
+                plan.reweigh("lookups", max(work_weights.DEFAULT, total * work_weights.LOOK_UP_VIDEO))
+            looked_up_so_far(done, total)
+
+        listed_so_far = _now_and_then(lambda done, _total: plan.progress(
+            "lookups" if lookups["started"] else "videos", None, done=done, unit=f"{media.plural} listed",
+        ))
+        looked_up_so_far = _now_and_then(lambda done, total: plan.progress(
+            "lookups", done / max(1, total), done=done, total=total, unit="",
+        ))
         found_so_far = _now_and_then(
             lambda done, _total: plan.progress("videos", None, done=done, unit=f"new {media.plural}"),
         )
-        listed_so_far = _now_and_then(
-            lambda done, _total: plan.progress("videos", None, done=done, unit=f"{media.plural} listed"),
-        )
-        listing = {"listed": lambda done, total: None if found else listed_so_far(done, total)}
+        listing = {"listed": on_listed, "looking_up": on_looking_up}
     else:
         update_progress(progress, None, f"Listing the episodes of '{title}' at {source.name}")
     for details in source.list_episodes(url, known=known, feeds=feeds, **membership, **listing):
         found.append(with_chapters(source, details) if split else details)
         if plan is not None:
-            found_so_far(len(found), None)
+            if not lookups["started"]:
+                found_so_far(len(found), None)
             continue
         message = f"Found {len(found)} new {'episode' if len(found) == 1 else 'episodes'} of '{title}' at {source.name}"
         if progress:
@@ -217,8 +253,14 @@ def _list_new_episodes(
         else:
             update_progress(progress, None, message)
     if plan is not None:
-        plan.progress("videos", None, done=len(found), unit=f"new {media.plural}")
-        plan.complete("videos")
+        if "lookups" in planned:
+            # Also when there was nothing new to look up.
+            to_lookups()
+            plan.progress("lookups", None, done=len(found), unit=f"new {media.plural}")
+            plan.complete("lookups")
+        else:
+            plan.progress("videos", None, done=len(found), unit=f"new {media.plural}")
+            plan.complete("videos")
     return found
 
 
@@ -308,6 +350,7 @@ def _index_listed_collection(
         if collection is None:
             return added
         place_in_link_seasons(w, collection, by_user=by_user)
+        give_links_pictures(w, collection)
         return added
 
     # Work that was stopped meanwhile, such as by a save of the collection's seasons that replaces it, saves nothing.
@@ -388,6 +431,7 @@ def _new_episode(
         ),
         scheduled_date=details.scheduled_at,
         sharing_url=details.url,
+        site_key=site_record(s, site).key if own_site else collection.site_key,
         published_date=details.published_at,
         title=site.episode_title(details.title, details.description) if chapter is None else chapter.title,
         description=details.description,
@@ -402,6 +446,7 @@ def _new_episode(
         part_of=None if chapter is None else details.slug,
         part_start=None if chapter is None else chapter.start,
         part_end=None if chapter is None else chapter.end,
+        site_chapters=site_chapters(details.chapters) if chapter is None and details.chapters is not None else None,
     )
     set_access(episode, details.access)
     if details.access_refused and details.access is not None:
@@ -611,7 +656,7 @@ def _apply_refresh(s: Session, collection_id: int, refresh, slugs: frozenset[str
             lock_refused(episode, access)
         if details is not None and episode.part_of is None:
             # A part keeps its chapter's title and length; the whole video's are not its own.
-            updated += apply_refreshed_details(episode, details)
+            updated += bool(apply_refreshed_details(episode, details))
             check_upgrades_after_refresh(s, episode)
     if opened:
         dispatch_queued_media_download_operations(s)

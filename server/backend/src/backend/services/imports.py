@@ -53,6 +53,7 @@ from backend.db.models import (
 )
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.services.adoption import AdoptionError, FoundFile, adopt, download_root, find_file, real_path
+from backend.services.download_ownership import check_adopted
 from backend.services.episode_filters import set_profile_filters
 from backend.services.import_filters import filters_from_plan
 from backend.services.local_media_profile_changes import (
@@ -1493,6 +1494,7 @@ def _apply_run(run_id: int) -> dict[str, int]:
         lambda session: _apply_loaded_plan(session, run_id, options, loaded, lookups, files), reserve=True,
     )
     files.rename_markers()
+    check_adopted(files.identities)
     if cookies_imported:
         remove_secrets(importer)
     _picture_links(run_id)
@@ -1855,6 +1857,7 @@ def run_step(step_id: int) -> dict[str, int]:
     # Each file gets a short transaction of its own that only records it; reading the file from disk comes first.
     # Adopting again is a no-op, so a step that stops halfway picks up where it was.
     problems: list[dict[str, str]] = []
+    adopted: list[Path] = []
 
     def problem(path: str, error: str) -> None:
         if len(problems) < 50:
@@ -1883,9 +1886,11 @@ def run_step(step_id: int) -> dict[str, int]:
                 outcome, error = run_write_transaction(
                     lambda session: _adopt_step_file(session, started, episode_id, file, found),
                 )
+                adopted.append(found.path)
             counts[outcome] += 1
             if error is not None:
                 problem(file["path"], error)
+    check_adopted(adopted)
     folder = _scan_folder(step_id)
     return run_write_transaction(lambda session: _finish_step(session, step_id, counts, problems, folder))
 

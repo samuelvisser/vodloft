@@ -10,10 +10,12 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
+from backend.services.download_ownership import NO_PERMISSION, access_refused_since, refused_files
 from backend.types.collection_contracts import DEFAULT_WORDS, collection_contract
 from backend.types.happenings import Happening
 from backend.utils.helpers import name_in_text
@@ -34,6 +36,8 @@ class Operation(Protocol):
     progress_current: int
     progress_total: int
     requested_by_user_id: int | None
+    created_at: datetime
+    started_at: datetime | None
 
 
 Words = Callable[[Operation], str]
@@ -124,7 +128,109 @@ def _collection_info(operation: Operation) -> str:
     count = operation.progress_total
     if count == 0:
         return f"No {_episodes(operation).plural} to refresh in {_collection(operation)}"
-    return f"Info refresh completed for {_counted(count, _episodes(operation))} in {_collection(operation)}"
+    nothing = "" if _collection_info_changes(operation) else ": nothing changed"
+    return f"Info refresh completed for {_counted(count, _episodes(operation))} in {_collection(operation)}{nothing}"
+
+
+def _episode_info(operation: Operation) -> str:
+    title = name_in_text(_context(operation, "episode_title") or operation.title)
+    if _episode_info_changes(operation):
+        return f"Info refresh completed for {title}"
+    return f"Info refresh completed for {title}: nothing changed"
+
+
+def _length(seconds: Any) -> str:
+    if not isinstance(seconds, (int, float)) or seconds <= 0:
+        return "unknown"
+    minutes, second = divmod(round(seconds), 60)
+    hours, minute = divmod(minutes, 60)
+    return f"{hours}:{minute:02}:{second:02}" if hours else f"{minute}:{second:02}"
+
+
+def _from_to(name: str, before: Any, after: Any, shown: Callable[[Any], str] = str) -> str:
+    if before in ("", None):
+        return f"{name}: {shown(after)}"
+    return f"{name}: {shown(before)} → {shown(after)}"
+
+
+def _chapters(before: Any, after: Any) -> str:
+    if not after:
+        return "Chapters removed"
+    if before is None:
+        return f"Chapters added ({after:,})"
+    return f"New chapters ({before:,} → {after:,})" if before != after else "New chapters"
+
+
+def _quoted(text: Any) -> str:
+    return f"“{text}”"
+
+
+_EPISODE_CHANGES: dict[str, Callable[[Any, Any], str]] = {
+    "title": lambda before, after: _from_to("Title", before, after, _quoted),
+    "description": lambda before, after: "New description",
+    "author_name": lambda before, after: _from_to("Uploader", before, after),
+    "duration": lambda before, after: _from_to("Length", before or None, after, _length),
+    "picture": lambda before, after: "New thumbnail",
+    "chapters": _chapters,
+    "access": lambda before, after: "Needs different access to download now",
+    "locked": lambda before, after: "Locked: the Site refused it without the right access",
+    "removed": lambda before, after: "No longer on its Site",
+    "deleted": lambda before, after: "No longer on its Site, and deleted as it had no files",
+    "returned": lambda before, after: "Back on its Site",
+    "publish_status": lambda before, after: "Live again" if after == "live" else "Upcoming again",
+    "site_number": lambda before, after: _from_to("Episode number", before, after),
+}
+"""What one episode's Refresh info changed, by what the refresh reports, with its old and new value."""
+
+_COLLECTION_CHANGES: dict[str, str] = {
+    "title": "New title", "description": "New description", "author_name": "New uploader", "duration": "New length",
+    "picture": "New thumbnail", "chapters": "New chapters", "access": "Need different access to download now",
+    "locked": "Locked: the Site refused them without the right access", "removed": "No longer on their Site",
+    "deleted": "No longer on their Site, and deleted as they had no files", "returned": "Back on their Site",
+    "publish_status": "Live or upcoming again", "site_number": "New episode number",
+}
+"""What a collection's Refresh info changed, each said with how many episodes it changed for."""
+
+
+def _file_changes(operation: Operation) -> list[str]:
+    """What Refresh info wrote into the downloaded files, when it was asked to."""
+    told = [
+        ("files_retagged", "Tags updated in {}"), ("chapters_written", "Chapters written into {}"),
+        ("artwork_written", "New artwork in {}"), ("nfos_written", "NFO written for {}"),
+        ("nfos_removed", "NFO removed for {}"), ("files_failed", "Could not update {}"),
+        ("files_left", "Left {} as they are, as VODLoft doesn't modify downloaded files"),
+    ]
+    return [
+        words.format(_files(count)) for key, words in told if (count := _number(_result(operation, key)))
+    ] + _refused("update", operation)
+
+
+def _refused(action: str, operation: Operation) -> list[str]:
+    """What the action could not do for lack of permission, as a line of its own; nothing when it could do it all."""
+    count = _number(_result(operation, "files_refused"))
+    return [refused_files(action, count, _number(_result(operation, "files_refused_adopted")))] if count else []
+
+
+def _episode_info_changes(operation: Operation) -> list[str]:
+    changes = _result(operation, "changes") or []
+    lines = [
+        _EPISODE_CHANGES[change["what"]](change.get("before"), change.get("after"))
+        for change in changes if isinstance(change, dict) and change.get("what") in _EPISODE_CHANGES
+    ]
+    if _number(_result(operation, "not_looked_up")):
+        lines.append("Could not be looked up at its Site")
+    return lines + _file_changes(operation)
+
+
+def _collection_info_changes(operation: Operation) -> list[str]:
+    episodes = _episodes(operation)
+    lines = [
+        f"{label}: {_counted(count, episodes)}"
+        for what, label in _COLLECTION_CHANGES.items() if (count := _number(_result(operation, f"changed_{what}")))
+    ]
+    if failed := _number(_result(operation, "not_looked_up")):
+        lines.append(f"Could not be looked up at their Site: {_counted(failed, episodes)}")
+    return lines + _file_changes(operation)
 
 
 def _renamed(title: str, operation: Operation) -> str:
@@ -134,7 +240,7 @@ def _renamed(title: str, operation: Operation) -> str:
     skipped = _number(_result(operation, "files_skipped_existing"))
     if considered == 0:
         return f"No existing files needed renaming for {name_in_text(title)}"
-    if renamed == 0 and skipped == 0:
+    if renamed == 0 and skipped == 0 and not _refused("update", operation):
         return f"The files of {name_in_text(title)} already had the right names"
     already = f"; {unchanged:,} already matched" if unchanged else ""
     # A file whose new name another file has already stays as it is: say so, rather than that nothing happened.
@@ -142,22 +248,23 @@ def _renamed(title: str, operation: Operation) -> str:
         f"; {_files(skipped)} kept {'its' if skipped == 1 else 'their'} old name, as another file has the new one"
         if skipped else ""
     )
-    return f"File Rename finished for {name_in_text(title)}: {_files(renamed)} renamed{already}{kept}"
+    refused = "".join(f". {line}" for line in _refused("update", operation))
+    return f"File Rename finished for {name_in_text(title)}: {_files(renamed)} renamed{already}{kept}{refused}"
 
 
-def _metadata_written(operation: Operation) -> str:
-    retagged = _number(_result(operation, "files_retagged"))
-    nfos = _number(_result(operation, "nfos_written"))
-    failed = _number(_result(operation, "files_failed"))
-    if retagged + nfos == 0 and failed == 0:
-        return f"No downloaded files of {_collection(operation)} needed new metadata"
-    parts = [
-        f"updated the tags of {_files(retagged)}" if retagged else "",
-        f"wrote {nfos:,} NFO {'file' if nfos == 1 else 'files'}" if nfos else "",
-    ]
-    done = " and ".join(part for part in parts if part) or "nothing changed"
-    kept = f"; {_files(failed)} kept their old metadata" if failed else ""
-    return f"Writing metadata into files finished for {_collection(operation)}: {done}{kept}"
+def _collection_renamed(operation: Operation) -> str:
+    return _renamed(_context(operation, "collection_title") or operation.title, operation)
+
+
+def _profile_renamed(operation: Operation) -> str:
+    return _renamed(_profile(operation), operation)
+
+
+def _partly_renamed(renamed: Words) -> Words:
+    """A rename that is only partly done as VODLoft may not update some files tells what it renamed and that."""
+    return lambda operation: (
+        renamed(operation) if _refused("update", operation) else _generic(operation, WORDS[operation.kind])
+    )
 
 
 def _with_summary(otherwise: str) -> Words:
@@ -199,9 +306,12 @@ def _collection_deleted(operation: Operation) -> str:
     files = _number(_result(operation, "episode_files"), _result(operation, "completed"))
     profiles = _first(_result(operation, "local_media_profiles"), _context(operation, "local_media_profiles_requested"))
     disabled = _profiles_disabled(_number(_result(operation, "download_profiles_disabled")))
+    failed = _number(_result(operation, "files_kept")) - _number(_result(operation, "files_refused"))
+    stayed = f"; {_files(failed)} could not be deleted" if failed else ""
+    refused = "".join(f". {line}" for line in _refused("delete", operation))
     return (
         f"Deleted downloads for {_collection(operation)}: {files:,} {_episodes(operation).singular} "
-        f"{'file' if files == 1 else 'files'} deleted{_using_profiles(profiles)}{disabled}"
+        f"{'file' if files == 1 else 'files'} deleted{_using_profiles(profiles)}{disabled}{stayed}{refused}"
     )
 
 
@@ -237,19 +347,19 @@ class ActionWords:
     failed: Words | None = None
     tell_success: bool = True
     """Whether its success is told here; a Quick download that is ready tells its owner itself, with its file."""
+    changes: Callable[[Operation], list[str]] | None = None
+    """What a successful action changed, one line each, which the toast lists under its words."""
 
 
 WORDS: dict[str, ActionWords] = {
     "collection.index": ActionWords("Collection indexing", _indexed),
     "collection.sync": ActionWords("Sync", _synced),
-    "collection.refresh_metadata": ActionWords("Info refresh", _collection_info),
-    "episode.refresh_metadata": ActionWords(
-        "Info refresh", lambda op: f"Info refresh completed for {_context(op, 'episode_title') or op.title}",
-    ),
-    "collection.rename_files": ActionWords("File Rename", lambda op: _renamed(_context(op, "collection_title") or op.title, op)),
-    "collection.rewrite_metadata": ActionWords("Writing metadata into files", _metadata_written),
+    "collection.refresh_metadata": ActionWords("Info refresh", _collection_info, changes=_collection_info_changes),
+    "episode.refresh_metadata": ActionWords("Info refresh", _episode_info, changes=_episode_info_changes),
+    "collection.rename_files": ActionWords("File Rename", _collection_renamed, partial=_partly_renamed(_collection_renamed)),
     "collection.change_identification": ActionWords(
         "Episode identification change", _with_summary("numbers its episodes the new way"),
+        partial=_with_summary("numbers its episodes the new way"),
     ),
     "collection.renumber": ActionWords("Numbering again", _with_summary("has its moved episodes in place")),
     "collection.remove_left_episodes": ActionWords("Removing what left", _with_summary("let go of what left it")),
@@ -259,7 +369,7 @@ WORDS: dict[str, ActionWords] = {
     "local_media_profile.manage_custom_indexes": ActionWords(
         "Custom indexing", lambda op: f"Custom indexing updated for {_profile(op)}",
     ),
-    "local_media_profile.rename_files": ActionWords("File Rename", lambda op: _renamed(_profile(op), op)),
+    "local_media_profile.rename_files": ActionWords("File Rename", _profile_renamed, partial=_partly_renamed(_profile_renamed)),
     "local_media_profile.move_episodes": ActionWords("Move episodes", _moved),
     "local_media_profile.redownload_media": ActionWords(
         "Re-download media",
@@ -345,12 +455,21 @@ def _generic(operation: Operation, words: ActionWords | None) -> str:
         return _summary(operation) or operation.message or f"{title} completed"
     if operation.status == "PARTIAL":
         total = _number(_result(operation, "total"), operation.progress_total)
-        return f"{label} partially completed for {title}: {_completed(operation)}/{total} tasks succeeded"
+        refused = f". {operation.error}" if NO_PERMISSION in (operation.error or "") else ""
+        return f"{label} partially completed for {title}: {_completed(operation)}/{total} tasks succeeded{refused}"
     if operation.status == "CANCELED":
         if operation.message and operation.message != "Canceled by user":
             return f"{label} stopped for {title}: {operation.message}"
         return f"{label} was canceled for {title}"
     return f"{label} failed for {title}{f': {operation.error}' if operation.error else ''}"
+
+
+def outcome_changes(operation: Operation) -> list[str]:
+    """What the finished action changed, one line each; empty when it changed nothing or does not tell."""
+    words = WORDS.get(operation.kind)
+    if words is None or words.changes is None or operation.status != "SUCCEEDED":
+        return []
+    return words.changes(operation)
 
 
 def outcome_words(operation: Operation) -> str | None:
@@ -376,8 +495,18 @@ def tell_operation_finished(session: Session, operation: Operation) -> None:
     if words is None:
         return
     failed = operation.status == "FAILED"
+    changes = outcome_changes(operation)
+    told = "\n".join((words, *changes))
+    access = access_refused_since(
+        session, operation.started_at or operation.created_at, delete=f"{NO_PERMISSION} delete" in told,
+    ) if NO_PERMISSION in told else None
     emit(
         session, Happening.OPERATION_FAILED if failed else Happening.OPERATION_FINISHED,
-        title=words, user_id=operation.requested_by_user_id,
-        data={"operationId": operation.id, "kind": operation.kind, "outcome": operation.status.lower()},
+        # The body tells the changes where a list cannot be shown, such as in a push.
+        title=words, body="\n".join(f"• {change}" for change in changes), user_id=operation.requested_by_user_id,
+        data={
+            "operationId": operation.id, "kind": operation.kind, "outcome": operation.status.lower(),
+            **({"changes": changes} if changes else {}),
+            **({"fileAccess": access} if access else {}),
+        },
     )

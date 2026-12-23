@@ -5,16 +5,16 @@ from fastapi import APIRouter, HTTPException, Query
 from fastapi.concurrency import run_in_threadpool
 
 from backend.api.models.source import (
-    DownloadOptionsAPIRead, DownloadProfileDefaultsAPIRead, SiteOptionsAPIRead, YtdlpOptionLineAPIRead, YtdlpOptionsAPIRead, YtdlpOptionsAPIUpdate, YtdlpOptionsCheckAPIRequest,
+    SiteOptionsAPIRead, YtdlpOptionLineAPIRead, YtdlpOptionsAPIRead, YtdlpOptionsAPIUpdate, YtdlpOptionsCheckAPIRequest,
     ApiKeyAPIUpdate, ApiKeyNoteAPIIn, ApiKeyNoteAPIRead, ApiStatusAPIRead, EpisodeTagAPIRead, PublishStatusLabelAPIRead, SourceProblemAPIRead, CookiesAPIUpdate, ProgramStatusAPIRead, ResolveAPIRequest, ResolvedLinkAPIRead, MediaLinksAPIRequest, MediaLinksAPIRead, MediaLinkCheckAPIRequest, MediaLinkCheckAPIRead, SearchResultsAPIRead,
-    CollectionDetailsAPIRead, SourceAPIRead, SourceSiteAPIRead, SourceSiteAPIUpdate, UpgradeChecksAPIRead,
+    CollectionDetailsAPIRead, SourceAPIRead, SourceSiteAPIRead, SourceSiteAPIUpdate,
     SiteAddAPIRequest, SiteAddedAPIRead, SiteChoiceAPIRead, SitesPickAPIRequest, SiteApiValuesAPIUpdate, SiteAuthenticationAPIRead,
     AccountValuesAPIUpdate, CodeSignInAPIRead,
 )
 from backend.app import db_session
 from backend.api.steps import STEPS_RESPONSE, plan_lines, stream_steps
 from progress_plan import PlanTracker
-from sources import ApiKeyRejected, Feature, SignInCodeEnded, SignInRejected, Source, UnknownSourceError, get_source, source_site
+from sources import ApiKeyRejected, Feature, SignInCodeEnded, SignInRejected, Source, UnknownSourceError, get_source, site_for, source_site
 from sources.ytdlp_options import check_ytdlp_options
 from backend.services.site_cookies import (
     SiteAuthentication, SiteNotKnownError, list_site_authentication, pick_sites, remove_known_site, remove_site_api, remove_site_cookies,
@@ -26,15 +26,13 @@ from backend.services.sites import SiteLinkError, add_site, episode_tags_named, 
 from backend.types.collection_contracts import collection_contract
 from backend.types.collection_types import CollectionType
 from backend.services.access_checks import access_changed
-from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
 from backend.services.source_options import save_ytdlp_source_options, ytdlp_source_options
-from config.settings.site_settings import SiteSettingGroup
 
 from .service import (
     LinkNotRecognisedError, LinkQuestion, SourceFeatureMissingError, UnknownSiteError, api_key_notes, get_api_status, put_off_api_key_note, get_program_status,
     list_source_problems, list_source_sites,
     link_checks, link_preview, link_question, list_sources, lookup_show_details, sources_in_use, resolve_link, search_source, set_site_preference, source_with,
-    update_source_program,
+    site_options_read, update_source_program,
 )
 from backend.security.access import Access, Area, Level
 from backend.security.deps import requires, requires_any, signed_in
@@ -150,7 +148,8 @@ def resolve(body: ResolveAPIRequest, access: Access = signed_in()):
     """Find the Source that recognises a link, and what the link points to.
 
     Asking the Site takes a while, so the answer is sent as it goes, a line of JSON each: ``{"plan": ...}`` each time
-    the plan of looking the link up changes, then ``{"link": ResolvedLinkAPIRead}`` or ``{"error": "..."}``. A link
+    the plan of looking the link up changes, then ``{"link": ResolvedLinkAPIRead}`` or ``{"error": "..."}``. It starts
+    with ``{"site": "<name>"}``, the Site it asks first, so the UI can say whose answer it waits for. A link
     no Source the user may use handles is refused before anything is asked.
     """
     with db_session() as s:
@@ -160,6 +159,8 @@ def resolve(body: ResolveAPIRequest, access: Access = signed_in()):
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
     def look_up(send) -> dict:
+        # Whose answer the lookup waits for, so the UI can say so while it does.
+        send(site=site_for(question.url, question.asked[0].id).name)
         # A quick first look, such as YouTube's title and thumbnail, is sent beside the plan when it comes before the
         # full lookup is done; never after it, which ends the answer.
         lock = threading.Lock()
@@ -244,18 +245,7 @@ def site_options(source_id: str, url: str = Query(min_length=1, max_length=2048)
         source = get_source(source_id)
     except UnknownSourceError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
-    site = source_site(url, source.id)
-    return SiteOptionsAPIRead(
-        settings=offered_settings(site, SiteSettingGroup.DOWNLOAD_PROFILE),
-        profile_defaults=DownloadProfileDefaultsAPIRead.model_validate(download_profile_defaults(site)),
-        profile_seasons=profile_seasons(site, source),
-        upgrade_checks=UpgradeChecksAPIRead.model_validate(site.upgrade_checks), site_key=site.key, site_name=site.name,
-        stream_methods=site.stream_methods,
-        stream_video_heights=site.stream_video_heights, stream_file_height=site.stream_file_height,
-            stream_proxy_choice=site.stream_proxy_choice,
-        video_output_help=site.video_output_help,
-        downloads=DownloadOptionsAPIRead.model_validate(site.downloads),
-    )
+    return site_options_read(source_site(url, source.id), source)
 
 
 @router.post("/ytdlp-options/check", dependencies=[requires_any((Area.SOURCES, Level.MANAGE), (Area.LIBRARY, Level.MANAGE))], response_model=list[YtdlpOptionLineAPIRead])

@@ -28,6 +28,7 @@ import {ProfileTableActions, SelectAll} from '../components/ProfileBulkEdit/Bulk
 import ProfileBulkEdit, {tableSelection} from '../components/ProfileBulkEdit/ProfileBulkEdit'
 import type {BulkFieldSpec} from '../components/ProfileBulkEdit/BulkChangeDialog'
 import {SubtitleWhereReg} from '../components/LocalMediaProfile/SubtitleFields'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 // Show each output path expression as just its first variable, without filters or if/else fallbacks.
 // Set to false to show the expressions as written again.
@@ -80,7 +81,7 @@ const BULK_FIELDS: BulkFieldSpec[] = [
             nfo: {label: 'Download as NFO'},
             embed_and_nfo: {label: 'Both embed and download'},
         }),
-        help: 'Files downloaded before keep their metadata as it is.',
+        help: 'Files downloaded before get the new setting when Refresh info writes new metadata into them, or when their video changes at its site.',
     },
     {
         key: 'subtitleMode', label: 'Subtitles', kind: 'select', defaultValue: 'sidecar',
@@ -104,6 +105,7 @@ function getAvailableForLabel(profile: LocalMediaProfileRead, movieSites: boolea
 }
 
 export default function LocalMediaProfilesPage() {
+    useDocumentTitle('Local Media Profiles')
     const editIcon: IconProp = faIcon('fass', 'pen-to-square')
     const duplicateIcon: IconProp = faIcon('fass', 'copy')
     const deleteIcon: IconProp = faIcon('fass', 'trash')

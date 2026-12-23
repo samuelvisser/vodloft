@@ -51,13 +51,37 @@ if [ ! -f "$CONFIG_FILE" ] && [ -f /app/config/config.yml.default ]; then
     echo "[entrypoint] Seeded default config at $CONFIG_FILE"
 fi
 
-# Everything in /config and the temporary downloads becomes theirs, as PostgreSQL's image does with its
-# data folder; only what still belongs to someone else is changed, so later starts are quick.
+# give_to_user FOLDER NEEDED [find options]: what in FOLDER belongs to someone else becomes VODLoft's user's, as
+# PostgreSQL's image does with its data folder; only that is changed, so later starts are quick. A share, such as an
+# NFS folder on a NAS, may not let root change owners. That is fine, and says nothing, while VODLoft's user can write
+# everything it would have changed. Only what it then cannot write is named: in a folder VODLoft NEEDS that stops the
+# start, elsewhere it warns.
+give_to_user() {
+    local folder="$1" needed="$2"
+    shift 2
+    if find "$folder" "$@" \( \! -uid "$PUID" -o \! -gid "$PGID" \) -exec chown "$PUID:$PGID" {} + 2>/dev/null; then
+        return
+    fi
+    local unwritable
+    unwritable="$(setpriv --reuid="$PUID" --regid="$PGID" --clear-groups -- \
+        find "$folder" "$@" \! -writable -print -quit 2>/dev/null || true)"
+    if [ -z "$unwritable" ]; then
+        return
+    fi
+    echo "[entrypoint] User $PUID cannot write $unwritable, and could not be given it, such as on a share that does" \
+        "not allow it. Set PUID and PGID to the user and group that own it, or let that user write there." >&2
+    if [ "$needed" = needed ]; then
+        exit 1
+    fi
+}
+
+# Everything in /config and the temporary downloads; of /downloads only the folder itself, so your media keeps its
+# owners. Without /downloads VODLoft still starts, but downloads fail until its user may write there.
 for folder in "$(dirname "$CONFIG_FILE")" "$(dirname "$DATABASE_PATH")" "$KEYRING_DATA_HOME" "$KEYRING_CONFIG_HOME" \
         "$HOME" "$TEMPORARY_ROOT"; do
-    find "$folder" \( \! -uid "$PUID" -o \! -gid "$PGID" \) -exec chown "$PUID:$PGID" {} +
+    give_to_user "$folder" needed
 done
-chown "$PUID:$PGID" "$DOWNLOAD_ROOT"
+give_to_user "$DOWNLOAD_ROOT" optional -maxdepth 0
 
 # .downloads-owner in /config holds the user VODLoft wrote its downloads as. When that is not who it runs
 # as now, because it ran as root before it had a user of its own or PUID changed, the files VODLoft wrote
@@ -70,22 +94,33 @@ if [ "$new_install" = true ] || [ "$previous_owner" = "$PUID:$PGID" ]; then
 fi
 chown "$PUID:$PGID" "$OWNER_FILE" 2>/dev/null || true
 
+# While this file is there, the downloads still have to be checked: VODLoft's user could not change all of them yet.
+UNCHECKED_FILE="$(dirname "$CONFIG_FILE")/.downloads-unchecked"
+
 give_downloads_to() {
-    if [ "$(cat "$OWNER_FILE" 2>/dev/null)" = "$PUID:$PGID" ]; then
+    if [ "$(cat "$OWNER_FILE" 2>/dev/null)" != "$PUID:$PGID" ]; then
+        touch "$UNCHECKED_FILE"
+        previous_uid="${previous_owner%%:*}"
+        echo "[entrypoint] Giving the files VODLoft wrote as user $previous_uid to user $PUID and group $PGID"
+        # As root: only root may change who owns a file.
+        backend-api downloads give-to --user "$PUID" --group "$PGID" --from-user "$previous_uid" ||
+            echo "[entrypoint] Could not give the files VODLoft wrote to user $PUID; it tries again on its next start" >&2
+        # Reading the database as root may have made SQLite's -wal and -shm files root's.
+        give_to_user "$(dirname "$DATABASE_PATH")" needed
+        give_to_user "$(dirname "$CONFIG_FILE")" needed
+    fi
+    if [ ! -e "$UNCHECKED_FILE" ]; then
         return
     fi
-    previous_uid="${previous_owner%%:*}"
-    echo "[entrypoint] Giving the files VODLoft wrote as user $previous_uid to user $PUID and group $PGID; this happens once"
-    # As root: only root may change who owns a file.
-    if backend-api downloads give-to --user "$PUID" --group "$PGID" --from-user "$previous_uid"; then
+    # As VODLoft's user: a share may have kept its owners, and only that user finds out what it lets them do.
+    if "${as_user[@]}" backend-api downloads check; then
         echo "$PUID:$PGID" > "$OWNER_FILE"
-        chown "$PUID:$PGID" "$OWNER_FILE"
+        chown "$PUID:$PGID" "$OWNER_FILE" 2>/dev/null || true
+        rm -f "$UNCHECKED_FILE"
     else
-        echo "[entrypoint] Not every file could be given to user $PUID, such as on a share that does not allow it." \
-            "VODLoft tries again on its next start; until then it may not be able to rename or delete those files." >&2
+        echo "[entrypoint] User $PUID cannot change every file VODLoft downloaded. VODLoft's Home page says so, and" \
+            "it checks again on its next start." >&2
     fi
-    # Reading the database as root may have made SQLite's -wal and -shm files root's.
-    find "$(dirname "$DATABASE_PATH")" "$(dirname "$CONFIG_FILE")" \! -uid "$PUID" -exec chown "$PUID:$PGID" {} +
 }
 
 as_user=()

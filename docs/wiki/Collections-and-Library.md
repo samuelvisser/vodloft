@@ -195,9 +195,13 @@ The episode page shows its downloads, formats, file sizes, and download history.
 
 **Bulk delete downloads** can delete everything, or only episodes older than a number of days, or everything except the latest downloads in the chosen profiles. Episodes without a download do not count toward that number. Switch on **Re-download the deleted episodes** to have VODLoft download each deleted episode again right away. Without that switch, deleting everything turns off the Download Profiles for the chosen profiles first, so they do not download it all again. Deleting only some episodes leaves the Download Profiles on, so episodes they cover can be downloaded again.
 
-### Rewriting metadata
+### Refreshing info and writing it into files
 
-**Write metadata into files** in a collection's **Actions** menu writes what VODLoft knows about each episode into the downloaded files (their tags) and their NFO files again, for one Local Media Profile or all of them. Use it after changing a collection's genre or content rating, or a profile's title and description templates, to bring files that were already downloaded up to date. The files are not downloaded again: only their metadata changes. Profiles that keep no metadata are skipped.
+**Refresh info** in the **Actions** menu of a collection, or of one episode, looks the episodes up at their site again, so a changed title, description, thumbnail or chapters reach VODLoft. Its **Write new metadata into files** switch, on by default, then also brings the downloaded files up to date, for one Local Media Profile or all of them: their tags, NFO files, artwork and chapters get what VODLoft knows now, as the profile keeps them, and what the profile no longer asks for is removed (for example the NFO files, after you turned them off). Use it after changing a collection's genre or content rating, or a profile's metadata settings or its title and description templates. Turn the switch off to only update VODLoft itself.
+
+The files are not downloaded again: a file that changes is copied once with its new details, so this needs free space for the largest file. On a site whose episodes VODLoft keeps up to date with its daily check instead, such as NPO Start, the action is called **Write new metadata into files** and only does that second part.
+
+You rarely need it for new videos: while VODLoft still looks a new video up again in its first days, and in the daily check of a channel, it writes what changed into the files it already downloaded by itself.
 
 ## Movies and extras
 
@@ -235,7 +239,7 @@ This works for every site that announces streams, not only YouTube. If you would
 
 ### Renamed and removed videos
 
-The daily re-scan also refreshes the episodes VODLoft already has. A video that was renamed or got a new description or thumbnail shows its new title, description and thumbnail in VODLoft. File names never change, so files you already downloaded keep their names; files downloaded later use the new title.
+The daily re-scan also refreshes the episodes VODLoft already has. A video that was renamed or got a new description or thumbnail shows its new title, description and thumbnail in VODLoft. File names never change, so files you already downloaded keep their names; files downloaded later use the new title. What is inside the files you already downloaded, such as their title tag and artwork, is updated to match, as their Local Media Profile keeps it.
 
 A video that was deleted or made private gets a **Removed** badge. Its downloaded files are kept, and Download Profiles stop trying to download it. If the video comes back, the badge goes away.
 

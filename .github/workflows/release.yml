@@ -99,9 +99,9 @@ jobs:
             if [[ "$channel" == --latest ]]; then
               printf '\nInstalled with apt on Debian or Ubuntu? `sudo apt update && sudo apt upgrade` installs it.\n'
             elif [[ "$RELEASE_TAG" == *rc* ]]; then
-              # A release candidate is its own apt repository, at its own release.
-              printf '\nTo test it with apt on Debian or Ubuntu, point apt at this release instead of `latest`:\n\n'
-              repository="https://github.com/$GITHUB_REPOSITORY/releases/download/$RELEASE_TAG"
+              # Release candidates reach apt through the beta channel once published (see apt-beta.yml).
+              printf '\nTo test it with apt on Debian or Ubuntu, use the beta channel, which gets every release candidate and every release once it is published:\n\n'
+              repository="https://github.com/$GITHUB_REPOSITORY/releases/download/beta"
               printf '```bash\n'
               printf 'curl -fsSL %s/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null\n' "$repository"
               printf 'echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] %s ./" | sudo tee /etc/apt/sources.list.d/vodloft.list\n' "$repository"
@@ -151,7 +151,7 @@ jobs:
           printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
           gpg --batch --export > ui-build/vodloft-archive-keyring.gpg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-ui
           path: ui-build
@@ -172,7 +172,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: debian-ui
           path: ui-build
@@ -183,7 +183,7 @@ jobs:
           .debian/build-deb.sh --ui-dir ui-build/ui --build-id "$(cat ui-build/build-id)" \
             --keyring ui-build/vodloft-archive-keyring.gpg --arch "${{ matrix.arch }}" --out dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-package-${{ matrix.arch }}
           path: dist/*.deb
@@ -197,7 +197,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: debian-package-*
           merge-multiple: true

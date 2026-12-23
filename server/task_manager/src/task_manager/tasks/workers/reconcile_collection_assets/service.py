@@ -15,7 +15,8 @@ from backend.db.models import DownloadProfile, Episode, EpisodeMediaDownload, Co
 from backend.db.core import run_write_transaction
 from backend.db.models.CollectionLocalAsset import CollectionLocalAsset
 from backend.services.download_relocation import remove_folders_left_empty
-from backend.services.download_options import effective_filename_mode
+from backend.services.download_options import effective_filename_mode, file_changes
+from backend.services.thumbnails import is_own_thumbnail, own_thumbnail_file
 from backend.services.collection_assets import (
     CollectionNfoFile, collection_nfo_files, resolve_collection_media_directory, shared_root_conflict,
     collection_asset_sources, collection_assets_enabled, collection_profile_is_managed, collection_profile_roots,
@@ -253,6 +254,9 @@ def _cleanup_obsolete_variants(
     current_target: Path,
     check_canceled: Callable[[], None],
 ) -> None:
+    if not file_changes().deletes:
+        # The artwork in the format it had stays beside the new one.
+        return
     with db_session() as session:
         obsolete = [
             (row_id, Path(file_path))
@@ -305,6 +309,16 @@ def _cleanup_obsolete_variants(
             logger.log(_log_level(exc), "Old collection artwork variant was left untouched: %s", exc)
 
 
+def _own_picture(url: str) -> Path | None:
+    """The file of a picture VODLoft keeps itself, such as one the user gave a custom collection."""
+    if not is_own_thumbnail(url):
+        return None
+    path = own_thumbnail_file(url)
+    if path is None:
+        raise FileNotFoundError(f"The collection's picture {url} is missing")
+    return path
+
+
 def _refresh_asset(plan: AssetPlan, check_canceled: Callable[[], None]) -> bool:
     check_canceled()
     now = datetime.now(timezone.utc)
@@ -324,6 +338,7 @@ def _refresh_asset(plan: AssetPlan, check_canceled: Callable[[], None]) -> bool:
             fallback_format=settings.collection_artwork_fallback_format,
             forced_format=plan.forced_format,
             check_canceled=check_canceled,
+            local=_own_picture(plan.url),
         )
         target = plan.directory / f"{plan.kind}.{prepared.output_format}"
 
@@ -358,6 +373,8 @@ def _publish_owned_file(
     new_hash = asset_file_hash(prepared)
     if new_hash is None:
         raise ValueError("Prepared collection file disappeared before publication")
+    if not file_changes().rewrites and target.exists():
+        raise UserArtworkKept(f"VODLoft doesn't modify downloaded files, so it left {target} as it is")
     check_canceled()
     with asset_file_lock(plan.download_root, target, check_canceled):
         def claim(session) -> tuple[list[int], str | None] | None:
@@ -462,6 +479,9 @@ def _cleanup_unwanted_nfos(
     collection_id: int, profile_id: int, wanted: set[Path], download_root: Path, check_canceled: Callable[[], None],
 ) -> None:
     """Remove the NFO files VODLoft wrote for the profile that it no longer wants, such as a renamed season's."""
+    if not file_changes().moves:
+        # The episodes stay in the folders they are in, and these files with them.
+        return
     with db_session() as session:
         unwanted = [
             (row_id, Path(file_path))
@@ -504,6 +524,9 @@ def _cleanup_old_roots(
     collection_id: int, profile_id: int, current_root: Path, download_root: Path,
     check_canceled: Callable[[], None],
 ) -> None:
+    if not file_changes().moves:
+        # The episodes stay in the folders they are in, and the artwork with them.
+        return
     with db_session() as session:
         obsolete = [
             (row_id, Path(file_path))

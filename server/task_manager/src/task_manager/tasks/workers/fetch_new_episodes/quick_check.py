@@ -28,11 +28,15 @@ from ...helpers.listed_collections import (
     add_listed_episodes, index_listed_collection, known_episode_slugs, splits_chapters, with_chapters,
 )
 from backend.services.source_options import ytdlp_call_options
+from backend.services.replaced_work import LISTING
 from backend.services.thumbnails import newest_media_item_id
+from task_manager.scheduler.db import TaskOperation
+from task_manager.scheduler.types import OperationStatus
 from .service import finish_index
 
 logger = logging.getLogger(__name__)
 
+_ACTIVE = (OperationStatus.QUEUED.value, OperationStatus.RUNNING.value, OperationStatus.WAITING.value)
 # The cron that wakes the quick check does not fire to the second.
 _SLACK = timedelta(minutes=1)
 _last_checked: dict[int, datetime] = {}
@@ -68,11 +72,23 @@ class QuickCheckResult:
         return f"{text}; could not check {', '.join(self.failed)}" if self.failed else text
 
 
+def _listed_now(s: Session) -> set[int]:
+    """The collections an index or Sync now is listing, or is about to: a quick check would only list them twice."""
+    return set(s.scalars(select(TaskOperation.resource_id).where(
+        TaskOperation.resource_type == "collection",
+        TaskOperation.kind.in_(LISTING),
+        TaskOperation.status.in_(_ACTIVE),
+    )))
+
+
 def _due_collections(s: Session, now: datetime) -> list[tuple[Collection, Source, int]]:
     """The collections whose quick check is due, with their Source and episode count."""
     counts = dict(s.execute(select(Episode.collection_id, func.count()).group_by(Episode.collection_id)).all())
+    listed = _listed_now(s)
     by_source: dict[str, list[Collection]] = {}
     for collection in s.scalars(select(Collection).order_by(Collection.id)).all():
+        if collection.id in listed:
+            continue
         if get_source(collection.source_key).has(Feature.QUICK_CHECK) and joins_regular_checks(collection):
             by_source.setdefault(collection.source_key, []).append(collection)
     due = []
@@ -135,7 +151,9 @@ def _check_collection_now(s: Session, *, collection: Collection, source: Source)
     return added
 
 
-def run_quick_check(s: Session, *, now: datetime | None = None) -> QuickCheckResult:
+def run_quick_check(s: Session, *, now: datetime | None = None, progress=None) -> QuickCheckResult:
+    """Check the collections that are due. ``progress`` follows the first index of a collection that never had one,
+    which lists the whole collection and can take long."""
     now = now or datetime.now(timezone.utc)
     due = _due_collections(s, now)
     found, failed, checked = 0, [], []
@@ -147,7 +165,7 @@ def run_quick_check(s: Session, *, now: datetime | None = None) -> QuickCheckRes
                 # A collection that was never indexed gets its full first index, so its numbering follows upload order.
                 # One that only holds its link seasons has no newest videos of its own: its lists are read again.
                 newest = newest_media_item_id(s)
-                added = index_listed_collection(s, collection_id=collection_id, source=source)
+                added = index_listed_collection(s, collection_id=collection_id, source=source, progress=progress)
                 finish_index(collection_id=collection_id, found=added, newest=newest)
             else:
                 added = _check_collection(s, collection=collection, source=source)

@@ -18,7 +18,9 @@ from backend.api.models.collection_seasons import (
 )
 from backend.db.models import Collection, CollectionList, CollectionListItem, Episode, LocalMediaProfileBase, MediaDownloadBase
 from backend.services.collections import reindex_collection
-from backend.services.change_preview import Busy, ChangePreview, DownloadProfileChange, FilesDeleted, Videos
+from backend.services.change_preview import (
+    Busy, ChangePreview, DeletedFile, DownloadProfileChange, FilesDeleted, Videos,
+)
 from backend.services.download_profile_changes import AsPlanned, NewVideo, download_profile_changes
 from backend.services.episode_filters import collection_episodes
 from backend.services.pending_episodes import adds_pending
@@ -52,6 +54,7 @@ from config.network import is_no_internet_error
 from backend.types.collection_contracts import DEFAULT_WORDS, collection_contract
 from backend.types.work_weights import DEFAULT
 from backend.types.collection_types import EpisodeIdentifier
+from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.season_types import SeasonType
 from backend.types.resource_names import OWN_LINK_NAMES, RESOURCE_NAMES
 from backend.types.link_season_types import (
@@ -288,7 +291,8 @@ def seasons_view(s: Session, collection_slug: str) -> CollectionSeasonsAPIRead:
 
 def _seasons(state: SeasonsState) -> list[_Season]:
     """The collection's seasons in their order, with what each holds."""
-    counts = Counter(episode.season_id for episode in state.episodes.values())
+    # A video that left the collection, whose files wait for the Home page's answer, is in no season any more.
+    counts = Counter(episode.season_id for episode in state.episodes.values() if not episode.left_collection)
     by_season = {season_id: [link.title for link in links] for season_id, links in lists_by_season(state).items()}
     # A feed's own season holds the feed, such as Shorts, before the lists put together with it.
     for feed in _feeds(state.collection):
@@ -876,8 +880,8 @@ def preview_seasons(
     return SeasonsPreviewAPIRead(seasons=_seasons(copy.state), list_seasons=_new_list_seasons(copy.state, copy.was_seasons))
 
 
-# Videos the review names of each kind.
-_EXAMPLES = 50
+# Downloads whose file is on disk.
+_ON_DISK = (MediaDownloadArtifactStatus.AVAILABLE.value, MediaDownloadArtifactStatus.CORRUPTED.value)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -952,7 +956,7 @@ def review_seasons(
             already_waiting=Videos(len(already), _titles(s, already)),
             leaving=Videos(len(gone), _titles(s, gone)),
             extra=Videos(len(extra), _titles(s, extra)),
-            deleted_files=FilesDeleted(len(deleted), _titles(s, deleted), _profiles(s, deleted)),
+            deleted_files=FilesDeleted(len(deleted), _titles(s, deleted), _profiles(s, deleted), _deleted_files(s, deleted)),
             joining=joining.count,
             joining_unknown=joining.unknown,
             downloads=downloads,
@@ -1068,13 +1072,25 @@ def _still(wanted: Callable[[], bool]) -> None:
 
 
 def _titles(s: Session, episode_ids: list[int]) -> list[str]:
-    """The episodes' titles, newest first, up to a few dozen."""
+    """The episodes' titles, newest first."""
     if not episode_ids:
         return []
     return list(s.scalars(
         select(Episode.title).where(Episode.id.in_(episode_ids))
-        .order_by(Episode.published_date.desc().nulls_last(), Episode.id.desc()).limit(_EXAMPLES)
+        .order_by(Episode.published_date.desc().nulls_last(), Episode.id.desc())
     ))
+
+
+def _deleted_files(s: Session, episode_ids: list[int]) -> list[DeletedFile]:
+    """The downloaded files of these episodes, newest first."""
+    if not episode_ids:
+        return []
+    return [DeletedFile(title, path) for title, path in s.execute(
+        select(Episode.title, MediaDownloadBase.file_path)
+        .join(MediaDownloadBase, MediaDownloadBase.media_item_id == Episode.id)
+        .where(Episode.id.in_(episode_ids), MediaDownloadBase.artifact_status.in_(_ON_DISK))
+        .order_by(Episode.published_date.desc().nulls_last(), Episode.id.desc(), MediaDownloadBase.file_path)
+    )]
 
 
 def _profiles(s: Session, episode_ids: list[int]) -> list[str]:

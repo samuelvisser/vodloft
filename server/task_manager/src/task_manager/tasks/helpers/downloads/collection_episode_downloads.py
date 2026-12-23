@@ -3,13 +3,10 @@ from __future__ import annotations
 from sqlalchemy.orm import Session
 
 from backend.db.models.media_download import EpisodeMediaDownload
-from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from task_manager.tasks.media_download_operations import (
     cancel_media_download_operation,
     get_active_media_download_operation,
-    prepare_media_download_artifact,
 )
-from task_manager.tasks.workers.file_watcher.service import resolve_media_download_file
 
 
 def cancel_active_download_attempts(
@@ -36,18 +33,3 @@ def cancel_active_download_attempts(
         except ValueError:
             pass
     s.expire_all()
-
-
-def delete_episode_download_artifact(
-        s: Session,
-        download: EpisodeMediaDownload,
-) -> None:
-    """Remove one episode artifact through the canonical MediaDownload lifecycle."""
-    if download.artifact_status != MediaDownloadArtifactStatus.ABSENT.value:
-        resolve_media_download_file(
-            s,
-            download,
-            release_read_transaction=True,
-        )
-    prepare_media_download_artifact(s, download)
-    s.flush()

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import {Link, useNavigate, useParams, useSearchParams} from 'react-router-dom'
 import {Controller, useForm} from 'react-hook-form'
 import {zodResolver} from '@hookform/resolvers/zod'
@@ -14,6 +15,9 @@ import {hasSourceFeature, SourceFeature} from '../../types/schemas/source'
 import CronEditor from '../../components/Settings/CronEditor'
 import {useQuery} from '@tanstack/react-query'
 import {toast} from '../../lib/toast'
+import {getErrorMessageFromResponse} from '../../utils/helpers'
+import {RefusedError} from '../../components/common/FileAccessInstructions'
+import type {Refusal} from '../../types/schemas/file_access'
 import EffectsPreview from '../../components/common/ChangePreview/EffectsPreview'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
 import SettingsMoveDialog from '../../components/ReconcileDialog/SettingsMoveDialog'
@@ -31,6 +35,7 @@ import ProgressSelect from '../../components/common/ProgressSelect'
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
 import {apiUrl} from '../../lib/api'
 import SeasonsDialog from '../../components/CollectionSeasons/SeasonsDialog'
+import CollectionPictureField from '../../components/CollectionPicture/CollectionPictureField'
 import PageHeader, {PageHeaderAction} from '../../components/common/PageHeader'
 import {collectionWords, wordsFor} from '../../lib/collectionWords'
 import {nameInText} from '../../lib/nameInText'
@@ -39,6 +44,7 @@ import DialogSwitch from '../../components/common/DialogSwitch'
 import DisabledReason from '../../components/common/DisabledReason'
 import Switch from 'react-switch'
 import {useAccess} from '../../lib/access'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 
 type RouteParams = { id?: string }
@@ -80,8 +86,12 @@ export default function EditCollectionPage() {
   const [urlCopied, setUrlCopied] = useState(false)
   const [deleteConfirm, setDeleteConfirm] = useState(false)
   const [deleteFiles, setDeleteFiles] = useState(false)
-  const mayDeleteFiles = !!useAccess().access?.deleteFiles
+  const [deleteError, setDeleteError] = useState<Refusal | null>(null)
+  // Where VODLoft leaves downloaded files as they are, it offers to delete none with the collection.
+  const downloadOnly = !useFileChangeRules().deletes
+  const mayDeleteFiles = !!useAccess().access?.deleteFiles && !downloadOnly
   const {data: collection, isFetchedAfterMount} = useCollection(id)
+  useDocumentTitle(collection ? `Edit ${collection.title}` : 'Edit collection')
   // A Music collection that is one album, such as one made from an album, has no albums to group its tracks by.
   const {data: seasons} = useCollectionSeasons(id)
   const oneSeason = seasons?.length === 1
@@ -245,25 +255,14 @@ export default function EditCollectionPage() {
     }
   }
 
-  const closeDeleteConfirm = () => { setDeleteConfirm(false); setDeleteFiles(false) }
+  const closeDeleteConfirm = () => { setDeleteConfirm(false); setDeleteFiles(false); setDeleteError(null) }
   const onConfirmDelete = async () => {
     if (!id) return
-    const url = `${apiUrl()}/collections/${id}${deleteFiles ? '?deleteFiles=true' : ''}`
+    const url = `${apiUrl()}/collections/${id}${mayDeleteFiles && deleteFiles ? '?deleteFiles=true' : ''}`
     const r = await fetch(url, { method: 'DELETE', credentials: 'include' })
     if (!r.ok) {
-      let friendly = `Failed to delete collection (HTTP ${r.status})`
-      try {
-        const data = await r.json().catch(() => null as any)
-        const details: any[] | undefined = data?.detail
-        if (Array.isArray(details)) {
-          const allErr = details.find((d) => Array.isArray(d?.loc) && d.loc[0] === 'body' && d.loc[1] === '__all__')
-          if (allErr && typeof allErr.msg === 'string' && allErr.msg.trim()) friendly = allErr.msg
-        }
-      } catch (_) {
-        // ignore JSON parse errors
-      }
-      console.error(friendly)
-      toast.error(friendly)
+      const {error, access} = await getErrorMessageFromResponse(r)
+      setDeleteError({error: `The collection was not deleted. ${error}`, access})
       return
     }
     closeDeleteConfirm()
@@ -396,6 +395,9 @@ export default function EditCollectionPage() {
             </div>
           )}
         </div>
+
+        {/* A collection without a link of its own has no Site to give it a picture. */}
+        {collection && !collection.sharingUrl && <CollectionPictureField collection={collection}/>}
 
         <div className="form-row">
           <label htmlFor="collection-genre">Genre</label>
@@ -732,12 +734,15 @@ export default function EditCollectionPage() {
         <p>Are you sure you want to delete "{collection?.title ?? id}"? This action cannot be undone.</p>
         {mayDeleteFiles && (
           <DialogSwitch
-            checked={deleteFiles} onChange={setDeleteFiles}
+            checked={deleteFiles} onChange={on => { setDeleteFiles(on); setDeleteError(null) }}
             label="Delete all downloaded media for this collection"
             help={deleteFiles
               ? 'Its downloaded files, and the files VODLoft saved beside them, are deleted from disk.'
               : 'Off, the downloaded files stay on disk.'}
           />
+        )}
+        {downloadOnly && (
+          <p className="help">Its downloaded files stay on disk, as VODLoft only downloads new files.</p>
         )}
         <EffectsPreview
           path={`/collections/${encodeURIComponent(id)}/delete-downloads/preview`}
@@ -745,6 +750,7 @@ export default function EditCollectionPage() {
           nothing="It has no downloaded files."
           failure="VODLoft could not look up its downloaded files."
         />
+        {deleteError && <RefusedError {...deleteError} onDelete={onConfirmDelete}/>}
       </ConfirmDialog>
     </section>
   )

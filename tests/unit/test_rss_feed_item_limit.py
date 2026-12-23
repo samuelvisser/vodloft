@@ -43,10 +43,20 @@ class _FakeSession:
         return _FakeQuery([])
 
 
+def _show():
+    from backend.db.models import Collection
+
+    return Collection(source_key="dailywire", site_key="dailywire", sharing_url="https://www.dailywire.com/show/which", type="podcast")
+
+
 def _episode(index: int, published: datetime):
     return SimpleNamespace(
         id=index,
         collection_id=1,
+        collection=_show(),
+        site_key="dailywire",
+        source_key="dailywire",
+        sharing_url=f"https://www.dailywire.com/episode/{index}",
         episode_type="ep",
         publish_status="published_final",
         is_no_show_today=False,
@@ -58,18 +68,20 @@ def _episode(index: int, published: datetime):
 
 
 def _profile(max_items: int):
-    from backend.db.models import Collection
-
-    return SimpleNamespace(
-        collection_id=1,
-        collection=Collection(source_key="dailywire", sharing_url="https://www.dailywire.com/show/which", type="podcast"),
+    settings = SimpleNamespace(
+        site_key="dailywire",
         use_downloads=False,
         use_source_stream=True,
         preferred_format="format_1080p",
         prefer_exact_match=False,
         ep_id_type_list=["ep"],
-        media_kinds=("mp4",),
         stream_live_episodes=False,
+    )
+    return SimpleNamespace(
+        collection_id=1,
+        collection=_show(),
+        sites=[settings],
+        media_kinds=lambda _settings: ("mp4",),
         live_episode_handoff_ids=[],
         max_items=max_items,
     )

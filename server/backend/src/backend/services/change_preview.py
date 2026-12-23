@@ -17,9 +17,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
+from backend.services.download_options import file_changes, may_give_path
 from backend.services.errors import ServiceError
+from config.settings.submodels import FileChanges
 from backend.types.move_cause_types import MoveCause
 from sources import Names
 
@@ -35,10 +37,19 @@ class Busy:
 
 @dataclass(frozen=True)
 class Videos:
-    """Videos or episodes a change touches: how many, and the titles of the newest of them."""
+    """Videos or episodes a change touches: how many, and their titles, newest first."""
 
     count: int = 0
     examples: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class DeletedFile:
+    """A downloaded file that a change deletes."""
+
+    title: str
+    """The episode's title."""
+    path: str
 
 
 @dataclass(frozen=True)
@@ -47,6 +58,8 @@ class FilesDeleted(Videos):
 
     profiles: list[str] = field(default_factory=list)
     """The Local Media Profiles the files are in, by name."""
+    files: list[DeletedFile] = field(default_factory=list)
+    """Every file, newest first."""
 
 
 @dataclass(frozen=True)
@@ -70,11 +83,11 @@ class MovedPart:
     count: int
     to_season: str
     examples: list[str]
-    """The titles of the videos, newest first, up to a few dozen."""
+    """The titles of the videos, newest first."""
     files_moved: int = 0
     """Downloaded files that get another path in their new season."""
     files: list[MovedFile] = field(default_factory=list)
-    """Those files, with the path each has now and gets, newest first, up to a few hundred."""
+    """Those files, with the path each has now and gets, newest first."""
 
 
 @dataclass(frozen=True)
@@ -85,7 +98,7 @@ class RenamedFiles:
     """The collection's title."""
     count: int
     files: list[MovedFile] = field(default_factory=list)
-    """Those files, newest first, up to a few hundred."""
+    """Those files, newest first."""
 
 
 @dataclass(frozen=True)
@@ -105,6 +118,8 @@ class ProfileFilesChange:
     files_renamed: int
     metadata_rewritten: int
     """Files whose tags or NFO are written again: every downloaded file of a profile that keeps metadata."""
+    renamed_in_folder: bool = False
+    """Each of its renamed files keeps its folder, so renaming it does not move it."""
 
 
 @dataclass(frozen=True)
@@ -114,6 +129,8 @@ class DownloadProfileChange:
     name: str
     removed: int = 0
     """Downloads on disk its cleanup would delete, which it would not have before."""
+    removed_titles: list[str] = field(default_factory=list)
+    """Their episodes' titles, newest first."""
     no_longer_wanted: int = 0
     """Other downloads on disk its filters would leave out; they stay until someone deletes them."""
     newly_wanted: int = 0
@@ -149,6 +166,37 @@ class Effects:
     """Second episodes of a video that stays in another season, which go."""
     deleted_files: FilesDeleted = field(default_factory=FilesDeleted)
 
+    def allowed_by(self, rules: FileChanges) -> Effects:
+        """These effects without what the Downloaded files setting (``rules``) does not let VODLoft do to downloaded
+        files: a file only gets the new path it may be given, and the others keep theirs, as a new place then only
+        applies to new downloads. No metadata is written into files where it may not write into them, and nothing is
+        deleted where it may not delete."""
+        if rules.moves and rules.rewrites and rules.deletes:
+            return self
+        profile_files = [
+            replace(
+                change,
+                files_renamed=(
+                    change.files_renamed if rules.moves or (rules.renames and change.renamed_in_folder) else 0
+                ),
+                metadata_rewritten=change.metadata_rewritten if rules.rewrites else 0,
+            )
+            for change in self.profile_files
+        ]
+        return replace(
+            self,
+            moved=[replace(part, **_given_paths(part.files, part.files_moved, "files_moved")) for part in self.moved],
+            renamed=[
+                renamed for files in self.renamed
+                if (renamed := replace(files, **_given_paths(files.files, files.count, "count"))).count
+            ],
+            profile_files=[change for change in profile_files if change.files_renamed or change.metadata_rewritten],
+            **({} if rules.deletes else {
+                "deleted_files": FilesDeleted(),
+                "downloads": [replace(change, removed=0, removed_titles=[]) for change in self.downloads],
+            }),
+        )
+
     def fingerprint(self) -> str:
         """A short sum of what matters in the change the user agreed to. The same change sums the same, so a save can
         tell whether it would now do something the user did not see.
@@ -174,6 +222,14 @@ class Effects:
         return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+def _given_paths(files: list[MovedFile], count: int, counted: str) -> dict:
+    """Of these files, which ``count`` counts, the ones VODLoft may give their new path now (``may_give_path``, which
+    saving asks too)."""
+    kept = [file for file in files if file.to_path is not None and may_give_path(file.from_path, file.to_path)]
+    # The list holds only the newest few hundred: the others are estimated to be like the listed ones.
+    return {"files": kept, counted: len(kept) if not files or len(files) >= count else round(count * len(kept) / len(files))}
+
+
 def _size(count: int) -> int:
     """How big a count is, by its order of size: 0 for none, 1 for up to nine, 2 for dozens, 3 for hundreds."""
     return len(str(count)) if count else 0
@@ -192,6 +248,15 @@ class ChangePreview:
     """The ids of the work on what changes that saving stops, and starts again with what the change needs."""
     no_room: str | None = None
     """Why saving is refused: the files moving to another disk do not fit there."""
+
+    def __post_init__(self) -> None:
+        # Every kind of change builds its preview here, so each shows only what the Downloaded files setting lets
+        # VODLoft do; saving asks the same questions where it touches files.
+        rules = file_changes()
+        object.__setattr__(self, "effects", self.effects.allowed_by(rules))
+        if not rules.moves:
+            # Files stay on their disk, so none needs room on another.
+            object.__setattr__(self, "no_room", None)
 
     @property
     def fingerprint(self) -> str:

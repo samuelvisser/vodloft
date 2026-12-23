@@ -19,7 +19,7 @@ const SOURCE_COMPONENTS: Record<string, SourceComponents> = {
     dailywire: {Settings: DailyWireSettingsTab},
     ytdlp: {
         ApiKey: YouTubeApiKey, Settings: YouTubeApiSettings,
-        apiKeyBenefits: 'With a free YouTube Data API key, a channel of thousands of videos is listed in under a minute '
+        apiKeyBenefits: 'With a free YouTube Data API key, a channel of thousands of videos is listed in minutes '
             + 'instead of hours, new videos are found sooner, searching YouTube is quicker, and the daily check notices '
             + 'removed and private videos.',
     },

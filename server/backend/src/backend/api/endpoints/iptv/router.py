@@ -12,9 +12,11 @@ from fastapi.responses import FileResponse
 
 from backend.app import db_session
 from backend.db.models import Episode
+from backend.services.collection_pictures import own_picture_name
 from backend.services.errors import NotFoundError
 from backend.services.iptv import catch_up_programme, channels_for_token, listed_channels, media_name, playing_now
 from backend.services.stream_episodes import get_stream_profile_by_token
+from backend.services.thumbnails import thumbnail_file
 from backend.types.stream_profile_types import StreamProfileType
 from backend.utils.feed_urls import request_base_url
 from .service import OFF_AIR_SEGMENT, render_episode_playlist, render_guide, render_off_air, render_playlist
@@ -60,11 +62,25 @@ def iptv_playlist(token: str, request: Request):
     return _response(playlist.encode(), "audio/x-mpegurl; charset=utf-8", head_only=request.method == "HEAD")
 
 
+@router.api_route("/{token}/thumbnails/{name}", methods=["GET", "HEAD"])
+def iptv_logo(token: str, name: str):
+    """The picture the user gave a channel's custom collection, its logo in IPTV apps."""
+    with db_session() as s:
+        profile = get_stream_profile_by_token(s, token, StreamProfileType.IPTV)
+        shown = own_picture_name(profile.collection) == name
+        s.rollback()
+    path = thumbnail_file(name) if shown else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="This channel has no such picture")
+    # Each new picture gets a new name, so the old one can be kept.
+    return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "public, max-age=604800"})
+
+
 @router.api_route("/{token}/guide.xml", methods=["GET", "HEAD"])
 def iptv_guide(token: str, request: Request):
     now = datetime.now(timezone.utc)
     with db_session() as s:
-        guide = render_guide(s, listed_channels(s, channels_for_token(s, token), now), now)
+        guide = render_guide(s, listed_channels(s, channels_for_token(s, token), now), now, base_url=request_base_url(request))
     return _response(guide, "application/xml; charset=utf-8", head_only=request.method == "HEAD")
 
 

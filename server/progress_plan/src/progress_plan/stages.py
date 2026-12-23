@@ -204,6 +204,15 @@ class PlanTracker:
             )
         self._emit()
 
+    def reweigh(self, step: str, weight: float) -> None:
+        """The step's share of the work, once the work learns how big it is, such as when an earlier step found how
+        many videos it looks up."""
+        if not isfinite(weight) or weight < 0:
+            raise ValueError("Stage work weights must be finite and nonnegative")
+        with self._lock:
+            self._stages[step] = replace(self._stages[step], weight=weight)
+        self._emit()
+
     @contextmanager
     def running(self, step: str) -> Iterator[None]:
         """Runs the step for as long as the block does: done when it ends, failed when it raises."""

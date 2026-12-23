@@ -1,3 +1,4 @@
+import {useFileChangeRules} from '../../lib/fileChanges'
 import {useState} from 'react'
 
 import {isPublicationDelayWait} from '../../lib/downloadProgress'
@@ -69,6 +70,8 @@ export function EpisodeDownloadRow({
     goneReason?: string
 }) {
     const {busy, request, cancel, retry, present, isStarting} = useDownloadRowRequest(['episodeDownloads', episodeSlug])
+    // Download only replaces no file, so a finished download is not downloaded again.
+    const replacesFiles = useFileChangeRules().deletes
     const starting = isStarting(download)
     const [countdownConfirm, setCountdownConfirm] = useState(false)
     const episode = (words ?? collectionWords(null)).episode
@@ -211,7 +214,8 @@ export function EpisodeDownloadRow({
         download
         && !starting
         && (
-            (!download.presentation.active && download.presentation.canRetry)
+            (!download.presentation.active && download.presentation.canRetry
+                && (replacesFiles || download.presentation.outcome !== 'success'))
             || publicationDelayWait
         )
     )

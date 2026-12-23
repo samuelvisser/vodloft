@@ -119,8 +119,11 @@ def test_a_stream_profile_refusal_lands_on_the_field_that_fixes_it() -> None:
 
     with pytest.raises(ValidationError) as invalid:
         RssStreamProfileAPICreate.model_validate({
-            "collectionId": 1, "title": "Show", "enableProfile": True, "useDownloads": False, "useSourceStream": True,
-            "preferredFormat": "format_audio_only", "preferExactMatch": False, "streamLiveEpisodes": True,
+            "collectionId": 1, "title": "Show", "enableProfile": True, "sites": [{
+                "siteKey": "dailywire", "useDownloads": False, "useSourceStream": True,
+                "preferredFormat": "format_audio_only", "preferExactMatch": False, "epIdTypeList": ["ep"],
+                "streamLiveEpisodes": True,
+            }],
         })
     errors = [{**error, "loc": ("body", *error["loc"])} for error in invalid.value.errors()]
 
@@ -128,7 +131,7 @@ def test_a_stream_profile_refusal_lands_on_the_field_that_fixes_it() -> None:
     detail = json.loads(response.body)["detail"]
 
     assert [(item["loc"], item["msg"]) for item in detail] == [
-        (["body", "streamLiveEpisodes"], "Live episode streaming requires a video preferred format"),
+        (["body", "sites", 0, "streamLiveEpisodes"], "Live episode streaming requires a video preferred format"),
     ]
 
 
@@ -159,6 +162,18 @@ def test_a_validators_own_words_reach_the_form_without_pydantics_prefix() -> Non
     ]
 
 
+def test_a_service_refusal_lands_on_a_field_inside_a_list() -> None:
+    from backend.app import create_app
+    from backend.services.errors import ServiceError
+
+    handler = create_app().exception_handlers[ServiceError]
+    refusal = ServiceError("Vimeo has no HLS video; choose an MP4 video output", field=("sites", 1, "videoOutputMode"))
+    response = asyncio.run(handler(None, refusal))  # type: ignore[arg-type]
+
+    assert response.status_code == 422
+    assert [item["loc"] for item in json.loads(response.body)["detail"]] == [["body", "sites", 1, "videoOutputMode"]]
+
+
 def test_every_service_refusal_names_its_field_as_the_form_does() -> None:
     """A field named in Python's snake_case lands under no form field: every ServiceError names the camelCase one."""
     import ast
@@ -178,3 +193,18 @@ def test_every_service_refusal_names_its_field_as_the_form_does() -> None:
                     names = [key.value for key in keyword.value.keys if isinstance(key, ast.Constant)]
                 wrong += [f"{path.relative_to(root)}:{node.lineno} {name}" for name in names if isinstance(name, str) and "_" in name]
     assert wrong == []
+
+
+def test_a_file_refusal_has_the_type_the_ui_shows_the_access_steps_for() -> None:
+    from pathlib import Path
+
+    from backend.api.errors import files_refused_handler
+    from backend.services.download_ownership import FilesRefusedError, RefusedFile
+
+    refusal = FilesRefusedError("delete", [RefusedFile.look_at(Path("/downloads/a.mp4"))], adopted=1)
+    response = asyncio.run(files_refused_handler(None, refusal))  # type: ignore[arg-type]
+
+    assert response.status_code == 409
+    assert json.loads(response.body)["detail"] == [
+        {"loc": ["body", "__all__"], "msg": str(refusal), "type": "files_refused", "ctx": {"access": refusal.access}},
+    ]

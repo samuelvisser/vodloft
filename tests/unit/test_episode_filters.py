@@ -263,7 +263,7 @@ def _remaining(session):
 
 
 def test_retention_skips_kept_downloads_and_keep_filter_matches(db_session):
-    from task_manager.tasks.workers.download_profile_worker._helpers import cleanup_older_episodes
+    from conftest import remove_older_episodes
 
     collection, season = _collection(db_session)
     old = _episode(db_session, collection, season, 1, "Old", days_ago=40)
@@ -278,12 +278,12 @@ def test_retention_skips_kept_downloads_and_keep_filter_matches(db_session):
     _download(db_session, profile, kept, kept=True)
     _download(db_session, profile, favourite)
 
-    assert cleanup_older_episodes(db_session, profile).removed == 1
+    assert remove_older_episodes(db_session, profile) == 1
     assert _remaining(db_session) == {kept.id, favourite.id}
 
 
 def test_retention_can_count_from_the_download_date(db_session):
-    from task_manager.tasks.workers.download_profile_worker._helpers import cleanup_older_episodes
+    from conftest import remove_older_episodes
 
     collection, season = _collection(db_session)
     recent_download = _episode(db_session, collection, season, 1, "Published long ago", days_ago=60)
@@ -292,12 +292,12 @@ def test_retention_can_count_from_the_download_date(db_session):
     _download(db_session, profile, recent_download, downloaded_at=NOW - timedelta(days=2))
     _download(db_session, profile, old_download, downloaded_at=NOW - timedelta(days=31))
 
-    assert cleanup_older_episodes(db_session, profile).removed == 1
+    assert remove_older_episodes(db_session, profile) == 1
     assert _remaining(db_session) == {recent_download.id}
 
 
 def test_only_date_lines_delete_downloads(db_session):
-    from task_manager.tasks.workers.download_profile_worker._helpers import cleanup_older_episodes
+    from conftest import remove_older_episodes
 
     collection, season = _collection(db_session)
     trailer = _episode(db_session, collection, season, 1, "Trailer", days_ago=1)
@@ -310,7 +310,7 @@ def test_only_date_lines_delete_downloads(db_session):
         _download(db_session, profile, episode)
 
     # The skipped trailer keeps its download; the date line leaves the older episode out and deletes it.
-    assert cleanup_older_episodes(db_session, profile).removed == 1
+    assert remove_older_episodes(db_session, profile) == 1
     assert _remaining(db_session) == {trailer.id, main.id}
 
 
@@ -548,7 +548,7 @@ def test_a_feed_lists_a_live_episode_only_past_the_filters_that_are_not_date_lin
 
 def test_retention_waits_for_the_keep_answer_on_downloads_the_source_no_longer_has(db_session):
     from backend.services.removed_downloads import answer_keep_question, downloads_awaiting_keep_answer
-    from task_manager.tasks.workers.download_profile_worker._helpers import cleanup_older_episodes
+    from conftest import remove_older_episodes
 
     collection, season = _collection(db_session)
     gone = _episode(db_session, collection, season, 1, "Gone", days_ago=60)
@@ -560,7 +560,7 @@ def test_retention_waits_for_the_keep_answer_on_downloads_the_source_no_longer_h
     db_session.flush()
 
     # Nobody answered yet: retention leaves both alone and the Home page asks about both.
-    assert cleanup_older_episodes(db_session, profile).removed == 0
+    assert remove_older_episodes(db_session, profile) == 0
     assert {row.media_item_id for row in downloads_awaiting_keep_answer(db_session)} == {gone.id, also_gone.id}
 
     assert answer_keep_question(db_session, [gone.id], keep=True) == 1
@@ -568,13 +568,13 @@ def test_retention_waits_for_the_keep_answer_on_downloads_the_source_no_longer_h
     assert downloads_awaiting_keep_answer(db_session) == []
 
     # Kept stays; the other is judged by the date line as if it were still at the Source.
-    assert cleanup_older_episodes(db_session, profile).removed == 1
+    assert remove_older_episodes(db_session, profile) == 1
     assert _remaining(db_session) == {gone.id}
 
 
 def test_a_released_download_takes_its_old_place_in_the_latest_episodes(db_session):
     from backend.services.removed_downloads import answer_keep_question
-    from task_manager.tasks.workers.download_profile_worker._helpers import cleanup_older_episodes
+    from conftest import remove_older_episodes
 
     collection, season = _collection(db_session)
     newest = _episode(db_session, collection, season, 1, "Newest", days_ago=1)
@@ -587,7 +587,7 @@ def test_a_released_download_takes_its_old_place_in_the_latest_episodes(db_sessi
     db_session.flush()
     answer_keep_question(db_session, [newer_gone.id, older_gone.id], keep=False)
 
-    assert cleanup_older_episodes(db_session, profile).removed == 1
+    assert remove_older_episodes(db_session, profile) == 1
     assert _remaining(db_session) == {newest.id, newer_gone.id}
 
 
@@ -641,3 +641,28 @@ def test_a_collection_counts_as_indexed_once_any_search_for_its_episodes_finishe
     assert collection_indexed(session, collection.id)
     session.close()
     engine.dispose()
+
+
+def test_an_answer_holds_when_a_check_changed_the_question_meanwhile(db_session):
+    import pytest
+
+    from backend.api.endpoints.media_downloads.service import answer_keep_questions
+    from backend.api.models.media_download import KeepQuestionAnswerAPIRequest
+    from backend.services.errors import ServiceError
+    from backend.services.removed_downloads import answer_keep_question
+
+    collection, season = _collection(db_session)
+    back = _episode(db_session, collection, season, 1, "Back", days_ago=60)
+    profile = _profile(db_session, collection, downloaded_days(30), delete_older_episodes=True)
+    _download(db_session, profile, back, downloaded_at=NOW - timedelta(days=40))
+    db_session.flush()
+
+    # Home asked while the episode was gone; a check found it back before the user's answer arrived. The answer still
+    # holds for the download the user was asked about.
+    assert answer_keep_question(db_session, [back.id], keep=False) == 1
+    assert back.downloads[0].removal_answered_at is not None
+
+    # An answer that has nothing left to answer, as when someone answered already, is refused rather than ignored.
+    with pytest.raises(ServiceError) as refused:
+        answer_keep_questions(db_session, KeepQuestionAnswerAPIRequest(episode_ids=[back.id], keep=True))
+    assert refused.value.status_code == 409

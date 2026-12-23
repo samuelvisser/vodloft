@@ -1,4 +1,6 @@
 import {useState} from 'react'
+import FilesStayNote from '../../components/common/FilesStayNote'
+import {DOWNLOAD_ONLY_REASON, useFileChangeRules} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {operationControls as sharedOperationControls} from '../../lib/operationControls'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
@@ -41,6 +43,7 @@ import {keepsTracks, localMediaProfileEndpoint, sitesForLocalMediaProfileType, t
 import './LocalMediaProfilePage.css'
 import {apiUrl} from '../../lib/api'
 import {collectionWords} from '../../lib/collectionWords'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const OPERATION_WAITING_MESSAGE = 'Operation is waiting, it should resume soon.'
 
@@ -56,6 +59,7 @@ export default function LocalMediaProfilePage() {
     const [renameConfirm, setRenameConfirm] = useState(false)
     const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
     const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
+    const fileRules = useFileChangeRules()
     const [deleteProfileConfirm, setDeleteProfileConfirm] = useState(false)
     const [deletingProfile, setDeletingProfile] = useState(false)
     const [operationControlBusy, setOperationControlBusy] = useState<string | null>(null)
@@ -63,6 +67,7 @@ export default function LocalMediaProfilePage() {
     const [moveOpen, setMoveOpen] = useState(false)
 
     const profile = data?.profile
+    useDocumentTitle(profile?.name)
     const statistics = data?.statistics
     const {data: openScans} = useOpenExistingFilesScans()
     const reviews = (openScans ?? []).filter((scan) => scan.localMediaProfileId === profile?.id)
@@ -252,9 +257,9 @@ export default function LocalMediaProfilePage() {
             label: 'Rename all managed files',
             separatorBefore: true,
             icon: faIcon('fass', 'file-pen'),
-            disabled: Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
+            disabled: !fileRules.renames || Boolean(renameOperation || deleteDownloadsOperation || redownloadOperation)
                 || statistics.managedMediaCount === 0,
-            disabledReason: renameOperation
+            disabledReason: !fileRules.renames ? DOWNLOAD_ONLY_REASON : renameOperation
                 ? 'A file rename operation is running for this profile.'
                 : deleteDownloadsOperation
                     ? 'A delete downloads operation is running for this profile.'
@@ -468,16 +473,18 @@ export default function LocalMediaProfilePage() {
                     Delete every downloaded file managed by "{profile.name}". MediaDownload
                     records remain attached to the profile so their history is preserved.
                 </p>
-                <RedownloadSwitch
-                    label="Re-download the deleted files"
-                    checked={redownloadAfterDelete}
-                    onChange={setRedownloadAfterDelete}
-                    help={redownloadAfterDelete
-                        ? 'VODLoft downloads each deleted file again right away. Media that has never been downloaded will not be added.'
-                        : statistics.downloadProfileCount > 0
-                            ? 'VODLoft will disable Download Profiles that use this Local Media Profile before deleting files so automatic downloads do not immediately recreate them.'
-                            : 'The files are not downloaded again.'}
-                />
+                {!fileRules.deletes ? <FilesStayNote/> : (
+                    <RedownloadSwitch
+                        label="Re-download the deleted files"
+                        checked={redownloadAfterDelete}
+                        onChange={setRedownloadAfterDelete}
+                        help={redownloadAfterDelete
+                            ? 'VODLoft downloads each deleted file again right away. Media that has never been downloaded will not be added.'
+                            : statistics.downloadProfileCount > 0
+                                ? 'VODLoft will disable Download Profiles that use this Local Media Profile before deleting files so automatic downloads do not immediately recreate them.'
+                                : 'The files are not downloaded again.'}
+                    />
+                )}
             </ActionConfirmDialogue>
 
             <ConfirmDialog

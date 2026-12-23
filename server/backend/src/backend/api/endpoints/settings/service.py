@@ -5,6 +5,7 @@ from dataclasses import dataclass
 import json
 import logging
 import os
+import re
 import tempfile
 import threading
 from datetime import datetime, timezone
@@ -350,6 +351,65 @@ def _value_edit(text: str, key_node: ScalarNode, value_node, rendered: str) -> _
     return _TextEdit(start, end, ":" + rendered + newline)
 
 
+_COMMENTED_KEY = re.compile(r"(?P<column>[ \t]*)#(?P<indent> ?[ \t]*)(?P<key>[A-Za-z_][A-Za-z0-9_]*)[ \t]*:(?:[ \t]|$)")
+
+
+def _commented_line_edit(
+    text: str,
+    start: int,
+    end: int,
+    segment: str,
+    column: int,
+    value: Any,
+) -> _TextEdit | None:
+    """Uncomment the first `# key: example` line for a setting between start and end, written at column.
+
+    config.yml.default shows settings with their defaults as commented lines. When the UI saves one of them, its line
+    becomes the setting instead of the value being added once more below it. Commented lines below it that are
+    indented further, an example of a block value, go with it.
+    """
+    candidates = set(_path_candidates(segment))
+    lines = text[start:end].splitlines(keepends=True)
+    offset = start
+    for number, line in enumerate(lines):
+        match = _COMMENTED_KEY.match(line)
+        if (
+            offset > 0 and text[offset - 1] != "\n"
+            or match is None
+            or len(match["column"]) != column
+            or match["key"] not in candidates
+        ):
+            offset += len(line)
+            continue
+
+        line_end = offset + len(line)
+        key_indent = len(match["indent"])
+        for following in lines[number + 1:]:
+            example = _COMMENTED_KEY.match(following) or re.match(r"(?P<column>[ \t]*)#(?P<indent> ?[ \t]*)\S", following)
+            if example is None or len(example["column"]) != column or len(example["indent"]) <= key_indent:
+                break
+            line_end += len(following)
+
+        newline = "\n" if text[offset:line_end].endswith("\n") else ""
+        rendered = _yaml_value(value, column + 2)
+        return _TextEdit(offset, line_end, f"{' ' * column}{match['key']}:{rendered}{newline}")
+    return None
+
+
+def _next_root_key_index(root: MappingNode, key_node: ScalarNode, default: int) -> int:
+    """Where the root key after this one starts: a section's own lines, its commented ones too, end there."""
+    keys = [key for key, _value in root.value]
+    position = keys.index(key_node)
+    return keys[position + 1].start_mark.index if position + 1 < len(keys) else default
+
+
+def _section_field_column(section_value) -> int:
+    """The column a section's fields start at, two spaces in when it has none yet."""
+    if isinstance(section_value, MappingNode) and section_value.value:
+        return section_value.value[0][0].start_mark.column
+    return 2
+
+
 def _patch_config_scalars(text: str, changes: dict[str, Any]) -> str:
     """Apply all UI changes after parsing the YAML syntax tree once."""
     try:
@@ -374,6 +434,10 @@ def _patch_config_scalars(text: str, changes: dict[str, Any]) -> str:
             rendered = _yaml_value(value, 2)
             existing = _find_mapping_value(root, segments[0]) if isinstance(root, MappingNode) else None
             if existing is None:
+                commented = _commented_line_edit(text, 0, len(text), segments[0], 0, value)
+                if commented is not None:
+                    edits.append(commented)
+                    continue
                 root_additions.append(f"{segments[0]}:{rendered}\n")
                 continue
             edits.append(_value_edit(text, *existing, rendered))
@@ -386,20 +450,30 @@ def _patch_config_scalars(text: str, changes: dict[str, Any]) -> str:
             missing_sections.setdefault(section_name, []).append(f"  {field_name}:{rendered}\n")
             continue
 
-        _section_key, section_value = section_entry
-        if isinstance(section_value, ScalarNode) and section_value.value in {"", "null", "~"}:
-            section_insertions.setdefault(section_value.end_mark.index, []).append(f"  {field_name}:{rendered}\n")
-            continue
-        if not isinstance(section_value, MappingNode):
-            raise SettingsPersistenceError(f"{section_name} must be a mapping in config.yml.")
-        if section_value.flow_style:
-            raise SettingsPersistenceError(
-                f"{section_name} must use a block mapping in config.yml before it can be edited in Settings."
-            )
+        section_key, section_value = section_entry
+        empty_section = isinstance(section_value, ScalarNode) and section_value.value in {"", "null", "~"}
+        if not empty_section:
+            if not isinstance(section_value, MappingNode):
+                raise SettingsPersistenceError(f"{section_name} must be a mapping in config.yml.")
+            if section_value.flow_style:
+                raise SettingsPersistenceError(
+                    f"{section_name} must use a block mapping in config.yml before it can be edited in Settings."
+                )
+            field_entry = _find_mapping_value(section_value, field_name)
+            if field_entry is not None:
+                edits.append(_value_edit(text, *field_entry, rendered))
+                continue
 
-        field_entry = _find_mapping_value(section_value, field_name)
-        if field_entry is not None:
-            edits.append(_value_edit(text, *field_entry, rendered))
+        commented = _commented_line_edit(
+            text,
+            section_key.end_mark.index,
+            _next_root_key_index(root, section_key, len(text)),
+            field_name,
+            _section_field_column(section_value),
+            value,
+        )
+        if commented is not None:
+            edits.append(commented)
             continue
 
         section_insertions.setdefault(section_value.end_mark.index, []).append(f"  {field_name}:{rendered}\n")

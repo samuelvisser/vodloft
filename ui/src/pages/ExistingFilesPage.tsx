@@ -8,6 +8,7 @@ import ExistingFilesDialog from '../components/ExistingFiles/ExistingFilesDialog
 import {adoptFiles, finishScan, readScan, useOpenExistingFilesScans} from '../components/ExistingFiles/api'
 import type {ExistingFilesOpenScan} from '../types/schemas/existing_files'
 import '../components/ExistingFiles/ExistingFiles.css'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 import {resourceNoun} from '../lib/collectionWords'
 
 const STATUS_LABELS: Record<ExistingFilesOpenScan['status'], string> = {
@@ -23,6 +24,7 @@ const sure = (scan: ExistingFilesOpenScan) => scan.counts.certain + scan.counts.
 
 /** Every Collection's Match existing files results that still need a person, in one place. */
 export default function ExistingFilesPage() {
+    useDocumentTitle('Match existing files')
     const qc = useQueryClient()
     const {data: scans, isLoading, error} = useOpenExistingFilesScans()
     const [open, setOpen] = useState<ExistingFilesOpenScan | null>(null)
@@ -40,6 +42,8 @@ export default function ExistingFilesPage() {
             qc.invalidateQueries({queryKey: ['existingFilesOpen']}),
             qc.invalidateQueries({queryKey: ['existingFilesScans']}),
             qc.invalidateQueries({queryKey: ['mediaDownloads']}),
+            // Home says at once which adopted files VODLoft may not change.
+            qc.invalidateQueries({queryKey: ['attention']}),
             qc.invalidateQueries({queryKey: ['downloadProfilesView']}),
         ])
     }

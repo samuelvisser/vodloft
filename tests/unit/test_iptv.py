@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree as ET
 
+from conftest import stream_site
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -62,8 +63,11 @@ def _channel(session, collection, *, number=1, token=None, owner=None, live=True
 
     profile = IptvStreamProfile(
         collection=collection, enable_profile=True, token=token or f"{collection.slug}-token",
-        use_downloads=False, use_source_stream=True, preferred_format=preferred_format, prefer_exact_match=False,
-        ep_id_type_list=["ep"], stream_live_episodes=live, channel_number=number, owner_user_id=owner, **values,
+        sites=[stream_site(
+            session, collection, use_downloads=False, use_source_stream=True, preferred_format=preferred_format,
+            stream_live_episodes=live,
+        )],
+        channel_number=number, owner_user_id=owner, **values,
     )
     session.add(profile)
     session.flush()
@@ -227,7 +231,7 @@ def test_the_guide_is_xmltv_with_the_channels_and_their_programmes(db_session):
     _episode(db_session, collection, 1, at=NOW - timedelta(minutes=50), minutes=30)
     profile = _channel(db_session, collection, number=4, channel_group="News")
 
-    tv = ET.fromstring(render_guide(db_session, [profile], NOW))
+    tv = ET.fromstring(render_guide(db_session, [profile], NOW, base_url="https://vodloft.test"))
 
     channel = tv.find("channel")
     assert channel.get("id") == f"vodloft-{profile.id}"
@@ -243,13 +247,16 @@ def test_the_guide_is_xmltv_with_the_channels_and_their_programmes(db_session):
 def test_a_new_channel_takes_the_next_free_number_of_its_owner(db_session):
     from backend.api.endpoints.iptv_stream_profiles.service import create_stream_profile_iptv
     from backend.api.models.iptv_stream_profile import IptvStreamProfileAPICreate
+    from backend.api.models.stream_profile_site import StreamSiteSettingsRead
     from backend.security.access import Access
 
     _channel(db_session, _collection(db_session, "first"), number=5)
     collection = _collection(db_session, "second")
+    site = StreamSiteSettingsRead.model_validate(stream_site(
+        db_session, collection, use_downloads=False, use_source_stream=True,
+    )).model_dump()
     body = IptvStreamProfileAPICreate(
-        collection_id=collection.id, title=collection.title, enable_profile=True, use_downloads=False,
-        use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, channel_group="  ",
+        collection_id=collection.id, title=collection.title, enable_profile=True, sites=[site], channel_group="  ",
     )
 
     created = create_stream_profile_iptv(db_session, body, Access.full())
@@ -281,7 +288,7 @@ def test_an_off_air_channel_fills_the_gaps_with_off_air_and_plays_the_off_air_sc
     ]
     assert playing_now(db_session, profile, NOW).episode.index == 2
     assert playing_now(db_session, profile, NOW + timedelta(hours=1)).episode is None
-    titles = [element.findtext("title") for element in ET.fromstring(render_guide(db_session, [profile], NOW)).iter("programme")]
+    titles = [element.findtext("title") for element in ET.fromstring(render_guide(db_session, [profile], NOW, base_url="https://vodloft.test")).iter("programme")]
     assert titles == ["Off air", "Episode 1", "Off air", "Episode 2", "Off air"]
 
 
@@ -368,7 +375,8 @@ def test_a_channel_only_on_while_live_needs_live_episodes():
 
     with pytest.raises(ValidationError, match="never listed"):
         IptvStreamProfileAPIUpdate(
-            title="Show", enable_profile=True, use_downloads=False, use_source_stream=True,
-            preferred_format="format_1080p", prefer_exact_match=False, stream_live_episodes=False,
-            between_live_episodes="hide_channel",
+            title="Show", enable_profile=True, between_live_episodes="hide_channel", sites=[{
+                "site_key": "dailywire", "use_downloads": False, "use_source_stream": True,
+                "preferred_format": "format_1080p", "ep_id_type_list": ["ep"], "stream_live_episodes": False,
+            }],
         )

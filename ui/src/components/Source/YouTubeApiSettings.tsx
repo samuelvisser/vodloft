@@ -5,28 +5,27 @@ import {ApiKeyRejectedError, changeSourceApiKey, useSourceApi} from '../../lib/q
 import type {ApiStatusRead} from '../../types/schemas/source'
 import type {SettingsTabProps} from '../Settings/SettingsTabTypes'
 import {NumberField, SettingsSection, ToggleField} from '../Settings/SettingsControls'
+import Instructions, {type InstructionStep} from '../common/Instructions'
 import {resourceNoun} from '../../lib/collectionWords'
 
 const SOURCE_ID = 'ytdlp'
 /** One search: the search call itself and one batch each of channel and video details. */
 const SEARCH_UNITS = 102
 
-const KEY_STEPS = [
+const KEY_STEPS: InstructionStep[] = [
     {
         text: 'Create a Google Cloud project. Any name works, such as "VODLoft".',
-        button: 'Create project',
-        url: 'https://console.cloud.google.com/projectcreate',
+        links: [{label: 'Create project', url: 'https://console.cloud.google.com/projectcreate'}],
     },
     {
         text: 'Enable the YouTube Data API v3 in that project.',
-        button: 'Enable the API',
-        url: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com',
+        links: [{label: 'Enable the API', url: 'https://console.cloud.google.com/apis/library/youtube.googleapis.com'}],
     },
     {
         text: 'Create an API key under Credentials. Edit it, and under API restrictions restrict it to the YouTube Data API v3. Leave the other restrictions off.',
-        button: 'Open Credentials',
-        url: 'https://console.cloud.google.com/apis/credentials',
+        links: [{label: 'Open Credentials', url: 'https://console.cloud.google.com/apis/credentials'}],
     },
+    {text: 'Copy the key, paste it above and choose Save and test.'},
 ]
 
 function formatNumber(value: number): string {
@@ -189,22 +188,12 @@ export function YouTubeApiKey() {
                     </div>
                 )}
                 {!hasKey && (
-                    <details className="youtube-api-guide">
-                        <summary>Get a free key in about three minutes</summary>
-                        <ol>
-                            {KEY_STEPS.map((step) => (
-                                <li key={step.url}>
-                                    <span>{step.text}</span>
-                                    <a className="btn" href={step.url} target="_blank" rel="noreferrer">{step.button}</a>
-                                </li>
-                            ))}
-                            <li><span>Copy the key, paste it above and choose Save and test.</span></li>
-                        </ol>
-                        <p>
-                            The key only reads public YouTube data. Google gives every project 10,000 units a day for
-                            free, and VODLoft stays inside the split under the yt-dlp Source's settings.
-                        </p>
-                    </details>
+                    <Instructions
+                        title="Get a free key in about three minutes"
+                        steps={KEY_STEPS}
+                        note={"The key only reads public YouTube data. Google gives every project 10,000 units a day for free, "
+                            + "and VODLoft stays inside the split under the yt-dlp Source's settings."}
+                    />
                 )}
             </div>
         </div>

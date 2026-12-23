@@ -678,6 +678,14 @@ def _removing(session) -> list[int]:
     ))
 
 
+def _file_of(session, download_id: int) -> str:
+    from backend.db.models.media_download import MediaDownloadBase
+
+    path = session.get(MediaDownloadBase, download_id).file_path
+    session.rollback()
+    return path
+
+
 def test_a_video_from_outside_with_files_leaves_with_its_files(source, session, monkeypatch):
     from backend.api.endpoints.collections.seasons.service import seasons_view, update_seasons
     from backend.api.models.collection_seasons import CollectionSeasonsAPIUpdate
@@ -691,7 +699,7 @@ def test_a_video_from_outside_with_files_leaves_with_its_files(source, session, 
         lambda s, **kwargs: queued.append(kwargs),
     )
     deleted = []
-    monkeypatch.setattr(worker, "delete_episode_download_artifact", lambda s, download: deleted.append(download.file_path))
+    monkeypatch.setattr(worker, "delete_media_download_artifact", lambda download_id: deleted.append(_file_of(session, download_id)))
     monkeypatch.setattr(worker, "cancel_active_download_attempts", lambda s, downloads, reason: None)
 
     source.videos = [_video("a", 2024)]
@@ -1001,7 +1009,7 @@ def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_
         lambda s, **kwargs: queued.append(kwargs),
     )
     deleted = []
-    monkeypatch.setattr(worker, "delete_episode_download_artifact", lambda s, download: deleted.append(download.file_path))
+    monkeypatch.setattr(worker, "delete_media_download_artifact", lambda download_id: deleted.append(_file_of(session, download_id)))
     monkeypatch.setattr(worker, "cancel_active_download_attempts", lambda s, downloads, reason: None)
 
     source.videos = [_video("a", 2024)]
@@ -1255,6 +1263,16 @@ def test_an_empty_collection_takes_links_the_user_adds(links_source, session):
     _index(session, session.scalar(select(Collection).where(Collection.slug == slug)), source)
     # A video in both goes to the first.
     assert _seasons(session) == [("The Mix", 1, ["x", "y"]), ("More", 2, ["z"])]
+    # The collection is on no Site of its own, but each episode is on its link's Site, which the episode page names.
+    from backend.api.endpoints.episodes.service import get_episode
+    from backend.db.models import Episode
+    from backend.services.sites import episode_site, sites_in_use
+
+    episode = session.scalar(select(Episode).where(Episode.source_slug == "x"))
+    assert (episode.collection.site_key, episode.site_key, episode_site(episode).name) == (None, "seasons", "Seasons")
+    assert get_episode(session, episode.slug).site.name == "Seasons"
+    assert "seasons" in sites_in_use(session)
+    session.rollback()
 
     # Removing a link removes its videos with it.
     more = next(link for link in view.playlists if link.title == "More")

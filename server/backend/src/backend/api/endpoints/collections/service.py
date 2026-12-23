@@ -19,7 +19,7 @@ from fastapi import HTTPException
 from backend.db.models import Episode, Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.types.episode_types import EpisodePublishStatus
-from backend.services.change_preview import ChangePreview, Effects, FilesDeleted, check_unchanged
+from backend.services.change_preview import ChangePreview, DeletedFile, Effects, FilesDeleted, check_unchanged
 from backend.services.errors import ServiceError
 from backend.services.unplayable_formats import collection_allows_unplayable_formats
 from backend.services.access_checks import ask_for_check, refused_media
@@ -36,7 +36,7 @@ from backend.api.endpoints.media_downloads.service import create_new_episode_dow
 from config import get_settings
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
 from backend.services.collection_file_moves import move_after_settings_change, naming_settings, preview_settings_change
-from backend.services.metadata_refresh import sweeps_metadata
+from backend.services.metadata_refresh import check_files_to_write, sweeps_metadata
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.episode import episode_identifier_type_predicate
 from backend.utils.episode_download_scope import EpisodeDownloadScope
@@ -52,9 +52,8 @@ from task_manager.tasks.helpers.download_profiles import (
 from task_manager.tasks.media_download_operations import attach_redownload_dependencies
 from task_manager.scheduler.types import OperationSource
 
-from backend.api.models.operations import CollectionMetadataRewriteOperationAccepted, TaskOperationAccepted
+from backend.api.models.operations import TaskOperationAccepted
 from backend.services.episode_identification import preview_identification, request_identification_change
-from backend.services.metadata_rewrite import request_metadata_rewrite
 from backend.services.collections import (
     add_collection, add_links_only_collection, delete_episodes_of, index_new_collection, set_kind,
 )
@@ -451,8 +450,10 @@ def request_collection_sync(s: Session, collection_slug: str) -> dict[str, bool 
 def request_collection_metadata_refresh(
         s: Session,
         collection_slug: str,
+        body: MetadataRefreshAPIRequest,
 ) -> dict[str, bool | int | str]:
-    """Queue the normal metadata refresh flow for every episode in one collection."""
+    """Queue the normal metadata refresh flow for every episode in one collection. On a Source whose episodes the daily
+    catalogue refresh keeps up to date, it only writes what VODLoft knows into their files."""
     collection = (
         s.query(Collection)
         .filter_by(slug=collection_slug)
@@ -460,7 +461,8 @@ def request_collection_metadata_refresh(
     )
     if collection is None:
         raise HTTPException(status_code=404, detail="Collection not found")
-    if not sweeps_metadata(collection.source_key):
+    refreshes = sweeps_metadata(collection.source_key)
+    if not refreshes and not body.write_files:
         raise HTTPException(
             status_code=409,
             detail=f"The episodes of {name_in_text(collection.title)} are kept up to date by the daily catalogue refresh",
@@ -471,9 +473,13 @@ def request_collection_metadata_refresh(
         .filter_by(collection_id=collection.id)
         .all()
     )
+    if body.write_files:
+        check_files_to_write(s, [episode.id for episode in episodes], body.local_media_profile_id)
     operation = create_operation(
         s,
-        CollectionMetadataRefreshOperation(collection, episodes),
+        CollectionMetadataRefreshOperation(
+            collection, episodes, write_files=body.write_files, local_media_profile_id=body.local_media_profile_id,
+        ),
     )
 
     if not episodes:
@@ -485,7 +491,7 @@ def request_collection_metadata_refresh(
         )
     else:
         for episode in episodes:
-            if queue_operation_target_dispatch(s, operation.id, f"episode:{episode.id}"):
+            if queue_operation_target_dispatch(s, operation.id, f"episode:{episode.id}") and refreshes:
                 episode.metadata_is_final = False
 
     s.flush()
@@ -685,10 +691,6 @@ def _select_collection_downloads_older_than(
     raise HTTPException(status_code=422, detail="Invalid Delete older than option")
 
 
-# Titles a preview names of the files it deletes, newest first.
-_DELETED_EXAMPLES = 30
-
-
 def preview_collection_download_delete(
         s: Session,
         collection_slug: str,
@@ -699,7 +701,7 @@ def preview_collection_download_delete(
         delete_older_than_latest_downloads: int | None = None,
 ) -> ChangePreview:
     """Which downloaded files deleting the collection's downloads would delete, as ``request_collection_download_delete``
-    picks them: how many, the newest of them, and the Local Media Profiles they are in. Reading only."""
+    picks them: how many, each of them, and the Local Media Profiles they are in. Reading only."""
     _collection, scope = _resolve_collection_download_maintenance_scope(s, collection_slug, local_media_profile_id)
     scope = _select_collection_downloads_older_than(
         s,
@@ -720,8 +722,9 @@ def preview_collection_download_delete(
     newest = sorted(files, key=published, reverse=True)
     return ChangePreview(effects=Effects(deleted_files=FilesDeleted(
         len(files),
-        list(dict.fromkeys(download.media.title for download in newest))[:_DELETED_EXAMPLES],
+        list(dict.fromkeys(download.media.title for download in newest)),
         sorted({download.local_media_profile.name for download in files}, key=str.casefold),
+        [DeletedFile(download.media.title, download.file_path) for download in newest],
     )))
 
 
@@ -921,11 +924,3 @@ def change_collection_identification(
     )
     return TaskOperationAccepted(queued=True, operation_id=operation.id)
 
-
-def request_collection_metadata_rewrite(
-        s: Session, collection_slug: str, local_media_profile_id: int | None,
-) -> CollectionMetadataRewriteOperationAccepted:
-    request = request_metadata_rewrite(s, _collection_or_404(s, collection_slug), local_media_profile_id)
-    return CollectionMetadataRewriteOperationAccepted(
-        queued=True, operation_id=request.operation_id, local_media_profiles_queued=request.local_media_profiles_queued,
-    )

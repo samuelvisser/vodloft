@@ -12,9 +12,18 @@ shows why VODLoft stopped, for example when it cannot write to `/config`.
 
 ## Permission denied, or downloaded files belong to root
 
-Without `PUID` and `PGID`, VODLoft runs as root inside the container, so its files belong to root. Set them to the user
-that owns your media folders, and make sure that user may write to `/config` and `/downloads`. See
-[[Installation#run-as-your-own-user]].
+VODLoft runs as the user `PUID` and `PGID` name, or as user 1000 without them. Set them to the user that owns your
+media folders, and make sure that user may write to `/config` and `/downloads`. Before 1.0, VODLoft ran as root
+without them, so older files may belong to root; VODLoft gives the ones it downloaded to its new user on its first
+start. See [[Installation#run-as-your-own-user]], also for downloads on a network share.
+
+When VODLoft has no permission to delete, move or update a file, the download stays in VODLoft and Home shows it. For
+a file VODLoft downloaded that is a problem to fix. For a file it adopted, through an import or by matching existing
+files, it is a tip you can dismiss, since you may keep such files read-only on purpose. Both have a list of steps,
+**How do I give VODLoft access?**, with commands for exactly those files to copy and paste into a terminal. So does
+the error when you move or update such a file yourself. When you try to delete one, the steps delete it for you
+instead: run the command, then delete the download in VODLoft again. VODLoft notices within 15 minutes that it has
+access again.
 
 ## Locked out of VODLoft
 
@@ -33,7 +42,7 @@ YouTube and most other sites get a quick check for new videos about every 10 min
 
 Sites such as YouTube can change an item's information after publication. VODLoft looks recent episodes and videos up again for a while, on the schedule of their Site under **Settings → Automation**. See [[Automation-and-Background-Tasks]].
 
-Use **Sync now** when you want to check the collection immediately. If the problem persists much longer, check the item on the site itself to confirm whether its information has actually changed. **Refresh info from** the site in the collection's **Actions** menu looks up every episode again.
+Use **Sync now** when you want to check the collection immediately. If the problem persists much longer, check the item on the site itself to confirm whether its information has actually changed. **Refresh info from** the site in the collection's **Actions** menu looks up every episode again and, with **Write new metadata into files** on, writes what it finds into the downloaded files.
 
 ## A live episode has no download yet
 

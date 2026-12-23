@@ -64,7 +64,7 @@ export function FollowCheck({id, checked, following, onChange, label, descriptio
  * A choice that can follow Settings. While it does, it is one quiet line with the value from Settings and a Change
  * button; Change shows the select, with System first.
  */
-export function FollowsSettingsSelect({form, name, id, label, registry, systemLabel, help}: {
+export function FollowsSettingsSelect({form, name, id, label, registry, systemLabel, help, disabledOptions}: {
     form: UseFormReturn<any>
     name: string
     id: string
@@ -74,6 +74,8 @@ export function FollowsSettingsSelect({form, name, id, label, registry, systemLa
     /** The value in Settings, in words. */
     systemLabel: string
     help: ReactNode
+    /** Choices that may not be picked now, each with why. */
+    disabledOptions?: Partial<Record<string, string>>
 }) {
     const {control, formState: {errors}} = form
     const [changing, setChanging] = useState(false)
@@ -135,6 +137,7 @@ export function FollowsSettingsSelect({form, name, id, label, registry, systemLa
                             }}
                             aria-invalid={!!error}
                             aria-describedby={error ? `${id}-error` : `${id}-help`}
+                            disabledOptions={disabledOptions}
                         />
                         {error && (
                             <div id={`${id}-error`} className="error" role="alert" aria-live="polite">

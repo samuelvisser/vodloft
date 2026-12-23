@@ -7,8 +7,11 @@ Docker is the recommended way to run VODLoft. On Debian and Ubuntu you can also 
 ```bash
 mkdir vodloft && cd vodloft
 curl -O https://raw.githubusercontent.com/samuelvisser/vodloft/main/.docker/docker-compose.yml
+echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env
 docker compose up -d
 ```
+
+The third line makes VODLoft run as you, so the files it downloads are yours. See [[Installation#run-as-your-own-user]].
 
 Open:
 
@@ -31,6 +34,8 @@ services:
       - ./downloads:/downloads
     environment:
       - TZ=UTC
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       # - VL_ADMIN_AUTH__PASSWORD=change-me
 ```
 
@@ -49,6 +54,8 @@ sudo apt update && sudo apt install vodloft
 ```
 
 Then open `http://<your server>:5274` in your browser and continue with [[First-Run-Setup]].
+
+To test release candidates before they reach everyone, use the **beta channel** instead: in the first two commands, replace `latest/download` with `download/beta`. The beta channel gets every release candidate and every release, so `apt upgrade` installs whichever is newest. To go back to releases only, change it back; apt keeps the version you have until the next release is newer.
 
 Where things are:
 
@@ -87,11 +94,12 @@ To run VODLoft with PostgreSQL, use the PostgreSQL Compose file. It starts a Pos
 ```bash
 mkdir vodloft && cd vodloft
 curl -o docker-compose.yml https://raw.githubusercontent.com/samuelvisser/vodloft/main/.docker/docker-compose.postgresql.yml
-echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" > .env
+echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env
+echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)" >> .env
 docker compose up -d
 ```
 
-The last but one line makes a random database password and keeps it in `.env`, next to the Compose file. Docker Compose reads it from there, and refuses to start without it. The database lives in `./postgres`, next to `./config`. Back up `.env` together with them.
+The third line makes VODLoft run as you. The fourth makes a random database password and keeps it in `.env`, next to the Compose file. Docker Compose reads it from there, and refuses to start without it. The database lives in `./postgres`, next to `./config`. Back up `.env` together with them.
 
 To use a PostgreSQL server you already run, set `VL_DATABASE_URL` (or `databaseUrl` in `config.yml`) to `postgresql+psycopg://USER:PASSWORD@HOST:5432/DATABASE`. The database must exist and be empty; VODLoft creates its tables itself.
 
@@ -119,16 +127,29 @@ The timezone affects scheduled jobs and how VODLoft displays and interprets time
 
 ## Run as your own user
 
-VODLoft runs as the user and group that `PUID` and `PGID` name, so the files it downloads belong to them. The Compose
-files set both to `1000`, the first user on most Linux systems. Set them to the numbers of the user that owns the rest
-of your media; `id` on the host shows them:
+VODLoft runs as the user and group that `PUID` and `PGID` name, so the files it downloads belong to them. Docker
+Compose cannot look up who you are, so the installation steps write your numbers to `.env`, next to
+`docker-compose.yml`, and the Compose files take them from there. Without them they use `1000`, the first user on most
+Linux systems.
+
+Run those steps as yourself, not as `root`. To use another user, such as the one that owns the rest of your media, put the
+numbers `id <name>` shows in `.env`:
+
+```
+PUID=1000
+PGID=1000
+```
+
+If your `docker-compose.yml` is from before 1.0, add these lines under `environment` first. `UMASK` is optional:
 
 ```yaml
 environment:
-  - PUID=1000
-  - PGID=1000
+  - PUID=${PUID:-1000}
+  - PGID=${PGID:-1000}
   - UMASK=002
 ```
+
+Then run `docker compose up -d` to use them.
 
 Without `PUID` and `PGID`, VODLoft runs as its own user in the image, `vodloft`, which is also 1000. `PUID=0` runs it
 as `root`.
@@ -140,6 +161,14 @@ When you change `PUID`, or upgrade from a version that ran as `root`, VODLoft gi
 user, once: its downloads with their artwork, NFO and subtitle files, and the collection artwork it saved. Files an
 import adopted keep their owner, and so does everything else. A folder only changes owner when everything in it is
 VODLoft's; the container log names a folder that keeps its owner because it holds other files too.
+
+### Downloads on a network share
+
+A share from a NAS, over NFS or SMB, often decides itself who owns its files and does not let VODLoft change that.
+That is fine: VODLoft only needs to be able to write there. It starts without a word as long as its user can write
+in `/downloads`, and can rename and delete the files it downloaded before. Where it cannot, Home shows it under
+**Needs attention**. Then set `PUID` and `PGID` to the user the share gives its files to, or let VODLoft's user write
+on the share in the NAS's own settings.
 
 `UMASK` sets the permissions of the files and folders VODLoft creates. `022` (the default) lets only the owner change
 them; `002` lets the group change them too, which helps when other programs, such as a media server, share the

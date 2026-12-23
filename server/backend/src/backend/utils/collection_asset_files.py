@@ -102,13 +102,28 @@ def download_collection_asset(
     fallback_format,
     forced_format: str | None = None,
     check_canceled: Callable[[], None],
+    local: Path | None = None,
 ) -> PreparedCollectionAsset:
-    """Preserve JPEG/PNG sources and convert other image formats as configured."""
-    if not url.startswith(("http://", "https://")):
+    """Preserve JPEG/PNG sources and convert other image formats as configured. ``local`` is the file of a picture
+    VODLoft keeps itself, which ``url`` names, such as one the user gave a custom collection."""
+    if local is None and not url.startswith(("http://", "https://")):
         raise ValueError("Collection artwork requires an HTTP(S) URL")
     check_canceled()
     workspace.mkdir(parents=True, exist_ok=True)
     source = workspace / "source.image"
+    if local is not None:
+        if local.stat().st_size > MAX_ASSET_BYTES:
+            raise ValueError("Collection artwork exceeds the 20 MiB limit")
+        shutil.copyfile(local, source)
+    else:
+        _fetch(url, source, check_canceled)
+    return _prepared(
+        source, workspace, ffmpeg_path=ffmpeg_path, fallback_format=fallback_format, forced_format=forced_format,
+        check_canceled=check_canceled,
+    )
+
+
+def _fetch(url: str, source: Path, check_canceled: Callable[[], None]) -> None:
     with requests.get(url, stream=True, timeout=(5, 30)) as response:
         response.raise_for_status()
         if not response.headers.get("Content-Type", "").lower().startswith("image/"):
@@ -125,6 +140,11 @@ def download_collection_asset(
                     raise ValueError("Collection artwork exceeds the 20 MiB limit")
                 output.write(chunk)
 
+
+def _prepared(
+    source: Path, workspace: Path, *, ffmpeg_path: str, fallback_format, forced_format: str | None,
+    check_canceled: Callable[[], None],
+) -> PreparedCollectionAsset:
     check_canceled()
     source_format = _source_image_format(source)
     output_format = _output_format(

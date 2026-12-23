@@ -3,8 +3,9 @@
 # Usage:
 #   mkdir vodloft && cd vodloft
 #   curl -O https://raw.githubusercontent.com/samuelvisser/vodloft/main/.docker/docker-compose.yml
+#   echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env
 #   docker compose up -d
-# Then open http://localhost:5274.
+# Then open http://localhost:5274. The third line makes VODLoft run as you, so the downloads are yours.
 
 services:
   vodloft:
@@ -20,9 +21,9 @@ services:
       - ./downloads:/downloads
     environment:
       - TZ=UTC
-      # The user and group VODLoft runs as, so downloads belong to them: yours, as `id` shows.
-      - PUID=1000
-      - PGID=1000
+      # The user and group VODLoft runs as, so downloads belong to them: the ones in .env, else 1000.
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
       # Uncomment to choose the permissions of new files (002 lets the group change them too):
       # - UMASK=002
       # Uncomment to require a login (recommended when running behind a reverse proxy):

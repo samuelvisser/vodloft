@@ -60,7 +60,7 @@ _FIELD = "episodeIdentifier"
 _ACTIVE = (OperationStatus.QUEUED.value, OperationStatus.RUNNING.value, OperationStatus.WAITING.value)
 # Work on the collection that reads or writes its episodes' numbers or files while it runs.
 _BUSY_KINDS = (
-    "collection.index", "collection.sync", "collection.rename_files", "collection.rewrite_metadata",
+    "collection.index", "collection.sync", "collection.rename_files", "collection.refresh_metadata",
     "collection.change_identification", "collection.renumber", "collection.download_all", "collection.redownload_episodes",
     "collection.delete_downloads", "collection.remove_left_episodes",
 )
@@ -449,8 +449,36 @@ def profile_file_changes(s: Session, collection: Collection, changed_ids: set[in
         )) if changed_ids and output_template_fields(profile.output_template) & _IDENTIFIER_FIELDS else 0
         retagged = _metadata_rewrites(s, collection, profile)
         if renamed or retagged:
-            profiles.append(ProfileFilesChange(name=profile.name, files_renamed=renamed, metadata_rewritten=retagged))
+            profiles.append(ProfileFilesChange(
+                name=profile.name, files_renamed=renamed, metadata_rewritten=retagged,
+                renamed_in_folder=_numbers_only_name_files(profile.output_template),
+            ))
     return profiles
+
+
+def _numbers_only_name_files(output_template: str) -> bool:
+    """Whether the template names only files by an episode's number, not the folders they are in: a new number then
+    renames a file within its folder."""
+    folders = _folder_part(output_template)
+    try:
+        return not output_template_fields(folders) & _IDENTIFIER_FIELDS
+    except Exception:
+        # The folders cannot be read apart from the file name, such as when one condition holds both.
+        return False
+
+
+def _folder_part(output_template: str) -> str:
+    """The part of the template before the last ``/`` outside its Jinja tags: what names the folders."""
+    depth, cut = 0, 0
+    for index, char in enumerate(output_template):
+        pair = output_template[index:index + 2]
+        if pair in ("{{", "{%", "{#"):
+            depth += 1
+        elif pair in ("}}", "%}", "#}"):
+            depth = max(0, depth - 1)
+        elif char == "/" and depth == 0:
+            cut = index
+    return output_template[:cut]
 
 
 def renumber_changes(s: Session, state: SeasonsState) -> tuple[list[IdentificationChange], set[int]]:
