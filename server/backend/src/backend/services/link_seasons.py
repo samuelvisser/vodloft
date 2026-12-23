@@ -1224,10 +1224,13 @@ def _drop_outside(state: SeasonsState, *, by_user: bool = False, extras: set[int
         if not episode.has_files:
             state.remove_episode(episode)
             continue
-        if not by_user:
+        # One that had left already, while the Home page asks about its files, did not leave because of the user's
+        # change: it keeps waiting for the answer, also when the user saves something else.
+        own = by_user and not episode.left_collection
+        if not own:
             # The Home page asks whether to keep the files.
             episode.left_collection = True
-        state.leaving[episode.id] = Leaving(episode, by_user)
+        state.leaving[episode.id] = Leaving(episode, own)
 
 
 def seasons_with_parts(state: SeasonsState) -> set[int]:
