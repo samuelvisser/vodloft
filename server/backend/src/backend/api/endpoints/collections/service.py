@@ -7,10 +7,11 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import exists, func, or_, select, true, update
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.services.check_frequency import check_suggestion
+from backend.services.demo import keep_schedule_in_demo
 from backend.api.models.collection import *
 from backend.api.models.source import EpisodeTagAPIRead
 from fastapi import HTTPException
@@ -18,7 +19,7 @@ from fastapi import HTTPException
 from backend.db.models import Episode, Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.types.episode_types import EpisodePublishStatus
-from backend.services.change_preview import ChangePreview, Effects, FilesDeleted, check_unchanged
+from backend.services.change_preview import ChangePreview, DeletedFile, Effects, FilesDeleted, check_unchanged
 from backend.services.errors import ServiceError
 from backend.services.unplayable_formats import collection_allows_unplayable_formats
 from backend.services.access_checks import ask_for_check, refused_media
@@ -35,7 +36,7 @@ from backend.api.endpoints.media_downloads.service import create_new_episode_dow
 from config import get_settings
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
 from backend.services.collection_file_moves import move_after_settings_change, naming_settings, preview_settings_change
-from backend.services.metadata_refresh import check_files_to_write, refreshes_metadata
+from backend.services.metadata_refresh import check_files_to_write, sweeps_metadata
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.episode import episode_identifier_type_predicate
 from backend.utils.episode_download_scope import EpisodeDownloadScope
@@ -194,6 +195,7 @@ def _queue_collection_download_maintenance(
 def get_collections_list(s: Session) -> list[CollectionAPIRead]:
     collections = (
         s.query(Collection)
+        .options(selectinload(Collection.creator), selectinload(Collection.lists))
         .order_by(Collection.title.asc())
         .all()
     )
@@ -308,8 +310,9 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
     if link is None and not holds_only_link_seasons(collection):
         raise ServiceError(
             "Give the collection its link: only a collection that holds what its playlists have can go without",
-            field="sharing_url",
+            field="sharingUrl",
         )
+    keep_schedule_in_demo(collection, body.check_frequency, body.check_cron)
     moved = link != collection.sharing_url
     _apply_settings(collection, body)
     if moved:
@@ -325,7 +328,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
                     f"A custom collection with {collection_words(collection).season.plural} can only take a channel's "
                     f"link. Add the {names.singular} as one more of its {collection_words(collection).season.plural} "
                     "instead",
-                    field="sharing_url",
+                    field="sharingUrl",
                 )
             collection.outside_videos = OutsideVideos.LEAVE_OUT.value
             collection.link_seasons = LinkSeasons.OFF.value
@@ -336,7 +339,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
         if link is not None and holds_only_link_seasons(collection) and not lists_playlists(collection):
             raise ServiceError(
                 "Give the link of a whole channel whose playlists VODLoft can list, or leave it empty",
-                field="sharing_url",
+                field="sharingUrl",
             )
         place_collection(s, collection)
     s.flush()
@@ -458,7 +461,7 @@ def request_collection_metadata_refresh(
     )
     if collection is None:
         raise HTTPException(status_code=404, detail="Collection not found")
-    refreshes = refreshes_metadata(collection.source_key)
+    refreshes = sweeps_metadata(collection.source_key)
     if not refreshes and not body.write_files:
         raise HTTPException(
             status_code=409,
@@ -556,7 +559,11 @@ def request_collection_download_all(
         )
     else:
         if body.season_ids:
-            raise HTTPException(status_code=422, detail="Podcast downloads cannot filter by season")
+            raise HTTPException(
+                status_code=422,
+                detail=f"{name_in_text(collection.title)} downloads its newest {collection_words(collection).episode.plural}, "
+                f"not by {collection_words(collection).season.singular}",
+            )
         if body.download_days_in_past:
             cutoff = datetime.now(timezone.utc) - timedelta(days=body.download_days_in_past)
             statement = statement.where(or_(published_at.is_(None), published_at >= cutoff))
@@ -684,10 +691,6 @@ def _select_collection_downloads_older_than(
     raise HTTPException(status_code=422, detail="Invalid Delete older than option")
 
 
-# Titles a preview names of the files it deletes, newest first.
-_DELETED_EXAMPLES = 30
-
-
 def preview_collection_download_delete(
         s: Session,
         collection_slug: str,
@@ -698,7 +701,7 @@ def preview_collection_download_delete(
         delete_older_than_latest_downloads: int | None = None,
 ) -> ChangePreview:
     """Which downloaded files deleting the collection's downloads would delete, as ``request_collection_download_delete``
-    picks them: how many, the newest of them, and the Local Media Profiles they are in. Reading only."""
+    picks them: how many, each of them, and the Local Media Profiles they are in. Reading only."""
     _collection, scope = _resolve_collection_download_maintenance_scope(s, collection_slug, local_media_profile_id)
     scope = _select_collection_downloads_older_than(
         s,
@@ -719,8 +722,9 @@ def preview_collection_download_delete(
     newest = sorted(files, key=published, reverse=True)
     return ChangePreview(effects=Effects(deleted_files=FilesDeleted(
         len(files),
-        list(dict.fromkeys(download.media.title for download in newest))[:_DELETED_EXAMPLES],
+        list(dict.fromkeys(download.media.title for download in newest)),
         sorted({download.local_media_profile.name for download in files}, key=str.casefold),
+        [DeletedFile(download.media.title, download.file_path) for download in newest],
     )))
 
 

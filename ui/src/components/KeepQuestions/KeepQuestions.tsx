@@ -41,11 +41,59 @@ function useKeepAnswer() {
             void queryClient.invalidateQueries({queryKey: ['mediaDownloadsView']})
         } catch (failure) {
             setError(failure instanceof Error ? failure.message : 'Could not save the answer')
+            // The question may be out of date: show what still waits.
+            void queryClient.invalidateQueries({queryKey: ['attention']})
         } finally {
             setBusy(null)
         }
     }
     return {busy, error, answer}
+}
+
+/**
+ * What Home says about its keep questions: the question with its explanation, and the few words of Home's banner. They
+ * name the Site when every download is from the same one, and say whether the downloads left their Site, their
+ * collection, or some of each.
+ */
+export function keepQuestionWords(questions: AttentionRead[]): {title: string, explanation: string, summary: string} {
+    const episodes = questions.map((question) => KeepQuestionData.parse(question.data))
+    const one = episodes.length === 1
+    // The Site by its name when every episode is from the same one.
+    const sites = new Set(episodes.map((episode) => episode.site))
+    const site = sites.size === 1 ? episodes[0].site : null
+    // Several Sites are named as such; one episode always has one.
+    const siteName = site ?? (one ? 'its Site' : 'their Sites')
+    const has = one || site ? 'has' : 'have'
+    const gone = episodes.filter((episode) => episode.reason === 'site').length
+    const them = one ? 'it' : 'them'
+    const downloads = one ? 'a download' : `${episodes.length} downloads`
+    const counted = `${episodes.length} download${one ? '' : 's'}`
+    if (gone === episodes.length) {
+        return {
+            title: `Keep ${downloads} ${siteName} no longer ${has}?`,
+            explanation: `Removed from ${siteName} after VODLoft downloaded ${them}, so your copy may be the last one. `
+                + `VODLoft won't delete ${them} until you answer. As usual lets the Download Profile decide, as for any `
+                + 'other download.',
+            summary: `${counted} ${siteName} no longer ${has}`,
+        }
+    }
+    if (gone === 0) {
+        const collections = one ? 'its collection' : 'their collections'
+        return {
+            title: `Keep ${downloads} that left ${collections}?`,
+            explanation: `${siteName} still ${has} ${them}, but ${one ? 'it' : 'they'} no longer `
+                + `${one ? 'belongs' : 'belong'} in ${collections}. VODLoft won't delete ${them} until you answer. As `
+                + `usual lets ${them} leave, files and all.`,
+            summary: `${counted} that left ${collections}`,
+        }
+    }
+    return {
+        title: `Keep ${downloads} that left ${siteName} or their collections?`,
+        explanation: `Some were removed from ${siteName} after VODLoft downloaded them, so your copy may be the last `
+            + `one; the others no longer belong in their collections. VODLoft won't delete them until you answer. As `
+            + 'usual lets the Download Profile decide about the first, and lets the others leave, files and all.',
+        summary: `${counted} that left ${siteName} or their collections`,
+    }
 }
 
 /**
@@ -64,33 +112,7 @@ export default function KeepQuestions({questions}: {questions: AttentionRead[]})
     const isBusy = (episodeId: number) => busy?.includes(episodeId) ?? false
     const allIds = episodes.map((episode) => episode.episodeId)
     const one = episodes.length === 1
-    // The Site by its name when every episode is from the same one.
-    const sites = new Set(episodes.map((episode) => episode.site))
-    const site = sites.size === 1 ? episodes[0].site : null
-    // Several Sites are named as such; one episode always has one.
-    const siteName = site ?? (one ? 'its Site' : 'their Sites')
-    const gone = episodes.filter((episode) => episode.reason === 'site').length
-    const them = one ? 'it' : 'them'
-    const downloads = one ? 'a download' : `${episodes.length} downloads`
-    let title: string
-    let explanation: string
-    if (gone === episodes.length) {
-        title = `Keep ${downloads} ${siteName} no longer ${one || site ? 'has' : 'have'}?`
-        explanation = `Removed from ${siteName} after VODLoft downloaded ${them}, so your copy may be the last one. `
-            + `VODLoft won't delete ${them} until you answer. As usual lets the Download Profile decide, as for any `
-            + 'other download.'
-    } else if (gone === 0) {
-        const collections = one ? 'its collection' : 'their collections'
-        title = `Keep ${downloads} that left ${collections}?`
-        explanation = `${siteName} still ${one || site ? 'has' : 'have'} ${them}, but ${one ? 'it' : 'they'} no longer `
-            + `${one ? 'belongs' : 'belong'} in ${collections}. VODLoft won't delete ${them} until you answer. As usual `
-            + `lets ${them} leave, files and all.`
-    } else {
-        title = `Keep ${downloads} that left ${siteName} or their collections?`
-        explanation = `Some were removed from ${siteName} after VODLoft downloaded them, so your copy may be the last `
-            + `one; the others no longer belong in their collections. VODLoft won't delete them until you answer. As `
-            + 'usual lets the Download Profile decide about the first, and lets the others leave, files and all.'
-    }
+    const {title, explanation} = keepQuestionWords(questions)
     const shown = showAll ? episodes : episodes.slice(0, SHOWN)
     const hidden = episodes.length - shown.length
 

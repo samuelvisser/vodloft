@@ -52,6 +52,11 @@ _INDEX_KEEP_NUMBERS = "custom_index.keep_numbers."
 _INDEX_ASSIGNMENT = re.compile(r"^custom_index\.(?P<profile>\d+)\.(?P<key>[a-z_][a-z0-9_-]*)$")
 
 _ROW_KEYS = {"id", "created_at", "updated_at"}
+# A feed's settings that VODLoft keeps per Site.
+_STREAM_SITE_SETTINGS = (
+    "use_downloads", "use_source_stream", "stream_live_episodes", "proxy_source_stream", "prefer_exact_match",
+    "preferred_format", "video_output_mode", "ep_id_type_list",
+)
 _EPISODE_FIELDS = (
     "index", "episode_identifier", "slug", "publish_status", "video_url", "audio_url", "sharing_url",
     "went_live_date", "published_date", "scheduled_date", "metadata_is_final", "title", "description", "duration",
@@ -255,7 +260,7 @@ def _episodes(data: WireLoftData) -> list[RecordPlan]:
         episode_meta = meta.get(episode_id, {})
         own, assignments = _split_episode_metadata(episode_meta)
         values = {name: row[name] for name in _EPISODE_FIELDS}
-        values["source_number"] = values.pop("dw_episode_number")
+        values["site_number"] = values.pop("dw_episode_number")
         values["publish_status"] = _publish_status(values["publish_status"])
         values.update(uuid=item["uuid"], type=item["type"], source_key=SOURCE,
                       source_slug=episode_meta.get(_SOURCE_SLUG_KEY) or row["slug"])
@@ -362,10 +367,17 @@ def _stream_profiles(data: WireLoftData) -> list[RecordPlan]:
         values.update({name: _json(value) for name, value in extra.items() if name != "id"})
         if "use_dw_stream" in values:
             values["use_source_stream"] = values.pop("use_dw_stream")
+        # What a feed does with The Daily Wire's episodes is kept per Site in VODLoft.
+        site_values = {name: values.pop(name) for name in _STREAM_SITE_SETTINGS if name in values}
         records.append(RecordPlan(
             "stream_profile", str(row["id"]), values=values,
             references={"collection_id": _ref("collection", row["show_id"])},
             identity={"token": row["token"]},
+        ))
+        profile = {"stream_profile_id": _ref("stream_profile", row["id"])}
+        records.append(RecordPlan(
+            "stream_profile_site", str(row["id"]), values={"site_key": SOURCE, **site_values},
+            references=profile, identity={**profile, "site_key": SOURCE},
         ))
     return records
 

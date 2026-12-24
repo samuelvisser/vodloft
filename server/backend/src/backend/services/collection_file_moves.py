@@ -79,6 +79,9 @@ def _by_profile(changes: list[ProfileFilesChange]) -> list[ProfileFilesChange]:
         was = totals.get(change.name)
         totals[change.name] = change if was is None else ProfileFilesChange(
             change.name, was.files_renamed + change.files_renamed, was.metadata_rewritten + change.metadata_rewritten,
+            renamed_in_folder=all(
+                part.renamed_in_folder for part in (was, change) if part.files_renamed
+            ),
         )
     return list(totals.values())
 

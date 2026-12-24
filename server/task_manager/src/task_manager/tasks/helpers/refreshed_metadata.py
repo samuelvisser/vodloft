@@ -126,7 +126,7 @@ def take_site_number(
     Returns whether the Source gave a number to take."""
     if details.site_number is None or not episode_site(episode).show_numbers:
         return False
-    episode.source_number = details.site_number
+    episode.site_number = details.site_number
     reconcile_episode_identifier(
         s, episode, Numbering.of_video(details, episode.published_date), previous_publish_status=previous_publish_status,
     )

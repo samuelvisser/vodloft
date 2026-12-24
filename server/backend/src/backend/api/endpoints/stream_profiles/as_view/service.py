@@ -14,7 +14,7 @@ from backend.api.models.profile_list import StreamProfileListQuery, StreamsFrom
 from backend.api.models.source import SiteAPIRead
 from backend.api.models.stream_profile import StreamProfileAPIReadView, StreamProfileViewPageRead
 from backend.api.pagination import InvalidCursorError, SortKey, keyset_page
-from backend.db.models import Collection, Site, StreamProfileBase
+from backend.db.models import Collection, Site, StreamProfileBase, StreamProfileSite
 
 
 @dataclass(frozen=True)
@@ -31,10 +31,12 @@ def _to_view(item: AliasedClass[StreamProfileBase]) -> StreamProfileAPIReadView:
 def _filtered(s: Session, access: Access, filters: StreamProfileListQuery):
     """The Stream Profiles the user may see that the filters match, and the alias to sort them by."""
     profile = with_polymorphic(StreamProfileBase, "*")
+    # A profile matches when any of its Sites does, such as one that streams YouTube and serves Vimeo's downloads.
     streams_from = {
-        StreamsFrom.DOWNLOADS: profile.use_downloads.is_(True),
-        StreamsFrom.SOURCE: profile.use_source_stream.is_(True),
+        StreamsFrom.DOWNLOADS: profile.sites.any(StreamProfileSite.use_downloads.is_(True)),
+        StreamsFrom.SOURCE: profile.sites.any(StreamProfileSite.use_source_stream.is_(True)),
     }
+
     query = (
         owned_by(s.query(profile), profile.owner_user_id, access)
         .join(Collection, Collection.id == profile.collection_id)
@@ -47,7 +49,10 @@ def _filtered(s: Session, access: Access, filters: StreamProfileListQuery):
             matches_any([Collection.site_key.in_(filters.site)] if filters.site else []),
             matches_status(profile.enable_profile, filters.status),
             matches_any([streams_from[value] for value in set(filters.streams_from)]),
-            matches_format(profile.preferred_format, filters.format),
+            matches_any(
+                [profile.sites.any(matches_format(StreamProfileSite.preferred_format, filters.format))]
+                if filters.format else []
+            ),
         )
     )
     return query, profile

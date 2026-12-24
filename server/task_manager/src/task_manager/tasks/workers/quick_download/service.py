@@ -41,7 +41,7 @@ def _own_folder(quick_id: str, tracker: DownloadTracker) -> Iterator[Path]:
     with _FOLDERS.hold(quick_id, while_waiting=tracker.ensure_active):
         folder = quick_folder(quick_id)
         remove_quick_folder(folder)
-        reserve_quick_folder(get_settings().download_settings.quick_download_root, quick_id)
+        reserve_quick_folder(get_settings().download_settings.quick_download_folder, quick_id)
         yield folder
 
 

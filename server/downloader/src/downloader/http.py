@@ -8,6 +8,7 @@ from typing import Iterator, Mapping, Optional
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from . import budget
 from .errors import DownloadCanceled, DownloadError, MediaUnavailableError
 from .speed import limiter
 from .transfer_context import TransferWait, cancel_check, wait_observer
@@ -37,14 +38,27 @@ class HttpResponse:
         _check_canceled()
         result = self._raw.read()
         _check_canceled()
+        budget.spend(len(result))
         return result
 
     def iter_chunks(self, chunk_size: int = 256 * 1024) -> Iterator[bytes]:
+        """The body in chunks; raises DownloadError when it ends before its Content-Length.
+
+        A server that closes the connection early ends the read without an error, so a short body would
+        otherwise pass for a complete one.
+        """
+        raw_length = self.headers.get("Content-Length")
+        expected = int(raw_length) if raw_length and raw_length.isdigit() else None
+        received = 0
         while True:
             _check_canceled()
             chunk = self._raw.read(chunk_size)
             if not chunk:
+                if expected is not None and received < expected:
+                    raise DownloadError(f"The connection closed after {received} of {expected} bytes")
                 return
+            received += len(chunk)
+            budget.spend(len(chunk))
             # Every download shares one speed limit; a change applies to the next chunk.
             limiter.throttle(len(chunk), cancel_check.get())
             yield chunk

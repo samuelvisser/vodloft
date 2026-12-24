@@ -10,10 +10,12 @@ import json
 import re
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any, Protocol
 
 from sqlalchemy.orm import Session
 
+from backend.services.download_ownership import NO_PERMISSION, access_refused_since, refused_files
 from backend.types.collection_contracts import DEFAULT_WORDS, collection_contract
 from backend.types.happenings import Happening
 from backend.utils.helpers import name_in_text
@@ -34,6 +36,8 @@ class Operation(Protocol):
     progress_current: int
     progress_total: int
     requested_by_user_id: int | None
+    created_at: datetime
+    started_at: datetime | None
 
 
 Words = Callable[[Operation], str]
@@ -194,10 +198,17 @@ def _file_changes(operation: Operation) -> list[str]:
         ("files_retagged", "Tags updated in {}"), ("chapters_written", "Chapters written into {}"),
         ("artwork_written", "New artwork in {}"), ("nfos_written", "NFO written for {}"),
         ("nfos_removed", "NFO removed for {}"), ("files_failed", "Could not update {}"),
+        ("files_left", "Left {} as they are, as VODLoft doesn't modify downloaded files"),
     ]
     return [
         words.format(_files(count)) for key, words in told if (count := _number(_result(operation, key)))
-    ]
+    ] + _refused("update", operation)
+
+
+def _refused(action: str, operation: Operation) -> list[str]:
+    """What the action could not do for lack of permission, as a line of its own; nothing when it could do it all."""
+    count = _number(_result(operation, "files_refused"))
+    return [refused_files(action, count, _number(_result(operation, "files_refused_adopted")))] if count else []
 
 
 def _episode_info_changes(operation: Operation) -> list[str]:
@@ -229,7 +240,7 @@ def _renamed(title: str, operation: Operation) -> str:
     skipped = _number(_result(operation, "files_skipped_existing"))
     if considered == 0:
         return f"No existing files needed renaming for {name_in_text(title)}"
-    if renamed == 0 and skipped == 0:
+    if renamed == 0 and skipped == 0 and not _refused("update", operation):
         return f"The files of {name_in_text(title)} already had the right names"
     already = f"; {unchanged:,} already matched" if unchanged else ""
     # A file whose new name another file has already stays as it is: say so, rather than that nothing happened.
@@ -237,7 +248,23 @@ def _renamed(title: str, operation: Operation) -> str:
         f"; {_files(skipped)} kept {'its' if skipped == 1 else 'their'} old name, as another file has the new one"
         if skipped else ""
     )
-    return f"File Rename finished for {name_in_text(title)}: {_files(renamed)} renamed{already}{kept}"
+    refused = "".join(f". {line}" for line in _refused("update", operation))
+    return f"File Rename finished for {name_in_text(title)}: {_files(renamed)} renamed{already}{kept}{refused}"
+
+
+def _collection_renamed(operation: Operation) -> str:
+    return _renamed(_context(operation, "collection_title") or operation.title, operation)
+
+
+def _profile_renamed(operation: Operation) -> str:
+    return _renamed(_profile(operation), operation)
+
+
+def _partly_renamed(renamed: Words) -> Words:
+    """A rename that is only partly done as VODLoft may not update some files tells what it renamed and that."""
+    return lambda operation: (
+        renamed(operation) if _refused("update", operation) else _generic(operation, WORDS[operation.kind])
+    )
 
 
 def _with_summary(otherwise: str) -> Words:
@@ -279,9 +306,12 @@ def _collection_deleted(operation: Operation) -> str:
     files = _number(_result(operation, "episode_files"), _result(operation, "completed"))
     profiles = _first(_result(operation, "local_media_profiles"), _context(operation, "local_media_profiles_requested"))
     disabled = _profiles_disabled(_number(_result(operation, "download_profiles_disabled")))
+    failed = _number(_result(operation, "files_kept")) - _number(_result(operation, "files_refused"))
+    stayed = f"; {_files(failed)} could not be deleted" if failed else ""
+    refused = "".join(f". {line}" for line in _refused("delete", operation))
     return (
         f"Deleted downloads for {_collection(operation)}: {files:,} {_episodes(operation).singular} "
-        f"{'file' if files == 1 else 'files'} deleted{_using_profiles(profiles)}{disabled}"
+        f"{'file' if files == 1 else 'files'} deleted{_using_profiles(profiles)}{disabled}{stayed}{refused}"
     )
 
 
@@ -326,9 +356,10 @@ WORDS: dict[str, ActionWords] = {
     "collection.sync": ActionWords("Sync", _synced),
     "collection.refresh_metadata": ActionWords("Info refresh", _collection_info, changes=_collection_info_changes),
     "episode.refresh_metadata": ActionWords("Info refresh", _episode_info, changes=_episode_info_changes),
-    "collection.rename_files": ActionWords("File Rename", lambda op: _renamed(_context(op, "collection_title") or op.title, op)),
+    "collection.rename_files": ActionWords("File Rename", _collection_renamed, partial=_partly_renamed(_collection_renamed)),
     "collection.change_identification": ActionWords(
         "Episode identification change", _with_summary("numbers its episodes the new way"),
+        partial=_with_summary("numbers its episodes the new way"),
     ),
     "collection.renumber": ActionWords("Numbering again", _with_summary("has its moved episodes in place")),
     "collection.remove_left_episodes": ActionWords("Removing what left", _with_summary("let go of what left it")),
@@ -338,7 +369,7 @@ WORDS: dict[str, ActionWords] = {
     "local_media_profile.manage_custom_indexes": ActionWords(
         "Custom indexing", lambda op: f"Custom indexing updated for {_profile(op)}",
     ),
-    "local_media_profile.rename_files": ActionWords("File Rename", lambda op: _renamed(_profile(op), op)),
+    "local_media_profile.rename_files": ActionWords("File Rename", _profile_renamed, partial=_partly_renamed(_profile_renamed)),
     "local_media_profile.move_episodes": ActionWords("Move episodes", _moved),
     "local_media_profile.redownload_media": ActionWords(
         "Re-download media",
@@ -424,7 +455,8 @@ def _generic(operation: Operation, words: ActionWords | None) -> str:
         return _summary(operation) or operation.message or f"{title} completed"
     if operation.status == "PARTIAL":
         total = _number(_result(operation, "total"), operation.progress_total)
-        return f"{label} partially completed for {title}: {_completed(operation)}/{total} tasks succeeded"
+        refused = f". {operation.error}" if NO_PERMISSION in (operation.error or "") else ""
+        return f"{label} partially completed for {title}: {_completed(operation)}/{total} tasks succeeded{refused}"
     if operation.status == "CANCELED":
         if operation.message and operation.message != "Canceled by user":
             return f"{label} stopped for {title}: {operation.message}"
@@ -464,6 +496,10 @@ def tell_operation_finished(session: Session, operation: Operation) -> None:
         return
     failed = operation.status == "FAILED"
     changes = outcome_changes(operation)
+    told = "\n".join((words, *changes))
+    access = access_refused_since(
+        session, operation.started_at or operation.created_at, delete=f"{NO_PERMISSION} delete" in told,
+    ) if NO_PERMISSION in told else None
     emit(
         session, Happening.OPERATION_FAILED if failed else Happening.OPERATION_FINISHED,
         # The body tells the changes where a list cannot be shown, such as in a push.
@@ -471,5 +507,6 @@ def tell_operation_finished(session: Session, operation: Operation) -> None:
         data={
             "operationId": operation.id, "kind": operation.kind, "outcome": operation.status.lower(),
             **({"changes": changes} if changes else {}),
+            **({"fileAccess": access} if access else {}),
         },
     )

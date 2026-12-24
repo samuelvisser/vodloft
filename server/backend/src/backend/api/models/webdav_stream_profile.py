@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field, computed_field
 
 from backend.api.models.stream_profile_fields import StreamProfileFieldsIn, StreamProfileFieldsOut
+from backend.api.models.stream_profile_site import WebdavStreamSiteSettingsIn
 from backend.types.stream_profile_types import StreamProfileType, WebdavMetadataFiles, WebdavSeasonFolders
 
 
@@ -13,10 +14,7 @@ class _WebdavStreamProfileAPIBaseIn(StreamProfileFieldsIn):
     season_folders: WebdavSeasonFolders = WebdavSeasonFolders.SEASON
     episode_extras: bool = False
     metadata_files: WebdavMetadataFiles = WebdavMetadataFiles.NFO_AND_ARTWORK
-    # A share lists whole files, so only downloads, and never live episodes.
-    use_downloads: Literal[True] = True
-    use_source_stream: Literal[False] = False
-    stream_live_episodes: Literal[False] = False
+    sites: list[WebdavStreamSiteSettingsIn]
 
 
 class WebdavStreamProfileAPICreate(_WebdavStreamProfileAPIBaseIn):

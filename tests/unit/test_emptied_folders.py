@@ -276,7 +276,7 @@ def test_a_redownload_under_a_new_name_removes_the_folder_it_emptied(tmp_path, m
 
     previous, execution, old, new = _redownloaded_elsewhere(tmp_path, monkeypatch)
 
-    download_adapter._retire_previous_after_commit(previous, execution)
+    download_adapter._retire_previous_after_commit(1, previous, execution)
 
     assert not old.parent.exists()
     assert new.read_bytes() == b"new media"
@@ -288,7 +288,7 @@ def test_a_redownload_keeps_the_old_folder_when_something_else_is_in_it(tmp_path
     previous, execution, old, new = _redownloaded_elsewhere(tmp_path, monkeypatch)
     (old.parent / "my notes.txt").write_text("mine")
 
-    download_adapter._retire_previous_after_commit(previous, execution)
+    download_adapter._retire_previous_after_commit(1, previous, execution)
 
     assert [path.name for path in old.parent.iterdir()] == ["my notes.txt"]
 

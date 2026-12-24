@@ -91,15 +91,27 @@ def delete_episode(s: Session, episode: Episode) -> None:
     """Delete an episode, with its download records.
 
     ``s`` is a write transaction's session."""
+    delete_episodes(s, [episode])
+
+
+def delete_episodes(s: Session, episodes: Iterable[Episode]) -> None:
+    """Delete episodes, with their download records, and number each of their collections again once.
+
+    ``s`` is a write transaction's session."""
     from backend.services.custom_indexes import request_collection_custom_index_reconciliation
     from task_manager.events.transactional import queue_event
 
-    queue_event(s, "episode.deleted", {
-        "resource_id": episode.id, "id": episode.id, "slug": episode.slug, "collection_id": episode.collection_id,
-    })
-    request_collection_custom_index_reconciliation(s, episode.collection_id)
-    s.delete(episode)
+    collection_ids: list[int] = []
+    for episode in episodes:
+        queue_event(s, "episode.deleted", {
+            "resource_id": episode.id, "id": episode.id, "slug": episode.slug, "collection_id": episode.collection_id,
+        })
+        if episode.collection_id not in collection_ids:
+            collection_ids.append(episode.collection_id)
+        s.delete(episode)
     s.flush()
+    for collection_id in collection_ids:
+        request_collection_custom_index_reconciliation(s, collection_id)
 
 
 def _open(download) -> bool:
@@ -129,7 +141,13 @@ def _awaiting():
 
 
 def downloads_awaiting_keep_answer(s: Session) -> list[EpisodeMediaDownload]:
-    """Every download the Home page asks about, newest download first."""
+    """Every download the Home page asks about, newest download first. None where VODLoft may not delete files
+    (Download only): their files stay either way, so it keeps them without asking, and asks again once it may delete
+    them."""
+    from backend.services.download_options import file_changes
+
+    if not file_changes().deletes:
+        return []
     return list(s.scalars(
         select(EpisodeMediaDownload)
         .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)
@@ -139,14 +157,21 @@ def downloads_awaiting_keep_answer(s: Session) -> list[EpisodeMediaDownload]:
 
 
 def answer_keep_question(s: Session, episode_ids: Iterable[int], *, keep: bool) -> int:
-    """Answer for every open download of these episodes. Returns how many were answered."""
+    """Answer for every open download of these episodes. Returns how many were answered.
+
+    The answer is the user's about the downloads they were asked about, so it holds also when a check meanwhile
+    changed whether VODLoft asks, such as one that found the episode back at its Site a moment before: it applies to
+    every download of theirs nobody answered for yet."""
     ids = list(episode_ids)
     if not ids:
         return 0
     downloads = s.scalars(
         select(EpisodeMediaDownload)
         .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)
-        .where(_awaiting(), Episode.id.in_(ids))
+        .where(
+            Episode.id.in_(ids), EpisodeMediaDownload.kept.is_(False), EpisodeMediaDownload.removal_answered_at.is_(None),
+            EpisodeMediaDownload.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value,
+        )
     ).all()
     now = datetime.now(timezone.utc)
     for download in downloads:

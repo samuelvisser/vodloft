@@ -10,7 +10,7 @@ from enum import Enum
 from pathlib import Path
 
 import psutil
-from sqlalchemy import and_, func, not_, or_, select
+from sqlalchemy import and_, func, not_, or_, select, true
 from sqlalchemy.orm import Session
 
 from backend.db.datetime_types import utc_datetime
@@ -19,6 +19,7 @@ from backend.db.models import (
 )
 from backend.types.download_profile_types import DATE_FIELDS, EpisodeFilterAction
 from backend.services.storage_used import is_physical_download, storage_size_bytes_sum
+from backend.services.download_options import file_changes
 from config import get_settings
 
 DOWNLOADS_FOLDER = "/downloads"
@@ -201,7 +202,10 @@ def _keeps_growing():
     A profile that deletes older episodes with a rolling date line, an Only line of the last N days or the latest N
     episodes, swaps an old episode out for each new one, so its downloads, and the manual downloads its retention
     includes, stay about the same size. "Published since" and Skip or Keep lines never delete, so those keep growing.
+    Where VODLoft may not delete files (Download only), no retention deletes, so everything keeps growing.
     """
+    if not file_changes().deletes:
+        return true()
     replaced = select(DownloadProfile.id).where(
         DownloadProfile.collection_id == Episode.collection_id,
         DownloadProfile.local_media_profile_id == EpisodeMediaDownload.local_media_profile_id,

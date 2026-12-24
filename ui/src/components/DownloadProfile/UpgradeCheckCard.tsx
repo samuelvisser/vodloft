@@ -1,3 +1,4 @@
+import {collectionWords, type Noun} from '../../lib/collectionWords'
 import {Controller, useWatch, type UseFormReturn} from 'react-hook-form'
 import Switch from 'react-switch'
 
@@ -7,6 +8,7 @@ import SimpleSelect from '../common/SimpleSelect'
 import {useLocalMediaProfiles, useSiteOptions} from '../../lib/queries'
 import type {UpgradeImprovement} from '../../types/schemas/download_profile'
 import NumberInput from '../common/NumberInput'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import './UpgradeCheckCard.css'
 
 type Props = {
@@ -17,6 +19,8 @@ type Props = {
     sourceKey?: string
     /** The link of a collection that is not saved yet. */
     collectionUrl?: string
+    /** What the collection calls its episodes: tracks in a Music collection. */
+    episode?: Noun
 }
 
 const SWITCH = {onColor: '#0ea5e9', offColor: '#d1d5db', uncheckedIcon: false, checkedIcon: false} as const
@@ -33,7 +37,7 @@ const CHOICES: Record<Exclude<UpgradeImprovement, 'length'>, {label: string, hel
  * Collection's Site decides what shows: whether it has countdown downloads, and what can count as better.
  * A Site with neither has no upgrade check at all.
  */
-export default function UpgradeCheckCard({form, collectionId, sourceKey, collectionUrl}: Props) {
+export default function UpgradeCheckCard({form, collectionId, sourceKey, collectionUrl, episode = collectionWords(null).episode}: Props) {
     const {control, register, setValue, formState: {errors}} = form
     const [withCountdown, upgradeCheck, afterDays, improvements, localMediaProfileId] = useWatch({
         control,
@@ -43,8 +47,10 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
     const {data: site} = useSiteOptions({collectionId, sourceKey, url: collectionUrl})
     // A profile that already downloads with the countdown keeps the switches, so it can turn them off.
     const offersCountdown = !!site?.settings.includes('downloadWithCountdown') || !!withCountdown
+    // Download only replaces no file, so it offers nothing that downloads one again.
+    const replacesFiles = useFileChangeRules().deletes
     const offered = site?.upgradeChecks.improvements ?? []
-    const offersUpgrades = offered.length > 0
+    const offersUpgrades = replacesFiles && offered.length > 0
     const {data: mediaProfiles} = useLocalMediaProfiles()
     const mediaProfile = mediaProfiles?.find((profile) => String(profile.id) === String(localMediaProfileId))
 
@@ -96,7 +102,7 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
                     </div>
                 )}
 
-                {offersCountdown && withCountdown && (
+                {offersCountdown && withCountdown && replacesFiles && (
                     <div className="upgrade-check-row">
                         <label htmlFor="redownload-final">Download again as <b>the final version</b></label>
                         <Controller control={control} name="redownloadFinal" render={({field}) => (
@@ -177,7 +183,7 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
                                     <span>{CHOICES[key].label} <span className="upgrade-check-choice-help">{CHOICES[key].help}</span></span>
                                 </label>
                             ))}
-                            <div className="help">Checks stop early once an episode can’t get any better.</div>
+                            <div className="help">Checks stop early once {episode.a} can’t get any better.</div>
                         </fieldset>
                     </>
                 )}

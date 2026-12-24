@@ -27,8 +27,6 @@ def _is_committed_download_artifact(path: Path, identity: ArtifactIdentity) -> b
     try:
         statement = (
             select(
-                MediaDownloadBase.artifact_stat_dev,
-                MediaDownloadBase.artifact_stat_ino,
                 MediaDownloadBase.artifact_size_bytes,
                 MediaDownloadBase.artifact_fingerprint,
             )
@@ -38,19 +36,9 @@ def _is_committed_download_artifact(path: Path, identity: ArtifactIdentity) -> b
             )
         )
         for row in session.execute(statement):
-            # Content identity is the portable path for NAS/network filesystems,
-            # whose inode/device identifiers may change between mounts. Keep the
-            # filesystem identity fast path for older rows without a fingerprint.
-            if (
-                row.artifact_size_bytes == identity.size_bytes
-                and row.artifact_fingerprint
-                and row.artifact_fingerprint == identity.fingerprint
-            ):
-                return True
-            if (
-                row.artifact_stat_dev == identity.stat_dev
-                and row.artifact_stat_ino == identity.stat_ino
-            ):
+            # Content identity, which holds on NAS and network filesystems too, whose device and inode numbers may
+            # change between mounts.
+            if row.artifact_size_bytes == identity.size_bytes and row.artifact_fingerprint == identity.fingerprint:
                 return True
         return False
     finally:
@@ -207,7 +195,7 @@ def recover_download_filesystem(download_settings) -> DownloadFilesystemRecovery
 
     # Unfinished quick downloads cannot resume, so their folders go; ready
     # files stay until they expire.
-    quick = sweep_quick_downloads(download_settings.quick_download_root, remove_unfinished=True)
+    quick = sweep_quick_downloads(download_settings.quick_download_folder, remove_unfinished=True)
     # Finish or roll back interrupted re-download swaps before cleaning any
     # workspace, so a replacement that was mid-publish is not thrown away.
     replacements = recover_abandoned_download_replacements(download_settings.download_root)
@@ -222,7 +210,7 @@ def recover_download_filesystem(download_settings) -> DownloadFilesystemRecovery
             download_settings.download_root,
         ) + temporary.cleanup_abandoned_temporary_downloads(
             # Quick downloads are prepared in their own folder; only their workspaces are there.
-            download_settings.quick_download_root, download_settings.download_root,
+            download_settings.quick_download_folder, download_settings.download_root,
             is_committed=_is_committed_download_artifact,
         ),
         stream_cache_files=cleanup_expired_stream_cache(),

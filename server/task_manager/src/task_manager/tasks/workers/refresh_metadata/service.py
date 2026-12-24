@@ -165,17 +165,16 @@ def _site_name(site: Optional[Site]) -> str:
 
 
 def _watched_episode(episode: Episode) -> _Watched:
-    # In a collection of links from several Sites, each episode follows its own Site.
+    # Each episode follows its own Site, which in a collection of links from several Sites is not the collection's.
     site_key = episode_site_key(episode)
-    site = episode.collection.site
-    if site_key != episode.collection.site_key:
-        site = object_session(episode).get(Site, site_key) if site_key else None
+    site = episode.site if site_key == episode.site_key else object_session(episode).get(Site, site_key)
     collection = episode.collection
     live = get_source(episode.source_key).has(Feature.LIVE_EPISODES)
     ref = ItemRef(
         episode.video_slug, episode.sharing_url, membership=collection.membership_level,
         live_ended_at=episode.safe_live_ended if live else None,
         season_name=episode.season.name if episode.season is not None else None,
+        locked=_locked(episode),
     )
     return _Watched(
         Episode, episode.id, episode.source_key, _site_name(site), ref, best_effort_published_date(episode),
@@ -198,9 +197,14 @@ def _watched(s: Session, source_keys: list[str]) -> Iterator[_Watched]:
     )
     for video in videos:
         yield _Watched(
-            Video, video.id, video.source_key, _site_name(video.site), ItemRef(video.slug, video.sharing_url),
+            Video, video.id, video.source_key, _site_name(video.site),
+            ItemRef(video.slug, video.sharing_url, locked=_locked(video)),
             video.published_at, site_refresh_offsets(video.site_key), video.metadata_refreshed_at,
         )
+
+
+def _locked(media) -> bool:
+    return media.access is not None or media.access_refused_at is not None
 
 
 @dataclass
@@ -323,10 +327,10 @@ def _store(
                     _pending_again(w, row, details)
                     changes.append(RefreshedChange("publish_status", after=details.publish_status.value))
                     return counts, changes
-                number = row.source_number
+                number = row.site_number
                 take_site_number(w, row, details)
-                if row.source_number != number:
-                    changes.append(RefreshedChange("site_number", number, row.source_number))
+                if row.site_number != number:
+                    changes.append(RefreshedChange("site_number", number, row.site_number))
                 check_upgrades_after_refresh(w, row)
         if (access := answer.refused.get(item.ref.slug)) is not None and row.access_refused_at is None:
             lock_refused(row, access, now=now)

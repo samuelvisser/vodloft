@@ -52,9 +52,12 @@ class Happening(StrEnum):
     NEW_EPISODES = "new_episodes"
     SIGN_IN_NEEDED = "sign_in_needed"
     TASK_FAILING = "task_failing"
+    TASK_STUCK = "task_stuck"
     DESTINATION_FAILING = "destination_failing"
     DISK_ALMOST_FULL = "disk_almost_full"
     DISK_READ_ONLY = "disk_read_only"
+    DOWNLOADS_NOT_OURS = "downloads_not_ours"
+    ADOPTED_NOT_OURS = "adopted_not_ours"
     UPDATE_AVAILABLE = "update_available"
     QUICK_DOWNLOAD_FINISHED = "quick_download_finished"
     OPERATION_FINISHED = "operation_finished"
@@ -150,6 +153,10 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
         audience=(Area.TASKS, Level.VIEW),
     ),
     HappeningDefinition(
+        Happening.TASK_STUCK, "work that holds up all other work stops making progress", Severity.PROBLEM,
+        Tone.FAILURE, Shape.STATE, audience=(Area.TASKS, Level.VIEW),
+    ),
+    HappeningDefinition(
         Happening.DESTINATION_FAILING, "a destination keeps failing", Severity.PROBLEM, Tone.FAILURE, Shape.STATE,
     ),
     HappeningDefinition(
@@ -157,6 +164,14 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
     ),
     HappeningDefinition(
         Happening.DISK_READ_ONLY, "a download disk is read-only", Severity.PROBLEM, Tone.FAILURE, Shape.STATE,
+    ),
+    HappeningDefinition(
+        Happening.DOWNLOADS_NOT_OURS, "VODLoft can't change some of its downloads", Severity.PROBLEM, Tone.FAILURE,
+        Shape.STATE,
+    ),
+    HappeningDefinition(
+        Happening.ADOPTED_NOT_OURS, "VODLoft can't change some of the files it adopted", Severity.TIP, Tone.INFO,
+        Shape.STATE, may_put_off=True,
     ),
     HappeningDefinition(Happening.UPDATE_AVAILABLE, "a VODLoft update is out", Severity.NEWS, Tone.INFO),
     HappeningDefinition(
@@ -184,7 +199,7 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
         Shape.STATE, collections=True, personal=True, audience=(Area.LIBRARY, Level.MANAGE),
     ),
     HappeningDefinition(
-        Happening.KEEP_QUESTION, "a downloaded episode leaves its Source", Severity.NEEDS_YOU, Tone.INFO, Shape.STATE,
+        Happening.KEEP_QUESTION, "a downloaded episode leaves its Site or collection", Severity.NEEDS_YOU, Tone.INFO, Shape.STATE,
         collections=True, personal=True, audience=(Area.MANAGED_DOWNLOADS, Level.VIEW),
     ),
     HappeningDefinition(

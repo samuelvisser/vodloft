@@ -40,7 +40,7 @@ from backend.services.season_state import (
     EpisodeDraft, Leaving, ListDraft, SeasonDraft, SeasonsState, apply_state, load_state,
 )
 from backend.services.new_lists import ListKind, NewListSetting, list_kinds, new_link_seasons_settings
-from backend.services.sites import collection_creator_names, collection_names, collection_site, collection_words
+from backend.services.sites import collection_creator_names, collection_names, collection_site, collection_specials_names, collection_words
 from backend.types.collection_contracts import collection_contract
 from backend.types.collection_types import EpisodeIdentifier, SeasonsShownBy
 from backend.types.season_types import SeasonOrigin, SeasonType
@@ -614,7 +614,7 @@ class SeasonFinder:
         if collection.custom_season_order:
             # The user's order stays: a new season goes last.
             number = max((x.season_number for x in collection.seasons if x.season_type == SeasonType.NORMAL.value), default=0) + 1
-        season_type = season_type_from_name(name)
+        season_type = season_type_from_name(name, specials_names=collection_specials_names(collection))
         return dict(
             slug=slug, name=name, number=0 if season_type is SeasonType.EXTRA else number, origin=origin.value,
             season_type=season_type.value,
@@ -1224,10 +1224,13 @@ def _drop_outside(state: SeasonsState, *, by_user: bool = False, extras: set[int
         if not episode.has_files:
             state.remove_episode(episode)
             continue
-        if not by_user:
+        # One that had left already, while the Home page asks about its files, did not leave because of the user's
+        # change: it keeps waiting for the answer, also when the user saves something else.
+        own = by_user and not episode.left_collection
+        if not own:
             # The Home page asks whether to keep the files.
             episode.left_collection = True
-        state.leaving[episode.id] = Leaving(episode, by_user)
+        state.leaving[episode.id] = Leaving(episode, own)
 
 
 def seasons_with_parts(state: SeasonsState) -> set[int]:

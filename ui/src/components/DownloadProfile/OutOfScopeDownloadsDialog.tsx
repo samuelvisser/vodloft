@@ -1,4 +1,3 @@
-import type {Noun} from '../../lib/collectionWords'
 import {useEffect, useMemo, useState, type ReactNode} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import toast from '../../lib/toast'
@@ -12,8 +11,10 @@ import {useDownloadProfileOutOfScope} from '../../lib/queries'
 import EpisodeList from '../EpisodeList/EpisodeList'
 import type {OutOfScopeDownload, OutOfScopePage} from '../../types/schemas/download_profile'
 import type {FilterLike} from './episodeFilters'
-import {filterSentence, plainText} from './whichEpisodesText'
+import {filterSentence, plainText, type SentenceWords} from './whichEpisodesText'
 import {formatBytes} from '../../utils/formatting'
+import {useFileChangeRules} from '../../lib/fileChanges'
+import FilesStayNote from '../common/FilesStayNote'
 import './OutOfScopeDownloads.css'
 
 export const KEPT_BY_LABELS: Record<NonNullable<OutOfScopeDownload['keptBy']>, string> = {
@@ -62,10 +63,10 @@ export function useDeleteOutOfScope(profileId: number, resourceLabel: string) {
 /** "Left out by: skip if the duration is shorter than 4 minutes" */
 export function leftOutByText(
     filter: FilterLike | undefined, typeLabel: (key: string) => string, seasonLabel: (slug: string) => string,
-    deleteOlder: boolean, season?: Pick<Noun, 'singular' | 'plural'>,
+    deleteOlder: boolean, words?: SentenceWords,
 ): string {
     if (!filter) return ''
-    const sentence = plainText(filterSentence(filter, typeLabel, seasonLabel, deleteOlder, undefined, season))
+    const sentence = plainText(filterSentence(filter, typeLabel, seasonLabel, deleteOlder, undefined, words))
     return `Left out by: ${sentence.replace(/^\w/, (c) => c.toLowerCase())}`
 }
 
@@ -279,6 +280,7 @@ export default function OutOfScopeDownloadsDialog({
     const remove = useDeleteOutOfScope(profileId, resourceLabel)
     const query = useDownloadProfileOutOfScope(profileId, open)
     const picks = useOutOfScopePicks(query.data?.pages[0], open)
+    const deletesFiles = useFileChangeRules().deletes
 
     const start = async () => {
         const choice = picks.choice
@@ -311,6 +313,7 @@ export default function OutOfScopeDownloadsDialog({
                 them out now. Downloads you made by hand are not the profile's, so they are never listed or deleted.
                 Downloads marked to keep are listed, but not selected for deletion by default.
             </p>
+            {!deletesFiles && <FilesStayNote/>}
             <OutOfScopeChecklist
                 query={query}
                 picks={picks}

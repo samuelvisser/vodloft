@@ -1,7 +1,8 @@
-import {useMutation, useQuery, useQueryClient} from '@tanstack/react-query'
+import {useQuery} from '@tanstack/react-query'
 import {z} from 'zod'
 import {
     DownloadModeSchema,
+    FileChangesSchema,
     FilenameRestrictionModeSchema,
     MetadataModeSchema,
     ThumbnailModeSchema,
@@ -65,28 +66,9 @@ export function useSettings(enabled = true) {
     })
 }
 
-export function useSaveSettings() {
-    const queryClient = useQueryClient()
-    return useMutation({
-        mutationFn: async ({
-            values,
-            changedFields,
-        }: {
-            values: SettingsValues
-            changedFields: SettingsFieldPath[]
-        }) => {
-            const response = await saveSettingsRequest({values, changedFields})
-            return readSettings(response, 'Failed to save settings')
-        },
-        onSuccess: (settings) => {
-            queryClient.setQueryData(['settings'], settings)
-        },
-    })
-}
-
-
 export const LibraryDefaultsSchema = z.object({
     downloadMode: DownloadModeSchema,
+    fileChanges: FileChangesSchema,
     thumbnailMode: ThumbnailModeSchema,
     metadataMode: MetadataModeSchema,
     downloadCollectionAssets: z.boolean(),

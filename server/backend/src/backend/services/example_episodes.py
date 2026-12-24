@@ -38,6 +38,7 @@ from backend.utils.output_template import episode_output_template_values
 from backend.utils.season_ordering import number_initial_seasons
 from backend.services.source_options import ytdlp_call_options
 from sources import VideoDetails, get_source, site_for
+from backend.services.sites import specials_names_on
 
 EXAMPLE_SOURCE_PREFIX = "new-episode:"
 """Starts the id of an example in the output template preview, which sends all of its values along."""
@@ -148,12 +149,12 @@ def _add(s: Session, form: ExampleCollection, videos: list[VideoDetails]) -> tup
     )
     s.add(collection)
     seasons: dict[str, Season] = {}
-    for season_in, index, season_type, number in number_initial_seasons(list(form.seasons)):
+    site = site_for(form.url, form.source_key)
+    for season_in, index, season_type, number in number_initial_seasons(list(form.seasons), specials_names=specials_names_on(site, form.type)):
         seasons[season_in.slug] = Season(
             collection=collection, index=index, slug=season_in.slug, name=season_in.name,
             season_type=season_type.value, season_number=number, origin=SeasonOrigin.SITE.value,
         )
-    site = site_for(form.url, form.source_key)
     now = datetime.now(timezone.utc)
     counters: dict[str, int] = {}
     taken: set[str] = set()
@@ -180,7 +181,7 @@ def _add(s: Session, form: ExampleCollection, videos: list[VideoDetails]) -> tup
             pending.add("extra_index")
         episode = Episode(
             uuid=generate_uuid(), type=MediaType.EPISODE.value, source_key=form.source_key, collection=collection, season=season,
-            index=position, episode_identifier=identifier, source_number=video.site_number,
+            index=position, episode_identifier=identifier, site_number=video.site_number,
             slug=video.slug, source_slug=video.slug,
             publish_status=EpisodePublishStatus.PUBLISHED_FINAL.value, sharing_url=video.url,
             published_date=video.published_at, title=site.episode_title(video.title, video.description), description=video.description,

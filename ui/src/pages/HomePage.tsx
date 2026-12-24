@@ -5,7 +5,7 @@ import {Link} from 'react-router-dom'
 import {faIcon} from '../icons/faIcon'
 
 import DownloadProgressStatus from '../components/DownloadProgress/DownloadProgressStatus'
-import KeepQuestions from '../components/KeepQuestions/KeepQuestions'
+import KeepQuestions, {keepQuestionWords} from '../components/KeepQuestions/KeepQuestions'
 import ApiKeyNote from '../components/ApiKeyNote/ApiKeyNote'
 import StorageCard from '../components/StorageCard/StorageCard'
 import {
@@ -23,7 +23,7 @@ import {
 import {EpisodeIndexedActivityRead} from '../types/schemas/episode'
 import {MediaDownloadViewRead} from '../types/schemas/media_download'
 import {movieExtraTypeLabel} from '../utils/movieExtras'
-import {AttentionAlert, CreatorSuggestionCard, alertClass} from '../components/HealthMessages/HealthMessages'
+import {AttentionAlert, CreatorSuggestionCard, FileAccessCard, alertClass} from '../components/HealthMessages/HealthMessages'
 import type {AttentionRead} from '../types/schemas/attention'
 import {useDocumentTitle} from '../lib/useDocumentTitle'
 
@@ -64,14 +64,14 @@ const HEALTH = {
 function summarize(states: AttentionRead[]) {
     const count = (kind: string) => states.filter((state) => state.kind === kind).length
     const failed = count('download_failed')
-    const keep = count('keep_question')
+    const keep = states.filter((state) => state.kind === 'keep_question')
     const tips = states.filter((state) => state.severity === 'tip').length
     return [
         failed ? `${failed} download problem${failed === 1 ? '' : 's'}` : null,
         ...states
             .filter((state) => state.severity !== 'tip' && state.kind !== 'download_failed' && state.kind !== 'keep_question')
             .map((state) => state.title),
-        keep ? `${keep} download${keep === 1 ? '' : 's'} removed from ${keep === 1 ? 'its Site' : 'their Site'}` : null,
+        keep.length ? keepQuestionWords(keep).summary : null,
         tips ? `${tips} tip${tips === 1 ? '' : 's'}` : null,
     ].filter(Boolean).join(' • ')
 }
@@ -241,6 +241,9 @@ export default function HomePage() {
                             }
                             case 'creators_to_group':
                                 return <CreatorSuggestionCard key={state.id} state={state}/>
+                            case 'downloads_not_ours':
+                            case 'adopted_not_ours':
+                                return <FileAccessCard key={state.id} state={state}/>
                             default:
                                 return <AttentionAlert key={state.id} state={state}/>
                         }

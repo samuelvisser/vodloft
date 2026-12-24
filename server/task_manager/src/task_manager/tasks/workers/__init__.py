@@ -12,7 +12,6 @@ when one task helper or worker service is needed.
 """
 
 _WORKER_EXPORTS = {
-    "debug_ep_details": ".debug_ep_details",
     "download_episode": ".download_episode",
     "download_movie": ".download_movie",
     "refresh_movie_extras": ".refresh_movie_extras",

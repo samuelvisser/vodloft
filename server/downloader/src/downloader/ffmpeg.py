@@ -260,7 +260,7 @@ def remux_to_mp4(
     ``-bsf:a aac_adtstoasc`` converts ADTS-framed AAC audio (how HLS carries
     it) into the raw-AAC-in-esds form MP4 requires; without it, muxing AAC
     audio from TS into MP4 reliably fails. It is a no-op when there is no
-    audio stream, and safe here since Daily Wire's HLS audio is AAC.
+    audio stream, and the HLS streams this remuxes carry AAC audio.
     """
     if not ffmpeg_available(ffmpeg_path):
         raise FfmpegNotFoundError(
@@ -271,7 +271,7 @@ def remux_to_mp4(
     part_path = dest_path + ".part"
     try:
         command = [
-            ffmpeg_path, "-y",
+            ffmpeg_path, "-nostdin", "-y",
             "-fflags", "+genpts",
             "-i", src_path,
             "-c", "copy",
@@ -285,6 +285,7 @@ def remux_to_mp4(
             if should_cancel is not None
             else subprocess.run(
                 command,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -325,7 +326,7 @@ def segment_as_hls(
     if not ffmpeg_available(ffmpeg_path):
         raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH; ffmpeg is required for HLS downloads")
     command = [
-        ffmpeg_path, "-y", "-i", src_path, "-map", "0", "-map", "-0:d", "-map", "-0:s", "-map", "-0:t", "-c", "copy",
+        ffmpeg_path, "-nostdin", "-y", "-i", src_path, "-map", "0", "-map", "-0:d", "-map", "-0:s", "-map", "-0:t", "-c", "copy",
         "-f", "hls", "-hls_time", "6", "-hls_playlist_type", "vod",
         "-hls_segment_type", "fmp4", "-hls_flags", "single_file", "-hls_segment_options", "use_editlist=0",
         "-hls_segment_filename", str(directory / "media.mp4"), str(directory / "playlist.m3u8"),
@@ -333,7 +334,7 @@ def segment_as_hls(
     result = (
         _run_cancellable(command, should_cancel)
         if should_cancel is not None
-        else subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        else subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
     )
     if result.returncode != 0:
         logger.error("ffmpeg could not write HLS for '%s' (exit %s):\n%s", src_path, result.returncode, result.stdout)
@@ -349,8 +350,8 @@ def convert_video_to_m4a(
 ) -> None:
     """Extract the first audio stream from video and package it as M4A.
 
-    The source audio is stream-copied rather than re-encoded. Daily Wire video
-    uses AAC audio, so this preserves quality while discarding the video stream
+    The source audio is stream-copied rather than re-encoded. The videos this
+    converts carry AAC audio, so this preserves quality while discarding the video stream
     and writing a normal MP4/M4A container for audio-only profiles.
     """
     if not ffmpeg_available(ffmpeg_path):
@@ -362,7 +363,7 @@ def convert_video_to_m4a(
     part_path = dest_path + ".part"
     try:
         command = [
-            ffmpeg_path, "-y",
+            ffmpeg_path, "-nostdin", "-y",
             "-i", src_path,
             "-map", "0:a:0",
             "-vn",
@@ -376,6 +377,7 @@ def convert_video_to_m4a(
             if should_cancel is not None
             else subprocess.run(
                 command,
+                stdin=subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
@@ -454,7 +456,7 @@ def embed_media(
     try:
         # An MP3 starts a little after 0, where its encoder's delay ends; without -copyts ffmpeg moves its chapters
         # earlier by that much each time its tags are written.
-        command = [ffmpeg_path, "-y", *(("-copyts",) if muxer == "mp3" else ()), "-i", media_path]
+        command = [ffmpeg_path, "-nostdin", "-y", *(("-copyts",) if muxer == "mp3" else ()), "-i", media_path]
         # Matroska keeps cover art as an attachment; as a stream it would be a second video track.
         attach = thumbnail_path is not None and muxer == "matroska"
         if thumbnail_path is not None and not attach:
@@ -525,7 +527,7 @@ def embed_media(
             command += ["-movflags", flags]
         command += ["-f", muxer, part_path]
         result = (_run_cancellable(command, should_cancel) if should_cancel is not None
-                  else subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"))
+                  else subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace"))
         if result.returncode != 0:
             raise DownloadError(f"ffmpeg embedding failed (exit {result.returncode}): {_tail_lines(result.stdout)}")
         os.replace(part_path, media_path)
@@ -563,6 +565,7 @@ def _ffmetadata_escape(text: str) -> str:
 def _run_cancellable(command: list[str], should_cancel: CancelCheck):
     process = subprocess.Popen(
         command,
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
         text=True,
@@ -609,3 +612,81 @@ def _remove_quietly(path: str) -> None:
         os.remove(path)
     except OSError:
         pass
+
+
+_H264 = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "32", "-pix_fmt", "yuv420p")
+_AAC = ("-c:a", "aac", "-b:a", "64k")
+# ffmpeg's muxer and codecs for a test file of each kind: (muxer, video codec options, audio codec options).
+_TEST_VIDEO_FORMATS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+    "mp4": ("mp4", _H264, _AAC),
+    "m4v": ("mp4", _H264, _AAC),
+    "mov": ("mov", _H264, _AAC),
+    "mkv": ("matroska", _H264, _AAC),
+    "ts": ("mpegts", _H264, _AAC),
+    "webm": ("webm", ("-c:v", "libvpx", "-deadline", "realtime", "-b:v", "500k"), ("-c:a", "libopus")),
+}
+_TEST_AUDIO_FORMATS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "m4a": ("ipod", _AAC),
+    "mp4": ("ipod", _AAC),
+    "aac": ("adts", _AAC),
+    "mp3": ("mp3", ("-c:a", "libmp3lame")),
+    "opus": ("opus", ("-c:a", "libopus")),
+    "ogg": ("ogg", ("-c:a", "libopus")),
+    "webm": ("webm", ("-c:a", "libopus")),
+    "flac": ("flac", ("-c:a", "flac")),
+    "wav": ("wav", ("-c:a", "pcm_s16le")),
+}
+
+
+def write_test_media(
+        dest_path: str,
+        *,
+        extension: str,
+        seconds: int,
+        audio: bool = True,
+        video: bool = True,
+        size: tuple[int, int] = (640, 360),
+        ffmpeg_path: str = "ffmpeg",
+        should_cancel: Optional[CancelCheck] = None,
+) -> None:
+    """Make a short test file of ``extension``: ffmpeg's test picture of ``size`` (width, height) with a tone, or
+    only one of the two.
+
+    It stands in for a video where nothing may be downloaded, such as in VODLoft's demo. Writes to
+    ``<dest_path>.part`` and renames on success."""
+    if not ffmpeg_available(ffmpeg_path):
+        raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH")
+    extension = extension.lower()
+    if video:
+        if extension not in _TEST_VIDEO_FORMATS:
+            raise DownloadError(f"VODLoft can not make a test video as .{extension}")
+        muxer, video_codec, audio_codec = _TEST_VIDEO_FORMATS[extension]
+    else:
+        if extension not in _TEST_AUDIO_FORMATS:
+            raise DownloadError(f"VODLoft can not make test audio as .{extension}")
+        muxer, audio_codec = _TEST_AUDIO_FORMATS[extension]
+        video_codec = ()
+    inputs: list[str] = []
+    if video:
+        inputs += ["-f", "lavfi", "-i", f"testsrc2=size={size[0]}x{size[1]}:rate=25:duration={seconds}"]
+    if audio:
+        inputs += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={seconds}"]
+    part_path = dest_path + ".part"
+    command = [
+        ffmpeg_path, "-nostdin", "-y", "-loglevel", "error", *inputs,
+        *(video_codec if video else ()), *(audio_codec if audio else ()),
+        *(("-movflags", "+faststart") if muxer in ("mp4", "mov", "ipod") else ()),
+        "-f", muxer, part_path,
+    ]
+    try:
+        result = (
+            _run_cancellable(command, should_cancel)
+            if should_cancel is not None
+            else subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        )
+        if result.returncode != 0:
+            raise DownloadError(f"ffmpeg could not make a test file (exit {result.returncode}): {_tail_lines(result.stdout)}")
+        os.replace(part_path, dest_path)
+    except BaseException:
+        _remove_quietly(part_path)
+        raise

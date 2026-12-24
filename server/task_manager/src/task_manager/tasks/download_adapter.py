@@ -17,6 +17,8 @@ from backend.db.models import Episode
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase
 from backend.services.collection_cookies import note_failed_download
 from backend.services.download_metadata import thumbnail_source
+from backend.services.download_options import file_changes
+from backend.services.download_ownership import FilesRefusedError, KeptFilesError, refused_change
 from backend.services.download_plans import prepare_download_plan
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.unplayable_formats import downloads_unplayable_formats, tries_unplayable_formats
@@ -192,7 +194,7 @@ def _lock_media(session: Session, media_download_id: int, access: str) -> str | 
     return found.label if found is not None else "an access VODLoft does not have"
 
 
-def _retire_previous_after_commit(previous: PreviousDownload, execution: DownloadExecution) -> None:
+def _retire_previous_after_commit(media_download_id: int, previous: PreviousDownload, execution: DownloadExecution) -> None:
     """Remove superseded paths only once the new download is fully committed."""
     retained = frozenset((
         execution.result.path,
@@ -202,7 +204,11 @@ def _retire_previous_after_commit(previous: PreviousDownload, execution: Downloa
         path for path in (previous.media.path, *(asset.path for asset in previous.assets))
         if str(path) not in retained and path.exists()
     ]
+    if not file_changes().deletes:
+        # They stay where they are, no longer a download's.
+        return
     retire_superseded_files(previous, retained_paths=retained)
+    refused_change({media_download_id: [path for path in superseded if path.exists()]})
     # A new name can put the download in another folder; the old one goes when nothing at all is left in it.
     remove_folders_left_empty(
         (path.parent for path in superseded if not path.exists()),
@@ -349,6 +355,9 @@ def run_download(
                 file_path, size_bytes, fingerprint = current.file_path, current.artifact_size_bytes, current.artifact_fingerprint
                 assets = tuple((asset.path, asset.size_bytes, asset.fingerprint) for asset in current.assets)
                 session.rollback()
+                if preserving_artifact and not file_changes().deletes and file_path and Path(file_path).exists():
+                    # Its new file would take the place of one VODLoft may not replace.
+                    raise KeptFilesError(file_path)
                 if preserving_artifact:
                     previous = capture_previous_download(
                         file_path, size_bytes=size_bytes, fingerprint=fingerprint, assets=assets,
@@ -425,7 +434,7 @@ def run_download(
                 elif previous is not None:
                     # Changed output paths and local HLS bundles cannot be
                     # replaced as a single file; publish first, retire second.
-                    _retire_previous_after_commit(previous, execution)
+                    _retire_previous_after_commit(media_download_id, previous, execution)
             except Exception:
                 logger.exception(
                     "Completed download %s but could not clean replacement files",
@@ -446,6 +455,12 @@ def run_download(
             **attempt, error=exc, lifecycle=asdict(tracker.snapshot()),
         )
         canceled = isinstance(exc, (DownloadCanceled, RequestCanceled))
+        if previous is not None and not canceled:
+            # The new file could not take the place of the old one. Said of the old files, in place of the system's error.
+            refusal = refused_change(
+                {media_download_id: [previous.media.path, *(asset.path for asset in previous.assets)]}, exc, action="replace",
+            )
+            exc = refusal or exc
         if isinstance(exc, ThrottledError):
             # Not a failure: the download waits for the Site's pause to end and is tried again.
             height = exc.height
@@ -507,6 +522,9 @@ def run_download(
             if label is not None:
                 # Retrying cannot help until VODLoft has the access, so the media waits, locked.
                 return TaskResult(summary=f"{title} is locked: {label}", outcome="failed")
+        if isinstance(exc, FilesRefusedError):
+            # Retrying cannot help until VODLoft may change the old files, which it keeps.
+            return TaskResult(summary=str(exc), outcome="failed")
         raise
     finally:
         if execution is not None:

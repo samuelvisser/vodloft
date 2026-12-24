@@ -1,0 +1,305 @@
+name: Deploy
+
+# Every push to main, to a pre-release/* branch or to test installs that commit on the maintainer's own VODLoft
+# server. A self-hosted runner on that server does it. It only connects out to GitHub and checks the code out with
+# GitHub's own token, so nothing on the server is opened to the internet and the server needs no deploy key.
+#
+# Nothing about the server belongs in this file or in the run logs, which anyone can read. The deploy folder and the
+# public address are kept on the server (/etc/vodloft-deploy.conf, written by scripts/server/setup-runner.sh); each job
+# reads them first and masks them, and the machine's name, in its log. Never print container logs, the container's
+# environment or the compose configuration here.
+#
+# Every image carries the database and background migration revisions it brings a database to as labels. A commit is
+# only installed when its migrations include the revisions of the running image, so the database stays the same or is
+# upgraded. A branch that is behind (an older pre-release, or main while a newer pre-release runs) is never installed
+# over a newer database, and neither is anything over an image without those labels; that run says so and turns red.
+# DEV_SETUP.md ("Automatic deploys") says how to set up the runner.
+on:
+  push:
+    branches:
+      - main
+      - test
+      - "pre-release/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  # A newer push to the same branch cancels an older build: its result would be replaced at once.
+  build:
+    if: >-
+      github.repository == 'samuelvisser/vodloft' && (github.ref == 'refs/heads/main'
+      || github.ref == 'refs/heads/test' || startsWith(github.ref, 'refs/heads/pre-release/'))
+    runs-on: [self-hosted, vodloft]
+    timeout-minutes: 45
+    concurrency:
+      group: deploy-build-${{ github.ref }}
+      cancel-in-progress: true
+    defaults:
+      run:
+        shell: bash
+    env:
+      # One tag per commit, so a newer build never replaces the image an older install is about to start.
+      IMAGE: vodloft:deploy-${{ github.sha }}
+    steps:
+      - name: Read the deploy settings on the server
+        run: |
+          settings=/etc/vodloft-deploy.conf
+          if [[ ! -r "$settings" ]]; then
+            echo "::error::This server has no $settings. Run scripts/server/setup-runner.sh (DEV_SETUP.md, Automatic deploys)."
+            exit 1
+          fi
+          deploy_dir="$(sed -n 's/^DEPLOY_DIR=//p' "$settings" | tail -n 1)"
+          site_url="$(sed -n 's/^SITE_URL=//p' "$settings" | tail -n 1)"
+          # Masked before anything could print them, for this job's whole log.
+          for value in "$deploy_dir" "$site_url" "${site_url#*://}" "$(hostname)" "$(hostname -f 2>/dev/null || true)"; do
+            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          done
+          if [[ ! -d "$deploy_dir" ]]; then
+            echo "::error::The deploy folder in $settings does not exist. Run scripts/server/setup-runner.sh again."
+            exit 1
+          fi
+          { echo "DEPLOY_DIR=$deploy_dir"; echo "SITE_URL=$site_url"; } >> "$GITHUB_ENV"
+
+      # Pinned to a commit (v7), because this job can reach the server's Docker.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Build the image
+        run: |
+          # Two pull requests that each add a migration can merge cleanly and still leave two heads, which VODLoft
+          # refuses to start with. The script stops on that, before the running VODLoft is touched.
+          revisions="$(python3 .docker/migration-revisions.py)"
+          read -r database_revision background_revision <<< "$revisions"
+          version="$(sed -nE 's/^version = "([^"]*)"/\1/p' pyproject.toml | head -n 1)"
+          # main is a release and shows its plain version; other branches show their name after it.
+          label="$GITHUB_REF_NAME"
+          [[ "$label" == main ]] && label=""
+          npmrc="$DEPLOY_DIR/secrets/npmrc"
+          pro_icons=false
+          secret=()
+          if [[ -r "$npmrc" && -s "$npmrc" ]]; then
+            pro_icons=true
+            secret=(--secret "id=npmrc,src=$npmrc")
+          else
+            echo "::warning::No Font Awesome token in the deploy folder's secrets/npmrc, so this build has the Free icons."
+          fi
+          docker build --quiet --file .docker/Dockerfile \
+            --build-arg VODLOFT_VERSION="$version" \
+            --build-arg VODLOFT_REVISION="$GITHUB_SHA" \
+            --build-arg VODLOFT_DATABASE_REVISION="$database_revision" \
+            --build-arg VODLOFT_BACKGROUND_MIGRATION_REVISION="$background_revision" \
+            --build-arg VODLOFT_BUILD_LABEL="$label" \
+            --build-arg VODLOFT_PRO_ICONS="$pro_icons" \
+            "${secret[@]}" \
+            --label "vodloft.deployed-ref=$GITHUB_REF_NAME" \
+            --tag "$IMAGE" . >/dev/null
+          echo "Built VODLoft $version ${label:+($label) }at ${GITHUB_SHA::7}, Pro icons: $pro_icons."
+
+  # Installs run one at a time, never cancelled halfway. Of the waiting ones GitHub keeps only the newest.
+  install:
+    needs: build
+    if: >-
+      github.repository == 'samuelvisser/vodloft' && (github.ref == 'refs/heads/main'
+      || github.ref == 'refs/heads/test' || startsWith(github.ref, 'refs/heads/pre-release/'))
+    runs-on: [self-hosted, vodloft]
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-install
+      cancel-in-progress: false
+    defaults:
+      run:
+        shell: bash
+    env:
+      CONTAINER: vodloft
+      IMAGE: vodloft:deploy-${{ github.sha }}
+      KEEP_BACKUPS: 10
+    steps:
+      - name: Read the deploy settings on the server
+        run: |
+          settings=/etc/vodloft-deploy.conf
+          if [[ ! -r "$settings" ]]; then
+            echo "::error::This server has no $settings. Run scripts/server/setup-runner.sh (DEV_SETUP.md, Automatic deploys)."
+            exit 1
+          fi
+          deploy_dir="$(sed -n 's/^DEPLOY_DIR=//p' "$settings" | tail -n 1)"
+          site_url="$(sed -n 's/^SITE_URL=//p' "$settings" | tail -n 1)"
+          # Masked before anything could print them, for this job's whole log.
+          for value in "$deploy_dir" "$site_url" "${site_url#*://}" "$(hostname)" "$(hostname -f 2>/dev/null || true)"; do
+            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          done
+          if [[ ! -d "$deploy_dir" ]]; then
+            echo "::error::The deploy folder in $settings does not exist. Run scripts/server/setup-runner.sh again."
+            exit 1
+          fi
+          { echo "DEPLOY_DIR=$deploy_dir"; echo "SITE_URL=$site_url"; } >> "$GITHUB_ENV"
+
+      - name: Check this is still the newest commit on its branch
+        id: newest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # When GitHub cannot be asked, install anyway: a newer run would still follow.
+          latest="$(curl -fsS --max-time 20 --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/git/ref/heads/$GITHUB_REF_NAME" \
+            | python3 -c 'import json, sys; print(json.load(sys.stdin)["object"]["sha"])' || true)"
+          if [[ -n "$latest" && "$latest" != "$GITHUB_SHA" ]]; then
+            echo "superseded=true" >> "$GITHUB_OUTPUT"
+            echo "$GITHUB_REF_NAME has moved on to ${latest::7}; its own run installs it, so ${GITHUB_SHA::7} is skipped." \
+              | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Look at the running VODLoft
+        if: steps.newest.outputs.superseded != 'true'
+        run: |
+          if ! docker inspect "$CONTAINER" >/dev/null 2>&1; then
+            echo "::error::There is no $CONTAINER container. Start VODLoft once on the server, then re-run this job."
+            exit 1
+          fi
+          label() { docker inspect --format "{{index .Config.Labels \"$1\"}}" "$CONTAINER"; }
+          # VODLoft is restarted with the compose project and files it was started from, by update.sh or by hand.
+          service="$(label com.docker.compose.service)"
+          if [[ -z "$service" ]]; then
+            echo "::error::The $CONTAINER container was not started with docker compose."
+            exit 1
+          fi
+          compose_dir="$(label com.docker.compose.project.working_dir)"
+          compose_files="$(label com.docker.compose.project.config_files)"
+          IFS=, read -ra paths <<< "$compose_files"
+          for value in "$compose_dir" "${paths[@]}"; do
+            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          done
+          old_image="$(docker inspect --format '{{.Image}}' "$CONTAINER")"
+          {
+            echo "SERVICE=$service"
+            echo "COMPOSE_PROJECT=$(label com.docker.compose.project)"
+            echo "COMPOSE_DIR=$compose_dir"
+            echo "COMPOSE_FILES=$compose_files"
+            echo "OLD_IMAGE=$old_image"
+            echo "DATABASE_REVISION=$(label vodloft.database-revision)"
+            echo "BACKGROUND_MIGRATION_REVISION=$(label vodloft.background-migration-revision)"
+            echo "CONFIG_OWNER=$(docker run --rm --network none --volumes-from "$CONTAINER" --entrypoint stat "$old_image" -c %u:%g /config)"
+          } >> "$GITHUB_ENV"
+          running="$(label org.opencontainers.image.revision)"
+          running="${running:0:7}"
+          echo "The server runs ${running:-a build without a commit label}; this run installs ${GITHUB_SHA::7}."
+
+      # Only the migration files and the script that reads them.
+      - name: Check out the migrations
+        if: steps.newest.outputs.superseded != 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            .docker/migration-revisions.py
+            server/backend/src/backend/db/alembic/versions/
+            server/backend/src/backend/db/background_migrations/versions/
+
+      # The guard against downgrades. The running image's labels say which revisions it brought the database to; this
+      # commit is only installed when its migrations hold both, so the database stays the same or is upgraded. An image
+      # without those labels is refused rather than run to find out.
+      - name: Check the database stays the same or is upgraded
+        if: steps.newest.outputs.superseded != 'true'
+        run: |
+          if [[ -z "$DATABASE_REVISION" || -z "$BACKGROUND_MIGRATION_REVISION" ]]; then
+            echo "::error::Not installed: the running image does not say which database revision it is at. Install a build with the migration revision labels by hand first (DEV_SETUP.md, Automatic deploys)."
+            exit 1
+          fi
+          if ! python3 .docker/migration-revisions.py --upgrades "$DATABASE_REVISION" "$BACKGROUND_MIGRATION_REVISION"; then
+            echo "::error::Not installed: this would be a downgrade of the server's database."
+            exit 1
+          fi
+
+      - name: Back up the database
+        if: steps.newest.outputs.superseded != 'true'
+        run: |
+          # Run by the running image, with VODLoft's folders, as the user that owns its config folder. SQLite's backup
+          # API takes a consistent copy while VODLoft keeps running, WAL included.
+          database="$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$CONTAINER" \
+            | sed -n 's/^VL_DATABASE_PATH=//p' | tail -n 1)"
+          docker run --rm -i --network none --volumes-from "$CONTAINER" -u "$CONFIG_OWNER" \
+            --entrypoint python "$OLD_IMAGE" - "${database:-/config/vodloft.db}" "${GITHUB_SHA::7}" "$KEEP_BACKUPS" <<'PY'
+          import os, sqlite3, sys
+          from contextlib import closing
+          from datetime import datetime
+          from pathlib import Path
+
+          path, commit, keep = Path(sys.argv[1]), sys.argv[2], int(sys.argv[3])
+          if not path.is_file():
+              print("::notice::There is no SQLite database to copy (a new install, or VODLoft runs on PostgreSQL).")
+              sys.exit(0)
+          os.umask(0o077)
+          folder = path.parent / "backups" / "before-deploy"
+          folder.mkdir(parents=True, exist_ok=True)
+          name = f"vodloft-{datetime.now():%Y%m%d-%H%M%S}-before-{commit}.db"
+          partial = folder / (name + ".partial")
+          with closing(sqlite3.connect(path)) as source, closing(sqlite3.connect(partial)) as target:
+              source.backup(target)
+              target.execute("PRAGMA journal_mode=DELETE")
+              if target.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                  partial.unlink()
+                  sys.exit("::error::The database copy is damaged; not installing.")
+          partial.rename(folder / name)
+          for old in sorted(folder.glob("vodloft-*-before-*.db"))[:-keep]:
+              old.unlink()
+          print(f"Saved backups/before-deploy/{name} in the config folder.")
+          PY
+
+      - name: Restart VODLoft and wait until it is healthy
+        if: steps.newest.outputs.superseded != 'true'
+        run: |
+          override="$RUNNER_TEMP/image.yml"
+          printf 'services:\n  %s:\n    image: %s\n    pull_policy: never\n' "$SERVICE" "$IMAGE" > "$override"
+          files=()
+          IFS=, read -ra started_with <<< "$COMPOSE_FILES"
+          for file in "${started_with[@]}"; do
+            if [[ ! -r "$file" ]]; then
+              echo "::error::The runner cannot read one of the compose files VODLoft was started with (DEV_SETUP.md, Automatic deploys)."
+              exit 1
+            fi
+            files+=(-f "$file")
+          done
+          # Docker can name the address it binds to in an error, so addresses are blanked out.
+          # The image's health check allows five minutes to start, which covers database upgrades.
+          if ! docker compose --progress plain --project-name "$COMPOSE_PROJECT" --project-directory "$COMPOSE_DIR" \
+              "${files[@]}" -f "$override" \
+              up -d --no-build --wait --wait-timeout 420 "$SERVICE" 2>&1 \
+              | sed -E 's/([0-9]{1,3}\.){3}[0-9]{1,3}/[address]/g'; then
+            echo "::error::VODLoft did not become healthy. Run 'docker logs $CONTAINER' on the server to see why."
+            exit 1
+          fi
+
+      - name: Check this commit is live
+        if: steps.newest.outputs.superseded != 'true'
+        run: |
+          live="$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$CONTAINER")"
+          if [[ "$live" != "$GITHUB_SHA" ]]; then
+            echo "::error::The container runs a different commit."
+            exit 1
+          fi
+          if [[ -n "$SITE_URL" ]] && ! curl -fs -o /dev/null --max-time 20 --retry 5 --retry-delay 5 \
+              --retry-all-errors "$SITE_URL/api/health"; then
+            echo "::warning::VODLoft is healthy, but its public address did not answer from the server."
+          fi
+          echo "$GITHUB_REF_NAME ${GITHUB_SHA::9} $(date -Is) (automatic)" >> "$DEPLOY_DIR/deployed.log" || true
+          echo "$GITHUB_REF_NAME at $GITHUB_SHA is live." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Remove the replaced image
+        if: steps.newest.outputs.superseded != 'true'
+        run: |
+          # Only images an earlier automatic deploy built; what update.sh builds is left to update.sh.
+          if [[ -n "$OLD_IMAGE" && "$OLD_IMAGE" != "$(docker inspect --format '{{.Image}}' "$CONTAINER")" ]] \
+              && [[ "$(docker image inspect --format '{{join .RepoTags " "}}' "$OLD_IMAGE" 2>/dev/null)" == *vodloft:deploy-* ]]; then
+            docker image rm "$OLD_IMAGE" >/dev/null 2>&1 || true
+          fi
+
+      # Images built for a commit that was never installed (skipped, or refused as a downgrade).
+      - name: Remove this run's image when it was not installed
+        if: always()
+        run: |
+          if [[ "$(docker inspect --format '{{.Config.Image}}' "$CONTAINER" 2>/dev/null)" != "$IMAGE" ]]; then
+            docker image rm "$IMAGE" >/dev/null 2>&1 || true
+          fi

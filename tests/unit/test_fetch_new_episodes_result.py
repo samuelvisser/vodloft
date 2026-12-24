@@ -42,4 +42,5 @@ def test_fetch_new_episodes_result_builds_structured_summary():
                 "episodes_found": 1,
             },
         ],
+        "failed": [],
     }

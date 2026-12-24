@@ -1,4 +1,6 @@
 import {useEffect, useState} from 'react'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import {useQueryClient} from '@tanstack/react-query'
 
 import {saveSourceYtdlpOptions, useSourceYtdlpOptions} from '../../lib/queries'
@@ -51,6 +53,7 @@ export default function SourceYtdlpOptionsCard({source}: {source: SourceRead}) {
                 </ReadMore>
                 </div>
             </div>
+            <Locked reason={demoLock('ytdlp')}>
             <OptionsEditor
                 id={id}
                 value={text}
@@ -68,6 +71,7 @@ export default function SourceYtdlpOptionsCard({source}: {source: SourceRead}) {
                     Save options
                 </button>
             </div>
+            </Locked>
         </div>
     )
 }

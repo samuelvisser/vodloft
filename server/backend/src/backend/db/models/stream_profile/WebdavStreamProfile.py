@@ -2,6 +2,7 @@ from sqlalchemy import ForeignKey, String, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .StreamProfileBase import StreamProfileBase
+from .StreamProfileSite import StreamProfileSite
 from backend.types.local_media_profile_types import PreferredFormat
 from backend.types.stream_profile_types import (
     StreamMediaKind,
@@ -37,10 +38,9 @@ class WebdavStreamProfile(StreamProfileBase):
         comment="What is listed beside the episodes for media players: a WebdavMetadataFiles value",
     )
 
-    @property
-    def media_kinds(self) -> tuple[StreamMediaKind, ...]:
+    def media_kinds(self, settings: StreamProfileSite) -> tuple[StreamMediaKind, ...]:
         # A media player seeks in a whole file, so the share lists files only, never a stream.
-        if self.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value:
+        if settings.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value:
             return ("audio",)
         return ("mp4",)
 

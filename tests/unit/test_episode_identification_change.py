@@ -63,7 +63,7 @@ def _episode(s, collection, index, identifier, *, number=None, season=None, titl
         season=season or collection.seasons[0], index=index, episode_identifier=identifier, slug=f"ep-{index}",
         title=title or f"Episode {index}", description="", duration=600.0, publish_status="published_final",
         sharing_url=f"https://example.test/{index}", published_date=START + timedelta(days=index),
-        source_number=number,
+        site_number=number,
     )
     s.add(episode)
     s.flush()
@@ -159,6 +159,30 @@ def test_a_counted_collection_counts_its_videos_again_and_leaves_shorts_alone(se
     assert _identifiers(session, collection) == {
         "ep-1": _date(1), "ep-2": "short.1", "ep-3": _date(3), "ep-4": _date(4),
     }
+
+
+def test_numbering_by_season_again_puts_a_downloaded_episode_in_its_playlists_order_too(session):
+    from backend.db.models import CollectionList, CollectionListItem
+
+    collection = _collection(session, source_key="ytdlp", identification="date_based")
+    episodes = [_episode(session, collection, index, _date(index)) for index in (1, 2, 3)]
+    for episode in episodes:
+        episode.source_slug = f"v{episode.index}"
+    link = CollectionList(
+        collection_id=collection.id, ref="PL1", url="https://example.test/PL1", title="One", source_key="ytdlp",
+        site_position=0, enabled=True, season_id=collection.seasons[0].id,
+    )
+    session.add(link)
+    session.flush()
+    session.add_all(CollectionListItem(list_id=link.id, source_slug=slug, position=position)
+                    for position, slug in enumerate(["v3", "v1", "v2"]))
+    # Episode 1 has its file; numbering again renames it, so it takes its place in the playlist like the others.
+    _download(session, _profile(session, collection), episodes[0])
+    session.commit()
+
+    _change(session, collection, "seasonal")
+
+    assert _identifiers(session, collection) == {"ep-3": "ep.S01E01", "ep-1": "ep.S01E02", "ep-2": "ep.S01E03"}
 
 
 def test_a_season_without_a_number_refuses_seasonal_numbering(session):

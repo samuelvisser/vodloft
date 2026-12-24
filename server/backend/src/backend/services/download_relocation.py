@@ -15,6 +15,8 @@ from sqlalchemy.orm import Session
 
 from backend.db.core import get_session, run_write_transaction
 from backend.db.models.media_download import MediaDownloadBase
+from backend.services.download_options import file_changes, may_give_path
+from backend.services.download_ownership import refused_change
 from backend.services.media_download_history import record_media_download_history
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.utils.file_locks import file_lock, file_lock_if_free, lock_file_path
@@ -23,7 +25,7 @@ from config.settings.base import get_config_path
 from downloader import hls_asset_marker, hls_asset_root
 from downloader.storage.empty_folders import remove_emptied_folders
 from downloader.storage.identity import inspect_artifact
-from downloader.storage.relocation import PathMove, RelocationTransaction, recover_relocations
+from downloader.storage.relocation import PathMove, RelocationTransaction, recover_relocations, taken_by_another
 from downloader.storage.space import InsufficientSpaceError, move_shortage
 
 logger = logging.getLogger(__name__)
@@ -104,6 +106,26 @@ def plan_download_relocation(download: MediaDownloadBase, source: Path, destinat
     return DownloadRelocation(download.id, source, destination, tuple(paths), tuple(assets), recovered)
 
 
+def recovered_relocation(download: MediaDownloadBase, destination: Path) -> DownloadRelocation | None:
+    """The move of a download whose file is gone from where it was recorded but is already at its destination, as
+    after a rename that stopped halfway, so its record follows the file. None when the file is not there, or is not
+    provably the download's own."""
+    if not download.file_path:
+        return None
+    source = Path(download.file_path)
+    if source.exists() or str(source) == str(destination) or not destination.is_file():
+        return None
+    try:
+        return plan_download_relocation(download, source, destination)
+    except (OSError, ValueError):
+        return None
+
+
+def missing_files_note(missing: int) -> str:
+    """What a rename says about the downloads it left alone because their files are gone."""
+    return f"; left {missing} download(s) whose file is missing" if missing else ""
+
+
 def number_shared_destinations(planned: Sequence[tuple[Path, Path]]) -> list[Path]:
     """The destination of each ``(source, destination)`` pair, numbered where several files share one.
 
@@ -151,7 +173,7 @@ def filter_relocation_conflicts(moves: list[DownloadRelocation]) -> tuple[list[D
     remaining, skipped = list(moves), []
     while remaining:
         sources = {path.source for move in remaining for path in move.paths}
-        blocked = [move for move in remaining if any(path.destination.exists() and path.destination not in sources for path in move.paths)]
+        blocked = [move for move in remaining if any(taken_by_another(path.destination, sources) for path in move.paths)]
         if not blocked:
             break
         remaining = [move for move in remaining if move not in blocked]
@@ -184,7 +206,15 @@ def relocate_downloads(
     moves: list[DownloadRelocation], *, progress=None, skip_existing: bool = False,
     reason: str = 'output_template_rename',
 ) -> tuple[int, int]:
-    """Move the files, then record where they went. No transaction stays open while files are copied."""
+    """Move the files, then record where they went. No transaction stays open while files are copied.
+
+    Only the downloads whose every file VODLoft may give its new path move (``may_give_path``, as their preview
+    showed). The others stay where they are and are counted as skipped: their new place only applies to new
+    downloads."""
+    kept = [move for move in moves if all(may_give_path(path.source, path.destination) for path in move.paths)]
+    left, moves = len(moves) - len(kept), kept
+    if not moves:
+        return 0, left
     destinations = [path.destination for move in moves for path in move.paths]
     if len(destinations) != len(set(destinations)):
         raise FileExistsError('Multiple managed artifacts resolve to the same destination')
@@ -205,8 +235,14 @@ def relocate_downloads(
             transaction.execute(lambda value: progress.set(value, 'Renaming media and auxiliary files') if progress else None)
             identities = [inspect_artifact(move.destination) for move in moves]
             run_write_transaction(lambda session: _record_relocations(session, moves, identities, reason))
-        except BaseException:
+        except BaseException as exc:
             transaction.rollback()
+            if isinstance(exc, OSError):
+                refusal = refused_change(
+                    {move.download_id: [path.source for path in move.paths] for move in moves}, action="move",
+                )
+                if refusal is not None:
+                    raise refusal from exc
             raise
         transaction.finish()
     # Only once the files are at their new place and recorded there, and only where files left in this run.
@@ -214,7 +250,7 @@ def relocate_downloads(
         (path.source.parent for path in transaction.moves),
         keep=(path.destination for path in transaction.moves),
     )
-    return len(moves), len(skipped)
+    return len(moves), len(skipped) + left
 
 
 # Folders VODLoft uses for itself. They stay, also when they are empty.
@@ -230,6 +266,10 @@ def remove_folders_left_empty(folders: Iterable[Path], *, keep: Iterable[Path] =
     itself, VODLoft's own folders and the ``keep`` paths always stay; see ``downloader.storage.empty_folders``
     for what makes it impossible to remove a folder that still holds a file.
     """
+    rules = file_changes()
+    if not (rules.deletes or rules.moves):
+        # A folder that files left goes with deleting or moving them; where VODLoft may do neither, it stays.
+        return []
     download_settings = get_settings().download_settings
     own = [Path(getattr(download_settings, setting)) for setting in _OWN_FOLDER_SETTINGS]
     try:

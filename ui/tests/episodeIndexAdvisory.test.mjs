@@ -19,6 +19,8 @@ function transpile(source, filename) {
 }
 
 // Mocks are ES modules: their `default` is the default export, as it is in the real module.
+// The button that applies a suggestion, not the ones that copy its code.
+const isApply = ({type, props}) => type === 'button' && props.className.includes('instructions-action')
 const esModule = (exports) => ({__esModule: true, ...exports})
 
 function load(relative, mocks) {
@@ -40,7 +42,10 @@ function component(advisories) {
     const jsx = (type, props) => typeof type === 'function' ? type(props) : {type, props}
     const mocks = {
         'react/jsx-runtime': {jsx, jsxs: jsx, Fragment: 'fragment'},
-        react: {useMemo: (factory) => factory()},
+        react: {useMemo: (factory) => factory(), useState: (value) => [value, () => {}], useRef: () => ({current: null})},
+        '@fortawesome/react-fontawesome': {FontAwesomeIcon: 'icon'},
+        '../../icons/faIcon': {faIcon: () => null},
+        './Instructions.css': {},
         '@uiw/react-codemirror': {default: 'static-code'},
         '@codemirror/view': {EditorView: {lineWrapping: 'line-wrapping'}},
         '../../lib/customIndexAdvisory': {
@@ -62,6 +67,9 @@ function component(advisories) {
         './ReadOnlyOutputTemplateCode.css': {},
     }
     mocks['./ReadOnlyOutputTemplateCode'] = load('src/components/LocalMediaProfile/ReadOnlyOutputTemplateCode.tsx', mocks)
+    mocks['../LocalMediaProfile/ReadOnlyOutputTemplateCode'] = mocks['./ReadOnlyOutputTemplateCode']
+    mocks['./CodeBox'] = load('src/components/common/CodeBox.tsx', mocks)
+    mocks['../common/Instructions'] = load('src/components/common/Instructions.tsx', mocks)
     const {default: Advisory} = load('src/components/LocalMediaProfile/CustomIndexAdvisories.tsx', mocks)
     const tree = Advisory({
         template: 'draft', indexingValues: advisories.map(({key}) => ({key})),
@@ -104,7 +112,7 @@ test('unconditional advisory explains the built-in variable, not a conditional s
     assert.ok(examples.every(({props}) => props.editable === false))
     assert.equal(examples[0].props.value, builtin.suggestion.before)
     assert.equal(examples[1].props.value, builtin.suggestion.after)
-    const button = result.elements.find(({type}) => type === 'button')
+    const button = result.elements.find(isApply)
     assert.equal(button.props.type, 'button')
     button.props.onClick()
     assert.deepEqual(result.applied, [builtin.suggestion.outputTemplate])
@@ -116,7 +124,7 @@ test('mixed advisories remain independent and keep the existing conditional guid
         suggestion: {before: 'before', after: 'after', outputTemplate: 'conditional suggestion'},
     }])
     assert.equal(result.elements.filter(({props}) => props.role === 'status').length, 2)
-    assert.equal(result.elements.filter(({type}) => type === 'button').length, 2)
+    assert.equal(result.elements.filter(isApply).length, 2)
     assert.match(result.text, /Custom Indexes are designed to apply an index to only some episodes/)
     assert.match(result.text, /With this/)
     assert.match(result.text, /keep your existing output path logic/)
@@ -152,7 +160,7 @@ for (const after of [
         assert.equal(examples.length, 2)
         assert.ok(examples.every(({props}) => props.editable === false))
         assert.equal(examples[1].props.value, after)
-        result.elements.find(({type}) => type === 'button').props.onClick()
+        result.elements.find(isApply).props.onClick()
         assert.deepEqual(result.applied, [suggestion.outputTemplate])
     })
 }

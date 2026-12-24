@@ -88,3 +88,44 @@ def test_movie_extra_sync_preserves_encoded_thumbnail_url() -> None:
     finally:
         session.close()
         engine.dispose()
+
+
+def _serving(monkeypatch, body: bytes, content_length: int | None):
+    import io
+
+    import downloader.http as http_module
+
+    class FakeResponse:
+        status = 200
+        headers = {} if content_length is None else {"Content-Length": str(content_length)}
+
+        def __init__(self) -> None:
+            self._body = io.BytesIO(body)
+
+        def read(self, amount: int = -1) -> bytes:
+            return self._body.read(amount)
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(http_module, "urlopen", lambda request, timeout: FakeResponse())
+    return http_module
+
+
+def test_a_body_cut_short_is_not_taken_for_a_whole_one(monkeypatch) -> None:
+    import pytest
+
+    from downloader.errors import DownloadError
+
+    http_module = _serving(monkeypatch, b"half", content_length=8)
+
+    with http_module.http_get("https://cdn.example/segment.ts", retries=0) as response:
+        with pytest.raises(DownloadError, match="4 of 8 bytes"):
+            list(response.iter_chunks(2))
+
+
+def test_a_whole_body_or_one_without_a_length_streams_through(monkeypatch) -> None:
+    for content_length in (4, None):
+        http_module = _serving(monkeypatch, b"full", content_length=content_length)
+        with http_module.http_get("https://cdn.example/segment.ts", retries=0) as response:
+            assert b"".join(response.iter_chunks(3)) == b"full"

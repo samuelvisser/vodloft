@@ -164,11 +164,6 @@ export const DailywireMovieReadSchema = DailywireCatalogMovieReadSchema.extend({
 })
 export type DailywireMovieRead = z.infer<typeof DailywireMovieReadSchema>
 
-export const DailywireCatalogReadSchema = z.looseObject({
-    collections: z.array(DailywireCatalogShowReadSchema),
-    movies: z.array(DailywireCatalogMovieReadSchema),
-})
-export type DailywireCatalogRead = z.infer<typeof DailywireCatalogReadSchema>
 
 export const DailywireCatalogShowPageReadSchema = z.looseObject({
     items: z.array(DailywireCatalogShowReadSchema),

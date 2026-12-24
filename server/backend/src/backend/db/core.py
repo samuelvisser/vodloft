@@ -16,7 +16,7 @@ import threading
 import time
 import weakref
 
-from sqlalchemy import Float, MetaData, create_engine, event, text
+from sqlalchemy import Float, MetaData, TextClause, create_engine, event, text
 from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
@@ -274,9 +274,16 @@ def _flush_only_in_write_transactions(session: Session, _flush_context, _instanc
         _refuse_unguarded(session)
 
 
+# What a text() statement that only reads starts with.
+_READING_TEXT = ("SELECT", "PRAGMA", "EXPLAIN", "WITH", "VALUES")
+
+
 @event.listens_for(Session, "do_orm_execute")
 def _execute_writes_only_in_write_transactions(state) -> None:
     if state.is_insert or state.is_update or state.is_delete:
+        _refuse_unguarded(state.session)
+    elif isinstance(state.statement, TextClause) and not state.statement.text.lstrip().upper().startswith(_READING_TEXT):
+        # SQL written out, such as text("UPDATE ..."), is not an ORM insert, update or delete.
         _refuse_unguarded(state.session)
 
 
@@ -694,7 +701,7 @@ def seed_db() -> None:
             session.add_all([collection, season])
             session.flush()
             session.add_all(
-                Episode(collection_id=collection.id, season_id=season.id, **episode_data)
+                Episode(collection_id=collection.id, season_id=season.id, site_key=collection.site_key, **episode_data)
                 for episode_data in episodes_for(collection_data, collection_index)
             )
 

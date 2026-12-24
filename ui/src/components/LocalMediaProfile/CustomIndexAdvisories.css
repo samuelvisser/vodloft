@@ -14,21 +14,3 @@
 .template-index-advisory p {
     margin: 0;
 }
-
-.template-index-suggestion summary {
-    cursor: pointer;
-    font-weight: 600;
-}
-
-.template-index-suggestion > :not(summary) {
-    margin-top: 8px;
-}
-
-.template-index-code-label {
-    font-weight: 600;
-}
-
-.template-index-suggestion button {
-    font-size: 12px;
-    padding: 5px 9px;
-}

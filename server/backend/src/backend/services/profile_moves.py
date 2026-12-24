@@ -19,13 +19,15 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from backend.db.core import get_session, run_write_transaction
+from backend.db.core import get_session, run_write_transaction, write_when_changed
 from backend.db.models import Collection, CollectionLocalMediaProfile, DownloadProfile, Episode
 from backend.db.models.media_download import EpisodeMediaDownload, MediaDownloadAsset
 from backend.services.adoption import sidecar_assets
 from backend.services.custom_indexes import profile_offered_for_collection_type
 from backend.services.download_metadata import build_episode_metadata, select_thumbnail
-from backend.services.download_options import effective_metadata_mode, effective_thumbnail_mode
+from backend.services.download_options import (
+    effective_metadata_mode, effective_thumbnail_mode, file_changes, may_give_path,
+)
 from backend.services.local_media_profile_chosen import profile_chosen_for_collection
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.media_paths import media_destination
@@ -193,7 +195,10 @@ def _plan_episode(
         destination = target_destination(session, download, target, source)
     except CustomIndexNotReadyError:
         return EpisodeMove(download, outcome, source, target_download=target_download)
-    if destination != source and destination.exists():
+    if destination != source and not may_give_path(source, destination):
+        # It stays with its own profile, which can still forget or delete it as VODLoft may.
+        outcome = EpisodeMoveOutcome.NOT_ALLOWED
+    elif destination != source and destination.exists():
         outcome = EpisodeMoveOutcome.PATH_TAKEN
     return EpisodeMove(download, outcome, source, destination, target_download)
 
@@ -222,7 +227,7 @@ def _retention_at_risk(
     Follows the Download Profile worker's cleanup: only a profile that deletes older
     episodes removes files, and kept downloads or Keep filters protect them.
     """
-    if not downloads or not profile.delete_older_episodes:
+    if not downloads or not profile.delete_older_episodes or not file_changes().deletes:
         return 0
     if not any(is_date_line(item) for item in profile.filters):
         return 0
@@ -280,7 +285,7 @@ def move_collection_downloads(
     made between them.
     """
     _progress(progress, 0, "Planning the move")
-    planned = run_write_transaction(lambda session: _plan_move(
+    planned = write_when_changed(lambda session: _plan_move(
         session, source_id=source_id, target_id=target_id, collection_id=collection_id,
         move_download_profile=move_download_profile,
     ))
@@ -311,7 +316,9 @@ def move_collection_downloads(
 def _plan_move(
     session: Session, *, source_id: int, target_id: int, collection_id: int, move_download_profile: bool,
 ) -> _PlannedMove | None:
-    """Plan the move. Finding the files can update their records, so this is a write transaction."""
+    """Plan the move. It looks at every file, so it first runs on a read session: finding a file updates its record
+    in a transaction of its own, and only recording sidecars it does not track yet makes this run again in a write
+    transaction."""
     source = session.get(CollectionLocalMediaProfile, source_id)
     target = session.get(CollectionLocalMediaProfile, target_id)
     if source is None or target is None:
@@ -341,8 +348,14 @@ def _plan_move(
         destination = target_destination(session, download, target, current)
         if destination == current:
             in_place.append(download.id)
-        else:
-            moves.append(plan_download_relocation(download, current, destination))
+            continue
+        relocation = plan_download_relocation(download, current, destination)
+        if not all(may_give_path(path.source, path.destination) for path in relocation.paths):
+            # Such as a sidecar VODLoft may not move: the download stays with its own profile, as its preview said
+            # of its file.
+            skipped += 1
+            continue
+        moves.append(relocation)
 
     managing_profile = _managing_download_profile(plan, move_download_profile)
     return _PlannedMove(

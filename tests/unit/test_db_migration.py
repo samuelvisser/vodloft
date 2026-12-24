@@ -28,6 +28,7 @@ RELEASE_REVISIONS = (
     ("0.10.1", "c41e7d09b2a8"),
     ("1.0.0", "53ccf2a15914"),
     ("1.0.0rc2", "5cbc956a5e2c"),
+    ("1.0.0rc3", "63c37d1837f0"),
 )
 VODLOFT_0_1_0_REVISION = "f4abb559e3ab"
 VODLOFT_0_5_0_REVISION = "817515eb8209"
@@ -38,7 +39,9 @@ VODLOFT_0_9_0_REVISION = "2f7a91c4d8e3"
 VODLOFT_0_9_1_REVISION = "5b8e2d4c9a17"
 VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
-HEAD_REVISION = "5cbc956a5e2c"
+VODLOFT_1_0_0_REVISION = "53ccf2a15914"
+VODLOFT_1_0_0RC2_REVISION = "5cbc956a5e2c"
+HEAD_REVISION = "63c37d1837f0"
 
 
 @pytest.fixture
@@ -186,10 +189,12 @@ def test_existing_database_upgrade_does_not_run_initial_seed(migration_database)
     from backend.db.migrations import get_alembic_config
 
     command.upgrade(get_alembic_config(), VODLOFT_0_1_0_REVISION)
-    with engine.connect() as connection:
+    with engine.begin() as connection:
         assert connection.execute(text(
             "SELECT COUNT(*) FROM local_media_profiles"
         )).scalar_one() == 0
+        # It was in use: its onboarding is done.
+        connection.execute(text("UPDATE settings SET onboarding_completed = 1"))
 
     upgrade_database()
 
@@ -201,6 +206,72 @@ def test_existing_database_upgrade_does_not_run_initial_seed(migration_database)
         assert connection.execute(text(
             "SELECT background_migration_version FROM settings"
         )).scalar_one() is None
+
+
+def test_a_first_start_that_stopped_before_its_seed_is_seeded_on_the_next(migration_database):
+    _database_path, engine = migration_database
+    from backend.db import initial_seed
+    from backend.db.migrations import upgrade_database
+
+    def stopped():
+        raise KeyboardInterrupt
+
+    original = initial_seed.seed_initial_database
+    initial_seed.seed_initial_database = stopped
+    try:
+        with pytest.raises(KeyboardInterrupt):
+            upgrade_database()
+    finally:
+        initial_seed.seed_initial_database = original
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 0
+
+    upgrade_database()
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 1
+        assert connection.execute(text("SELECT COUNT(*) FROM local_media_profiles")).scalar_one() == 2
+    # Seeded once: a later start leaves it as it is.
+    upgrade_database()
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT COUNT(*) FROM local_media_profiles")).scalar_one() == 2
+
+
+def test_databases_in_use_count_as_seeded(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    with engine.begin() as connection:
+        connection.execute(text("UPDATE settings SET background_migration_version = 'f6a1c3d8b427'"))
+    command.upgrade(config, HEAD_REVISION)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 1
+
+
+def test_schedules_no_longer_keep_a_time_zone_of_their_own(migration_database):
+    _database_path, engine = migration_database
+    import json
+
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
+            "VALUES (1, 'file_watcher', 'File watcher', '[]', 0)"
+        ))
+        for schedule_id, args in ((1, {"hour": 3, "timezone": "Europe/Amsterdam"}), (2, {"minutes": 5})):
+            connection.execute(text(
+                "INSERT INTO task_schedules (id, definition_id, resource_type, resource_id, trigger, trigger_args, active) "
+                "VALUES (:id, 1, 'collection', 1, 'cron', :args, 1)"
+            ), {"id": schedule_id, "args": json.dumps(args)})
+    command.upgrade(config, HEAD_REVISION)
+    with engine.connect() as connection:
+        stored = dict(connection.execute(text("SELECT id, trigger_args FROM task_schedules ORDER BY id")).all())
+    assert {key: json.loads(value) for key, value in stored.items()} == {1: {"hour": 3}, 2: {"minutes": 5}}
 
 
 def test_collections_migration_renames_shows_and_their_stored_values(migration_database):
@@ -754,7 +825,7 @@ def test_the_daily_wire_profiles_move_to_its_own_resolutions_and_duplicates_merg
                 "preferred_format, prefer_exact_match) VALUES (:id, 'rss', :collection, 1, :token, 1, 0, 'format_4k', 0)"
             ), {"id": stream_id, "collection": collection_id, "token": f"t{stream_id}"})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
 
     with engine.connect() as connection:
         formats = dict(connection.execute(text("SELECT id, preferred_format FROM local_media_profiles")).all())
@@ -828,7 +899,7 @@ def test_feeds_of_sites_without_hls_video_move_to_mp4(migration_database):
                 "INSERT INTO stream_profiles_rss (id, feed_url, max_items, video_output_mode) VALUES (:id, :url, 0, :mode)"
             ), {"id": stream_id, "url": f"https://example.test/{stream_id}", "mode": mode})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
 
     with engine.connect() as connection:
         # YouTube and The Daily Wire have HLS video; Vimeo and NPO Start do not.
@@ -1188,7 +1259,7 @@ def test_stream_profiles_keep_their_feed_settings_when_every_type_shares_them(mi
                 "live_episode_handoff_ids) VALUES (:id, 'https://example.test/feed', :max_items, :live, :proxy, :handoffs)"
             ), {"id": profile_id, "max_items": max_items, "live": live, "proxy": proxy, "handoffs": handoffs})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
 
     with engine.begin() as connection:
         rows = connection.execute(text(
@@ -1291,8 +1362,6 @@ def test_0_10_0_episodes_without_usable_media_leave_or_stay_removed_from_their_s
         assert connection.execute(text(
             "SELECT count(*) FROM metadata WHERE parent_table = 'media_items_episode'"
         )).scalar_one() == 0
-
-
 
 
 def test_a_webdav_folder_name_becomes_the_profiles_title(migration_database):
@@ -2224,3 +2293,214 @@ def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_the
     assert [(row.id, bool(row.removed_from_source), bool(row.left_collection)) for row in found] == [
         (1, False, True), (2, False, False), (3, False, True), (4, True, False), (5, True, False), (6, True, False),
     ]
+
+
+def test_collections_listed_before_remember_that_their_first_search_finished(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
+    with engine.begin() as connection:
+        # 1 has episodes; 2 has a first index that succeeded; 3 has none yet, its first index failed.
+        for collection_id in (1, 2, 3):
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+                "author_name, author_slug, source_key, episode_order) VALUES (:id, :slug, :slug, 'Show', "
+                "'https://example.test/' || :slug, 'free', 'series', 'numbered', 'Host', 'host', 'ytdlp', 'newest_first')"
+            ), {"id": collection_id, "slug": f"c{collection_id}"})
+        connection.execute(text(
+            "INSERT INTO seasons (id, collection_id, \"index\", slug, name, season_type, season_number) "
+            "VALUES (1, 1, 1, 's1', 'One', 'normal', 1)"
+        ))
+        connection.execute(text("INSERT INTO media_items (id, uuid, type, source_key) VALUES (10, 'e10', 'episode', 'ytdlp')"))
+        connection.execute(text(
+            "INSERT INTO media_items_episode (id, collection_id, season_id, \"index\", episode_identifier, slug, "
+            "publish_status, sharing_url, source_slug) VALUES (10, 1, 1, 1, 'ep.1', 'e10', 'published_final', "
+            "'https://example.test', 'e10')"
+        ))
+        for operation_id, collection_id, status in (("index-2", 2, "SUCCEEDED"), ("index-3", 3, "FAILED")):
+            connection.execute(text(
+                "INSERT INTO task_operations (id, kind, source, resource_type, resource_id, title, status) "
+                "VALUES (:id, 'collection.index', 'ui', 'collection', :collection, 'Index', :status)"
+            ), {"id": operation_id, "collection": collection_id, "status": status})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        indexed = dict(connection.execute(text(
+            "SELECT id, first_indexed_at IS NOT NULL FROM collections ORDER BY id"
+        )).all())
+    assert indexed == {1: 1, 2: 1, 3: 0}
+
+
+def test_a_migration_that_fails_part_way_on_sqlite_leaves_the_database_as_it_was(migration_database, monkeypatch):
+    _database_path, engine = migration_database
+    from alembic.operations import Operations
+
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    template = "/downloads/{{ source_number }}.ext"
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO local_media_profiles (id, slug, name, output_template, preferred_format, video_codecs, type) "
+            "VALUES (5, 'p', 'P', :template, 'format_1080p', '[]', 'collection')"
+        ), {"template": template})
+
+    create_index = Operations.create_index
+
+    def failing(self, index_name, table_name, *args, **kwargs):
+        # The container stops, or a later step meets data it did not expect, after the first new table was made.
+        if table_name == "attention_states":
+            raise RuntimeError("stopped part way")
+        return create_index(self, index_name, table_name, *args, **kwargs)
+
+    monkeypatch.setattr(Operations, "create_index", failing)
+    with pytest.raises(RuntimeError, match="stopped part way"):
+        command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert "attention_states" not in inspect(connection).get_table_names()
+        assert connection.execute(text("SELECT alembic_version_num FROM settings")).scalar_one() == VODLOFT_0_10_1_REVISION
+        assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == template
+
+    # So the next start upgrades it as if nothing happened.
+    monkeypatch.setattr(Operations, "create_index", create_index)
+    command.upgrade(config, HEAD_REVISION)
+    with engine.connect() as connection:
+        assert "attention_states" in inspect(connection).get_table_names()
+
+
+def test_the_episode_number_its_site_writes_is_called_site_number(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
+    with engine.connect() as connection:
+        assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
+
+    command.upgrade(config, HEAD_REVISION)
+    with engine.connect() as connection:
+        columns = {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
+    assert "site_number" in columns and "source_number" not in columns
+
+    command.downgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    with engine.connect() as connection:
+        assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
+
+
+def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    with engine.begin() as connection:
+        for definition_id, key in ((1, "debug_ep_details"), (2, "trigger_task_worker"), (3, "file_watcher")):
+            connection.execute(text(
+                "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
+                "VALUES (:id, :key, :key, '[]', 0)"
+            ), {"id": definition_id, "key": key})
+            connection.execute(text(
+                "INSERT INTO task_runs (id, definition_id, resource_type, resource_id, status, attempt_count, max_retries) "
+                "VALUES (:id, :id, 'SYSTEM', 0, 'FAILED', 1, 0)"
+            ), {"id": definition_id})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT key FROM task_definitions")).scalars().all() == ["file_watcher"]
+        assert connection.execute(text("SELECT id FROM task_runs")).scalars().all() == [3]
+
+
+def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their_link(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO sites (key, name, domains, position) VALUES ('mytube', 'MyTube', '[\"mytube.example\"]', 9)"
+        ))
+        # 1 is a channel collection on a Site; 2 a custom collection, which is on no Site of its own.
+        connection.execute(text(
+            "INSERT INTO collections (id, uuid, slug, title, sharing_url, site_key, membership_level, type, "
+            "episode_identifier, author_name, author_slug, source_key, episode_order, kind, outside_videos) VALUES "
+            "(1, 'uuid-1', 'c', 'C', 'https://mytube.example/@c', 'mytube', 'free', 'series', 'numbered', 'Host', 'host', "
+            "'ytdlp', 'oldest_first', 'channel', 'add'), "
+            "(2, 'uuid-2', 'mix', 'Mix', NULL, NULL, 'free', 'series', 'numbered', 'Mix', 'mix', 'ytdlp', "
+            "'oldest_first', 'custom', 'only')"
+        ))
+        connection.execute(text(
+            "INSERT INTO seasons (id, collection_id, \"index\", slug, name, season_type, season_number) "
+            "VALUES (1, 1, 1, 'c-1', 'Videos', 'season', 1), (2, 2, 1, 'mix-1', 'Playlist', 'season', 1)"
+        ))
+        # 3 is in the channel collection, but came through another Source, so it waits for its link like 2.
+        for episode_id, collection_id, source_key in ((1, 1, "ytdlp"), (2, 2, "ytdlp"), (3, 1, "other")):
+            connection.execute(text(
+                "INSERT INTO media_items (id, uuid, type, source_key) VALUES (:id, 'e-' || :id, 'episode', :source)"
+            ), {"id": episode_id, "source": source_key})
+            connection.execute(text(
+                "INSERT INTO media_items_episode (id, collection_id, season_id, \"index\", episode_identifier, slug, "
+                "publish_status, sharing_url, source_slug) VALUES (:id, :collection, :collection, :id, 'ep.' || :id, "
+                "'e' || :id, 'published_final', 'https://mytube.example/v' || :id, 'v' || :id)"
+            ), {"id": episode_id, "collection": collection_id})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        found = connection.execute(text("SELECT id, site_key FROM media_items_episode ORDER BY id")).all()
+    assert [tuple(row) for row in found] == [(1, "mytube"), (2, None), (3, None)]
+
+
+def test_stream_profiles_keep_their_settings_for_their_collections_site(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    with engine.begin() as connection:
+        connection.execute(text("PRAGMA foreign_keys = OFF"))
+        connection.execute(text("INSERT OR IGNORE INTO sites (key, name, domains) VALUES ('youtube', 'YouTube', '[]'), ('vimeo', 'Vimeo', '[]')"))
+        # A channel on YouTube, and a custom collection whose first link is a Vimeo showcase.
+        for collection_id, url, site_key, outside in ((1, "https://www.youtube.com/@c1", "youtube", "add"),
+                                                       (2, None, None, "only")):
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, "
+                "episode_identifier, author_name, author_slug, source_key, site_key, episode_order, outside_videos) "
+                "VALUES (:id, :uuid, :uuid, 'C', :url, 'free', 'series', 'date_based', 'Host', 'host', 'ytdlp', "
+                ":site, 'newest_first', :outside)"
+            ), {"id": collection_id, "uuid": f"c{collection_id}", "url": url, "site": site_key, "outside": outside})
+        for list_id, site_key in ((7, "vimeo"), (8, "youtube")):
+            connection.execute(text(
+                "INSERT INTO collection_lists (id, collection_id, ref, source_key, url, title, site_key) "
+                "VALUES (:id, 2, :url, 'ytdlp', :url, 'List', :site)"
+            ), {"id": list_id, "url": f"https://example.com/{list_id}", "site": site_key})
+        for profile_id, collection_id, output in ((1, 1, "mp4_hls"), (2, 2, "audio_mp4")):
+            connection.execute(text(
+                "INSERT INTO stream_profiles (id, type, collection_id, enable_profile, token, use_downloads, "
+                "use_source_stream, preferred_format, prefer_exact_match, ep_id_type_list, max_items, "
+                "stream_live_episodes, proxy_source_stream, live_episode_handoff_ids) "
+                "VALUES (:id, 'rss', :collection, 1, :token, 1, :stream, 'format_720p', 0, '[\"ep\", \"short\"]', 0, "
+                "0, 1, '[]')"
+            ), {"id": profile_id, "collection": collection_id, "token": f"t{profile_id}", "stream": profile_id == 1})
+            connection.execute(text(
+                "INSERT INTO stream_profiles_rss (id, feed_url, video_output_mode) VALUES (:id, :token, :output)"
+            ), {"id": profile_id, "token": f"t{profile_id}", "output": output})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT stream_profile_id, site_key, use_source_stream, preferred_format, video_output_mode, "
+            "ep_id_type_list FROM stream_profile_sites ORDER BY stream_profile_id"
+        )).all()
+    assert [tuple(row[:5]) for row in rows] == [
+        (1, "youtube", 1, "format_720p", "mp4_hls"),
+        (2, "vimeo", 0, "format_720p", "audio_mp4"),
+    ]
+    assert [json.loads(row[5]) for row in rows] == [["ep", "short"], ["ep", "short"]]

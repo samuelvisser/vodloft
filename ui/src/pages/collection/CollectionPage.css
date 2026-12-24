@@ -39,6 +39,50 @@
     grid-column: 1 / -1;
 }
 
+/* The search, once opened, takes a row of its own under the page's actions, at their right. */
+.collection-search {
+    grid-column: 1 / -1;
+    justify-self: end;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    width: min(100%, 480px);
+    animation: collection-search-open 0.18s ease-out;
+}
+
+.collection-search-field {
+    min-width: 0;
+    max-width: none;
+    padding-right: 6px;
+}
+
+.collection-search-field input {
+    min-height: 42px;
+}
+
+.collection-search-count {
+    flex: none;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+/* It unfolds from where its button was. */
+@keyframes collection-search-open {
+    from {
+        clip-path: inset(0 0 0 calc(100% - 44px) round 10px);
+    }
+    to {
+        clip-path: inset(0 0 0 0 round 10px);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .collection-search {
+        animation: none;
+    }
+}
+
 .collection-profile-summary {
     grid-column: 1 / -1;
     display: flex;
@@ -264,6 +308,12 @@
 
     .collection-page-running-actions {
         grid-column: 1;
+    }
+
+    .collection-search {
+        grid-column: 1;
+        justify-self: stretch;
+        width: 100%;
     }
 
     /* Phones: every profile on one line that scrolls sideways instead of wrapping. */

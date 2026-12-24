@@ -6,6 +6,8 @@ import logging
 from collections.abc import Sequence
 
 from backend.db.core import get_session
+from backend.services.download_options import file_changes
+from backend.services.download_ownership import refused_change
 from backend.services.metadata_rewrite import (
     MetadataRewriteCounts, MetadataRewritePlan, plan_media_files, plan_metadata_rewrites, record_metadata_rewrite,
     rewrite_metadata,
@@ -21,6 +23,12 @@ def write_planned_files(plan: MetadataRewritePlan, *, progress=None) -> Metadata
     """Write each file of the plan outside any transaction and record what it holds now. One file that cannot be
     written leaves the others to go on; it keeps what it had, and the download what it knew of it."""
     rewrites = plan.rewrites
+    if not file_changes().rewrites:
+        # The files keep what they were written with.
+        return MetadataRewriteCounts(
+            files_considered=len(rewrites) + plan.unchanged, files_skipped=plan.untaggable,
+            files_unchanged=plan.unchanged, files_left=len(rewrites),
+        )
     counts = MetadataRewriteCounts(
         files_considered=len(rewrites) + plan.unchanged, files_skipped=plan.untaggable, files_unchanged=plan.unchanged,
     )
@@ -34,9 +42,13 @@ def write_planned_files(plan: MetadataRewritePlan, *, progress=None) -> Metadata
             # Stored only now that everything is written: a file whose update stopped halfway keeps what VODLoft knew
             # of it, and is written again.
             recorded = record_metadata_rewrite(rewrite, written)
-        except Exception:
+        except Exception as exc:
+            refusal = refused_change({rewrite.download_id: rewrite.paths}, exc, action="update")
+            if refusal is not None:
+                counts.refuse(refusal)
+            else:
+                counts.files_failed += 1
             logger.warning("Could not update the metadata of %s", rewrite.media_path, exc_info=True)
-            counts.files_failed += 1
             counts.failed_downloads.append(rewrite.download_id)
             continue
         if recorded:
@@ -48,7 +60,7 @@ def run_rewrite_collection_profile_metadata(
     *, collection_id: int, local_media_profile_id: int, episode_ids: list[int] | None = None, progress=None,
 ) -> TaskResult:
     """Bring a collection's files of one Local Media Profile up to date, or only the files of ``episode_ids``, as a
-    change of its episode identification or its file names asks. Files that are already right are left as they are."""
+    change of its episode identification or its file names asks. Files that are already right are left as they are. Partly done when VODLoft may not change some."""
     update_progress(progress, 0, "Looking for files to rewrite")
     session = get_session()
     try:
@@ -62,7 +74,7 @@ def run_rewrite_collection_profile_metadata(
     counts = write_planned_files(plan, progress=progress)
     summary = counts.summary()
     update_progress(progress, 100, summary, done=len(plan.rewrites), total=len(plan.rewrites))
-    return TaskResult(summary=summary, data=counts.as_data())
+    return TaskResult(summary=summary, data=counts.as_data(), outcome="partial" if counts.refusal else "succeeded")
 
 
 def write_media_files(media_item_ids: Sequence[int], *, local_media_profile_id: int | None) -> MetadataRewriteCounts:

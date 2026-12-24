@@ -420,7 +420,7 @@ def test_collection_download_all_countdown_wait_transitions_to_post_publication_
     # recalculates the safety deadline using the existing episode timing helper.
     episode.publish_status = "published_final"
     session.flush()
-    media_download_operations._refresh_waiting_media_download_operations(session)
+    media_download_operations._refresh_waiting_media_download_operations(session, None)
     assert child.status == OperationStatus.WAITING.value
     wait = operation_admission_wait_state(child)
     assert wait["reason"] == "publication_delay"
@@ -448,7 +448,7 @@ def test_collection_download_all_countdown_without_safety_delay_becomes_queued(l
     assert child.status == OperationStatus.WAITING.value
     episode.publish_status = "published_final"
     session.flush()
-    media_download_operations._refresh_waiting_media_download_operations(session)
+    media_download_operations._refresh_waiting_media_download_operations(session, None)
     assert child.status == OperationStatus.QUEUED.value
     assert operation_admission_wait_state(child) is None
 

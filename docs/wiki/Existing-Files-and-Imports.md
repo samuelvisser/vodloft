@@ -4,7 +4,11 @@ VODLoft can adopt media files you already have, so it doesn't download those epi
 files from an older VODLoft template, from yt-dlp, from another program, or copied over by hand.
 
 Adopting never moves, renames or changes a file. VODLoft records it as a download of the episode, with its
-artwork, `.nfo` and subtitle sidecars, and from then on treats it like any file it downloaded itself.
+artwork, `.nfo` and subtitle sidecars, and from then on treats it like any file it downloaded itself. That includes
+writing new metadata into it and deleting it when a Download Profile deletes older episodes. VODLoft checks
+right after adopting files whether it has permission for that. For the ones it may not change, Home shows a tip at once,
+and they stay as they are; see
+[[Troubleshooting#permission-denied-or-downloaded-files-belong-to-root]].
 
 ## While adding a collection
 

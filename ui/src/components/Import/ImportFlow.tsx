@@ -1,4 +1,5 @@
 import {useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode} from 'react'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import Switch from 'react-switch'
 import {Link} from 'react-router-dom'
 import {useQueryClient} from '@tanstack/react-query'
@@ -39,6 +40,7 @@ import type {
 
 const SUPPORT_LABELS: Record<ImportSupport, string> = {
     exact: 'Exact',
+    improved: 'Improved',
     close: 'Close',
     unsupported: 'Not supported',
 }
@@ -64,7 +66,7 @@ function formatValue(value: unknown, secret: boolean): string {
 function settingDetail(setting: ImportSetting): string {
     const parts = setting.support === 'unsupported'
         ? [...(setting.value === null || setting.value === undefined ? [] : [formatValue(setting.value, setting.secret)]), 'Not imported']
-        : [formatValue(setting.value, setting.secret), ...(setting.support === 'close' ? [SUPPORT_LABELS.close] : [])]
+        : [formatValue(setting.value, setting.secret), ...(setting.support === 'close' || setting.support === 'improved' ? [SUPPORT_LABELS[setting.support]] : [])]
     return [...parts, ...(setting.note ? [setting.note] : [])].join(' · ')
 }
 
@@ -281,6 +283,7 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
     onRunStatus?: (run: ImportRun) => void
 }) {
     const queryClient = useQueryClient()
+    const movesFiles = useFileChangeRules().moves
     const [options, setOptions] = useState<ImportOptions>(DEFAULT_OPTIONS)
     const [preview, setPreview] = useState<ImportPreview | null>(null)
     const [error, setError] = useState<string | null>(null)
@@ -289,11 +292,15 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
     const [run, setRun] = useState<ImportRun | null>(null)
     const [starting, setStarting] = useState(false)
 
+    // Only the newest preview counts: an older one that answers late would show options the user since changed.
+    const latestLoad = useRef(0)
     async function load(next: ImportOptions) {
+        const request = ++latestLoad.current
         setLoading(true)
         setError(null)
         try {
             const result = await previewImport(importer.key, next)
+            if (request !== latestLoad.current) return
             // The importer list can be older than the import that is running now: show that import instead.
             const last = result.lastRun
             if (last && (last.status === 'running' || last.status === 'waiting')) {
@@ -301,17 +308,20 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
             }
             setPreview(result)
             setPathMap([result.pathMap.source, result.pathMap.target])
+            // The switches the user changed while it loaded stay as they are; only what the preview found is taken.
             setOptions((current) => ({
-                ...next,
+                ...current,
+                // The folders it was checked with, which "Check again" passes without storing them first.
+                pathMap: next.pathMap,
                 // Keep what the preview showed, so the import merges exactly those profiles.
                 mergeProfiles: result.mergeProfiles,
                 // The first preview decides which settings start ticked.
                 settings: current.settings ?? next.settings ?? result.settings.filter((item) => item.selected).map((item) => item.key),
             }))
         } catch (exc) {
-            setError(exc instanceof Error ? exc.message : 'The preview failed')
+            if (request === latestLoad.current) setError(exc instanceof Error ? exc.message : 'The preview failed')
         } finally {
-            setLoading(false)
+            if (request === latestLoad.current) setLoading(false)
         }
     }
 
@@ -615,7 +625,8 @@ function PreviewStep({importer, onReplace, onFinished, onRunStatus}: {
                 </div>
             )}
 
-            {!preview.records && (
+            {/* Where VODLoft may not move downloaded files, it renames none of them into their new place. */}
+            {!preview.records && movesFiles && (
                 <div className="settings-field settings-toggle-field settings-field--wide">
                     <div className="settings-toggle-field__control">
                         <div>
