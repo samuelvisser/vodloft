@@ -13,6 +13,8 @@ from typing import Callable
 
 import requests
 
+from downloader import budget
+
 from backend.utils.file_locks import file_lock, lock_file_path
 
 MAX_ASSET_BYTES = 20 * 1024 * 1024
@@ -133,6 +135,7 @@ def _fetch(url: str, source: Path, check_canceled: Callable[[], None]) -> None:
             for chunk in response.iter_content(64 * 1024):
                 check_canceled()
                 size += len(chunk)
+                budget.spend(len(chunk))
                 if size > MAX_ASSET_BYTES:
                     raise ValueError("Collection artwork exceeds the 20 MiB limit")
                 output.write(chunk)

@@ -23,6 +23,7 @@ from collections.abc import Callable, Iterator
 
 import requests
 
+from config.demo import demo_mode
 from config.settings.base import get_config_path
 from downloader.ytdlp import error_message
 from sources.cookies import cookie_lines
@@ -33,6 +34,9 @@ CHECKSUMS_URL = "https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-
 UPDATE_INTERVAL = timedelta(days=7)
 LOOKUP_TIMEOUT_SECONDS = 120
 """How long one lookup may take; a run of several links gets longer."""
+DEMO_EXTRACTORS = "default,-generic,-peertube.*,-mediasite.*"
+"""The extractors the public demo lets yt-dlp use: not the generic one, nor those that take a link to any server,
+such as ``peertube:<server>:<video>``."""
 _update_lock = threading.Lock()
 # How yt-dlp reports a link it could not look up: ERROR: [extractor] <video id>: <why>.
 _ERROR_LINE = re.compile(r"^ERROR: \[[^\]]+\] ([^:\s]+): (.+)$", re.MULTILINE)
@@ -77,9 +81,23 @@ def command(*, cookies: Path | None = None, warnings: bool = False) -> tuple[str
         options += ["--js-runtimes", f"deno:{deno}"]
     # The user's own options that change how yt-dlp reaches a site, for the Collection the work is for.
     options += current_call_options()
+    if demo_mode():
+        # The public demo never lets yt-dlp download anything, whatever the run is for: --simulate stops yt-dlp
+        # before it writes a file. Users can't turn it off: their own options may not touch it (ytdlp_options).
+        options += ["--simulate"]
+        # The public demo looks up only the sites yt-dlp knows, at their own addresses: the generic extractor
+        # would read any address a visitor gives, also one on the demo server's own network, and so would those
+        # for software anyone can host (DEMO_EXTRACTORS).
+        options += ["--use-extractors", DEMO_EXTRACTORS]
     if cookies is not None:
         options += ["--cookies", str(cookies)]
     return (*program(), *options)
+
+
+def in_process(options: dict) -> dict:
+    """The options of a ``YoutubeDL`` VODLoft runs in its own process, such as to ask a site's API through one of
+    yt-dlp's extractors. In the public demo it can't download, as ``command`` can't."""
+    return {**options, "simulate": True} if demo_mode() else options
 
 
 _cookies_lock = threading.Lock()

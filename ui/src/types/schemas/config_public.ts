@@ -5,6 +5,7 @@
  */
 import {z} from 'zod'
 import {CollectionContractsSchema} from './collection_contract'
+import {ApiDateTimeSchema} from './datetime'
 
 export const _PublicSessionConfigSchema = z.object({
     ttlSeconds: z.int(),
@@ -18,6 +19,29 @@ export const _PublicUserAccountsSchema = z.object({
     enabled: z.boolean(),
 })
 
+/** This VODLoft is the public demo, which downloads nothing and starts over every hour. */
+/** Why the demo keeps each of these as it is, in the words the API refuses with. */
+export const _PublicDemoLocksSchema = z.object({
+    settings: z.string(),
+    accounts: z.string(),
+    signIns: z.string(),
+    notifications: z.string(),
+    ytdlp: z.string(),
+    startOver: z.string(),
+    uploads: z.string(),
+    logs: z.string(),
+    schedules: z.string(),
+    outputPaths: z.string(),
+})
+export type DemoLocks = z.infer<typeof _PublicDemoLocksSchema>
+
+export const _PublicDemoSchema = z.object({
+    /** When it starts over next. */
+    nextReset: ApiDateTimeSchema,
+    /** Why each part a visitor can't change stays as it is, for the controls the UI locks. */
+    locks: _PublicDemoLocksSchema,
+})
+
 export const ConfigPublicSchema = z.object({
     appVersion: z.string(),
     loginSession: _PublicSessionConfigSchema,
@@ -25,5 +49,7 @@ export const ConfigPublicSchema = z.object({
     userAccounts: _PublicUserAccountsSchema,
     /** What each collection type calls its seasons and episodes. */
     collectionContracts: CollectionContractsSchema,
+    /** Set when this VODLoft is the public demo. */
+    demo: _PublicDemoSchema.nullable(),
 })
 export type ConfigPublic = z.infer<typeof ConfigPublicSchema>

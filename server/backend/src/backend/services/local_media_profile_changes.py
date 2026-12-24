@@ -14,6 +14,7 @@ from backend.db.models import (
     Collection, CollectionLocalMediaProfile, Creator, CustomIndexState, LocalMediaProfileBase, MediaDownloadBase,
     VideoLocalMediaProfile,
 )
+from backend.services.demo import keep_output_path_in_demo
 from backend.services.collection_assets import request_profile_collection_assets
 from backend.services.custom_indexes import (
     compare_custom_index_assignments,
@@ -182,6 +183,7 @@ def create_collection_local_media_profile(
     s: Session,
     fields: NewCollectionLocalMediaProfile,
 ) -> CollectionLocalMediaProfile:
+    keep_output_path_in_demo(fields)
     ensure_unique_profile_settings(s, CollectionLocalMediaProfile, fields)
     item = create_database_fields(CollectionLocalMediaProfile, fields)
     _set_chosen(s, item, fields)
@@ -202,6 +204,7 @@ def update_collection_local_media_profile(
     rename_files: bool = False,
 ) -> CollectionLocalMediaProfile:
     item = _profile_by_slug(s, CollectionLocalMediaProfile, local_media_profile_slug, "Collection Local Media Profile")
+    keep_output_path_in_demo(fields, item)
 
     previous_template = item.output_template
     previous_mode = effective_filename_mode(item)
@@ -278,6 +281,7 @@ def _refuse_tracks_switch_with_downloads(s: Session, item: CollectionLocalMediaP
 
 
 def create_video_local_media_profile(s: Session, fields: VideoLocalMediaProfileInput) -> VideoLocalMediaProfile:
+    keep_output_path_in_demo(fields)
     ensure_unique_profile_settings(s, VideoLocalMediaProfile, fields)
     item = create_database_fields(VideoLocalMediaProfile, fields)
     s.add(item)
@@ -289,6 +293,7 @@ def update_video_local_media_profile(
     s: Session, local_media_profile_slug: str, fields: VideoLocalMediaProfileInput,
 ) -> VideoLocalMediaProfile:
     item = _profile_by_slug(s, VideoLocalMediaProfile, local_media_profile_slug, "Video Local Media Profile")
+    keep_output_path_in_demo(fields, item)
     ensure_unique_profile_settings(s, VideoLocalMediaProfile, fields, exclude_id=item.id)
     update_database_fields(item, fields, exclude_fields=fields.fields_kept_on_update())
     s.flush()

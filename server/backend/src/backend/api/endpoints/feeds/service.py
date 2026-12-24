@@ -10,6 +10,7 @@ from fastapi import Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from config.demo import demo_mode
 from backend.services.sites import episode_site, main_tag_of_type
 from backend.services.collection_pictures import own_picture_name
 from backend.services.stream_profile_sites import episode_settings, profile_settings
@@ -380,7 +381,9 @@ def _video_height(settings: StreamProfileSite, site) -> Optional[int]:
 
 def _join_newest_ahead(profile: RssStreamProfile, waiting: list[tuple[Episode, int]]) -> None:
     """Start joining the MP4 files of the feed's newest episodes that are not downloaded as MP4, each at its
-    height, so they are ready before anyone plays them."""
+    height, so they are ready before anyone plays them. The demo streams nothing from a Site, so it joins nothing."""
+    if demo_mode():
+        return
     use_cookies = uses_cookies(profile.collection)
     for episode, height in waiting[:NEWEST_EPISODES_JOINED_AHEAD]:
         try:

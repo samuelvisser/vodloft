@@ -32,6 +32,7 @@ from .storage.replacement import (
     PreviousDownload, ReplacementJournal, ReplacementSidecar, publish_replacement,
 )
 from .storage.space import wait_for_free_space
+from .simulated import simulate_download
 from .speed import limiter
 from .ytdlp import download_ytdlp, download_ytdlp_hls_bundle
 
@@ -236,7 +237,12 @@ def execute_download_plan(
                 ytdlp_assets = [spec for spec in plan.assets if spec.source_format == "ytdlp"]
                 ytdlp_asset_ids = [spec.id for spec in ytdlp_assets]
                 info_json = any(spec.kind == "info_json" for spec in ytdlp_assets)
-                if plan.source.ytdlp_command:
+                if plan.source.simulated:
+                    transfer = partial(
+                        simulate_download, extension=plan.source.extension, audio_only=plan.source.audio_only,
+                        ytdlp_command=plan.source.simulated_ytdlp_command, ffmpeg_path=plan.ffmpeg_path,
+                    )
+                elif plan.source.ytdlp_command:
                     rate = limiter.share(resources.media.active)
                     transfer = partial(
                         partial(download_ytdlp_hls_bundle, ffmpeg_path=plan.ffmpeg_path) if plan.source.hls_bundle else download_ytdlp,

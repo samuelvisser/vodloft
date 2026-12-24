@@ -1,4 +1,6 @@
 import {ChangeEvent, useRef, useState} from 'react'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import {useQueryClient} from '@tanstack/react-query'
 import {useSearchParams} from 'react-router-dom'
 import {useForm} from 'react-hook-form'
@@ -254,10 +256,12 @@ function SiteAuthenticationRow({site, onSaved, alone, wanted}: {
             removable={site.removable} alone={alone} wanted={wanted}
             bodyClassName="source-section__body site-authentication__body"
         >
+            <Locked reason={demoLock('signIns')}>
             {ApiKey ? <ApiKey/> : null}
             {site.accountSignIn ? <SiteAccountSettings site={site} onSaved={onSaved}/> : null}
             {site.siteApi ? <SiteApiSettings site={site} onSaved={onSaved}/> : null}
             {takesCookies ? <SiteCookies site={site} onSaved={onSaved}/> : null}
+            </Locked>
             {!ApiKey && !site.accountSignIn && !site.siteApi && !takesCookies ? <p className="settings-field__help">VODLoft can't sign in on {site.name}.</p> : null}
         </SiteRow>
     )

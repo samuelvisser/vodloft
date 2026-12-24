@@ -5,6 +5,7 @@ import type {TimeUnit} from '../../utils/TimeInterval'
 import SimpleSelect from '../common/SimpleSelect'
 import type {SelectRegistry} from '../../utils/selectRegistry'
 import NumberInput from '../common/NumberInput'
+import Locked, {useLockedReason} from '../common/Locked'
 
 
 export function SettingsSection({
@@ -83,7 +84,7 @@ function FieldShell({
     return (
         <div className={`settings-field${wide ? ' settings-field--wide' : ''}${environmentVariable ? ' is-environment-managed' : ''}`}>
             <label htmlFor={htmlFor}>{label}</label>
-            {children}
+            <Locked>{children}</Locked>
             {help ? <div className="settings-field__help">{help}</div> : null}
             {environmentVariable ? <EnvironmentManagedNote variable={environmentVariable} /> : null}
         </div>
@@ -273,6 +274,7 @@ export function SelectField({
     /** Choices that may not be picked now, each with why. */
     disabledOptions?: Partial<Record<string, string>>
 }) {
+    const locked = Boolean(useLockedReason())
     const errorId = `${id}-errors`
     return (
         <FieldShell label={label} htmlFor={id} help={help} environmentVariable={environmentVariable}>
@@ -281,7 +283,7 @@ export function SelectField({
                 className="settings-select"
                 registry={registry}
                 value={value}
-                isDisabled={Boolean(environmentVariable)}
+                isDisabled={Boolean(environmentVariable) || locked}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? errorId : undefined}
                 onChange={onChange}
@@ -313,6 +315,7 @@ export function ToggleField({
     wide?: boolean
     environmentVariable?: string
 }) {
+    const locked = Boolean(useLockedReason())
     const labelId = `${id}-label`
     return (
         <div className={`settings-field settings-toggle-field${wide ? ' settings-field--wide' : ''}${environmentVariable ? ' is-environment-managed' : ''}`}>
@@ -322,17 +325,19 @@ export function ToggleField({
                     {help ? <div className="settings-field__help">{help}</div> : null}
                     {environmentVariable ? <EnvironmentManagedNote variable={environmentVariable} /> : null}
                 </div>
-                <Switch
-                    id={id}
-                    checked={checked}
-                    disabled={Boolean(environmentVariable)}
-                    onChange={onChange}
-                    onColor="#0ea5e9"
-                    offColor="#94a3b8"
-                    uncheckedIcon={false}
-                    checkedIcon={false}
-                    aria-labelledby={labelId}
-                />
+                <Locked as="span" placement="below">
+                    <Switch
+                        id={id}
+                        checked={checked}
+                        disabled={Boolean(environmentVariable) || locked}
+                        onChange={onChange}
+                        onColor="#0ea5e9"
+                        offColor="#94a3b8"
+                        uncheckedIcon={false}
+                        checkedIcon={false}
+                        aria-labelledby={labelId}
+                    />
+                </Locked>
             </div>
         </div>
     )

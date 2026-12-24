@@ -612,3 +612,81 @@ def _remove_quietly(path: str) -> None:
         os.remove(path)
     except OSError:
         pass
+
+
+_H264 = ("-c:v", "libx264", "-preset", "veryfast", "-crf", "32", "-pix_fmt", "yuv420p")
+_AAC = ("-c:a", "aac", "-b:a", "64k")
+# ffmpeg's muxer and codecs for a test file of each kind: (muxer, video codec options, audio codec options).
+_TEST_VIDEO_FORMATS: dict[str, tuple[str, tuple[str, ...], tuple[str, ...]]] = {
+    "mp4": ("mp4", _H264, _AAC),
+    "m4v": ("mp4", _H264, _AAC),
+    "mov": ("mov", _H264, _AAC),
+    "mkv": ("matroska", _H264, _AAC),
+    "ts": ("mpegts", _H264, _AAC),
+    "webm": ("webm", ("-c:v", "libvpx", "-deadline", "realtime", "-b:v", "500k"), ("-c:a", "libopus")),
+}
+_TEST_AUDIO_FORMATS: dict[str, tuple[str, tuple[str, ...]]] = {
+    "m4a": ("ipod", _AAC),
+    "mp4": ("ipod", _AAC),
+    "aac": ("adts", _AAC),
+    "mp3": ("mp3", ("-c:a", "libmp3lame")),
+    "opus": ("opus", ("-c:a", "libopus")),
+    "ogg": ("ogg", ("-c:a", "libopus")),
+    "webm": ("webm", ("-c:a", "libopus")),
+    "flac": ("flac", ("-c:a", "flac")),
+    "wav": ("wav", ("-c:a", "pcm_s16le")),
+}
+
+
+def write_test_media(
+        dest_path: str,
+        *,
+        extension: str,
+        seconds: int,
+        audio: bool = True,
+        video: bool = True,
+        size: tuple[int, int] = (640, 360),
+        ffmpeg_path: str = "ffmpeg",
+        should_cancel: Optional[CancelCheck] = None,
+) -> None:
+    """Make a short test file of ``extension``: ffmpeg's test picture of ``size`` (width, height) with a tone, or
+    only one of the two.
+
+    It stands in for a video where nothing may be downloaded, such as in VODLoft's demo. Writes to
+    ``<dest_path>.part`` and renames on success."""
+    if not ffmpeg_available(ffmpeg_path):
+        raise FfmpegNotFoundError(f"ffmpeg binary '{ffmpeg_path}' not found on PATH")
+    extension = extension.lower()
+    if video:
+        if extension not in _TEST_VIDEO_FORMATS:
+            raise DownloadError(f"VODLoft can not make a test video as .{extension}")
+        muxer, video_codec, audio_codec = _TEST_VIDEO_FORMATS[extension]
+    else:
+        if extension not in _TEST_AUDIO_FORMATS:
+            raise DownloadError(f"VODLoft can not make test audio as .{extension}")
+        muxer, audio_codec = _TEST_AUDIO_FORMATS[extension]
+        video_codec = ()
+    inputs: list[str] = []
+    if video:
+        inputs += ["-f", "lavfi", "-i", f"testsrc2=size={size[0]}x{size[1]}:rate=25:duration={seconds}"]
+    if audio:
+        inputs += ["-f", "lavfi", "-i", f"sine=frequency=440:sample_rate=48000:duration={seconds}"]
+    part_path = dest_path + ".part"
+    command = [
+        ffmpeg_path, "-nostdin", "-y", "-loglevel", "error", *inputs,
+        *(video_codec if video else ()), *(audio_codec if audio else ()),
+        *(("-movflags", "+faststart") if muxer in ("mp4", "mov", "ipod") else ()),
+        "-f", muxer, part_path,
+    ]
+    try:
+        result = (
+            _run_cancellable(command, should_cancel)
+            if should_cancel is not None
+            else subprocess.run(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+        )
+        if result.returncode != 0:
+            raise DownloadError(f"ffmpeg could not make a test file (exit {result.returncode}): {_tail_lines(result.stdout)}")
+        os.replace(part_path, dest_path)
+    except BaseException:
+        _remove_quietly(part_path)
+        raise

@@ -14,6 +14,8 @@ from backend.types.collection_contracts import collection_contract
 from backend.types.collection_types import CheckFrequency, CollectionType, CookiesMode, EpisodeIdentifier, EpisodeOrder, SeasonsShownBy
 from backend.types.link_season_types import CollectionKind, LinkSeasons, LooseVideos, OutsideVideos, SourceRole
 from backend.types.resource_names import CUSTOM_COLLECTION_NAMES
+from backend.types.demo_locks import DEMO_LOCKS
+from config.demo import demo_mode
 from config.settings.cron_validation import CronExpressionError, validate_cron_expression
 from backend.types.download_profile_types import EpisodeTagKey
 from backend.utils.helpers import generate_uuid
@@ -399,6 +401,13 @@ class CollectionBulkChangesIn(BulkChangesIn):
     """Empty removes the genre."""
     content_rating: Optional[str] = Field(default=None, max_length=50)
     """Empty removes the content rating."""
+
+    @field_validator("check_frequency")
+    @classmethod
+    def _no_schedule_in_demo(cls, value: Optional[CheckFrequency]) -> Optional[CheckFrequency]:
+        if value is not None and demo_mode():
+            raise ValueError(DEMO_LOCKS.schedules)
+        return value
 
     link_seasons: Optional[LinkSeasons] = None
     """Whether each Collection takes its channel's lists and the links added to it, as the Seasons dialog's switch

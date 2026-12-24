@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import logging
 
+from .. import ytdlp_runner as runner
+
 logger = logging.getLogger(__name__)
 
 
@@ -11,7 +13,7 @@ def account_of(token: str) -> str | None:
     """The name of the account the token signs in as, or None when SoundCloud does not accept it."""
     from yt_dlp import YoutubeDL
 
-    with YoutubeDL({"quiet": True, "no_warnings": True}) as ydl:
+    with YoutubeDL(runner.in_process({"quiet": True, "no_warnings": True})) as ydl:
         extractor = ydl.get_info_extractor("Soundcloud")
         try:
             extractor.initialize()

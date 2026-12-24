@@ -14,6 +14,7 @@ import re
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 from dataclasses import dataclass
 from pathlib import Path
@@ -39,7 +40,8 @@ _VIDEO = "[vodloft-video]"
 _TRACK = "[vodloft-track]"
 _CHAPTERS = "[vodloft-chapters]"
 _KEPT_CHAPTERS = "[vodloft-kept-chapters]"
-_MARKS = (_FILE, _SPONSORBLOCK, _VIDEO, _TRACK, _CHAPTERS, _KEPT_CHAPTERS)
+_PICKED = "[vodloft-picked]"
+_MARKS = (_FILE, _SPONSORBLOCK, _VIDEO, _TRACK, _CHAPTERS, _KEPT_CHAPTERS, _PICKED)
 _CODECS = (("avc", "h264"), ("h264", "h264"), ("hev", "h265"), ("hvc", "h265"), ("h265", "h265"), ("vp09", "vp9"), ("vp9", "vp9"), ("av01", "av1"), ("av1", "av1"))
 _SUBTITLE_FORMAT = ("--sub-format", "srt/vtt/best")
 # An HLS bundle keeps its subtitles as WebVTT, so it takes a site's own WebVTT first.
@@ -741,6 +743,54 @@ def download_ytdlp(
         )
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+@dataclass(frozen=True)
+class PickedFormat:
+    """What yt-dlp would download, as ``ytdlp_picked_format`` found it."""
+    width: int | None
+    height: int | None
+    video: VideoStream | None
+    """The video stream it would keep, None for sound only."""
+    size: int | None
+    """Its size in bytes, as the site gives it or yt-dlp estimates it; None when neither knows."""
+
+
+def _format_size(info: dict) -> int | None:
+    size = info.get("filesize") or info.get("filesize_approx")
+    return int(size) if isinstance(size, (int, float)) and size > 0 else None
+
+
+def ytdlp_picked_format(
+        url: str, *, command: tuple[str, ...], should_cancel: Optional[CancelCheck] = None,
+) -> PickedFormat:
+    """The format the download of ``url`` with ``command`` would pick, found with yt-dlp's ``--simulate``: nothing
+    is downloaded. Fails the way that download would, such as for a video that is gone or protected by DRM."""
+    if should_cancel and should_cancel():
+        raise DownloadCanceled("Download canceled")
+    with tempfile.TemporaryDirectory(prefix="vodloft-simulate-") as work:
+        argv = [
+            *_with_own_cookies(command, Path(work)), "--simulate", "--no-playlist", "--no-progress",
+            "--print", f"video:{_PICKED} %(.{{width,height,vcodec,filesize,filesize_approx,requested_formats}})j",
+            "--", url,
+        ]
+        _output, marked, _warnings = _run(argv, progress=None, should_cancel=should_cancel)
+    info: dict = {}
+    for line in marked:
+        if line.startswith(_PICKED):
+            try:
+                found = json.loads(line.removeprefix(_PICKED).strip())
+            except ValueError:
+                continue
+            info = found if isinstance(found, dict) else {}
+    parts = [part for part in info.get("requested_formats") or () if isinstance(part, dict)]
+    sizes = [_format_size(part) for part in parts] if parts else [_format_size(info)]
+    width, height = _number(str(info.get("width"))), _number(str(info.get("height")))
+    return PickedFormat(
+        width=width, height=height,
+        video=_video_stream(f"{width or 'NA'} {height or 'NA'} {info.get('vcodec') or 'NA'}"),
+        size=sum(sizes) if sizes and all(sizes) else None,
+    )
 
 
 def _unmerged(work: Path) -> tuple[str | None, str | None]:
