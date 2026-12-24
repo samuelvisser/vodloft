@@ -130,6 +130,21 @@ ENV PATH="/app/.venv/bin:${PATH}" \
     XDG_DATA_HOME=/config/keyring/data \
     XDG_CONFIG_HOME=/config/keyring/config
 
+# The database and background migration revisions this image brings a database to, as labels, so they can be read
+# without running the image. .docker/migration-revisions.py prints them for --build-arg; the build refuses values
+# that are not this code's own. A build without them has no such labels, and automatic deploys refuse to install
+# over an image without them.
+ARG VODLOFT_DATABASE_REVISION=
+ARG VODLOFT_BACKGROUND_MIGRATION_REVISION=
+RUN if [ -n "$VODLOFT_DATABASE_REVISION$VODLOFT_BACKGROUND_MIGRATION_REVISION" ]; then \
+        python -c 'import os, sys; \
+from backend.db.migrations import get_head_revision; \
+from backend.db.background_migrations import get_background_migration_head_revision; \
+given = (os.environ["VODLOFT_DATABASE_REVISION"], os.environ["VODLOFT_BACKGROUND_MIGRATION_REVISION"]); \
+heads = (get_head_revision(), get_background_migration_head_revision() or ""); \
+sys.exit(None if given == heads else f"Revisions {given} given, but this code is at {heads}.")'; \
+    fi
+
 # OpenContainers metadata.
 ARG VODLOFT_VERSION=development
 ARG VODLOFT_REVISION=unknown
@@ -139,7 +154,9 @@ LABEL org.opencontainers.image.title="VODLoft" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/samuelvisser/vodloft" \
       org.opencontainers.image.version="${VODLOFT_VERSION}" \
-      org.opencontainers.image.revision="${VODLOFT_REVISION}"
+      org.opencontainers.image.revision="${VODLOFT_REVISION}" \
+      vodloft.database-revision="${VODLOFT_DATABASE_REVISION}" \
+      vodloft.background-migration-revision="${VODLOFT_BACKGROUND_MIGRATION_REVISION}"
 
 VOLUME ["/config", "/downloads"]
 
