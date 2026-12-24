@@ -122,31 +122,32 @@ The workflow file only works on branches that have it, so it starts working on `
 
 ### Keeping server details out of GitHub
 
-Run logs are readable by anyone. These repository secrets (**Settings → Secrets and variables → Actions**) hold the
-server's details, and GitHub masks their values in the logs:
-
-| Secret        | Value                                                                       |
-|---------------|-----------------------------------------------------------------------------|
-| `DEPLOY_DIR`  | The folder on the server with `deployed.log` and `secrets/npmrc`            |
-| `SITE_URL`    | Optional: VODLoft's public address, such as `https://vodloft.example.com`   |
-| `SERVER_NAME` | Optional: what `hostname` prints on the server (only used to mask it)       |
-
-Never print container logs, the environment or the compose configuration in the workflow.
+Run logs are readable by anyone, and nothing about the server is kept in GitHub, not even as a secret. The setup script
+saves the deploy folder (with `deployed.log` and `secrets/npmrc`) and the optional public address in
+`/etc/vodloft-deploy.conf` on the server. Each job reads that file first and masks its values and the server's host
+name in the log. Never print container logs, the environment or the compose configuration in the workflow.
 
 ### Setting up the runner
 
 Use a separate user that is in the `docker` group. Put the Font Awesome `.npmrc` in `secrets/npmrc` in the deploy
-folder, copy [`scripts/server/setup-runner.sh`](scripts/server/setup-runner.sh) to the server and run it once while
-VODLoft runs:
+folder, copy [`scripts/server/setup-runner.sh`](scripts/server/setup-runner.sh) to the server and run it while VODLoft
+runs:
 
 ```bash
-sudo ./setup-runner.sh <deploy folder> <runner user> <registration token>
+sudo ./setup-runner.sh <deploy folder> <runner user> <registration token> [public address]
 ```
 
-The token comes from **Settings → Actions → Runners → New self-hosted runner** and works for an hour. The script
-installs the runner as a service and lets its user read the compose files VODLoft was started with, their `.env` and
-`secrets/npmrc`. An editor that replaces one of those files can drop that permission; restore it with
-`setfacl -m u:<runner user>:r <file>`. Do not run `update.sh` while a deploy is running.
+The token comes from **Settings → Actions → Runners → New self-hosted runner** and works for an hour. The public
+address, such as `https://vodloft.example.com`, is optional: with it, each deploy also checks that VODLoft answers
+there. The script installs the runner as a service, saves the settings and lets the runner's user read the compose
+files VODLoft was started with, their `.env` and `secrets/npmrc`. Do not run `update.sh` while a deploy is running.
+
+To change the folder or the address later, or after an editor replaced a compose file and dropped the runner's
+permission to read it, run the script again with `-` instead of a token:
+
+```bash
+sudo ./setup-runner.sh <deploy folder> <runner user> - [public address]
+```
 
 Builds by hand must carry the revision labels too, or the next automatic install refuses to replace them.
 [`.docker/migration-revisions.py`](.docker/migration-revisions.py) prints both revisions, and the build checks them

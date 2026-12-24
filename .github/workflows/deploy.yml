@@ -4,15 +4,16 @@ name: Deploy
 # server. A self-hosted runner on that server does it. It only connects out to GitHub and checks the code out with
 # GitHub's own token, so nothing on the server is opened to the internet and the server needs no deploy key.
 #
-# Nothing about the server belongs in this file or in the run logs, which anyone can read: the folder, the public
-# address and the machine name are repository secrets (DEPLOY_DIR, SITE_URL, SERVER_NAME), which GitHub masks in the
-# logs. Never print container logs, the container's environment or the compose configuration here.
+# Nothing about the server belongs in this file or in the run logs, which anyone can read. The deploy folder and the
+# public address are kept on the server (/etc/vodloft-deploy.conf, written by scripts/server/setup-runner.sh); each job
+# reads them first and masks them, and the machine's name, in its log. Never print container logs, the container's
+# environment or the compose configuration here.
 #
 # Every image carries the database and background migration revisions it brings a database to as labels. A commit is
 # only installed when its migrations include the revisions of the running image, so the database stays the same or is
 # upgraded. A branch that is behind (an older pre-release, or main while a newer pre-release runs) is never installed
 # over a newer database, and neither is anything over an image without those labels; that run says so and turns red.
-# DEV_SETUP.md ("Automatic deploys") says how to set up the runner and the secrets.
+# DEV_SETUP.md ("Automatic deploys") says how to set up the runner.
 on:
   push:
     branches:
@@ -39,18 +40,27 @@ jobs:
       run:
         shell: bash
     env:
-      DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
-      # Not used by any step. Naming it here makes GitHub mask the machine name in the log.
-      SERVER_NAME: ${{ secrets.SERVER_NAME }}
       # One tag per commit, so a newer build never replaces the image an older install is about to start.
       IMAGE: vodloft:deploy-${{ github.sha }}
     steps:
-      - name: Check the deploy secrets
+      - name: Read the deploy settings on the server
         run: |
-          if [[ -z "$DEPLOY_DIR" ]]; then
-            echo "::error::Set the repository secret DEPLOY_DIR (DEV_SETUP.md, Automatic deploys)."
+          settings=/etc/vodloft-deploy.conf
+          if [[ ! -r "$settings" ]]; then
+            echo "::error::This server has no $settings. Run scripts/server/setup-runner.sh (DEV_SETUP.md, Automatic deploys)."
             exit 1
           fi
+          deploy_dir="$(sed -n 's/^DEPLOY_DIR=//p' "$settings" | tail -n 1)"
+          site_url="$(sed -n 's/^SITE_URL=//p' "$settings" | tail -n 1)"
+          # Masked before anything could print them, for this job's whole log.
+          for value in "$deploy_dir" "$site_url" "${site_url#*://}" "$(hostname)" "$(hostname -f 2>/dev/null || true)"; do
+            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          done
+          if [[ ! -d "$deploy_dir" ]]; then
+            echo "::error::The deploy folder in $settings does not exist. Run scripts/server/setup-runner.sh again."
+            exit 1
+          fi
+          { echo "DEPLOY_DIR=$deploy_dir"; echo "SITE_URL=$site_url"; } >> "$GITHUB_ENV"
 
       # Pinned to a commit (v7), because this job can reach the server's Docker.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -103,13 +113,29 @@ jobs:
       run:
         shell: bash
     env:
-      DEPLOY_DIR: ${{ secrets.DEPLOY_DIR }}
-      SITE_URL: ${{ secrets.SITE_URL }}
-      SERVER_NAME: ${{ secrets.SERVER_NAME }}
       CONTAINER: vodloft
       IMAGE: vodloft:deploy-${{ github.sha }}
       KEEP_BACKUPS: 10
     steps:
+      - name: Read the deploy settings on the server
+        run: |
+          settings=/etc/vodloft-deploy.conf
+          if [[ ! -r "$settings" ]]; then
+            echo "::error::This server has no $settings. Run scripts/server/setup-runner.sh (DEV_SETUP.md, Automatic deploys)."
+            exit 1
+          fi
+          deploy_dir="$(sed -n 's/^DEPLOY_DIR=//p' "$settings" | tail -n 1)"
+          site_url="$(sed -n 's/^SITE_URL=//p' "$settings" | tail -n 1)"
+          # Masked before anything could print them, for this job's whole log.
+          for value in "$deploy_dir" "$site_url" "${site_url#*://}" "$(hostname)" "$(hostname -f 2>/dev/null || true)"; do
+            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          done
+          if [[ ! -d "$deploy_dir" ]]; then
+            echo "::error::The deploy folder in $settings does not exist. Run scripts/server/setup-runner.sh again."
+            exit 1
+          fi
+          { echo "DEPLOY_DIR=$deploy_dir"; echo "SITE_URL=$site_url"; } >> "$GITHUB_ENV"
+
       - name: Check this is still the newest commit on its branch
         id: newest
         env:
@@ -139,12 +165,18 @@ jobs:
             echo "::error::The $CONTAINER container was not started with docker compose."
             exit 1
           fi
+          compose_dir="$(label com.docker.compose.project.working_dir)"
+          compose_files="$(label com.docker.compose.project.config_files)"
+          IFS=, read -ra paths <<< "$compose_files"
+          for value in "$compose_dir" "${paths[@]}"; do
+            if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
+          done
           old_image="$(docker inspect --format '{{.Image}}' "$CONTAINER")"
           {
             echo "SERVICE=$service"
             echo "COMPOSE_PROJECT=$(label com.docker.compose.project)"
-            echo "COMPOSE_DIR=$(label com.docker.compose.project.working_dir)"
-            echo "COMPOSE_FILES=$(label com.docker.compose.project.config_files)"
+            echo "COMPOSE_DIR=$compose_dir"
+            echo "COMPOSE_FILES=$compose_files"
             echo "OLD_IMAGE=$old_image"
             echo "DATABASE_REVISION=$(label vodloft.database-revision)"
             echo "BACKGROUND_MIGRATION_REVISION=$(label vodloft.background-migration-revision)"

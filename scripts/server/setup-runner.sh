@@ -1,8 +1,12 @@
 #!/usr/bin/env bash
 # Install the self-hosted GitHub Actions runner that installs main, pre-release/* and test on this server
-# (.github/workflows/deploy.yml). Run it once, on the server, while VODLoft runs:
-#   sudo ./setup-runner.sh <deploy folder> <runner user> <registration token>
+# (.github/workflows/deploy.yml). Run it on the server, while VODLoft runs:
+#   sudo ./setup-runner.sh <deploy folder> <runner user> <registration token> [public address]
 # The runner user must exist and be in the docker group. See DEV_SETUP.md, "Automatic deploys".
+#
+# Run it again, without a token, to change the deploy folder or the public address of a runner that is already set
+# up, or after an editor replaced a compose file:
+#   sudo ./setup-runner.sh <deploy folder> <runner user> - [public address]
 set -euo pipefail
 
 REPO="samuelvisser/vodloft"
@@ -10,23 +14,35 @@ CONTAINER="vodloft"
 VERSION="2.339.1"   # the runner updates itself after this
 SHA256="54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f"
 HOOK="/usr/local/lib/vodloft-runner/allow-job.sh"
+# What the deploy workflow needs to know about this server. It stays here, not in the public repository; the workflow
+# reads it and hides its values in the run logs.
+SETTINGS="/etc/vodloft-deploy.conf"
 
-if [[ $# -ne 3 || -z "$3" ]]; then
-  echo "Usage: sudo $0 <deploy folder> <runner user> <registration token>" >&2
+if [[ $# -lt 3 || $# -gt 4 || -z "$3" ]]; then
+  echo "Usage: sudo $0 <deploy folder> <runner user> <registration token | -> [public address]" >&2
   exit 1
 fi
 if [[ $EUID -ne 0 ]]; then
   echo "Run this with sudo." >&2
   exit 1
 fi
-DEPLOY_DIR="$(readlink -f "$1")"; RUNNER_USER="$2"; TOKEN="$3"
+DEPLOY_DIR="$(readlink -f "$1")"; RUNNER_USER="$2"; TOKEN="$3"; SITE_URL="${4%/}"
 [[ -d "$DEPLOY_DIR" ]] || { echo "$DEPLOY_DIR is not a folder." >&2; exit 1; }
+if [[ -n "$SITE_URL" && ! "$SITE_URL" =~ ^https?://[^/[:space:]]+$ ]]; then
+  echo "The public address must look like https://vodloft.example.com, not '$SITE_URL'." >&2
+  exit 1
+fi
 grep -qw docker <<< "$(id -nG "$RUNNER_USER")" || { echo "$RUNNER_USER is not in the docker group." >&2; exit 1; }
 docker inspect "$CONTAINER" >/dev/null 2>&1 || { echo "Start VODLoft (container $CONTAINER) first." >&2; exit 1; }
 RUNNER_DIR="$(getent passwd "$RUNNER_USER" | cut -d: -f6)/actions-runner-vodloft"
-if [[ -e "$RUNNER_DIR/.runner" ]]; then
-  echo "A runner is already set up in $RUNNER_DIR." >&2
+INSTALLED=false
+[[ -e "$RUNNER_DIR/.runner" ]] && INSTALLED=true
+if [[ "$INSTALLED" == false && "$TOKEN" == - ]]; then
+  echo "There is no runner in $RUNNER_DIR yet: give the registration token to install it." >&2
   exit 1
+fi
+if [[ "$INSTALLED" == true && "$TOKEN" != - ]]; then
+  echo "A runner is already set up in $RUNNER_DIR; its settings are updated, the token is not needed."
 fi
 as_runner() { sudo -u "$RUNNER_USER" -H "$@"; }
 
@@ -54,6 +70,11 @@ for file in "${COMPOSE_FILES[@]}"; do
   as_runner test -r "$file" || { echo "$RUNNER_USER cannot read $file." >&2; exit 1; }
 done
 
+umask 022
+printf 'DEPLOY_DIR=%s\nSITE_URL=%s\n' "$DEPLOY_DIR" "$SITE_URL" > "$SETTINGS.new"
+mv "$SETTINGS.new" "$SETTINGS"
+echo "Saved the deploy settings in $SETTINGS."
+
 # Runs before every job, outside the repository's reach: refuse anything but this repository's deploy workflow on
 # main, pre-release/* or test. A pull request from a fork can ask for this runner with a workflow of its own; it
 # stops here.
@@ -69,6 +90,11 @@ if [[ "\$ref" != "\${prefix}main" && "\$ref" != "\${prefix}test" && "\$ref" != "
 fi
 HOOK_END
 chmod 755 "$HOOK"
+
+if [[ "$INSTALLED" == true ]]; then
+  echo "Done: the runner uses the new settings from its next job."
+  exit 0
+fi
 
 echo "Downloading the runner..."
 as_runner mkdir -p "$RUNNER_DIR"
