@@ -28,7 +28,8 @@ import {
     SeasonsListingsReadSchema, SeasonsReviewReadSchema,
 } from '../../types/schemas/collection_seasons'
 import './SeasonsDialog.css'
-import {dialogWords, namesOf, newToken, readSeasons, registries, type SourceRole, useNarrow, type Words} from './seasonsSettings'
+import {dialogWords, namesOf, newToken, readSeasons, registries, type SourceRole, type Words} from './seasonsSettings'
+import {useNarrow} from '../../lib/useNarrow'
 import SeasonsReview, {SavingProgress} from './SeasonsReview'
 import {useSavingSteps} from './savingProgress'
 import type {ProgressStep} from '../../types/progress'

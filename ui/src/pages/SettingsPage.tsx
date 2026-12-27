@@ -4,7 +4,9 @@ import {demoLock} from '../lib/publicConfig'
 import {can, type Area} from '../lib/access'
 import {useQueryClient} from '@tanstack/react-query'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {useSearchParams} from 'react-router-dom'
+import {useLocation, useNavigate, useSearchParams} from 'react-router-dom'
+import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
+import type {IconProp} from '@fortawesome/fontawesome-svg-core'
 import {type FieldErrors, type FieldPath, useForm} from 'react-hook-form'
 import toast from '../lib/toast'
 
@@ -35,6 +37,8 @@ import UnsavedChangesBar from '../components/FormDraft/UnsavedChangesBar'
 import './SettingsPage.css'
 import './SettingsEnvironmentOverrides.css'
 import {useDocumentTitle} from '../lib/useDocumentTitle'
+import {useNarrow} from '../lib/useNarrow'
+import {faIcon} from '../icons/faIcon'
 
 
 type SettingsTab = 'general' | 'downloads' | 'quick-download' | 'automation' | 'notifications' | 'sources' | 'users' | 'import' | 'advanced'
@@ -43,21 +47,26 @@ type SettingsTabDefinition = {
     id: SettingsTab
     label: string
     description: string
+    /** Shown beside the section in the list a phone opens Settings on. */
+    icon: IconProp
     /** Only shown to people who may also manage this area. */
     area?: Area
 }
 
 const SETTINGS_TABS: SettingsTabDefinition[] = [
-    {id: 'general', label: 'General', description: 'Application behaviour and sessions'},
-    {id: 'downloads', label: 'Downloads', description: 'Storage, naming, processing and verification'},
-    {id: 'quick-download', label: 'Quick download', description: 'Defaults, housekeeping and rules for quick downloads'},
-    {id: 'automation', label: 'Automation', description: 'Scheduler and episode monitoring'},
-    {id: 'notifications', label: 'Messages and actions', description: 'Notifications, media server refreshes, webhooks and scripts', area: 'settings'},
-    {id: 'sources', label: 'Sites', description: 'Sign-ins, API keys and how each site is fetched', area: 'sources'},
-    {id: 'users', label: 'Users', description: 'Who may sign in, and what they may do', area: 'users'},
-    {id: 'import', label: 'Import', description: 'Bring over Pinchflat or ytdl-sub', area: 'users'},
-    {id: 'advanced', label: 'Advanced', description: 'Encryption files and configuration details'},
+    {id: 'general', icon: faIcon('fass', 'gear'), label: 'General', description: 'Application behaviour and sessions'},
+    {id: 'downloads', icon: faIcon('fass', 'circle-down'), label: 'Downloads', description: 'Storage, naming, processing and verification'},
+    {id: 'quick-download', icon: faIcon('fass', 'bolt'), label: 'Quick download', description: 'Defaults, housekeeping and rules for quick downloads'},
+    {id: 'automation', icon: faIcon('fass', 'clock'), label: 'Automation', description: 'Scheduler and episode monitoring'},
+    {id: 'notifications', icon: faIcon('fass', 'bell'), label: 'Messages and actions', description: 'Notifications, media server refreshes, webhooks and scripts', area: 'settings'},
+    {id: 'sources', icon: faIcon('fass', 'globe'), label: 'Sites', description: 'Sign-ins, API keys and how each site is fetched', area: 'sources'},
+    {id: 'users', icon: faIcon('fass', 'user-group'), label: 'Users', description: 'Who may sign in, and what they may do', area: 'users'},
+    {id: 'import', icon: faIcon('fass', 'file-import'), label: 'Import', description: 'Bring over Pinchflat or ytdl-sub', area: 'users'},
+    {id: 'advanced', icon: faIcon('fass', 'screwdriver-wrench'), label: 'Advanced', description: 'Encryption files and configuration details'},
 ]
+
+/** Matches the phone layout in SettingsPage.css. */
+const PHONE_QUERY = '(max-width: 680px)'
 
 const SETTINGS_SERVER_FIELD_ALIASES: Record<string, string> = Object.fromEntries(
     SETTINGS_FIELD_PATHS.map((path) => [`values.${path}`, path]),
@@ -129,11 +138,26 @@ export default function SettingsPage() {
     const queryClient = useQueryClient()
     const [params, setParams] = useSearchParams()
     const [baseline, setBaseline] = useState<SettingsValues | null>(null)
+    const navigate = useNavigate()
+    const location = useLocation()
+    // A phone opens Settings on a list of its sections, and each section on its own page.
+    const phone = useNarrow(PHONE_QUERY)
     const tabs = SETTINGS_TABS.filter((tab) => !tab.area || can(tab.area, 'manage'))
-    const activeTab = tabs.find((tab) => tab.id === params.get('tab'))?.id ?? 'general'
+    const chosenTab = tabs.find((tab) => tab.id === params.get('tab'))
+    const activeTab = chosenTab?.id ?? 'general'
+    const showSectionList = phone && !chosenTab
 
     const chooseTab = (tab: SettingsTab) => {
         setParams({tab}, {replace: true})
+    }
+    const openSection = (tab: SettingsTab) => {
+        // Pushed, so the phone's own back gesture returns to the list.
+        setParams({tab}, {state: {fromSectionList: true}})
+        window.scrollTo({top: 0})
+    }
+    const backToSectionList = () => {
+        if ((location.state as {fromSectionList?: boolean} | null)?.fromSectionList) navigate(-1)
+        else setParams({}, {replace: true})
     }
 
     const form = useForm<SettingsValues>({
@@ -296,16 +320,29 @@ export default function SettingsPage() {
 
     return (
         <section className="view settings-page" aria-labelledby="settings-title">
-            <div className="settings-page__heading">
-                <div>
-                    <h1 id="settings-title">Settings</h1>
-                    <p>Configure how VODLoft downloads, monitors and serves your media.</p>
+            {phone && chosenTab ? (
+                <div className="settings-page__heading settings-page__heading--section">
+                    <div>
+                        <button className="settings-back" type="button" onClick={backToSectionList}>
+                            <FontAwesomeIcon icon={faIcon('fass', 'chevron-left')} />
+                            Settings
+                        </button>
+                        <h1 id="settings-title">{chosenTab.label}</h1>
+                        <p>{chosenTab.description}</p>
+                    </div>
                 </div>
-                <div className="settings-source-status" aria-live="polite">
-                    <span className="settings-source-badge is-active">config.yml</span>
-                    {updatedAt ? <small>Modified {updatedAt.toLocaleString()}</small> : null}
+            ) : (
+                <div className="settings-page__heading">
+                    <div>
+                        <h1 id="settings-title">Settings</h1>
+                        <p>Configure how VODLoft downloads, monitors and serves your media.</p>
+                    </div>
+                    <div className="settings-source-status" aria-live="polite">
+                        <span className="settings-source-badge is-active">config.yml</span>
+                        {updatedAt ? <small>Modified {updatedAt.toLocaleString()}</small> : null}
+                    </div>
                 </div>
-            </div>
+            )}
 
             <div>
                 {settingsQuery.data.validationIssues.length > 0 ? (
@@ -332,43 +369,65 @@ export default function SettingsPage() {
                     </div>
                 ) : null}
 
-                <div className="settings-tabs" role="tablist" aria-label="Settings categories">
-                    {tabs.map((tab) => (
-                        <button
-                            key={tab.id}
-                            id={`settings-tab-${tab.id}`}
-                            className={`settings-tab${activeTab === tab.id ? ' is-active' : ''}`}
-                            type="button"
-                            role="tab"
-                            aria-selected={activeTab === tab.id}
-                            aria-controls={`settings-panel-${tab.id}`}
-                            onClick={() => chooseTab(tab.id)}
-                        >
-                            <span>{tab.label}</span>
-                            <small>{tab.description}</small>
-                        </button>
-                    ))}
-                </div>
+                {showSectionList ? (
+                    <nav className="settings-section-list" aria-label="Settings categories">
+                        {tabs.map((tab) => (
+                            <button key={tab.id} className="settings-section-list__item" type="button" onClick={() => openSection(tab.id)}>
+                                <span className="settings-section-list__icon" aria-hidden="true">
+                                    <FontAwesomeIcon icon={tab.icon} />
+                                </span>
+                                <span className="settings-section-list__text">
+                                    <strong>{tab.label}</strong>
+                                    <small>{tab.description}</small>
+                                </span>
+                                <FontAwesomeIcon className="settings-section-list__chevron" icon={faIcon('fass', 'chevron-right')} />
+                            </button>
+                        ))}
+                    </nav>
+                ) : (
+                    <>
+                    {phone ? null : (
+                    <div className="settings-tabs" role="tablist" aria-label="Settings categories">
+                        {tabs.map((tab) => (
+                            <button
+                                key={tab.id}
+                                id={`settings-tab-${tab.id}`}
+                                className={`settings-tab${activeTab === tab.id ? ' is-active' : ''}`}
+                                type="button"
+                                role="tab"
+                                aria-selected={activeTab === tab.id}
+                                aria-controls={`settings-panel-${tab.id}`}
+                                onClick={() => chooseTab(tab.id)}
+                            >
+                                <span>{tab.label}</span>
+                                <small>{tab.description}</small>
+                            </button>
+                        ))}
+                    </div>
+                    )}
 
-                <div
-                    id={`settings-panel-${activeTab}`}
-                    className="settings-panel"
-                    role="tabpanel"
-                    aria-labelledby={`settings-tab-${activeTab}`}
-                >
-                    {/* In the demo every setting that is saved to config.yml stays as it is. */}
-                    <LockedArea reason={demoLock('settings')}>
-                    {activeTab === 'general' ? <GeneralSettingsTab {...tabProps} /> : null}
-                    {activeTab === 'downloads' ? <DownloadsSettingsTab {...tabProps} /> : null}
-                    {activeTab === 'quick-download' ? <QuickDownloadSettingsTab {...tabProps} /> : null}
-                    {activeTab === 'automation' ? <AutomationSettingsTab {...tabProps} /> : null}
-                    {activeTab === 'notifications' ? <MessagesActionsSettingsTab /> : null}
-                    {activeTab === 'sources' ? <SourcesSettingsTab {...tabProps} /> : null}
-                    {activeTab === 'users' ? <UsersSettingsTab /> : null}
-                    {activeTab === 'import' ? <ImportSettingsTab /> : null}
-                    {activeTab === 'advanced' ? <AdvancedSettingsTab {...tabProps} /> : null}
-                    </LockedArea>
-                </div>
+                    <div
+                        id={`settings-panel-${activeTab}`}
+                        className="settings-panel"
+                        role={phone ? 'region' : 'tabpanel'}
+                        aria-labelledby={phone ? 'settings-title' : `settings-tab-${activeTab}`}
+                    >
+                        {/* In the demo every setting that is saved to config.yml stays as it is. */}
+                        <LockedArea reason={demoLock('settings')}>
+                        {activeTab === 'general' ? <GeneralSettingsTab {...tabProps} /> : null}
+                        {activeTab === 'downloads' ? <DownloadsSettingsTab {...tabProps} /> : null}
+                        {activeTab === 'quick-download' ? <QuickDownloadSettingsTab {...tabProps} /> : null}
+                        {activeTab === 'automation' ? <AutomationSettingsTab {...tabProps} /> : null}
+                        {activeTab === 'notifications' ? <MessagesActionsSettingsTab /> : null}
+                        {activeTab === 'sources' ? <SourcesSettingsTab {...tabProps} /> : null}
+                        {activeTab === 'users' ? <UsersSettingsTab /> : null}
+                        {activeTab === 'import' ? <ImportSettingsTab /> : null}
+                        {activeTab === 'advanced' ? <AdvancedSettingsTab {...tabProps} /> : null}
+                        </LockedArea>
+                    </div>
+
+                    </>
+                )}
 
                 {isDirty ? (
                     <UnsavedChangesBar
