@@ -1,10 +1,11 @@
-"""The chapters downloaded files should hold, by the chapters their video has at its Site now.
+"""The chapters downloaded files should hold, by the chapters their video has in VODLoft now.
 
 A Site can give a video chapters after VODLoft downloaded it, such as the chapters YouTube makes for a stream some
 time after it ended, or the creator can change them. Each video keeps the chapters its Site has
-(``site_chapters``), whether or not a Local Media Profile writes them into its files, and each download the Site's
-chapters its media was written with. When the two differ, the file gets the new chapters without being downloaded
-again, when its files are brought up to date (``backend.services.metadata_rewrite``).
+(``site_chapters``), whether or not a Local Media Profile writes them into its files, and the chapters set by hand in
+VODLoft (``custom_chapters``), which it has instead of its Site's (``chapters_in_use``). Each download remembers the
+video's chapters its media was written with. When the two differ, the file gets the new chapters without being
+downloaded again, when its files are brought up to date (``backend.services.metadata_rewrite``).
 
 What the download cut out of the video, SponsorBlock segments and chapters cut by their title, moves the later
 chapters earlier by its length, as it did when the video was downloaded. The SponsorBlock segments it marked as
@@ -47,23 +48,26 @@ def same_site_chapters(first: Sequence[dict], second: Sequence[dict]) -> bool:
 
 @dataclass(frozen=True)
 class ChapterUpdate:
-    """What a download's media needs for the chapters its video has at its Site now."""
+    """What a download's media needs for the chapters its video has in VODLoft now."""
 
-    site_chapters: list[dict]
-    """The Site's chapters, which the download remembers its media has now."""
+    video_chapters: list[dict]
+    """The video's chapters, which the download remembers its media has now."""
     chapters: tuple[Chapter, ...] | None
     """The chapters to write into the media; None when it has them already."""
 
 
-def chapter_update(download: MediaDownloadBase) -> ChapterUpdate | None:
-    """The new chapters a download's media needs, when its video's chapters at its Site are not the ones its media was
-    written with and its Local Media Profile keeps chapters. None when there is nothing to do, or nothing VODLoft can
-    do: it does not know the chapters yet, or they would not line up with the file."""
+def chapter_update(download: MediaDownloadBase, chapters: list[dict] | None = None) -> ChapterUpdate | None:
+    """The new chapters a download's media needs, when its video's chapters in VODLoft, or ``chapters`` when given,
+    such as chapters about to be set by hand, are not the ones its media was written with and its Local Media Profile
+    keeps chapters. None when there is nothing to do, or nothing VODLoft can do: it does not know the chapters yet, or
+    they would not line up with the file."""
     media = download.media
-    if download.chapters is None or media.site_chapters is None:
+    by_hand = chapters is not None or media.custom_chapters is not None
+    video_chapters = chapters if chapters is not None else media.chapters_in_use
+    if download.chapters is None or video_chapters is None:
         # VODLoft does not know yet what the media holds.
         return None
-    if download.site_chapters is not None and same_site_chapters(download.site_chapters, media.site_chapters):
+    if download.video_chapters is not None and same_site_chapters(download.video_chapters, video_chapters):
         return None
     if isinstance(media, Episode):
         if media.part_of is not None:
@@ -80,7 +84,7 @@ def chapter_update(download: MediaDownloadBase) -> ChapterUpdate | None:
     suffix = path.suffix.lower()
     if suffix not in _SINGLE_FILES and suffix != _HLS:
         return None
-    now = _chapters(media.site_chapters)
+    now = _chapters(video_chapters)
     segments = download.sponsorblock_segments or []
     cuts = merged_ranges(
         [(segment["start"], segment["end"]) for segment in segments if segment["action"] == "cut"]
@@ -103,11 +107,12 @@ def chapter_update(download: MediaDownloadBase) -> ChapterUpdate | None:
     wanted = chapters_in_file(
         now, cuts=cuts, marks=marks, duration=duration, lead_title=media.title if suffix in _MP4 else None,
     )
-    if same_chapters(wanted, _chapters(download.chapters)) or (download.site_chapters is None and not now):
+    if same_chapters(wanted, _chapters(download.chapters)) or (
+            download.video_chapters is None and not now and not by_hand):
         # The media already has them, or VODLoft cannot tell what it was written with and the Site has none to add:
-        # it only remembers what the Site has.
-        return ChapterUpdate(site_chapters=list(media.site_chapters), chapters=None)
-    return ChapterUpdate(site_chapters=list(media.site_chapters), chapters=wanted)
+        # it only remembers what the video has. Chapters all removed by hand are removed from the file too.
+        return ChapterUpdate(video_chapters=list(video_chapters), chapters=None)
+    return ChapterUpdate(video_chapters=list(video_chapters), chapters=wanted)
 
 
 def _chapters(stored: Sequence[dict] | None) -> tuple[Chapter, ...]:

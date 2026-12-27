@@ -90,7 +90,8 @@ def apply_refreshed_details(
             before = len(item.site_chapters) if item.site_chapters is not None else None
             item.site_chapters = chapters
             changed.append(RefreshedChange("chapters", before, len(chapters)))
-            in_files = True
+            # Chapters set by hand stay in the files instead of the Site's.
+            in_files = in_files or item.custom_chapters is None
     if thumbnail_source(item) != picture:
         for download in item.downloads:
             if download.artwork_source is None:

@@ -55,6 +55,7 @@ from downloader.lifecycle import (
 from downloader.transfer_context import transfer_context
 from task_manager.scheduler.operation_context import current_operation_ids
 from task_manager.scheduler.results import TaskResult
+from task_manager.scheduler.transactional import queue_task_after_commit
 from task_manager.tasks.media_download_operations import on_media_download_transfer_complete
 
 
@@ -275,7 +276,11 @@ def _record_download(
     # What the Site had as the file was made, which a later refresh compares its chapters with. A part of a split
     # video is only its stretch of the video, which the video's chapters do not line up with.
     if site_chapters is not None and getattr(download.media, "part_of", None) is None:
-        download.site_chapters = download.media.site_chapters = [chapter._asdict() for chapter in site_chapters]
+        download.video_chapters = download.media.site_chapters = [chapter._asdict() for chapter in site_chapters]
+        if download.media.custom_chapters is not None:
+            # The file holds the Site's chapters: the ones set by hand go into it once it is recorded.
+            download.media.files_outdated = True
+            queue_task_after_commit(session, def_key="update_outdated_files", resource_type="system", resource_id=0)
     download.subtitle_languages = (
         [subtitle.language for subtitle in execution.result.subtitles if not subtitle.auto_generated]
         if plan.source.ytdlp_command else None

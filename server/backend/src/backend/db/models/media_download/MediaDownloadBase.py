@@ -109,9 +109,12 @@ class MediaDownloadBase(HasMetadataMixin, HasTaskResourcesMixin, Base):
     chapters: Mapped[Optional[list[dict]]] = mapped_column(
         JSON, nullable=True, comment="The chapters the downloaded media holds; None when that is not known yet",
     )
-    site_chapters: Mapped[Optional[list[dict]]] = mapped_column(
+    video_chapters: Mapped[Optional[list[dict]]] = mapped_column(
         JSON, nullable=True,
-        comment="The chapters the video had at its Site when the media's chapters were written; None when unknown",
+        comment=(
+            "The chapters the video had in VODLoft, its Site's or the ones set by hand, when the media's chapters were "
+            "written; None when unknown"
+        ),
     )
     artwork_source: Mapped[Optional[str]] = mapped_column(
         String, nullable=True,

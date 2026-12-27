@@ -20,6 +20,7 @@ from backend.security.access import Area, Level
 from backend.types.download_profile_types import EpisodeTagKey
 from backend.security.deps import requires
 from backend.db.core import run_write_transaction
+from backend.services.episode_chapters import episode_chapters, preview_chapter_files, set_episode_chapters
 
 router = APIRouter(prefix="/episodes", tags=["Episodes"])
 
@@ -122,6 +123,44 @@ def episode_same_video_get(episode_slug: str):
     with db_session() as s:
         try:
             return same_video_episodes(s, episode_slug)
+        finally:
+            s.rollback()
+
+
+@router.get(
+    "/{episode_slug}/chapters", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=EpisodeChaptersAPIRead,
+)
+def episode_chapters_get(episode_slug: str):
+    """The episode's chapters, the ones set by hand or its Site's, with its Site's beside them."""
+    with db_session() as s:
+        try:
+            return episode_chapters(s, episode_slug)
+        finally:
+            s.rollback()
+
+
+@router.post(
+    "/{episode_slug}/chapters/preview", dependencies=[requires(Area.LIBRARY, Level.MANAGE)],
+    response_model=ChapterFilesPreviewAPIRead,
+)
+def episode_chapters_preview(episode_slug: str, body: EpisodeChaptersAPIUpdate):
+    """What saving these chapters does to the video's downloaded files. Changes nothing."""
+    with db_session() as s:
+        try:
+            return preview_chapter_files(s, episode_slug, body.chapter_list())
+        finally:
+            s.rollback()
+
+
+@router.put(
+    "/{episode_slug}/chapters", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=EpisodeChaptersAPIRead,
+)
+def episode_chapters_put(episode_slug: str, body: EpisodeChaptersAPIUpdate):
+    """Set the episode's chapters by hand, or give it its Site's again, and write them into its downloaded files."""
+    run_write_transaction(lambda w: set_episode_chapters(w, episode_slug, body.chapter_list()), concurrent=True)
+    with db_session() as s:
+        try:
+            return episode_chapters(s, episode_slug)
         finally:
             s.rollback()
 
