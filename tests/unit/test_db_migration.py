@@ -248,7 +248,7 @@ def test_databases_in_use_count_as_seeded(migration_database):
     config = get_alembic_config()
     command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
-        connection.execute(text("UPDATE settings SET background_migration_version = 'f6a1c3d8b427'"))
+        connection.execute(text("UPDATE settings SET background_migration_version = '2965d0593097'"))
     command.upgrade(config, HEAD_REVISION)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 1
