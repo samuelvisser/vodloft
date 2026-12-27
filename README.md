@@ -109,7 +109,7 @@ to many more sites, and can import an existing Pinchflat installation for you.
 - Grab a single file from a link with Quick download, without adding anything to your library.
 - Share VODLoft with your household through user accounts.
 - Keeps yt-dlp up to date on its own, because sites change often.
-- Built-in support for The Daily Wire and NPO Start, separate from yt-dlp. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+- Built-in support for The Daily Wire, separate from yt-dlp, and for finding NPO Start's programmes. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
   each site can do.
 
 ### Best supported sites
@@ -118,12 +118,12 @@ VODLoft is more than a front end for yt-dlp. Many popular sites have their own s
 that site works: VODLoft uses the site's own words for its creators, lists and episodes (artists and albums on
 SoundCloud, hosts and shows on The Daily Wire), tells its kinds of video apart (Shorts, livestreams, clips), and knows
 its sign-in, its members-only levels, its video qualities and its search. Two sites go further still: VODLoft talks to
-The Daily Wire and NPO Start directly, with support of its own instead of yt-dlp's.
+The Daily Wire directly, separate from yt-dlp, and finds NPO Start's programmes itself before yt-dlp downloads them.
 
 | Site | What VODLoft does for it |
 |---|---|
 | The Daily Wire | Its own built-in support: sign in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
-| NPO Start | Its own built-in support: programmes from the Dutch public broadcasters, search, and NPO Plus programmes with your sign-in |
+| NPO Start | Its own built-in support for finding programmes, which yt-dlp then downloads: programmes from the Dutch public broadcasters, search, and NPO Plus programmes with your sign-in |
 | YouTube | Shorts and livestreams told apart, members-only and Premium videos recognised, search, SponsorBlock, feeds that stream without downloading, and much faster checks with a YouTube Data API key |
 | Twitch | Past broadcasts, clips and playlists, sign-in like Twitch's TV app for subscriber-only videos, channel search, and it knows Twitch deletes past broadcasts after 7 to 60 days |
 | SoundCloud and Bandcamp | Music collections of artists, albums, playlists and singles, in sound only. SoundCloud adds search and sign-in |

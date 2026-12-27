@@ -8,12 +8,12 @@ VODLoft is more than a front end for yt-dlp. Many popular sites have their own s
 that site works: VODLoft uses the site's own words for its creators, lists and episodes (artists and albums on
 SoundCloud, hosts and shows on The Daily Wire), tells its kinds of video apart (Shorts, livestreams, clips), and knows
 its sign-in, its members-only levels, its video qualities and its search. Two sites go further still: VODLoft talks to
-The Daily Wire and NPO Start directly, with support of its own instead of yt-dlp's.
+The Daily Wire directly, separate from yt-dlp, and finds NPO Start's programmes itself before yt-dlp downloads them.
 
 | Site | What VODLoft does for it |
 |---|---|
 | The Daily Wire | Its own built-in support (see [[The-Daily-Wire]]): sign in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
-| NPO Start | Its own built-in support: programmes from the Dutch public broadcasters, search, and NPO Plus programmes with your sign-in |
+| NPO Start | Its own built-in support for finding programmes, which yt-dlp then downloads: programmes from the Dutch public broadcasters, search, and NPO Plus programmes with your sign-in |
 | YouTube | Shorts and livestreams told apart, members-only and Premium videos recognised, search, SponsorBlock, feeds that stream without downloading, and much faster checks with a YouTube Data API key |
 | Twitch | Past broadcasts, clips and playlists, sign-in like Twitch's TV app for subscriber-only videos, channel search, and it knows Twitch deletes past broadcasts after 7 to 60 days |
 | SoundCloud and Bandcamp | Music collections of artists, albums, playlists and singles, in sound only. SoundCloud adds search and sign-in |
@@ -69,8 +69,9 @@ Paste a link on the **Add media** page. VODLoft finds the site it comes from and
 - A page that plays one video from another site, such as a film's website with a Vimeo player that opens when you click, is recognised by that video, even when the player only appears on a click.
 - A share link, such as `on.soundcloud.com/…` or `youtu.be/…`, works like the full link it stands for.
 
-yt-dlp may sometimes have broken, incomplete or no support for sites. VODLoft therefore has its own built-in support for some sites, separate from
-yt-dlp. Today that is The Daily Wire (dailywire.com) and NPO Start (npo.nl). If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
+yt-dlp may sometimes have broken, incomplete or no support for sites. VODLoft therefore has its own built-in support for some sites. Today that is
+The Daily Wire (dailywire.com), which VODLoft fetches and downloads without yt-dlp, and NPO Start (npo.nl), whose programmes VODLoft finds itself and
+then downloads with yt-dlp. If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
 service to use to fetch from this site. **Which Source to ask first** under **Settings → Sites** changes the default for that site. A collection keeps fetching the way it was added.
 
 ## Searching
