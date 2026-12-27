@@ -199,7 +199,7 @@ The episode page shows its downloads, formats, file sizes, and download history.
 
 **Refresh info** in the **Actions** menu of a collection, or of one episode, looks the episodes up at their site again, so a changed title, description, thumbnail or chapters reach VODLoft. Its **Write new metadata into files** switch, on by default, then also brings the downloaded files up to date, for one Local Media Profile or all of them: their tags, NFO files, artwork and chapters get what VODLoft knows now, as the profile keeps them, and what the profile no longer asks for is removed (for example the NFO files, after you turned them off). Use it after changing a collection's genre or content rating, or a profile's metadata settings or its title and description templates. Turn the switch off to only update VODLoft itself.
 
-The files are not downloaded again: a file that changes is copied once with its new details, so this needs free space for the largest file. On a site whose episodes VODLoft keeps up to date with its daily check instead, such as NPO Start, the action is called **Write new metadata into files** and only does that second part.
+The files are not downloaded again: a file that changes is copied once with its new details, so this needs free space for the largest file. On a site whose episodes VODLoft keeps up to date with its daily check instead, the action is called **Write new metadata into files** and only does that second part.
 
 You rarely need it for new videos: while VODLoft still looks a new video up again in its first days, and in the daily check of a channel, it writes what changed into the files it already downloaded by itself.
 

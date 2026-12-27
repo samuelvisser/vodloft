@@ -251,7 +251,7 @@ def test_every_site_lists_how_it_authenticates(session):
     assert sites["dailywire"].account_sign_in.kind is SignInKind.DEVICE_CODE
     assert sites["dailywire"].account_status.signed_in is False
     assert sites["dailywire"].cookie_source_names == ()
-    assert sites["npo"].cookie_source_names == ("NPO Start", "yt-dlp") and sites["npo"].cookies_help
+    assert sites["npo"].cookie_source_names == ("yt-dlp",) and sites["npo"].cookies_help
     assert (sites["youtube"].cookie_source_names, sites["youtube"].cookie_count) == (("yt-dlp",), 1)
     # yt-dlp's API key is the YouTube Data API key, so it shows on YouTube only.
     assert sites["youtube"].api_key_source_key == "ytdlp"

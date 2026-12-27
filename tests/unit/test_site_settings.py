@@ -159,10 +159,10 @@ def test_a_new_profile_picks_the_newest_season_only_where_the_seasons_are_the_si
     from dataclasses import replace
 
     from backend.services.site_settings import profile_seasons
-    from sources import ProfileSeasons, get_source
+    from sources import ProfileSeasons
 
-    assert profile_seasons(site_of("dailywire"), get_source("dailywire")) is ProfileSeasons.NEWEST
-    assert profile_seasons(site_of("npo"), get_source("npo")) is ProfileSeasons.NEWEST
-    assert profile_seasons(site_of("youtube"), get_source("ytdlp")) is ProfileSeasons.ALL
+    assert profile_seasons(site_of("dailywire")) is ProfileSeasons.NEWEST
+    assert profile_seasons(site_of("npo")) is ProfileSeasons.NEWEST
+    assert profile_seasons(site_of("youtube")) is ProfileSeasons.ALL
     newest = replace(site_of("soundcloud"), profile_seasons=ProfileSeasons.NEWEST)
-    assert profile_seasons(newest, get_source("ytdlp")) is ProfileSeasons.NEWEST
+    assert profile_seasons(newest) is ProfileSeasons.NEWEST

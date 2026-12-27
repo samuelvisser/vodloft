@@ -16,9 +16,10 @@ from urllib.parse import urljoin
 from progress_plan import PlanTracker, StageSpec
 
 from ...contract import (
-    MAIN_TAG, ApiKeyRejected, ApiStatus, CollectionDetails, CreatorDetails, CreatorTier, DeviceCode, ItemRef, ItemRefresh,
-    LinkKind, LinkPreview, LiveStream, MediaStream, MediaTracks, QuickCheckCollection, SearchResults, SectionRef, SectionRole, SignInRejected, Site,
-    SourceProblem, VideoDetails, link_host,
+    MAIN_TAG, ApiKeyRejected, ApiStatus, CollectionDetails, CookiesStatus, CreatorDetails, CreatorTier, DeviceCode, ItemRef,
+    ItemRefresh, LinkKind, LinkPreview, LiveStream, MediaStream, MediaTracks, Playback, QuickCheckCollection, ResolvedLink,
+    SearchResults, SectionRef, SectionRole, SignInRejected, Site, SourceProblem, UpgradeOffer, VideoDetails, VideoFormats,
+    link_host,
 )
 from ...site_accounts import SignedIn
 import requests
@@ -155,6 +156,14 @@ class OtherSitesImplementation:
 
     def api_collection(self, url: str, plan: PlanTracker | None = None) -> CollectionDetails | None:
         """The collection through the Site's own API, or None to ask yt-dlp."""
+        return None
+
+    def api_link(self, url: str, plan: PlanTracker | None = None) -> ResolvedLink | None:
+        """What the link is, through the Site's own API, or None to ask yt-dlp."""
+        return None
+
+    def api_video(self, url: str) -> VideoDetails | None:
+        """The video, looked up afresh through the Site's own API, or None to ask yt-dlp."""
         return None
 
     def listed_open(self, entry: dict) -> bool:
@@ -332,6 +341,42 @@ class OtherSitesImplementation:
     def refresh_metadata(self, items: Sequence[ItemRef]) -> ItemRefresh | None:
         """What the videos are like now, each looked up."""
         return None
+
+    # Downloads, where the Site gives a video's stream itself. Each answers None for yt-dlp's way.
+
+    def playback(self, url: str, use_cookies: bool = True) -> Playback | None:
+        """What a download of the video downloads, such as the stream the Site's own player is given."""
+        return None
+
+    def formats(self, url: str) -> VideoFormats | None:
+        """What the video can be downloaded as."""
+        return None
+
+    def upgrade_offer(self, url: str) -> UpgradeOffer | None:
+        """What the video is offered as now, for the upgrade check."""
+        return None
+
+    # The account the Site's cookies file signs in, where the Site tells what it gives
+
+    def has_access(self, key: str) -> bool | None:
+        """Whether VODLoft can download what needs one of the Site's own accesses; None when only a download can tell."""
+        return None
+
+    @property
+    def download_streams(self) -> int | None:
+        """How many downloads from the Site may run at once, when its account limits that."""
+        return None
+
+    def sign_in_problems(self) -> list[SourceProblem]:
+        """What is wrong with the sign-in on the Site, such as a cookies file that no longer signs in."""
+        return []
+
+    def cookies_status(self) -> CookiesStatus | None:
+        """What the Site's cookies file signs in as, where the Site can tell."""
+        return None
+
+    def cookies_changed(self) -> None:
+        """The Site's cookies file was replaced or removed."""
 
     # Streams, on a Site whose contract ``streams``: picked from yt-dlp's full lookup of the video
 

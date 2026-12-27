@@ -51,9 +51,6 @@ class Feature(StrEnum):
     SITE_API = "site_api"
     """A Site's own free API, set up with credentials the user registers there (``Site.site_api``), with
     ``site_api_status``, ``save_site_api``, ``test_site_api`` and ``remove_site_api``."""
-    OWN_SEASONS = "own_seasons"
-    """The Source's collections have seasons of the Site's own, such as a show's seasons, which the user can't remove.
-    The seasons VODLoft makes, such as a season per year, the user can."""
     QUICK_CHECK = "quick_check"
     """Cheaply finding a listed collection's newest items, with ``latest_items`` and
     ``item_details``, between full scans of the collection."""
@@ -63,8 +60,7 @@ class Feature(StrEnum):
     its own. Without it, "Best" is MP4 video at the highest resolution and the
     other choices are not offered."""
     YTDLP_OPTIONS = "ytdlp_options"
-    """Your own yt-dlp options apply to this Source's downloads. Only the yt-dlp Source has it: NPO Start
-    also downloads with yt-dlp, but as a Source of its own it takes no yt-dlp options."""
+    """Your own yt-dlp options apply to this Source's downloads. Only the yt-dlp Source has it."""
     METADATA_REFRESH = "metadata_refresh"
     """Looking published items up again for a while, with ``refresh_metadata``, so a
     title or picture changed after publication reaches VODLoft."""
@@ -1330,9 +1326,8 @@ class Site:
     """A new channel collection puts a video in every list season that has it, so each list is whole. A Site whose
     contract says False puts a video in the first of them only, unless the collection's type says otherwise."""
     profile_seasons: ProfileSeasons | None = None
-    """Which seasons a new Download Profile of a collection on the Site picks, beside the upcoming ones. Left out, it
-    follows where the seasons come from: the newest where they are the Site's own (a Source with
-    ``Feature.OWN_SEASONS``), every season where VODLoft makes them from lists, years or anything else."""
+    """Which seasons a new Download Profile of a collection on the Site picks, beside the upcoming ones. Left out,
+    every season. A Site whose collections have seasons of its own, such as a show's, picks the newest."""
     loose_season: str | None = None
     """What VODLoft calls the season it makes itself of the videos in none of a collection's link seasons. Left out,
     what it is, such as Not in playlist, from the Site's names for its lists; Videos on a Site whose creators have no
@@ -1851,10 +1846,9 @@ class Source(ABC):
         """The Site's cookies file was replaced or removed, for a Source with ``Feature.COOKIES`` that
         remembers what it signed in as."""
 
-    @property
-    def download_streams(self) -> int | None:
-        """How many downloads from this Source may run at once, when the Source limits that,
-        such as the streams an account may play at the same time."""
+    def download_lane(self, url: str) -> tuple[str, int] | None:
+        """The downloads of the link's Site that may run at once, when the Source limits that, such as the streams
+        an account may play at the same time: the name of the lane they share, and how many."""
         return None
 
     def has_access(self, key: str) -> bool | None:

@@ -423,7 +423,7 @@ def prepare_quick_download_plan(request: QuickDownloadRequest, folder: Path, tra
         download_mode="temporary", temporary_root=download_settings.quick_download_folder,
         ffmpeg_path=download_settings.ffmpeg_path, assets=assets, metadata_tags=tags,
         artwork_asset_id=artwork_id, attempt_id=tracker.attempt_id,
-        media_lane=(f"source:{source.id}", streams) if (streams := source.download_streams) else None,
+        media_lane=source.download_lane(request.url),
     )
 
 

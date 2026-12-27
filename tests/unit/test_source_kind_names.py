@@ -19,7 +19,7 @@ def test_sources_list_their_own_words_for_each_kind_or_vodlofts():
 
     vodloft = {"collection": "collection", "movie": "movie", "episode": "episode", "video": "video", "creator": "creator"}
     assert names["dailywire"] == {**vodloft, "collection": "show", "creator": "host"}
-    assert names["npo"] == {**vodloft, "collection": "series"}
+    assert "npo" not in names
     # yt-dlp names each search result itself, as a Channel or a Playlist.
     assert names["ytdlp"] == vodloft
 

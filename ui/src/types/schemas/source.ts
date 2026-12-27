@@ -22,7 +22,6 @@ export const SourceFeature = {
     OPTIONAL_COOKIES: 'optional_cookies',
     API_KEY: 'api_key',
     SITE_API: 'site_api',
-    OWN_SEASONS: 'own_seasons',
     QUICK_CHECK: 'quick_check',
     CATALOGUE_REFRESH: 'catalogue_refresh',
     FORMAT_CHOICES: 'format_choices',

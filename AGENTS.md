@@ -164,7 +164,7 @@ The wiki should document the big picture for VODLoft: code comments are for expl
 programming implementation details.
 
 ## Sources
-A Source is everything VODLoft knows about one service (The Daily Wire, later yt-dlp and NPO). Sources
+A Source is everything VODLoft knows about one service (The Daily Wire, yt-dlp). Sources
 live in the `sources` package (`server/sources`), one subpackage each, and register themselves in
 `sources/__init__.py`.
 - Application code reaches a service through the contract in `sources.contract` and the registry
@@ -180,7 +180,7 @@ A Site is one website as the user knows it (YouTube, The Daily Wire), whichever 
 does differently on a Site lives in that Site's contract, a `Site` from `sources.contract`, and nowhere else.
 - `Site`'s own field defaults are VODLoft's generic fallback. A contract sets only what differs on its Site; never
   repeat a default in a contract, and never add a default to `Site` just to suit one Source or Site.
-- A Source made for one Site declares it in its `sites` (The Daily Wire, NPO Start).
+- A Source made for one Site declares it in its `sites` (The Daily Wire).
 - yt-dlp's Sites are classes in `sources/ytdlp/site_contracts/`, one module per Site, registered in `CONTRACTS`
   there. Each subclasses `OtherSites` and sets only the `Site` fields that differ there, such as Floatplane's name
   and its name for locked videos. Sites that only need a display name go in `named.py`.

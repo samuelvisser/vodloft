@@ -53,7 +53,7 @@ def site_options_read(site: Site, source: Source) -> SiteOptionsAPIRead:
     return SiteOptionsAPIRead(
         settings=offered_settings(site, SiteSettingGroup.DOWNLOAD_PROFILE),
         profile_defaults=DownloadProfileDefaultsAPIRead.model_validate(download_profile_defaults(site)),
-        profile_seasons=profile_seasons(site, source),
+        profile_seasons=profile_seasons(site),
         upgrade_checks=UpgradeChecksAPIRead.model_validate(site.upgrade_checks), site_key=site.key, site_name=site.name,
         stream_methods=site.stream_methods,
         stream_video_heights=site.stream_video_heights, stream_file_height=site.stream_file_height,

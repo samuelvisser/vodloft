@@ -1,7 +1,6 @@
 """Running yt-dlp, and keeping it up to date.
 
-More than one Source uses yt-dlp: the yt-dlp Source looks links up with it,
-and NPO Start has it download its streams. VODLoft ships the yt-dlp Python
+The yt-dlp Source looks links up and downloads with it. VODLoft ships the yt-dlp Python
 package. Sites change faster than VODLoft releases, so "Update now" and the
 weekly update fetch yt-dlp's own release into the config directory, and that
 copy wins over the shipped one.

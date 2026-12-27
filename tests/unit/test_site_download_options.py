@@ -31,7 +31,7 @@ def test_the_daily_wire_and_youtube_keep_an_hls_bundle():
     assert site_for("https://www.youtube.com/@channel", "ytdlp").downloads == youtube
     assert site_for("https://vimeo.com/channel", "ytdlp").downloads == DownloadOptions(subtitles=True, quality_choices=True, info_file=True)
     # NPO Start downloads with yt-dlp too, so it has the quality choices and the info file, but it has no subtitles.
-    assert get_source("npo").download_options == DownloadOptions(quality_choices=True, info_file=True)
+    assert site_for("https://npo.nl/start/serie/x", "ytdlp").downloads == DownloadOptions(quality_choices=True, info_file=True)
     # A Site has nothing to choose unless its contract says so.
     assert DownloadOptions().video_heights == VIDEO_HEIGHTS and not DownloadOptions().hls_bundle
     assert not DownloadOptions().quality_choices and not DownloadOptions().subtitles
