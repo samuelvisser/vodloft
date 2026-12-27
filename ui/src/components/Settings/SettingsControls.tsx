@@ -18,7 +18,7 @@ export function SettingsSection({
     open,
     onToggle,
 }: {
-    title: string
+    title: ReactNode
     description?: string
     /** Shown under the description, and still visible when the section is closed. */
     summaryExtra?: ReactNode

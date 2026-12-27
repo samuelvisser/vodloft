@@ -34,6 +34,10 @@ The switch is named after the collection's site, such as **Use YouTube stream**.
 
 This makes it possible to expose episodes you have not kept locally, including a much larger back catalog. The option is only offered for collections on a site that can stream: YouTube and The Daily Wire.
 
+A custom collection can hold links from several sites, and each site offers its own choices: YouTube streams and has HLS video, Vimeo only has downloads. A stream profile keeps its settings per site. A setting every site offers the same choices for shows once, near the top of the form. Where the sites differ, it shows in a folding section per site, and a setting a site has only one choice for isn't shown for it. Episodes from a site that can't stream only appear in the feed once they are downloaded.
+
+When you add a link from another site later, its section is marked **New Site** the next time you open the profile. Its episodes use the settings shown there until you save the profile.
+
 ### Use both
 
 When both options are enabled, VODLoft prefers a suitable local download and streams from the site when no acceptable local file exists.
@@ -149,7 +153,7 @@ A remote podcast client must be able to reach both the feed and the media URLs i
 
 When using a reverse proxy:
 
-- forward the entire `/feeds/rss/` path tree, not only the `.xml` feed;
+- forward the entire `/feeds/` path tree, not only the `.xml` feed: the media are under it too;
 - use HTTPS whenever the feed travels over an untrusted network;
 - do not require the normal VODLoft web-login flow for RSS paths unless your podcast client explicitly supports the extra authentication method.
 
@@ -180,7 +184,7 @@ Try opening the same RSS URL from a device using the same network path. If it ca
 
 ### It works at home but not away from home
 
-The feed probably uses a LAN-only hostname or your remote-access path is not forwarding `/feeds/rss/`. Edit the Stream Profile URL to use the reachable hostname.
+The feed probably uses a LAN-only hostname or your remote-access path is not forwarding `/feeds/`. Edit the Stream Profile URL to use the reachable hostname.
 
 ### Video plays as audio
 

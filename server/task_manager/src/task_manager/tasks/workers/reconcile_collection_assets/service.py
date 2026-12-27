@@ -16,6 +16,7 @@ from backend.db.core import run_write_transaction
 from backend.db.models.CollectionLocalAsset import CollectionLocalAsset
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.download_options import effective_filename_mode
+from backend.services.thumbnails import is_own_thumbnail, own_thumbnail_file
 from backend.services.collection_assets import (
     CollectionNfoFile, collection_nfo_files, resolve_collection_media_directory, shared_root_conflict,
     collection_asset_sources, collection_assets_enabled, collection_profile_is_managed, collection_profile_roots,
@@ -305,6 +306,16 @@ def _cleanup_obsolete_variants(
             logger.log(_log_level(exc), "Old collection artwork variant was left untouched: %s", exc)
 
 
+def _own_picture(url: str) -> Path | None:
+    """The file of a picture VODLoft keeps itself, such as one the user gave a custom collection."""
+    if not is_own_thumbnail(url):
+        return None
+    path = own_thumbnail_file(url)
+    if path is None:
+        raise FileNotFoundError(f"The collection's picture {url} is missing")
+    return path
+
+
 def _refresh_asset(plan: AssetPlan, check_canceled: Callable[[], None]) -> bool:
     check_canceled()
     now = datetime.now(timezone.utc)
@@ -324,6 +335,7 @@ def _refresh_asset(plan: AssetPlan, check_canceled: Callable[[], None]) -> bool:
             fallback_format=settings.collection_artwork_fallback_format,
             forced_format=plan.forced_format,
             check_canceled=check_canceled,
+            local=_own_picture(plan.url),
         )
         target = plan.directory / f"{plan.kind}.{prepared.output_format}"
 
@@ -644,8 +656,10 @@ def run_reconcile_collection_assets(
 
     errors = []
     failed_pairs = set()
+    # Each picture and each NFO file counts as one file written.
+    files = max(1, len(plans) + len(nfo_plans))
     for index, plan in enumerate(plans):
-        update_progress(progress, int(index * 90 / max(1, len(plans))), f"Reconciling collection artwork ({index + 1}/{len(plans)})")
+        update_progress(progress, index * 100 // files, f"Reconciling collection artwork ({index + 1}/{len(plans)})")
         try:
             if not _refresh_asset(plan, check_canceled):
                 failed_pairs.add((plan.collection_id, plan.profile_id))
@@ -663,7 +677,7 @@ def run_reconcile_collection_assets(
             _cleanup_old_roots(collection_id, profile_id, directory, download_root, check_canceled)
     failed_nfo_pairs = set()
     for index, plan in enumerate(nfo_plans):
-        update_progress(progress, 90 + int(index * 10 / len(nfo_plans)), f"Writing show and season NFO files ({index + 1}/{len(nfo_plans)})")
+        update_progress(progress, (len(plans) + index) * 100 // files, f"Writing show and season NFO files ({index + 1}/{len(nfo_plans)})")
         try:
             if not _write_nfo(plan, check_canceled):
                 failed_nfo_pairs.add((plan.collection_id, plan.profile_id))

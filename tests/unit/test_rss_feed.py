@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from conftest import available_artifact
+from conftest import stream_site, available_artifact
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -99,7 +99,7 @@ def _make_episode(
     status: str = "published_final",
     when: datetime | None = None,
     episode_identifier: str | None = None,
-    source_number: str | None = None,
+    site_number: str | None = None,
 ):
     from backend.db.models import Episode
 
@@ -112,7 +112,7 @@ def _make_episode(
         season=season,
         index=index,
         episode_identifier=episode_identifier or f"ep.{index}",
-        source_number=source_number,
+        site_number=site_number,
         slug=f"episode-{index}",
         title=f"Episode {index}",
         description="Description",
@@ -173,6 +173,18 @@ def _make_available_download(
     return download
 
 
+def _site_body(session, collection, **values) -> dict:
+    """A request's settings for the collection's Site, recorded so they can be saved; The Daily Wire without one."""
+    from backend.api.models.stream_profile_site import StreamSiteSettingsRead
+    from sources import site_of
+
+    site = stream_site(session, collection, **values) if collection is not None else stream_site(
+        None, None, site=site_of("dailywire"), **values,
+    )
+    body = StreamSiteSettingsRead.model_validate(site).model_dump()
+    return {name: value for name, value in body.items() if name in values or name in ("site_key", "ep_id_type_list")}
+
+
 def _make_rss_profile(
     session: Session,
     collection,
@@ -189,14 +201,12 @@ def _make_rss_profile(
         collection=collection,
         enable_profile=True,
         token="token",
-        use_downloads=use_downloads,
-        use_source_stream=use_source_stream,
-        preferred_format=preferred_format,
-        prefer_exact_match=False,
-        ep_id_type_list=["ep"],
+        sites=[stream_site(
+            session, collection, use_downloads=use_downloads, use_source_stream=use_source_stream,
+            preferred_format=preferred_format,
+            video_output_mode=None if preferred_format == "format_audio_only" else mode,
+        )],
         feed_url="https://vodloft.test/feeds/rss/token/collection.xml",
-        video_output_mode=mode,
-        stream_live_episodes=False,
         live_episode_handoff_ids=[],
         max_items=max_items,
     )
@@ -267,7 +277,7 @@ def test_dailywire_enabled_feed_keeps_undownloaded_episode_with_stable_url(
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
     assert (
-        "https://vodloft.test/feeds/rss/token/episodes/episode-1/audio.m4a"
+        "https://vodloft.test/feeds/rss/token/episodes/episode-1/audio.m4a?v=site"
         in xml
     )
     assert (
@@ -279,22 +289,26 @@ def test_dailywire_enabled_feed_keeps_undownloaded_episode_with_stable_url(
 
 
 @pytest.mark.parametrize(
-    ("mode", "local_kind", "stable_suffixes"),
+    ("mode", "local_kind", "stable_suffixes", "changed_suffix"),
     [
-        ("audio_hls", "hls", ("audio.m4a", "video.m3u8")),
-        ("audio_mp4", "mp4", ("audio.m4a", "video.mp4")),
-        ("mp4", "mp4", ("video.mp4",)),
-        ("mp4_hls", "hls", ("video.mp4", "video.m3u8")),
+        ("audio_hls", "hls", ("audio.m4a?v=site", "video.m3u8"), None),
+        ("audio_mp4", "mp4", ("audio.m4a?v=site",), "video.mp4"),
+        ("mp4", "mp4", (), "video.mp4"),
+        ("mp4_hls", "hls", ("video.mp4?v=site", "video.m3u8"), None),
     ],
 )
-def test_rss_media_urls_do_not_change_when_download_appears(
+def test_rss_media_urls_change_only_where_a_download_appears(
         db_session,
         tmp_path,
         mode,
         local_kind,
         stable_suffixes,
+        changed_suffix,
 ):
+    """A file's address names what it serves: a download that lands changes only its own kind's address, so an app
+    that is playing the Site's file at the old one keeps it. The episode stays the same episode."""
     from backend.api.endpoints.feeds.service import render_rss_feed
+    from backend.db.models.media_download import EpisodeMediaDownload
     from downloader.storage.identity import inspect_artifact
     from downloader import hls_asset_marker, hls_asset_root
 
@@ -372,9 +386,14 @@ def test_rss_media_urls_do_not_change_when_download_appears(
 
     base = "https://vodloft.test/feeds/rss/token/episodes/episode-1/"
     for suffix in stable_suffixes:
-        stable_url = f"{base}{suffix}"
+        stable_url = f"{base}{suffix}\""
         assert stable_url in before
         assert stable_url in after
+    if changed_suffix is not None:
+        download = db_session.query(EpisodeMediaDownload).one()
+        assert f"{base}{changed_suffix}?v=site\"" in before
+        assert f"{base}{changed_suffix}?v={download.id}-{download.artifact_size_bytes or 0}\"" in after
+        assert f"{base}{changed_suffix}?v=site\"" not in after
 
     guid = f"<guid isPermaLink=\"false\">{episode.uuid}</guid>"
     assert guid in before
@@ -525,7 +544,7 @@ def test_seasonal_attached_extra_keeps_parent_episode_number(db_session):
         use_downloads=False,
         use_source_stream=True,
     )
-    profile.ep_id_type_list = ["ep-extra"]
+    profile.sites[0].ep_id_type_list = ["ep-extra"]
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
@@ -585,7 +604,7 @@ def test_numbered_episodic_bonus_uses_parent_episode_number(db_session):
         use_downloads=False,
         use_source_stream=True,
     )
-    profile.ep_id_type_list = ["ep-extra"]
+    profile.sites[0].ep_id_type_list = ["ep-extra"]
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
@@ -610,7 +629,7 @@ def test_date_based_podcast_omits_episode_numbers(db_session):
         season,
         index=91,
         episode_identifier="ep.2026-09-26T09:00:00.000000",
-        source_number="2497.10",
+        site_number="2497.10",
     )
     profile = _make_rss_profile(
         db_session,
@@ -684,11 +703,10 @@ def test_create_stream_profile_generates_plain_stable_feed_url(db_session):
         collection_id=collection.id,
         title=collection.title,
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
-        video_output_mode="audio_hls",
+        sites=[_site_body(
+            db_session, collection,
+            use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+        )],
     )
 
     created = create_stream_profile_rss(db_session, _FakeRequest(), body, Access.full())
@@ -741,11 +759,10 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
             collection_id=collection.id,
             title=custom_title,
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_hls",
+            sites=[_site_body(
+                db_session, collection,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+            )],
         ),
         Access.full(),
     )
@@ -767,12 +784,11 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
         RssStreamProfileAPIUpdate(
             title=collection.title,
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_hls",
             feed_url=created.feed_url,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+            )],
         ),
     )
 
@@ -787,14 +803,14 @@ def test_api_defaults_to_audio_hls_with_live_streaming_off():
         collection_id=1,
         title="Test Show",
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
+        sites=[_site_body(
+            None, None,
+            use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False,
+        )],
     )
 
-    assert profile.video_output_mode.value == "audio_hls"
-    assert profile.stream_live_episodes is False
+    assert profile.sites[0].video_output_mode.value == "audio_hls"
+    assert profile.sites[0].stream_live_episodes is False
 
 
 
@@ -808,10 +824,10 @@ def test_stream_profile_rejects_local_hls_as_preferred_format():
             collection_id=1,
             title="Test Show",
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_hls",
-            prefer_exact_match=False,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_hls", prefer_exact_match=False,
+            )],
         )
 
 
@@ -825,12 +841,10 @@ def test_live_streaming_requires_hls_video_output_mode():
             collection_id=1,
             title="Test Show",
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_mp4",
-            stream_live_episodes=True,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_mp4", stream_live_episodes=True,
+            )],
         )
 
 
@@ -1012,12 +1026,94 @@ def test_a_second_video_of_one_date_on_a_site_without_auxiliary_episodes_is_a_fu
     from backend.types.collection_types import EpisodeIdentifier
 
     collection = _make_collection(db_session, episode_identifier=EpisodeIdentifier.DATE_BASED.value)
+    from backend.db.models import Site
+
+    db_session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
     collection.source_key = "ytdlp"
     collection.sharing_url = "https://www.youtube.com/@creator"
     season = _make_season(db_session, collection)
-    _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode = _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode.source_key, episode.site_key = "ytdlp", "youtube"
+    episode.sharing_url = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
     profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
     assert "<itunes:episodeType>full</itunes:episodeType>" in xml
+
+
+def _channel_image(xml: str) -> str | None:
+    import xml.etree.ElementTree as ET
+
+    channel = ET.fromstring(xml).find("channel")
+    image = channel.find("{http://www.itunes.com/dtds/podcast-1.0.dtd}image")
+    return None if image is None else image.get("href")
+
+
+def test_a_collection_without_a_link_of_its_own_sends_its_links_picture(db_session):
+    from backend.api.endpoints.feeds.service import render_rss_feed
+    from backend.db.models import CollectionList
+
+    collection = _make_collection(db_session)
+    collection.sharing_url = None
+    collection.lists.append(CollectionList(
+        ref="PLone", url="https://www.youtube.com/playlist?list=PLone", title="One",
+        image_path="https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg",
+        source_key="ytdlp", site_position=0, enabled=True, is_default=True,
+    ))
+    season = _make_season(db_session, collection)
+    _make_episode(db_session, collection, season, index=1)
+    profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    assert _channel_image(xml) == "https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg"
+    assert "<url>https://i.ytimg.com/vi/aaaaaaaaaaa/maxresdefault.jpg</url>" in xml
+
+
+def test_the_channel_picture_passes_over_thumbnails_vodloft_made(db_session):
+    from backend.api.endpoints.feeds.service import render_rss_feed
+
+    collection = _make_collection(db_session)
+    collection.thumbnail_landscape_path = "thumbnails/abc.jpg"
+    collection.logo_image_path = "https://example.test/logo.png"
+    season = _make_season(db_session, collection)
+    _make_episode(db_session, collection, season, index=1)
+    profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    assert _channel_image(xml) == "https://example.test/logo.png"
+
+
+def test_a_downloaded_episode_s_chapters_reach_podcast_apps(db_session, tmp_path):
+    from backend.api.endpoints.feeds.service import podcast_chapters, render_rss_feed
+    from backend.services.stream_episodes import get_local_download_for_episode
+
+    collection = _make_collection(db_session)
+    season = _make_season(db_session, collection)
+    with_chapters = _make_episode(db_session, collection, season, index=1)
+    without = _make_episode(db_session, collection, season, index=2)
+    audio = _make_local_media_profile(db_session, slug="audio", preferred_format="format_audio_only")
+    download = _make_available_download(db_session, with_chapters, audio, tmp_path / "one.m4a")
+    download.chapters = [{"title": "Intro", "start": 0.0, "end": 15.5}, {"title": "Q&A", "start": 15.5, "end": 600.0}]
+    _make_available_download(db_session, without, audio, tmp_path / "two.m4a").chapters = []
+    db_session.flush()
+    profile = _make_rss_profile(db_session, collection, mode="audio_mp4", preferred_format="format_audio_only")
+
+    xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
+
+    # Only the episode whose file holds chapters names them, at an address of that file.
+    assert xml.count("<podcast:chapters ") == 1
+    assert (
+        f'<podcast:chapters url="https://vodloft.test/feeds/rss/token/episodes/{with_chapters.slug}/chapters.json'
+        f'?v={download.id}-{download.artifact_size_bytes or 0}" type="application/json+chapters" />'
+    ) in xml
+    played = get_local_download_for_episode(db_session, profile, with_chapters, kind="audio")
+    assert podcast_chapters(played).model_dump(by_alias=True) == {
+        "version": "1.2.0",
+        "chapters": [
+            {"startTime": 0.0, "endTime": 15.5, "title": "Intro"},
+            {"startTime": 15.5, "endTime": 600.0, "title": "Q&A"},
+        ],
+    }

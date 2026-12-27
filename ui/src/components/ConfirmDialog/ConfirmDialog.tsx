@@ -76,10 +76,14 @@ export default function ConfirmDialog({
         if (!(result instanceof Promise)) return
         pendingRef.current = true
         setPending(which)
-        void result.finally(() => {
-            pendingRef.current = false
-            if (mountedRef.current) setPending(null)
-        })
+        result
+            // The button's own handler tells the person what went wrong; a failure it let through is still not
+            // left as an unhandled rejection.
+            .catch((exc: unknown) => console.error('A confirm dialog action failed', exc))
+            .finally(() => {
+                pendingRef.current = false
+                if (mountedRef.current) setPending(null)
+            })
     }
 
     const busy = pending !== null

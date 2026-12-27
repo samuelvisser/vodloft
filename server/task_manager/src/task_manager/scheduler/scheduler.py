@@ -176,7 +176,7 @@ def _execute_task_job(**kwargs) -> None:
             # failure visible without asking APScheduler to dump the whole causal
             # traceback for an expected authentication/media-availability state.
             logger.warning(
-                "Task %s could not access Daily Wire media: %s",
+                "Task %s could not reach its media at the site: %s",
                 kwargs.get("def_key", "unknown"),
                 exc,
             )
@@ -185,9 +185,8 @@ def _execute_task_job(**kwargs) -> None:
 
 
 def get_trigger(name: str, args: dict):
+    # Every schedule runs in VODLoft's own time zone.
     trigger_args = dict(args)
-    # Legacy: remove timezone from trigger, we use the VODLoft TZ timezone
-    trigger_args.pop("timezone", None)
     app_timezone = get_settings().timezone
 
     if name == "cron":
@@ -200,6 +199,11 @@ def get_trigger(name: str, args: dict):
             run_date = datetime.fromisoformat(run_date)
         return DateTrigger(run_date=run_date, timezone=app_timezone)
     raise ValueError(f"Unknown trigger: {name}")
+
+
+# APScheduler skips a run that starts more than misfire_grace_time (1 second by default) after it was due, which a run
+# waiting for a busy worker pool easily is. A run that is late still runs, and runs that piled up run once.
+_JOB_DEFAULTS = {"misfire_grace_time": None, "coalesce": True}
 
 
 def _new_scheduler(loop: asyncio.AbstractEventLoop | None = None) -> AsyncIOScheduler:
@@ -216,10 +220,19 @@ def _new_scheduler(loop: asyncio.AbstractEventLoop | None = None) -> AsyncIOSche
             TaskLane.INTERACTIVE: ThreadPoolExecutor(max_workers=INTERACTIVE_WORKERS),
             TaskLane.WATCHDOG: ThreadPoolExecutor(max_workers=WATCHDOG_WORKERS),
         },
+        "job_defaults": _JOB_DEFAULTS,
     }
     if loop is not None:
         kwargs["event_loop"] = loop
     return AsyncIOScheduler(**kwargs)
+
+
+def critical_scheduler() -> AsyncIOScheduler:
+    """The scheduler of work that pauses all other scheduled work. It is never paused itself."""
+    start_scheduler()
+    if _critical_scheduler is None:
+        raise RuntimeError("Critical scheduler was not initialized")
+    return _critical_scheduler
 
 
 def _new_critical_scheduler(
@@ -232,7 +245,10 @@ def _new_critical_scheduler(
         # that normal scheduled work must remain paused while it is incomplete.
         "executors": {
             "default": ThreadPoolExecutor(max_workers=1),
+            # The watch on that work, which keeps running while the work it watches holds the default worker.
+            TaskLane.WATCHDOG: ThreadPoolExecutor(max_workers=1),
         },
+        "job_defaults": _JOB_DEFAULTS,
     }
     if loop is not None:
         kwargs["event_loop"] = loop

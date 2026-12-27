@@ -8,14 +8,18 @@ its contract subclasses ``OtherSites``. Only the yt-dlp Source uses implementati
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor, Future
-from typing import ClassVar
+from typing import ClassVar, Protocol
 from urllib.parse import urljoin
 
 from progress_plan import PlanTracker, StageSpec
 
-from ...contract import MAIN_TAG, CollectionDetails, CreatorDetails, CreatorTier, DeviceCode, SearchResults, SectionRef, SectionRole, SignInRejected, Site, link_host
+from ...contract import (
+    MAIN_TAG, ApiKeyRejected, ApiStatus, CollectionDetails, CreatorDetails, CreatorTier, DeviceCode, ItemRef, ItemRefresh,
+    LinkKind, LinkPreview, LiveStream, MediaStream, MediaTracks, QuickCheckCollection, SearchResults, SectionRef, SectionRole, SignInRejected, Site,
+    SourceProblem, VideoDetails, link_host,
+)
 from ...site_accounts import SignedIn
 import requests
 
@@ -27,9 +31,63 @@ logger = logging.getLogger(__name__)
 
 _SHARE_TIMEOUT_SECONDS = 15
 _BROWSER = "Mozilla/5.0"
+_OPEN_AVAILABILITIES = frozenset({"public", "unlisted"})
+_ACCESS_BY_AVAILABILITY = {"subscriber_only": sites.MEMBERS_KEY, "premium_only": sites.PREMIUM_KEY}
 
-Read = Callable[[str], dict]
-"""Looks a link up through yt-dlp: its first item, or the video itself."""
+
+def counting(looking_up: Callable[[int, int], None] | None, total: int) -> Callable[[int], None] | None:
+    """``looking_up`` told how many of the ``total`` new videos are looked up."""
+    if looking_up is None:
+        return None
+    return lambda done: looking_up(done, total)
+
+
+def access_of(info: dict) -> str | None:
+    """yt-dlp marks a video only the channel's members can watch as ``subscriber_only``, and one only
+    the site's paying subscribers can watch as ``premium_only``. A Site that tells more exactly what unlocks a video
+    gives its ``_access``."""
+    return info.get("_access") or _ACCESS_BY_AVAILABILITY.get(info.get("availability"))
+
+
+class YtDlp(Protocol):
+    """What the yt-dlp Source does the generic yt-dlp way, for an implementation that does part of the work its own
+    way and the rest as any site."""
+
+    def info(self, url: str) -> dict:
+        """Looks a link up: its first item, or the video itself, kept a while."""
+
+    def pending_info(self, url: str) -> dict:
+        """Looks a video up afresh, also one that is upcoming or locked for members."""
+
+    def look_up(self, url: str) -> VideoDetails | None:
+        """One video, or None when it cannot be looked up."""
+
+    def video(self, info: dict, url: str) -> VideoDetails:
+        """A video as yt-dlp's info describes it."""
+
+    def collection_details(self, url: str) -> CollectionDetails:
+        """The collection at the link."""
+
+    def unseen_entries(
+        self, url: str, known: frozenset[str], feeds: frozenset[str] | None = None,
+        listed: Callable[[int, int | None], None] | None = None,
+    ) -> dict[str, dict]:
+        """The collection's listed videos not in ``known``, by slug, in the listing's order."""
+
+    def from_entries(
+        self, entries: list[dict], looked_up: Callable[[int], None] | None = None,
+    ) -> Iterator[VideoDetails]:
+        """Listed videos, each looked up. ``looked_up`` hears how many of them are done."""
+
+    def listing_details(self, url: str, wanted: frozenset[str]) -> tuple[dict[str, VideoDetails], frozenset[str]]:
+        """What the collection's flat listing says of the wanted videos, and which of them it says are open."""
+
+    def refused_access(self, error: str) -> str | None:
+        """The access yt-dlp's error says a video needs."""
+
+    def look_up_each(self, items: Sequence[ItemRef], *, gone_removed: bool = False) -> ItemRefresh:
+        """Each video looked up on its own. A video yt-dlp refuses for lack of an access is refused; with
+        ``gone_removed``, one it says the Site no longer has is removed."""
 
 
 class OtherSitesImplementation:
@@ -38,10 +96,21 @@ class OtherSitesImplementation:
     list_keys: ClassVar[frozenset[str]] = frozenset()
     """The keys of the Site's section types besides its feeds that ``creator_details`` finds, such as playlists.
     Feeds are read by their path, so each section type of the Site's contract is a feed or one of these."""
+    own_slugs: ClassVar[str | None] = None
+    """The yt-dlp extractor whose video ids are the videos' slugs as they are, without the extractor's name in front."""
+    creators_by_id: ClassVar[bool] = False
+    """Whether VODLoft may know a creator on the Site by their id alone, without a link."""
+    listing_options: ClassVar[tuple[str, ...]] = ()
+    """What yt-dlp is told when it lists a collection's videos, such as to work out a date the listing only says
+    roughly."""
 
-    def __init__(self, site: Site, read: Read) -> None:
+    def __init__(self, site: Site, ytdlp: YtDlp) -> None:
         self.site = site
-        self.read = read
+        self.ytdlp = ytdlp
+
+    def read(self, url: str) -> dict:
+        """Looks a link up through yt-dlp: its first item, or the video itself."""
+        return self.ytdlp.info(url)
 
     def full_link(self, url: str) -> str:
         """The page a share link on one of the Site's ``share_hosts`` leads to, when that is the Site's own; any other
@@ -66,6 +135,31 @@ class OtherSitesImplementation:
         """The page a collection of the link lists, such as a channel's videos for its front page; the link itself
         when it lists one already."""
         return url
+
+    def lookup_key(self, url: str) -> str:
+        """What a lookup of the link is kept by: the link, or one link for all the links of one video."""
+        return url
+
+    def info_pictures(self, info: dict) -> list[str]:
+        """The pictures yt-dlp names for a video or playlist, the one it prefers first."""
+        named = [t["url"] for t in reversed(info.get("thumbnails") or []) if isinstance(t, dict) and t.get("url")]
+        return [info["thumbnail"], *named] if info.get("thumbnail") else named
+
+    def quick_preview(self, url: str) -> LinkPreview | None:
+        """What the link is, told quickly while yt-dlp looks it up: a creator's page or a list, as its link alone says.
+        There is no quick title for it; the full lookup gives that, and the id the collection is known by."""
+        link = self.collection_link(url)
+        if not (self.is_creator_page(link) or self.is_list(link)):
+            return None
+        return LinkPreview(title=None, site=self.site.name, kind=LinkKind.COLLECTION, url=link)
+
+    def api_collection(self, url: str, plan: PlanTracker | None = None) -> CollectionDetails | None:
+        """The collection through the Site's own API, or None to ask yt-dlp."""
+        return None
+
+    def listed_open(self, entry: dict) -> bool:
+        """Whether a listing says anyone may watch the video: only when yt-dlp says so."""
+        return entry.get("availability") in _OPEN_AVAILABILITIES
 
     def listing(self, url: str, limit: int | None = None) -> dict | None:
         """A page's videos, as yt-dlp's flat listing of it gives them, for a page the implementation lists itself
@@ -127,6 +221,10 @@ class OtherSitesImplementation:
         """The creator's own page that a link of theirs belongs to, such as a channel for one of its playlists; None
         when the link belongs to no creator VODLoft knows on the Site."""
         return None
+
+    def creator_of(self, url: str) -> str | None:
+        """The creator a collection of the link belongs to, which may take a lookup."""
+        return self.creator_root(url)
 
     def complete_collection(self, details: CollectionDetails, url: str) -> CollectionDetails:
         """The collection of the link as yt-dlp describes it, with what yt-dlp leaves out or names its own way filled
@@ -204,6 +302,72 @@ class OtherSitesImplementation:
     def music_reason(self, url: str, details: CollectionDetails) -> str | None:
         """Why a collection of the link is likely music, or None."""
         return f"It is on {self.site.name}, a site for music" if self.site.audio_only else None
+
+    # Where the Site has a quicker way than yt-dlp, such as its own API or feed. Each answers None for yt-dlp's way.
+
+    def list_episodes(
+        self, url: str, known: frozenset[str], feeds: frozenset[str] | None,
+        listed: Callable[[int, int | None], None] | None,
+        looking_up: Callable[[int, int], None] | None = None,
+    ) -> Iterator[VideoDetails] | None:
+        """The collection's videos not in ``known``. ``looking_up`` hears how many of the new videos are looked up."""
+        return None
+
+    def latest_items(self, url: str, feeds: frozenset[str] | None) -> list[ItemRef] | None:
+        """The collection's newest videos, by their links alone."""
+        return None
+
+    def newest_episodes(self, url: str) -> list[VideoDetails] | None:
+        """The collection's newest videos, with what a listing says of them."""
+        return None
+
+    def item_details(self, items: Sequence[ItemRef]) -> dict[str, VideoDetails | None] | None:
+        """Each of the videos, or None for one that could not be looked up."""
+        return None
+
+    def refresh_items(self, url: str, items: Sequence[ItemRef]) -> ItemRefresh | None:
+        """What the collection's videos are like now."""
+        return None
+
+    def refresh_metadata(self, items: Sequence[ItemRef]) -> ItemRefresh | None:
+        """What the videos are like now, each looked up."""
+        return None
+
+    # Streams, on a Site whose contract ``streams``: picked from yt-dlp's full lookup of the video
+
+    def stream_of(self, info: dict, *, audio: bool) -> MediaStream | None:
+        """The one file a feed plays, as sound alone or as video with sound."""
+        return None
+
+    def tracks_of(self, info: dict) -> MediaTracks | None:
+        """The video at each of the Site's ``stream_video_heights``, and the sound apart, for a feed to play as HLS."""
+        return None
+
+    def live_of(self, info: dict) -> LiveStream | None:
+        """The HLS playlists of a video while it is live."""
+        return None
+
+    # The API key of a Site whose contract ``takes_api_key``
+
+    def quick_check_minutes(self, collections: Sequence[QuickCheckCollection]) -> int | None:
+        """How often the Site's collections among these can get a quick check, at most; None when as often as yt-dlp
+        allows."""
+        return None
+
+    def api_problems(self) -> list[SourceProblem]:
+        return []
+
+    def api_status(self, collections: Sequence[QuickCheckCollection]) -> ApiStatus:
+        raise ApiKeyRejected(f"VODLoft takes no API key for {self.site.name}")
+
+    def save_api_key(self, key: str) -> None:
+        raise ApiKeyRejected(f"VODLoft takes no API key for {self.site.name}")
+
+    def test_api_key(self) -> None:
+        raise ApiKeyRejected(f"VODLoft takes no API key for {self.site.name}")
+
+    def remove_api_key(self) -> None:
+        raise ApiKeyRejected(f"VODLoft takes no API key for {self.site.name}")
 
     def section(self, ref: str, url: str, key: str, **values) -> SectionRef:
         """A section of the Site's type ``key``."""

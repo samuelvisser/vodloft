@@ -33,6 +33,7 @@ import UnsavedChangesBar from '../../components/FormDraft/UnsavedChangesBar'
 import {getZodDefaults} from '../../utils/defaultZod'
 import {LocalMediaProfileType, LocalMediaProfileTypeReg, PreferredFormatReg, safeReturnPath, localMediaProfileEndpoint} from '../../types/local_media_profile'
 import {apiUrl} from '../../lib/api'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 
 /** The settings of an existing profile as a new profile, under a name the user still has to accept. */
@@ -45,6 +46,7 @@ function duplicateValues(profile: LocalMediaProfileRead): LocalMediaProfileCreat
 export default function AddLocalMediaProfilePage() {
     const [searchParams] = useSearchParams()
     const duplicateSlug = searchParams.get('duplicate')
+    useDocumentTitle(duplicateSlug ? 'Duplicate local media profile' : 'Add local media profile')
     // Discarding a restored draft mounts a fresh form, so every field starts from its default again.
     const [generation, setGeneration] = useState(0)
 

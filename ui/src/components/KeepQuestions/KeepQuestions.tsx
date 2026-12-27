@@ -14,8 +14,14 @@ import Notice from '../common/Notice'
 
 const AnsweredSchema = z.object({answered: z.number()})
 const KeepQuestionData = z.object({
-    episodeId: z.number(), site: z.string(), leftList: z.string().nullable(), profiles: z.array(z.string()),
+    episodeId: z.number(), site: z.string(), profiles: z.array(z.string()),
+    /** site: the Site no longer has it; list: the creator took it out of a playlist; copy: a second copy of a video
+     *  the collection keeps elsewhere; collection: it no longer belongs in its collection. */
+    reason: z.enum(['site', 'list', 'copy', 'collection']),
+    leftList: z.string().nullable(), alsoIn: z.string().nullable(),
 })
+/** How many questions Needs attention lists before the rest wait behind Show more. */
+const SHOWN = 10
 
 /** Answers keep questions: which episodes are being answered, and the last answer that failed. */
 function useKeepAnswer() {
@@ -50,6 +56,7 @@ function useKeepAnswer() {
  */
 export default function KeepQuestions({questions}: {questions: AttentionRead[]}) {
     const {busy, error, answer} = useKeepAnswer()
+    const [showAll, setShowAll] = useState(false)
     const mayAnswer = can('managed_downloads', 'manage')
     if (!questions.length) return null
     const episodes = questions.map((question) => ({question, ...KeepQuestionData.parse(question.data)}))
@@ -57,26 +64,48 @@ export default function KeepQuestions({questions}: {questions: AttentionRead[]})
     const isBusy = (episodeId: number) => busy?.includes(episodeId) ?? false
     const allIds = episodes.map((episode) => episode.episodeId)
     const one = episodes.length === 1
+    // The Site by its name when every episode is from the same one.
+    const sites = new Set(episodes.map((episode) => episode.site))
+    const site = sites.size === 1 ? episodes[0].site : null
+    // Several Sites are named as such; one episode always has one.
+    const siteName = site ?? (one ? 'its Site' : 'their Sites')
+    const gone = episodes.filter((episode) => episode.reason === 'site').length
+    const them = one ? 'it' : 'them'
+    const downloads = one ? 'a download' : `${episodes.length} downloads`
+    let title: string
+    let explanation: string
+    if (gone === episodes.length) {
+        title = `Keep ${downloads} ${siteName} no longer ${one || site ? 'has' : 'have'}?`
+        explanation = `Removed from ${siteName} after VODLoft downloaded ${them}, so your copy may be the last one. `
+            + `VODLoft won't delete ${them} until you answer. As usual lets the Download Profile decide, as for any `
+            + 'other download.'
+    } else if (gone === 0) {
+        const collections = one ? 'its collection' : 'their collections'
+        title = `Keep ${downloads} that left ${collections}?`
+        explanation = `${siteName} still ${one || site ? 'has' : 'have'} ${them}, but ${one ? 'it' : 'they'} no longer `
+            + `${one ? 'belongs' : 'belong'} in ${collections}. VODLoft won't delete ${them} until you answer. As usual `
+            + `lets ${them} leave, files and all.`
+    } else {
+        title = `Keep ${downloads} that left ${siteName} or their collections?`
+        explanation = `Some were removed from ${siteName} after VODLoft downloaded them, so your copy may be the last `
+            + `one; the others no longer belong in their collections. VODLoft won't delete them until you answer. As `
+            + 'usual lets the Download Profile decide about the first, and lets the others leave, files and all.'
+    }
+    const shown = showAll ? episodes : episodes.slice(0, SHOWN)
+    const hidden = episodes.length - shown.length
 
     return (
         <section className={`keep-questions${one ? ' is-single' : ''}`} aria-labelledby="keep-questions-title">
             <div className="keep-questions-header">
                 <FontAwesomeIcon icon={faIcon('fass', 'thumbtack')}/>
                 <div>
-                    <h3 id="keep-questions-title">
-                        {one ? 'Keep a download its Site no longer has?' : `Keep ${episodes.length} downloads their Site no longer has?`}
-                    </h3>
-                    <p>
-                        Removed from {one ? 'its Site' : 'their Site'}, or from the playlist {one ? 'it' : 'they'} came
-                        from, after VODLoft downloaded {one ? 'it' : 'them'}, so your copy may be the last one. VODLoft
-                        won't delete {one ? 'it' : 'them'} until you answer. As usual lets the Download Profile decide, as
-                        for any other download; a video that left its playlist leaves its collection instead.
-                    </p>
+                    <h3 id="keep-questions-title">{title}</h3>
+                    <p>{explanation}</p>
                 </div>
             </div>
             {error && <div className="form-error-card" role="alert">{error}</div>}
             <ul className="keep-questions-list">
-                {episodes.map(({question, episodeId, profiles}) => (
+                {shown.map(({question, episodeId, profiles}) => (
                     <li key={question.id}>
                         <span className="keep-question-copy">
                             {question.url ? <Link to={question.url}><strong>{question.title}</strong></Link> : <strong>{question.title}</strong>}
@@ -103,6 +132,11 @@ export default function KeepQuestions({questions}: {questions: AttentionRead[]})
                     </li>
                 ))}
             </ul>
+            {episodes.length > SHOWN && (
+                <button type="button" className="btn btn-secondary keep-questions-more" onClick={() => setShowAll(!showAll)}>
+                    {showAll ? 'Show less' : `Show ${hidden} more`}
+                </button>
+            )}
             {mayAnswer && !one && (
                 <div className="keep-questions-all">
                     <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={() => void answer(allIds, true)}>
@@ -128,14 +162,18 @@ export function KeepQuestionNotice({episodeId, words}: {episodeId: number, words
         state.kind === 'keep_question' && KeepQuestionData.parse(state.data).episodeId === episodeId
     ))
     if (!question) return null
-    const {site, leftList, profiles} = KeepQuestionData.parse(question.data)
+    const {site, reason: why, leftList, alsoIn, profiles} = KeepQuestionData.parse(question.data)
     const episode = words.episode.singular
-    const reason = leftList
-        ? `The creator took this ${episode} out of ${leftList} after VODLoft downloaded it.`
-        : `${site} no longer has this ${episode}, so your download may be the last copy.`
-    const otherwise = leftList
-        ? 'As usual lets it leave this collection.'
-        : 'As usual lets the Download Profile decide, as for any other download.'
+    const reasons = {
+        site: `${site} no longer has this ${episode}, so your download may be the last copy.`,
+        list: `The creator took this ${episode} out of ${leftList} after VODLoft downloaded it.`,
+        copy: `This is a second copy: the collection keeps this ${episode} in ${alsoIn}.`,
+        collection: `This ${episode} no longer belongs in this collection.`,
+    }
+    const reason = reasons[why]
+    const otherwise = why === 'site'
+        ? 'As usual lets the Download Profile decide, as for any other download.'
+        : 'As usual lets it leave this collection.'
     return (
         <>
             <Notice

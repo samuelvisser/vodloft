@@ -45,6 +45,7 @@ class TaskMeta:
     terminal_callback: Optional[TerminalCallback] = None
     recovery_dispatcher: Optional[RecoveryDispatcher] = None
     findings: tuple[str, ...] = ()
+    stall_patience: int = 1
     triggers: List[TriggerMeta] = field(default_factory=list)
 
 
@@ -71,6 +72,7 @@ def task(
     terminal_callback: Optional[TerminalCallback] = None,
     recovery_dispatcher: Optional[RecoveryDispatcher] = None,
     findings: tuple[str, ...] = (),
+    stall_patience: int = 1,
 ):
     """Decorator to register an async task callable.
 
@@ -106,6 +108,11 @@ def task(
     ``TaskResult.data`` (``"refresh.updated"`` for a nested one). Each holds a
     count, a list or a flag. A run that succeeded with every one of them 0, empty or
     missing found nothing, and a task log can hide it.
+
+    ``stall_patience`` is how many stalled-task timeouts the watchdog waits for
+    the task to report something new before it cancels it. Work that waits on a
+    Site it cannot hurry, such as listing a whole YouTube channel one lookup at a
+    time, gets more than one.
     """
 
     def decorator(fn: TaskCallable):
@@ -122,6 +129,7 @@ def task(
             terminal_callback=terminal_callback,
             recovery_dispatcher=recovery_dispatcher,
             findings=tuple(findings),
+            stall_patience=max(1, int(stall_patience)),
         )
         _REGISTRY[key] = (meta, fn)
 
@@ -216,6 +224,12 @@ def task_tracks_progress(key: str) -> bool:
     """Return whether a registered task exposes determinate execution progress."""
     registered = _REGISTRY.get(key)
     return True if registered is None else bool(registered[0].tracks_progress)
+
+
+def stall_patience(key: str) -> int:
+    """How many stalled-task timeouts the watchdog gives a task: 1 for a key nothing registered."""
+    registered = _REGISTRY.get(key)
+    return 1 if registered is None else registered[0].stall_patience
 
 
 def all_definitions() -> list[TaskMeta]:

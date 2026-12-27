@@ -7,12 +7,12 @@ import {EpisodeReadView, EpisodeReadViewSchema} from "../types/schemas/episode";
 import {SeasonRead, SeasonReadSchema} from "../types/schemas/season";
 import {CollectionRead, CollectionReadSchema} from "../types/schemas/collection";
 
-const STORAGE_PREFIX = 'wl_rq_v1:'
+const STORAGE_PREFIX = 'vodloft_rq_v1:'
 const KEY_COLLECTIONS = STORAGE_PREFIX + 'collections'
 const KEY_PROFILES = STORAGE_PREFIX + 'localMediaProfiles'
 
-const COLLECTION_CACHE_PREFIX = 'wl_collection_cache_v3:'
-const COLLECTION_CACHE_VERSION = 8
+const COLLECTION_CACHE_PREFIX = 'vodloft_collection_cache_v3:'
+const COLLECTION_CACHE_VERSION = 9
 const KEY_EPISODES_PREFIX = COLLECTION_CACHE_PREFIX + 'episodes:'
 const KEY_EPISODES_META_PREFIX = COLLECTION_CACHE_PREFIX + 'episodes-meta:'
 const KEY_SEASONS_PREFIX = COLLECTION_CACHE_PREFIX + 'seasons:'
@@ -65,6 +65,32 @@ function safeRemoveItem(key: string) {
   } catch {
     // Browser storage is an optimization only.
   }
+}
+
+// Who the cached data belongs to: the signed-in user's id, or 'open' without user accounts.
+const KEY_OWNER = STORAGE_PREFIX + 'owner'
+
+/** Forget every cached list and preview, so nothing one person saw is shown to the next. */
+export function clearCachedLibrary() {
+  episodePreviewMemoryCache.clear()
+  seasonMemoryCache.clear()
+  try {
+    const keys: string[] = []
+    for (let index = 0; index < localStorage.length; index++) {
+      const key = localStorage.key(index)
+      if (key && (key.startsWith(STORAGE_PREFIX) || key.startsWith(COLLECTION_CACHE_PREFIX))) keys.push(key)
+    }
+    keys.forEach(safeRemoveItem)
+  } catch {
+    // Browser storage is an optimization only.
+  }
+}
+
+/** Keep the cached data only while it belongs to ``owner``, who is signed in now; anyone else starts without it. */
+export function keepCachedLibraryFor(owner: string) {
+  if (safeGetItem(KEY_OWNER) === owner) return
+  clearCachedLibrary()
+  safeSetItem(KEY_OWNER, owner)
 }
 
 function parseStored<T>(raw: string | null, schema: {safeParse(value: unknown): {success: boolean; data?: T}}): T | undefined {
@@ -124,7 +150,7 @@ function compactEpisodes(data: EpisodeReadView[]): EpisodeReadView[] {
     seasonId: episode.seasonId,
     index: episode.index,
     episodeIdentifier: episode.episodeIdentifier,
-    sourceNumber: episode.sourceNumber,
+    siteNumber: episode.siteNumber,
     episodeType: episode.episodeType,
     episodeExtraType: episode.episodeExtraType,
     episodeNumber: episode.episodeNumber,

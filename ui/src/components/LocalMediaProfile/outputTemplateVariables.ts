@@ -49,11 +49,11 @@ const COLLECTION_VARIABLES: readonly OutputTemplateVariable[] = [
     },
     {
         name: 'season_number',
-        description: 'Stable media season number; Extras seasons use 0', short: 'Season number; extras 0',
+        description: 'Stable media season number; Specials seasons use 0', short: 'Season number; specials 0',
         readMore: {
             paragraphs: [
-                'Normal seasons use their stable media-facing season number, while every extras season uses 0.',
-                'Unlike the internal season_index, this value is designed for media-server paths and is not affected by where extras seasons appear in the source\'s season list.',
+                'Normal seasons use their stable media-facing season number, while every specials season uses 0.',
+                'Unlike the internal season_index, this value is designed for media-server paths and is not affected by where specials seasons appear in the source\'s season list.',
             ],
         },
     },
@@ -102,7 +102,7 @@ const COLLECTION_VARIABLES: readonly OutputTemplateVariable[] = [
         description: 'VODLoft number for an extra, counted across the whole collection; empty for normal episodes', short: 'Number of an extra',
         readMore: {
             paragraphs: [
-                'An extra is an episode of an Extras season, or an episode of any type other than <strong>ep</strong>, ' +
+                'An extra is an episode of a Specials season, or an episode of any type other than <strong>ep</strong>, ' +
                 'such as an auxiliary episode, a trailer, an episode extra or a YouTube Short. This is the same as ' +
                 '<code>season_type == \'extra\' or episode_type != \'ep\'</code>.',
                 'All extras of a collection share one count, in the order of their <code>episode_index</code>, so no two ' +

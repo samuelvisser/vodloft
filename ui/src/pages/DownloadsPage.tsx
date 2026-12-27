@@ -37,6 +37,7 @@ import {getErrorMessageFromResponse} from '../utils/helpers'
 import {movieExtraTypeLabel} from '../utils/movieExtras'
 import './DownloadsPage.css'
 import {apiUrl} from '../lib/api'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 type BulkAction = 'retry' | 'cancel' | 'delete-unavailable'
 
@@ -107,6 +108,7 @@ function isDeletableDownload(row: MediaDownloadViewRead): boolean {
 }
 
 export default function DownloadsPage() {
+    useDocumentTitle('Downloads')
     const [searchParams, setSearchParams] = useSearchParams()
     const qc = useQueryClient()
     const startOperation = useStartOperation()

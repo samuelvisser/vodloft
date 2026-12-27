@@ -19,11 +19,8 @@ from backend.services.out_of_scope_downloads import (
 )
 from backend.api.models.operations import DownloadProfileDeleteOutOfScopeOperationAccepted
 from backend.db.models import Collection
-from backend.api.models.source import (
-    DownloadOptionsAPIRead, DownloadProfileDefaultsAPIRead, SiteOptionsAPIRead, UpgradeChecksAPIRead,
-)
-from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
-from config.settings.site_settings import SiteSettingGroup
+from backend.api.models.source import SiteOptionsAPIRead
+from backend.api.endpoints.sources.service import site_options_read
 from backend.services.sites import collection_site
 from sources import get_source
 from backend.db.core import run_write_transaction
@@ -118,18 +115,7 @@ def download_profiles_site_options(collection_id: int, request: Request):
         collection = s.get(Collection, collection_id)
         if collection is None or not deps.request_access(request).allows_site(collection.site_key):
             raise HTTPException(status_code=404, detail="Collection not found")
-        site = collection_site(collection)
-        return SiteOptionsAPIRead(
-            settings=offered_settings(site, SiteSettingGroup.DOWNLOAD_PROFILE),
-            profile_defaults=DownloadProfileDefaultsAPIRead.model_validate(download_profile_defaults(site)),
-            profile_seasons=profile_seasons(site, get_source(collection.source_key)),
-            upgrade_checks=UpgradeChecksAPIRead.model_validate(site.upgrade_checks),
-            site_key=site.key, site_name=site.name, stream_methods=site.stream_methods,
-            stream_video_heights=site.stream_video_heights, stream_file_height=site.stream_file_height,
-            stream_proxy_choice=site.stream_proxy_choice,
-            video_output_help=site.video_output_help,
-            downloads=DownloadOptionsAPIRead.model_validate(site.downloads),
-        )
+        return site_options_read(collection_site(collection), get_source(collection.source_key))
 
 
 @router.get("/{download_profile_id}/statistics", dependencies=[requires(Area.DOWNLOAD_PROFILES, Level.VIEW)], response_model=DownloadProfileStatisticsAPIRead)

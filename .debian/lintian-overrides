@@ -1,0 +1,22 @@
+# VODLoft brings its own Python, its Python packages and Deno in /opt/vodloft, built by their own projects
+# rather than for Debian, so the rules for files Debian builds itself do not fit them.
+vodloft: dir-or-file-in-opt [opt/*]
+vodloft: embedded-library * [opt/vodloft/*]
+vodloft: unstripped-binary-or-object [opt/vodloft/*]
+vodloft: shared-library-is-executable * [opt/vodloft/*]
+vodloft: custom-library-search-path * [opt/vodloft/*]
+vodloft: hardening-no-relro [opt/vodloft/*]
+vodloft: hardening-no-pie [opt/vodloft/*]
+vodloft: absolute-symlink-in-top-level-folder * [opt/vodloft/*]
+vodloft: package-contains-timestamped-gzip * [opt/vodloft/*]
+# Compiled ahead so the first start does not write into /opt.
+vodloft: package-installs-python-pycache-dir [opt/vodloft/*]
+# Scripts inside Python packages that name a Python of their own and are only imported.
+vodloft: unusual-interpreter * [opt/vodloft/*]
+vodloft: script-not-executable [opt/vodloft/*]
+vodloft: executable-not-elf-or-script [opt/vodloft/*]
+vodloft: python3-script-but-no-python3-dep * [opt/vodloft/*]
+# Holds the admin password when one is set, so only root and the vodloft group may read it.
+vodloft: non-standard-file-perm 0640 != 0644 [etc/vodloft/vodloft.env]
+# `vodloft` only passes its arguments to VODLoft's own command line, whose --help explains them.
+vodloft: no-manual-page [usr/bin/vodloft]

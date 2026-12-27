@@ -66,13 +66,6 @@ class CollectionLinksOnlyAPICreate(RequestBase):
     title: str = Field(min_length=1, max_length=200)
     type: CollectionType = CollectionType.SERIES
 
-    @field_validator("type")
-    @classmethod
-    def _series_or_music(cls, value: CollectionType) -> CollectionType:
-        if CollectionType(value) not in (CollectionType.SERIES, CollectionType.MUSIC):
-            raise ValueError("An empty collection is a Series or Music")
-        return value
-
 
 class CollectionAPIUpdate(_CollectionAPIBaseIn):
     """Request body for updating a collection.
@@ -99,6 +92,9 @@ class CollectionAPIUpdate(_CollectionAPIBaseIn):
     check_frequency: Optional[CheckFrequency] = None
     check_cron: Optional[str] = Field(default=None, validate_default=True)
     """The Collection's own schedule, with ``check_frequency`` own."""
+    fingerprint: Optional[str] = None
+    """The fingerprint of the preview of the save the user agreed to, such as of the files a new name moves; the save
+    is refused when it would now do something else. Left out, it is not checked."""
 
     @field_validator("ytdlp_options")
     @classmethod
@@ -384,9 +380,11 @@ class CollectionIdentificationPreviewAPIRead(ChangePreviewAPIRead):
     become_auxiliary: int
 
 
-class CollectionMetadataRewriteAPIRequest(RequestBase):
-    """Select one Local Media Profile, or every profile with downloaded files that keeps metadata."""
+class MetadataRefreshAPIRequest(RequestBase):
+    """Refresh info of an episode or a collection: whether to write what VODLoft knows then into the downloaded files,
+    and the Local Media Profile whose files to write, or None for every profile with downloaded files."""
 
+    write_files: bool = True
     local_media_profile_id: Optional[int] = Field(default=None, gt=0)
 
 

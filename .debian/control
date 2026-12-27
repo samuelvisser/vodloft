@@ -3,12 +3,12 @@ Version: @VERSION@
 Architecture: @ARCH@
 Maintainer: Samuël Visser <9252778+samuelvisser@users.noreply.github.com>
 Installed-Size: @INSTALLED_SIZE@
-Depends: adduser, ca-certificates, ffmpeg, init-system-helpers (>= 1.54), tzdata, util-linux
+Depends: libc6 (>= @GLIBC@), adduser, ca-certificates, ffmpeg, init-system-helpers (>= 1.54), tzdata
 Section: video
 Priority: optional
 Homepage: https://vodloft.com
 Description: Downloads and keeps a library of videos, shows and podcasts
- VODLoft follows creators and shows on The Daily Wire, YouTube and the many
+ VODLoft follows creators and shows on YouTube, The Daily Wire and the many
  other sites yt-dlp supports, downloads what they publish, and serves it to
  Plex, Jellyfin, podcast apps and IPTV players.
  .

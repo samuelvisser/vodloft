@@ -1,0 +1,19 @@
+.collection-picture-field {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.collection-picture-preview {
+  display: grid;
+  place-items: center;
+  width: 112px;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border-radius: 10px;
+  background: #1e293b;
+  flex: none;
+}
+.collection-picture-preview > img { width: 100%; height: 100%; object-fit: cover; }
+.collection-picture-preview .collection-art-placeholder { font-size: 28px; }
+.collection-picture-actions { display: flex; flex-wrap: wrap; gap: 8px; }

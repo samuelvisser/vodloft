@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from collections import deque
 from dataclasses import dataclass
@@ -35,6 +36,30 @@ def is_logs_endpoint_access(record: logging.LogRecord) -> bool:
 
     path = args[2]
     return isinstance(path, str) and path.partition("?")[0] == f"{CURRENT_API_PREFIX}/logs"
+
+
+# The secret token in the address of a podcast feed, IPTV playlist or guide and WebDAV share: /feeds/rss/<token>/...,
+# /feeds/iptv/<token>/..., /iptv/<token>/... and /webdav/<token>/... IPTV's off-air clip has no token.
+_STREAM_TOKEN = re.compile(r"^(/feeds/[^/?]+/|/iptv/|/webdav/)(?!off-air\.ts(?:[/?]|$))[^/?]+")
+
+
+def without_stream_tokens(path: str) -> str:
+    """The request path with the secret token of a feed, IPTV channel or WebDAV share left out."""
+    return _STREAM_TOKEN.sub(r"\1<token>", path)
+
+
+class _StreamTokenFilter(logging.Filter):
+    """Leave the secret tokens out of uvicorn's access log, so a log pasted into a support request, or read by someone
+    who may see the logs, gives no way into a feed, channel or share."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 3 and isinstance(args[2], str):
+            record.args = (*args[:2], without_stream_tokens(args[2]), *args[3:])
+        return True
+
+
+_stream_token_filter = _StreamTokenFilter()
 
 
 class _ApplicationLogHandler(logging.Handler):
@@ -91,6 +116,11 @@ def install_application_log_handler(log_level: str | None = None) -> None:
         root.setLevel(getattr(logging, log_level.upper(), logging.INFO))
     if _handler not in root.handlers:
         root.addHandler(_handler)
+
+    # On the logger itself, so the tokens are left out of every handler: the console, this buffer and the log file.
+    access = logging.getLogger("uvicorn.access")
+    if _stream_token_filter not in access.filters:
+        access.addFilter(_stream_token_filter)
 
     # Uvicorn installs non-propagating loggers. They must receive the same
     # capture handler directly; the record marker above prevents duplicates.

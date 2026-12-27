@@ -78,7 +78,7 @@ async def run_download_profile_worker(
         created += made
         update_progress(
             progress,
-            int((index + 1) / total * 90),
+            round((index + 1) / total * 100),
             f"Prepared {created} download operation(s) ({index + 1}/{total} profile(s) checked)",
         )
 

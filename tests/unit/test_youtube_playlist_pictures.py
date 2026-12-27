@@ -29,7 +29,12 @@ def _serves(monkeypatch, *missing):
 
 
 def test_a_playlist_takes_the_largest_of_its_own_pictures_youtube_serves(monkeypatch):
-    from sources.ytdlp.source import _thumbnail
+    from sources.ytdlp.source import YtDlpSource, _thumbnail as thumbnail_of
+
+    youtube = YtDlpSource()._implementation("https://www.youtube.com/playlist?list=PL1")
+
+    def _thumbnail(info):
+        return thumbnail_of(info, youtube)
 
     _serves(monkeypatch, MAXRES)
     entries = [{"thumbnails": [{"url": STILL}]}]

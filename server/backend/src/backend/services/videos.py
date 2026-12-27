@@ -9,6 +9,7 @@ from backend.db.models import Video
 from backend.services.media_access import apply_source_access
 from backend.services.metadata_refresh import new_item_metadata_is_final
 from backend.services.sites import place_video
+from backend.services.download_chapters import site_chapters
 from backend.services.thumbnails import is_own_thumbnail
 from backend.types.media_types import MediaType
 from backend.utils.helpers import generate_uuid
@@ -33,6 +34,8 @@ def apply_video_details(video: Video, details: VideoDetails) -> None:
     video.published_at = details.published_at
     video.drm_protected = details.drm_protected
     apply_source_access(video, details.access, refused=details.access_refused)
+    if details.chapters is not None:
+        video.site_chapters = site_chapters(details.chapters)
     # Video thumbnails are landscape; they double as the page background. A frame VODLoft took stays.
     if not is_own_thumbnail(video.thumbnail_landscape_path):
         video.thumbnail_landscape_path = details.image_url

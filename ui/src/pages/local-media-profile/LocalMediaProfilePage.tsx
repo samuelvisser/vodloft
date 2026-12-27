@@ -41,6 +41,7 @@ import {keepsTracks, localMediaProfileEndpoint, sitesForLocalMediaProfileType, t
 import './LocalMediaProfilePage.css'
 import {apiUrl} from '../../lib/api'
 import {collectionWords} from '../../lib/collectionWords'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const OPERATION_WAITING_MESSAGE = 'Operation is waiting, it should resume soon.'
 
@@ -63,6 +64,7 @@ export default function LocalMediaProfilePage() {
     const [moveOpen, setMoveOpen] = useState(false)
 
     const profile = data?.profile
+    useDocumentTitle(profile?.name)
     const statistics = data?.statistics
     const {data: openScans} = useOpenExistingFilesScans()
     const reviews = (openScans ?? []).filter((scan) => scan.localMediaProfileId === profile?.id)
@@ -424,8 +426,8 @@ export default function LocalMediaProfilePage() {
                     </div>
                 </dl>
 
-                <section className="local-media-profile-section" aria-labelledby="local-media-profile-files-title">
-                    <h2 id="local-media-profile-files-title" className="local-media-profile-section-title">Files and metadata</h2>
+                <section className="local-media-profile-group" aria-labelledby="local-media-profile-files-title">
+                    <h2 id="local-media-profile-files-title" className="local-media-profile-group-title">Files and metadata</h2>
                     <dl className="local-media-profile-properties">
                         <MediaFilesSummary profile={profile}/>
                     </dl>

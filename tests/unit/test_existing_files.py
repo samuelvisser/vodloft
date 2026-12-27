@@ -274,7 +274,9 @@ def test_scan_matches_adopts_and_releases_the_download_profile(library, monkeypa
     assert by_name["2019-11-08 Why Machines That Bend Are Better.mkv"]["matched_by"] == "Template"
 
     certain = [(item["path"], item["episode"]["id"]) for item in view["files"] if item["confidence"] in ("certain", "likely")]
-    result = existing_files.adopt_matches(session, scan, certain)
+    result = existing_files.adopt_matches(
+        session, scan, certain, existing_files.find_matched_files(path for path, _episode in certain),
+    )
     session.commit()
     assert result == {"adopted": 2, "errors": []}
 
@@ -290,9 +292,14 @@ def test_scan_matches_adopts_and_releases_the_download_profile(library, monkeypa
     assert (history.action, history.event_metadata["matched_by"]) == ("imported", "Expected path")
 
     # Adopting the same match again changes nothing; a second file for the episode is refused.
-    again = existing_files.adopt_matches(session, scan, certain[:1])
+    again = existing_files.adopt_matches(
+        session, scan, certain[:1], existing_files.find_matched_files([certain[0][0]]),
+    )
     assert again["errors"] == []
-    other = existing_files.adopt_matches(session, scan, [(by_name["bonus.mp4"]["path"], episodes[0].id)])
+    bonus = by_name["bonus.mp4"]["path"]
+    other = existing_files.adopt_matches(
+        session, scan, [(bonus, episodes[0].id)], existing_files.find_matched_files([bonus]),
+    )
     assert "already has a file" in other["errors"][0]["error"]
 
     assert existing_files.finish_scan(session, scan) == 1

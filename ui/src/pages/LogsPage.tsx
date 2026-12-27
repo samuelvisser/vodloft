@@ -15,6 +15,7 @@ import {
 import {createSelectRegistry} from '../utils/selectRegistry'
 import './LogsPage.css'
 import {apiUrl} from '../lib/api'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 // Each level shows itself and every more severe level.
 const LogLevelReg = createSelectRegistry('LogLevelFilter', {
@@ -73,6 +74,7 @@ const LogEntryRow = memo(function LogEntryRow({entry}: {entry: ApplicationLogEnt
 })
 
 export default function LogsPage() {
+    useDocumentTitle('Log')
     // Until the user picks one, the server shows the level configured in the log settings.
     const [level, setLevel] = useState<string | null>(null)
     const [search, setSearch] = useState('')

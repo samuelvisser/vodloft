@@ -216,6 +216,10 @@ classes in `sources/ytdlp/site_implementations/`, one per Site, registered in `I
 subclasses `OtherSitesImplementation`, the generic one, which reads every feed by its path.
 - `YtDlpSource` finds the link's Site and hands the work to its implementation. What one Site does differently
   belongs in that Site's implementation, not in a check of the Site in the Source.
+- Where a Site has a quicker way than yt-dlp, such as YouTube's Data API and RSS feeds, its implementation overrides
+  the hook (`list_episodes`, `latest_items`, `refresh_metadata` and the like) and answers None to leave the work to
+  yt-dlp. It does what it leaves to yt-dlp through the Source it is given (`YtDlp`), and keeps what it looked up
+  itself: the Source makes each Site's own implementation once.
 - An implementation answers the contract's types by key: its `feed_types` and `list_keys` together are the keys of
   its Site's `section_types`, which `test_ytdlp_site_contracts.py` checks.
 - Settings that follow a type, such as what a channel collection does with a new list, are stored by Site and type key.
@@ -338,6 +342,11 @@ upgrading through the smaller migrations know they are already up to date. Never
 to `RELEASE_REVISIONS` in `tests/unit/test_db_migration.py`, which checks that the history is one migration per
 release. Tests of data changes made by a replaced migration move to the merged one, starting from the previous
 release's revision.
+
+A release candidate (such as 1.0.0rc1) is published like a release, so its migration ships: it is named for the
+release it leads to (`vodloft_1_0_0`), and nothing it holds may change afterwards. Schema changes after it are new migrations
+after it, merged into one for the next candidate or release that ships them, named for that version
+(`vodloft_1_0_0rc2`), and listed in `RELEASE_REVISIONS` like a release.
 
 Background migrations stay separate and are not merged per release, unless I ask for it. If I ask you to prepare
 for a new release and did not say anything about background migrations, ask me whether I want those merged too.

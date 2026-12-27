@@ -26,7 +26,6 @@ DAILYWIRE_FEATURE_MODULES = {
     "backend/src/backend/db/background_migrations/versions/2965d0593097_vodloft_file_names.py",
     "backend/src/backend/db/background_migrations/versions/536d9eeb6f76_daily_wire_episode_access.py",
     "backend/src/backend/services/movies.py",
-    "task_manager/src/task_manager/tasks/workers/debug_ep_details/service.py",
     "task_manager/src/task_manager/tasks/workers/refresh_movie_extras/service.py",
 }
 

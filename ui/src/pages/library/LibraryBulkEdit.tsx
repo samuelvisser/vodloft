@@ -20,6 +20,7 @@ import DialogSwitch from '../../components/common/DialogSwitch'
 import {BulkResultSchema} from '../../types/schemas/profile_bulk'
 import type {BulkSelection} from '../../components/ProfileBulkEdit/useBulkSelection'
 import type {BulkResult} from '../../types/schemas/profile_bulk'
+import {resourceNoun} from '../../lib/collectionWords'
 
 const COLLECTION_FIELDS: BulkFieldSpec[] = [
     {
@@ -141,7 +142,8 @@ export default function LibraryBulkEdit({kind, selection, items, creatorNoun}: L
     const [withCollections, setWithCollections] = useState(false)
     // Whether the open dialog changed or deleted anything: closing it then ends bulk edit.
     const applied = useRef(false)
-    const collectionNoun: [string, string] = ['collection', 'collections']
+    const collection = resourceNoun('collection')
+    const collectionNoun: [string, string] = [collection.singular, collection.plural]
 
     const chosen = selection.ids
     const chosenCollections = idsOf(chosen, 'collection')
@@ -161,7 +163,7 @@ export default function LibraryBulkEdit({kind, selection, items, creatorNoun}: L
         const kinds = new Set(them.map((key) => key.split(':')[0] as Kind))
         if (kinds.size > 1) return ['item', 'items']
         if (kinds.has('creator')) return [creatorNoun.singular, creatorNoun.plural]
-        if (kinds.has('movie')) return ['movie', 'movies']
+        if (kinds.has('movie')) return [resourceNoun('movie').singular, resourceNoun('movie').plural]
         return collectionNoun
     }
 

@@ -18,6 +18,13 @@ export const PreferredFormatReg = createSelectRegistry("PreferredFormat", {
   'format_audio_only':   { label: "Audio Only",   help: "Download audio only" },
 });
 
+/** A profile's format as an action's choice of Local Media Profiles shows it beside its name. */
+export function preferredFormatLabel(value?: string | null) {
+  if (!value) return 'Unknown'
+  const label = PreferredFormatReg.getLabelLoose(value)
+  return label === 'Audio Only' ? 'Audio' : label
+}
+
 export const VideoPreferredFormatReg = createSelectRegistry("VideoPreferredFormat", {
   'format_360p': { label: "360p" },
   'format_480p': { label: "480p" },

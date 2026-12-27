@@ -160,3 +160,34 @@ def test_shared_destination_skips_a_number_an_unrelated_file_has(tmp_path):
     assert number_shared_destinations([(a, taken), (b, taken)]) == [
         tmp_path / "Film-clip-1.mp4", tmp_path / "Film-clip-2.mp4",
     ]
+
+
+def test_a_missing_file_is_left_alone_and_the_others_are_renamed(monkeypatch, tmp_path):
+    from config import get_settings
+    from backend.db.models.media_download import MediaDownloadBase
+    from task_manager.tasks.workers.rename_movie_profile_files.service import run_rename_movie_profile_files
+
+    monkeypatch.setattr(get_settings().download_settings, "download_root", tmp_path)
+    session, engine = _session()
+    try:
+        profile = _library(session, tmp_path, PLEX_TEMPLATE)
+        # The user deleted one file by hand, and a rename that stopped halfway already moved another.
+        (tmp_path / "old" / "clip-b.mp4").unlink()
+        moved = tmp_path / "Movies" / "Sequel (2020)" / "Sequel (2020).mp4"
+        moved.parent.mkdir(parents=True)
+        (tmp_path / "old" / "sequel.mp4").rename(moved)
+
+        result = run_rename_movie_profile_files(local_media_profile_id=profile.id)
+
+        assert result.data["files_missing"] == 1
+        assert "left 1 download(s) whose file is missing" in result.summary
+        session.expire_all()
+        names = {Path(row.file_path).name for row in session.scalars(select(MediaDownloadBase))}
+        assert names == {
+            "Film (2020).mp4", "Sequel (2020).mp4", "Film (2020)-clip.mp4", "clip-b.mp4",
+            "Film (2020)-trailer.mp4", "Sequel (2020)-trailer.mp4",
+        }
+        assert moved.read_bytes() == b"sequel.mp4"
+    finally:
+        session.close()
+        engine.dispose()

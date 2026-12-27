@@ -768,6 +768,8 @@ class ItemRef:
     """When VODLoft saw the item's live stream end, which tells how long the Site has been processing it since."""
     season_name: str | None = None
     """The name of the item's season."""
+    locked: bool = False
+    """Whether VODLoft has the item as one that needs access, such as a membership, which a Source may check again."""
 
 
 @dataclass(frozen=True)
@@ -1312,6 +1314,11 @@ class Site:
     show_numbers: bool = False
     """The Site numbers a show's episodes across all its seasons, such as The Daily Wire's 2460, so a Numbered
     collection takes the Site's number as its own rather than counting its episodes."""
+    specials_names: tuple[str, ...] = ()
+    """More names of seasons that start as specials on the Site, as regular expressions searched in a season's name,
+    such as The Daily Wire's Extras seasons. A pattern that ignores case says so itself, with ``(?i)``. VODLoft numbers a specials season 0, the season media
+    servers show as Specials. On every Site a season named exactly Extra, Extras, Special or Specials starts as
+    specials, and the user can switch any season to specials, or back, in its Seasons dialog."""
     renames_pending: bool = False
     """The Site gives an upcoming or live episode another slug once it is out, as The Daily Wire does. When a collection
     follows one such episode, a new episode that has its number, or comes out when it was due, is that one."""
@@ -1496,6 +1503,9 @@ class Source(ABC):
     """What the Source calls each publish status, every status included."""
     release_date: ClassVar[ReleaseDate] = ReleaseDate.START
     """Which moment the release date the Source gives its items marks."""
+    looks_up_listed: ClassVar[bool] = False
+    """The Source lists a collection's videos first and only then looks up the new ones, telling ``list_episodes``'
+    ``looking_up`` how far it is, so an index shows the two as steps of their own."""
     kind_names: ClassVar[Mapping[LinkKind, Names]] = MappingProxyType({})
     """What the Source calls a kind of media where its own word differs from VODLoft's, such as
     Show for a Daily Wire collection. VODLoft uses these words only where it shows the Source's
@@ -1542,6 +1552,11 @@ class Source(ABC):
         """Every Site this Source has a contract of its own for: its ``sites``, unless it tells more Sites apart,
         as yt-dlp does."""
         return self.sites
+
+    def collection_link(self, url: str) -> str:
+        """The link a collection of this link is kept by, such as a YouTube channel's Videos tab for the channel's own
+        link; the link itself when it is one already."""
+        return url
 
     def collection_ref(self, url: str) -> str | None:
         """The id one of this Source's ``sites`` gives the collection at the link, told from the
@@ -1683,6 +1698,7 @@ class Source(ABC):
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
         membership: str | None = None, listed: Callable[[int, int | None], None] | None = None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails]:
         """The collection's episodes whose slugs are not in ``known``.
 
@@ -1692,6 +1708,10 @@ class Source(ABC):
         ``Feature.MEMBERSHIP_LEVELS``; it is only given to such a Source. ``listed`` hears how many videos the
         Source's listing found so far, known ones too, while it lists them before looking the new ones up, and of how
         many once they are all listed; a Source that finds its episodes as it looks them up never calls it.
+        ``looking_up`` hears, once the listing says which videos are new, how many of them the Source has looked up
+        so far, of how many. A Source that lists in more than one round, such as YouTube's API and then the
+        channel's tabs, calls ``listed`` and ``looking_up`` again for each round; one that looks nothing up apart
+        never calls ``looking_up``.
 
         An episode that cannot be looked up right now is left out, so a later
         scan tries it again.

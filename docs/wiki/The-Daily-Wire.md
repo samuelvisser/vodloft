@@ -29,7 +29,7 @@ A Daily Wire episode can appear before it is ready: scheduled, live, still proce
 
 The Daily Wire sometimes changes titles, thumbnails or episode numbers after an episode is out, so VODLoft looks new episodes up again after 15 minutes, 30 minutes, 1 hour, 3 hours, 6 hours, a day and 3 days. You can change that under **Settings → Automation → Per-Site scheduling**.
 
-**Refresh info from The Daily Wire** in a collection's **Actions** menu looks up every episode again. It only updates VODLoft itself: to bring downloaded files up to date afterwards, use **Write metadata into files**. It sends many requests, so VODLoft paces them to stay within The Daily Wire's limits.
+**Refresh info from The Daily Wire** in a collection's **Actions** menu looks up every episode again. With **Write new metadata into files** on, it also brings the downloaded files up to date afterwards. It sends many requests, so VODLoft paces them to stay within The Daily Wire's limits.
 
 ## Downloads and feeds
 

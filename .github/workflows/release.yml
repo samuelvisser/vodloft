@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Existing VODLoft release tag (for example v1.0.0)"
+        description: "Existing VODLoft release tag (for example v1.0.0, or v1.0.0rc1 for a release candidate)"
         required: true
         type: string
+
+env:
+  # Stays at the top of the draft's notes until its Debian packages and apt index are attached.
+  PACKAGES_PENDING: "> **Do not publish yet:** the Debian packages and the apt index are still being built. This line goes away once they are attached to this release."
 
 permissions:
   contents: write
@@ -34,7 +38,7 @@ jobs:
             release_tag="$GITHUB_REF_NAME"
           fi
 
-          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          if [[ ! "$release_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(rc[1-9][0-9]*)?$ ]]; then
             echo "Invalid VODLoft release tag: $release_tag" >&2
             exit 1
           fi
@@ -76,8 +80,9 @@ jobs:
             gh release upload "$RELEASE_TAG" .docker/docker-compose.yml --clobber
             exit 0
           fi
-          # 0.x versions are betas, so they are marked as pre-releases.
-          if [[ "$RELEASE_TAG" == v0.* ]]; then
+          # 0.x versions are betas, and a release candidate such as v1.0.0rc1 is not the release yet,
+          # so both are marked as pre-releases.
+          if [[ "$RELEASE_TAG" == v0.* || "$RELEASE_TAG" =~ (a|b|rc)[0-9]+$ ]]; then
             channel=--prerelease
           else
             channel=--latest
@@ -85,11 +90,22 @@ jobs:
           # Every release says how to upgrade to exactly this version. GitHub adds its
           # generated notes (the full changelog) after these.
           {
+            # apt reads the newest published release, so a draft published before its packages are attached
+            # breaks apt for everyone. The last job removes this line once they are.
+            printf '%s\n\n' "$PACKAGES_PENDING"
             printf '## Upgrading\n\n'
             python release.py upgrade-steps --version "${RELEASE_TAG#v}"
             # apt's repository is the latest release, which a pre-release never is.
             if [[ "$channel" == --latest ]]; then
               printf '\nInstalled with apt on Debian or Ubuntu? `sudo apt update && sudo apt upgrade` installs it.\n'
+            elif [[ "$RELEASE_TAG" == *rc* ]]; then
+              # Release candidates reach apt through the beta channel once published (see apt-beta.yml).
+              printf '\nTo test it with apt on Debian or Ubuntu, use the beta channel, which gets every release candidate and every release once it is published:\n\n'
+              repository="https://github.com/$GITHUB_REPOSITORY/releases/download/beta"
+              printf '```bash\n'
+              printf 'curl -fsSL %s/vodloft-archive-keyring.gpg | sudo tee /usr/share/keyrings/vodloft-archive-keyring.gpg > /dev/null\n' "$repository"
+              printf 'echo "deb [signed-by=/usr/share/keyrings/vodloft-archive-keyring.gpg] %s ./" | sudo tee /etc/apt/sources.list.d/vodloft.list\n' "$repository"
+              printf 'sudo apt update && sudo apt install vodloft\n```\n'
             fi
           } > "$RUNNER_TEMP/release-notes.md"
           gh release create "$RELEASE_TAG" \
@@ -120,7 +136,22 @@ jobs:
           docker cp "$container:/app/build-id" ui-build/build-id
           docker rm "$container"
 
-      - uses: actions/upload-artifact@v4
+      # The packages carry the repository's public key, so a .deb installed by hand adds the repository.
+      - name: Take the public key of the apt repository
+        env:
+          APT_SIGNING_KEY: ${{ secrets.APT_SIGNING_KEY }}
+        shell: bash
+        run: |
+          if [ -z "$APT_SIGNING_KEY" ]; then
+            echo "The APT_SIGNING_KEY secret is missing; create it with .debian/new-signing-key.sh." >&2
+            exit 1
+          fi
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
+          gpg --batch --export > ui-build/vodloft-archive-keyring.gpg
+
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-ui
           path: ui-build
@@ -141,7 +172,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: debian-ui
           path: ui-build
@@ -150,9 +181,9 @@ jobs:
         shell: bash
         run: |
           .debian/build-deb.sh --ui-dir ui-build/ui --build-id "$(cat ui-build/build-id)" \
-            --arch "${{ matrix.arch }}" --out dist
+            --keyring ui-build/vodloft-archive-keyring.gpg --arch "${{ matrix.arch }}" --out dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-package-${{ matrix.arch }}
           path: dist/*.deb
@@ -166,7 +197,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: debian-package-*
           merge-multiple: true
@@ -196,3 +227,22 @@ jobs:
           cd apt
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             vodloft_*.deb Packages Packages.gz Release InRelease Release.gpg vodloft-archive-keyring.gpg
+
+      - name: Say the release is ready to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        shell: bash
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          python - "$RUNNER_TEMP/notes.md" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          notes = Path(sys.argv[1])
+          pending = os.environ["PACKAGES_PENDING"]
+          text = notes.read_text()
+          notes.write_text(text.replace(pending + "\n\n", "").replace(pending, ""))
+          PY
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"

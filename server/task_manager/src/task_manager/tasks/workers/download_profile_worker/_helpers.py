@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Optional, Sequence, cast
 
 from sqlalchemy import select
@@ -15,20 +17,20 @@ from backend.types.episode_types import EpisodePublishStatus
 from backend.services.notifications.emitters import episode_deleted
 from backend.services.episode_filters import EpisodeSelection, evaluate, is_date_line, retention_downloads, retention_removes, wanted_episodes
 from backend.types.media_types import MediaType
-from backend.services.media_download_history import record_media_download_history
+from backend.services.media_download_history import automatic_retry_at, gives_up_retrying, record_media_download_history
 from backend.services.download_options import effective_filename_mode
 from backend.utils.output_template import resolve_episode_output_path
 from task_manager.tasks.media_download_operations import (
-    dispatch_queued_media_download_operations,
     get_active_media_download_operation,
     media_downloads_with_an_operation,
     prepare_media_download_artifact,
-    remaining_media_download_budget,
 )
 from task_manager.tasks.workers.file_watcher.service import (
     media_download_file_is_as_recorded,
     resolve_media_download_file,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def _download_profile_stmt():
@@ -169,11 +171,6 @@ class DownloadAction:
     is_redownload: bool = False
     prepare_existing_artifact: bool | None = None
 
-    @property
-    def needs_trigger(self) -> bool:
-        """Compatibility name for callers while execution is operation-backed."""
-        return self.needs_operation
-
 
 def ensure_episode_download(
         s: Session,
@@ -262,6 +259,29 @@ def ensure_episode_download(
         s.flush()
         return DownloadAction(existing.id, False)
 
+    if existing.artifact_status == MediaDownloadArtifactStatus.MISSING.value and not _folder_is_there(existing.file_path):
+        # The folder went with the file, as when the disk with the downloads is not mounted: downloading everything
+        # again would fill whatever disk is there now. The file watcher finds the files once the disk is back; a file
+        # deleted from a folder that is still there is downloaded again as before.
+        logger.warning(
+            "Not downloading media download %s again: the folder of its missing file '%s' is gone too",
+            existing.id, existing.file_path,
+        )
+        s.flush()
+        return DownloadAction(existing.id, False)
+
+    if gives_up_retrying(s, existing.id):
+        # It failed every time for a week: only Retry tries it again.
+        existing.automatic_retry_suppressed = True
+        record_media_download_history(s, existing.id, MediaDownloadHistoryAction.RETRIES_STOPPED)
+        s.flush()
+        return DownloadAction(existing.id, False)
+
+    if automatic_retry_at(s, existing.id) is not None:
+        # It keeps failing: it waits longer after each failed try (automatic_retry_at).
+        s.flush()
+        return DownloadAction(existing.id, False)
+
     if defer_artifact_preparation:
         needs_preparation = (
             existing.artifact_status != MediaDownloadArtifactStatus.ABSENT.value
@@ -279,14 +299,14 @@ def ensure_episode_download(
     return DownloadAction(existing.id, True)
 
 
-def remaining_download_budget(s: Session) -> int:
-    """Compatibility wrapper: concurrency is now calculated from active TaskRuns."""
-    return remaining_media_download_budget(s)
-
-
-def trigger_next_pending_downloads(s: Session, *, budget: Optional[int] = None) -> int:
-    """Compatibility wrapper: pending downloads are durable queued operations."""
-    return dispatch_queued_media_download_operations(s, budget=budget)
+def _folder_is_there(file_path: str | None) -> bool:
+    """Whether the folder a download's file was in can be read, so a file missing from it was really removed."""
+    if not file_path:
+        return True
+    try:
+        return Path(file_path).parent.is_dir()
+    except OSError:
+        return False
 
 
 @dataclass(frozen=True)

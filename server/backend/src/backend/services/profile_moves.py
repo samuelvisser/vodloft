@@ -19,7 +19,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload, selectinload
 
-from backend.db.core import get_session, run_write_transaction
+from backend.db.core import get_session, run_write_transaction, write_when_changed
 from backend.db.models import Collection, CollectionLocalMediaProfile, DownloadProfile, Episode
 from backend.db.models.media_download import EpisodeMediaDownload, MediaDownloadAsset
 from backend.services.adoption import sidecar_assets
@@ -280,7 +280,7 @@ def move_collection_downloads(
     made between them.
     """
     _progress(progress, 0, "Planning the move")
-    planned = run_write_transaction(lambda session: _plan_move(
+    planned = write_when_changed(lambda session: _plan_move(
         session, source_id=source_id, target_id=target_id, collection_id=collection_id,
         move_download_profile=move_download_profile,
     ))
@@ -311,7 +311,9 @@ def move_collection_downloads(
 def _plan_move(
     session: Session, *, source_id: int, target_id: int, collection_id: int, move_download_profile: bool,
 ) -> _PlannedMove | None:
-    """Plan the move. Finding the files can update their records, so this is a write transaction."""
+    """Plan the move. It looks at every file, so it first runs on a read session: finding a file updates its record
+    in a transaction of its own, and only recording sidecars it does not track yet makes this run again in a write
+    transaction."""
     source = session.get(CollectionLocalMediaProfile, source_id)
     target = session.get(CollectionLocalMediaProfile, target_id)
     if source is None or target is None:

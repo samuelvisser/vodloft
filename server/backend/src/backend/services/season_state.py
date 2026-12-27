@@ -51,6 +51,8 @@ class ListDraft:
     site_position: int
     season_id: int | None
     items: tuple[str, ...] = ()
+    season_name: str | None = None
+    """For a link the user adds as a season of its own: the name of its season, which saving makes at once."""
 
     def __getattr__(self, name):
         # What the planner never changes, such as the list's link, is the list's own.
@@ -75,11 +77,15 @@ class EpisodeDraft:
     index: int
     removed_from_source: bool
     has_files: bool
+    left_collection: bool = False
+    """It left the collection on its own, and its files wait for the Home page's answer."""
     went_live_date: datetime | None = None
     scheduled_date: datetime | None = None
     created_at: datetime | None = None
-    source_number: str | None = None
+    site_number: str | None = None
     """The Source's own episode number, such as The Daily Wire's, which its numbering follows."""
+    extra_index: int | None = None
+    """Its number among the collection's extras (``backend.services.extra_indexes``), when it is one."""
     copy_of: int | None = None
     """For an episode the planner makes of a video in another season: the episode it copies."""
     record: Episode | None = field(default=None, repr=False)
@@ -90,7 +96,9 @@ class EpisodeDraft:
         return self.part_of or self.source_slug
 
 
-_EPISODE_FIELDS = ("season_id", "episode_identifier", "from_link_season", "removed_from_source")
+_EPISODE_FIELDS = (
+    "season_id", "episode_identifier", "from_link_season", "removed_from_source", "left_collection", "extra_index",
+)
 
 
 class CollectionDraft:
@@ -173,15 +181,15 @@ class SeasonsState:
                 id=row.id, slug=row.slug, source_slug=row.source_slug, part_of=row.part_of, season_id=row.season_id,
                 from_link_season=row.from_link_season, episode_identifier=row.episode_identifier,
                 published_date=row.published_date, index=row.index, removed_from_source=row.removed_from_source,
-                has_files=row.id in with_files, went_live_date=row.went_live_date, scheduled_date=row.scheduled_date,
-                created_at=row.created_at, source_number=row.source_number,
+                left_collection=row.left_collection, has_files=row.id in with_files, went_live_date=row.went_live_date, scheduled_date=row.scheduled_date,
+                created_at=row.created_at, site_number=row.site_number, extra_index=row.extra_index,
             )
             for row in s.execute(
                 select(
                     Episode.id, Episode.slug, Episode.source_slug, Episode.part_of, Episode.season_id,
                     Episode.from_link_season, Episode.episode_identifier, Episode.published_date, Episode.index,
                     Episode.removed_from_source, Episode.went_live_date, Episode.scheduled_date, Episode.created_at,
-                    Episode.source_number,
+                    Episode.site_number, Episode.left_collection, Episode.extra_index,
                 ).where(Episode.collection_id == record.id).order_by(Episode.id)
             )
         }
@@ -268,9 +276,6 @@ class SeasonsState:
 
     # Episodes
 
-    def live_episodes(self) -> list[EpisodeDraft]:
-        return list(self.episodes.values())
-
     def in_index_order(self) -> list[EpisodeDraft]:
         return sorted(self.episodes.values(), key=lambda episode: (episode.index, episode.id))
 
@@ -337,7 +342,7 @@ def apply_state(s: Session, state: SeasonsState) -> dict[int, Season]:
         created = create_season_record(
             s, collection_id=record.id, index=top + offset + len(state.seasons) + 1, slug=f"making-{-season.id}",
             name=season.name, season_number=season.season_number, origin=_origin(season.origin),
-            update_collection_profiles=True,
+            season_type=_season_type(season.season_type), update_collection_profiles=True,
         )
         made[season.id] = created
         seasons[created.id] = created
@@ -349,6 +354,7 @@ def apply_state(s: Session, state: SeasonsState) -> dict[int, Season]:
     for draft in state.seasons.values():
         season = made[draft.id] if draft.id < 0 else seasons[draft.id]
         season.name, season.loose, season.season_number = draft.name, draft.loose, draft.season_number
+        season.season_type = draft.season_type
     if record.feed_seasons and any(value in real for value in record.feed_seasons.values()):
         record.feed_seasons = {ref: season_id(value) for ref, value in record.feed_seasons.items()}
     lists = {playlist.id: playlist for playlist in record.lists}
@@ -376,6 +382,12 @@ def apply_state(s: Session, state: SeasonsState) -> dict[int, Season]:
     return made
 
 
+def _season_type(value: str):
+    from backend.types.season_types import SeasonType
+
+    return SeasonType(value)
+
+
 def _origin(value: str):
     from backend.types.season_types import SeasonOrigin
 
@@ -385,7 +397,7 @@ def _origin(value: str):
 # What an episode of a video in another season has of its own, rather than of the video.
 _OWN = frozenset({
     "id", "uuid", "slug", "season_id", "index", "extra_index", "episode_identifier", "created_at", "updated_at",
-    "removed_from_source",
+    "removed_from_source", "left_collection",
 })
 
 
@@ -393,7 +405,7 @@ def _apply_episodes(s: Session, state: SeasonsState, real: dict[int, int], was: 
     from sqlalchemy import inspect
 
     from backend.services.link_seasons import held_back
-    from backend.services.removed_downloads import delete_episode, remove_left_episodes
+    from backend.services.removed_downloads import delete_episodes, remove_left_episodes
     from backend.utils.helpers import generate_uuid
     from task_manager.events.transactional import queue_event
 
@@ -407,9 +419,7 @@ def _apply_episodes(s: Session, state: SeasonsState, real: dict[int, int], was: 
         + [episode.copy_of for episode in state.episodes.values() if episode.copy_of is not None]
     )))} if changed or state.gone or state.leaving or any(e.copy_of for e in state.episodes.values()) else {}
     # The episodes that leave give up their identifiers first.
-    for episode_id in sorted(state.gone):
-        delete_episode(s, rows[episode_id])
-    s.flush()
+    delete_episodes(s, [rows[episode_id] for episode_id in sorted(state.gone)])
     renumbered = [episode for episode in changed if episode.episode_identifier != was[episode.id][1]]
     # Identifiers are unique in a collection: out of the way first.
     for episode in renumbered:
@@ -421,6 +431,8 @@ def _apply_episodes(s: Session, state: SeasonsState, real: dict[int, int], was: 
         row.episode_identifier = episode.episode_identifier
         row.from_link_season = episode.from_link_season
         row.removed_from_source = episode.removed_from_source
+        row.left_collection = episode.left_collection
+        row.extra_index = episode.extra_index
     s.flush()
     copied = [attr.key for attr in inspect(Episode).column_attrs if attr.key not in _OWN]
     added: list[Episode] = []

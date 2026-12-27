@@ -118,7 +118,7 @@ class MediaDownloadAPIReadView(SourcedResponse, RetentionResponse, MediaDownload
     source_key: str = Field(validation_alias=AliasPath("media", "source_key"))
     site_key: Optional[str] = Field(
         default=None, exclude=True,
-        validation_alias=AliasChoices(AliasPath("collection", "site_key"), AliasPath("media", "site_key")),
+        validation_alias=AliasChoices(AliasPath("media", "site_key"), AliasPath("collection", "site_key")),
     )
     access: Optional[str] = Field(default=None, validation_alias=AliasPath("media", "access"))
     removed_by_retention: bool = Field(default=False, validation_alias=AliasPath("media", "removed_by_retention"))

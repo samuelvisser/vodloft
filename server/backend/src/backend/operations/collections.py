@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from backend.db.models import Episode, Collection
+from backend.services.metadata_refresh import metadata_refresh_kwargs
 from sources import Feature, get_source
 from task_manager.scheduler.operation_factory import OperationDefinition
 from task_manager.scheduler.operations import OperationTargetSpec
@@ -15,7 +16,6 @@ _REFRESH_METADATA_TASK_KEY = "refresh_episode_metadata"
 _RENAME_FILE_TASK_KEY = "rename_collection_profile_files"
 _DELETE_DOWNLOADS_TASK_KEY = "delete_collection_downloads_worker"
 _SCAN_EXISTING_FILES_TASK_KEY = "scan_existing_files"
-_REWRITE_METADATA_TASK_KEY = "rewrite_collection_profile_metadata"
 _CHANGE_IDENTIFICATION_TASK_KEY = "change_collection_identification"
 _REMOVE_LEFT_EPISODES_TASK_KEY = "remove_left_episodes"
 
@@ -79,11 +79,19 @@ class CollectionDownloadAllOperation(_CollectionOperation):
 
 
 class CollectionMetadataRefreshOperation(_CollectionOperation):
+    """Refresh info of every episode, which writes what VODLoft knows then into the episodes' downloaded files of
+    every Local Media Profile, or of one, when ``write_files``."""
+
     kind = "collection.refresh_metadata"
 
-    def __init__(self, collection: Collection, episodes: Sequence[Episode]) -> None:
+    def __init__(
+            self, collection: Collection, episodes: Sequence[Episode], *, write_files: bool = False,
+            local_media_profile_id: int | None = None,
+    ) -> None:
         super().__init__(collection)
         self.episodes = tuple(episodes)
+        self.write_files = write_files
+        self.local_media_profile_id = local_media_profile_id
 
     def targets(self) -> tuple[OperationTargetSpec, ...]:
         return tuple(
@@ -91,6 +99,7 @@ class CollectionMetadataRefreshOperation(_CollectionOperation):
                 task_key=_REFRESH_METADATA_TASK_KEY,
                 resource_type="episode",
                 resource_id=episode.id,
+                task_kwargs=metadata_refresh_kwargs(self.write_files, self.local_media_profile_id),
                 slot_key=f"episode:{episode.id}",
             )
             for episode in self.episodes
@@ -146,33 +155,6 @@ class CollectionFileRenameOperation(_CollectionOperation):
             "local_media_profiles_requested": len(self.local_media_profile_ids),
         }
 
-
-class CollectionMetadataRewriteOperation(_CollectionOperation):
-    """Write metadata into files: the tags and NFO files of the collection's downloaded files, for each Local Media Profile."""
-
-    kind = "collection.rewrite_metadata"
-
-    def __init__(self, collection: Collection, *, local_media_profile_ids: Sequence[int]) -> None:
-        super().__init__(collection)
-        self.local_media_profile_ids = tuple(dict.fromkeys(int(profile_id) for profile_id in local_media_profile_ids))
-
-    def targets(self) -> tuple[OperationTargetSpec, ...]:
-        return tuple(
-            OperationTargetSpec(
-                task_key=_REWRITE_METADATA_TASK_KEY,
-                resource_type="collection",
-                resource_id=self.resource.id,
-                task_kwargs={"local_media_profile_id": profile_id},
-                slot_key=f"profile:{profile_id}",
-            )
-            for profile_id in self.local_media_profile_ids
-        )
-
-    def context(self) -> dict[str, object]:
-        return {
-            **super().context(),
-            "local_media_profiles_requested": len(self.local_media_profile_ids),
-        }
 
 
 class CollectionIdentificationChangeOperation(_CollectionOperation):

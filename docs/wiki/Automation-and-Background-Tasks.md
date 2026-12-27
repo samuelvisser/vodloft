@@ -16,7 +16,7 @@ For most installations, the defaults are a good balance between keeping content 
 | Collection health check | Once a night, at 04:00 |
 | Download verification | Every 2 hours |
 | Tracked files on disk | Every 10 minutes |
-| Stalled task timeout | 20 minutes without progress |
+| Stalled task timeout | 20 minutes without anything new; three times that for finding new episodes |
 | yt-dlp update | Once a week, checked daily and at startup |
 
 The yt-dlp update runs on its own schedule. You can also start it from the Sites tab with **Update now**. Everything else can be adjusted from **Settings**, but there is usually no need to make them more aggressive.
@@ -51,7 +51,7 @@ VODLoft therefore looks each new episode and video up again at several gradually
 
 With a YouTube API key, VODLoft refreshes up to 50 YouTube videos for a single unit of quota. A video YouTube no longer has is marked as removed.
 
-A refresh only changes what VODLoft shows and what its RSS feeds serve. Files you already downloaded keep their names and the information they were saved with.
+What a refresh finds changed, such as a new title, description, thumbnail or chapters, also goes into the files you already downloaded: their tags, NFO, artwork and chapters, as their Local Media Profile keeps them. The files are not downloaded again, and they keep their names.
 
 ## Episodes their site no longer has
 

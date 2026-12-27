@@ -43,3 +43,8 @@ def follows_pending(source_key: str) -> bool:
     except UnknownSourceError:
         return False
     return checks_pending(source)
+
+
+def adds_pending(collection) -> bool:
+    """Whether upcoming and live videos of the collection are added before they are published."""
+    return follows_pending(collection.source_key) and site_follows_pending(collection.site_key)

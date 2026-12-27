@@ -25,8 +25,8 @@ from config import get_settings
 from sources import MediaStream, Source
 
 from .upstream import (
-    NO_CACHE_HEADERS, READ_BYTES, LinkCache, ask_again, first_range, look_up_at_site, ranged_get, seconds_until_expiry,
-    total_size,
+    NO_CACHE_HEADERS, READ_BYTES, LinkCache, StoredLinkCache, ask_again, first_range, look_up_at_site, ranged_get,
+    seconds_until_expiry, stored_stream, stream_from_stored, total_size,
 )
 
 
@@ -64,7 +64,9 @@ def _kept_for(stream: MediaStream | None) -> float:
     return _MISSING_SECONDS if stream is None else seconds_until_expiry([stream.expires_at])
 
 
-_streams: LinkCache[tuple[str, bool], MediaStream | None] = LinkCache(_kept_for)
+_streams: LinkCache[tuple[str, bool], MediaStream | None] = StoredLinkCache(
+    "streams", _kept_for, encode=stored_stream, decode=stream_from_stored,
+)
 
 
 def episode_stream(source: Source, episode, *, audio: bool, fresh: bool = False) -> MediaStream | None:

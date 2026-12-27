@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from conftest import add_sites
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -52,6 +53,7 @@ def test_youtube_collections_without_a_key_get_the_note(client, session):
 def test_a_youtube_creator_without_collections_gets_the_note_too(client, session):
     from backend.db.models import Creator, CreatorAccount
 
+    add_sites(session, "youtube")
     creator = Creator(uuid="c", slug="workshop", title="Northwind Workshop")
     creator.accounts.append(CreatorAccount(
         source_key="ytdlp", site_key="youtube", site_ref="UCworkshop", url="https://www.youtube.com/@workshop",

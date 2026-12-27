@@ -6,6 +6,7 @@ from backend.api.models.creator import (
 )
 from backend.api.pagination import InvalidCursorError
 from backend.app import db_session
+from backend.api.models.change_preview import ChangePreviewAPIRead
 from backend.db.core import run_write_transaction
 from backend.security.access import Area, Level
 from backend.security.deps import requires
@@ -19,7 +20,7 @@ from backend.api.models.profile_bulk import BulkResultRead
 from .service import (
     CreatorNotFoundError, account_link, add_creator_movies, combine_creator, creator_episodes, creator_offerings,
     creator_page, delete_creator, list_creators, look_up_account, movies_to_add, offering_accounts,
-    record_creator_opened, split_creator_account, update_creator,
+    record_creator_opened, split_creator_account, update_creator, preview_creator_update, check_creator_update,
 )
 
 router = APIRouter(prefix="/creators", tags=["Creators"])
@@ -100,9 +101,33 @@ def creator_episode_page(
             raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
+@router.post("/{slug}/preview", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=ChangePreviewAPIRead)
+def creator_update_preview(slug: str, body: CreatorAPIUpdate):
+    """What saving these settings does to the downloaded files of the creator's collections, such as moving those a
+    new name renames, and which settings cause it. Changes nothing."""
+    def preview():
+        with db_session() as s:
+            try:
+                return ChangePreviewAPIRead.model_validate(preview_creator_update(s, slug, body))
+            finally:
+                s.rollback()
+
+    return _found(preview)
+
+
 @router.patch("/{slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=CreatorPageAPIRead)
 def creator_update(slug: str, body: CreatorAPIUpdate):
-    """Change the creator's name, and the genre and rating of their collections."""
+    """Change the creator's name, and the genre and rating of their collections. The downloaded files that a new name
+    renames move to their new paths right away."""
+    if body.fingerprint is not None:
+        def check():
+            with db_session() as s:
+                try:
+                    check_creator_update(s, slug, body)
+                finally:
+                    s.rollback()
+
+        _found(check)
     return _found(lambda: run_write_transaction(lambda s: update_creator(s, slug, body)))
 
 

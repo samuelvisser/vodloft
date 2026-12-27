@@ -8,6 +8,7 @@ import CreatorLink from '../../components/Creator/CreatorLink'
 import ReconcileDialog from '../../components/ReconcileDialog/ReconcileDialog'
 import {useMovedEpisodes} from '../../components/Episode/SeasonPlaceNote'
 import {addedByLabel, can} from '../../lib/access'
+import ApiKeyIndexingNote from '../../components/ApiKeyNote/ApiKeyIndexingNote'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -18,16 +19,18 @@ import { toast } from '../../lib/toast'
 import EpisodeCard, {groupDownloadsByEpisodeSlug} from '../../components/Episode/EpisodeCard'
 import ActionConfirmDialogue, {type ActionConfirmDialogueLocalMediaProfile} from '../../components/ActionConfirmDialogue/ActionConfirmDialogue'
 import RedownloadSwitch from '../../components/ActionConfirmDialogue/RedownloadSwitch'
+import MetadataRefreshDialogue from '../../components/ActionConfirmDialogue/MetadataRefreshDialogue'
 import ActionMenu, {type ActionMenuItem} from '../../components/ActionMenu/ActionMenu'
 import {useActiveOperation} from '../../components/OperationNotifier/OperationNotifier'
 import RunningActions from '../../components/RunningActions/RunningActions'
 import CollectionSyncLogModal from '../../components/CollectionSyncLogModal/CollectionSyncLogModal'
 import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
 import {OperationControlError, type OperationControlAction, useControlOperation, useStartOperation, useStartingOperations} from '../../lib/operations'
-import {PreferredFormatReg} from '../../types/local_media_profile'
+import {preferredFormatLabel} from '../../types/local_media_profile'
 import {getEpisodePreviewTotal, loadEpisodePreviewFromStorage} from '../../lib/cache'
 import SimpleSelect from '../../components/common/SimpleSelect'
 import CollectionDownloadAllDialog from './CollectionDownloadAllDialog'
+import {CollectionSearchButton, CollectionSearchField} from './CollectionSearch'
 import {AddToCreatorDialog, RemoveFromCreatorDialog} from './CollectionCreatorDialogs'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import './CollectionPage.css'
@@ -43,6 +46,7 @@ import {ApiError, apiFetch, apiUrl, publicAddress} from '../../lib/api'
 import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
 import {isCollectionLocalMediaProfileAvailableFor, type CollectionLocalMediaProfileContext} from '../../types/local_media_profile'
 import {nameInText} from '../../lib/nameInText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 const EPISODE_TYPE_FILTER_STORAGE_PREFIX = 'collectionEpisodeTypeFilter:'
 
@@ -116,12 +120,13 @@ function useShowLocked(collectionSlug: string | undefined) {
   return [current.shown, update] as const
 }
 
-function preferredFormatLabel(value?: string | null) {
-  if (!value) return 'Unknown'
-  const label = PreferredFormatReg.getLabelLoose(value)
-  return label === 'Audio Only' ? 'Audio' : label
+/** Whether every word of the search is in the title, as the server matches it. */
+function titleMatches(title: string, search: string) {
+  const lower = title.toLowerCase()
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word))
 }
 
+const SEARCH_DELAY_MS = 300
 const EPISODE_SKELETON_COUNT = 12
 const OPERATION_WAITING_MESSAGE = 'Operation is waiting, it should resume soon.'
 /** The season picker's entry, and the address's `season`, for every episode together. */
@@ -139,6 +144,7 @@ export default function CollectionPage() {
 
   const { data: collection, isLoading, error } = useCollection(id)
   const words = wordsFor(collection)
+  useDocumentTitle(collection?.title)
   // Count each visit once, so the Library can list the most used Collections first.
   const countedVisit = useRef<string | null>(null)
   useEffect(() => {
@@ -155,12 +161,33 @@ export default function CollectionPage() {
   const [syncStarting, setSyncStarting] = useState(false)
   const [metadataRefreshConfirm, setMetadataRefreshConfirm] = useState(false)
   const [fileRenameConfirm, setFileRenameConfirm] = useState(false)
-  const [metadataRewriteConfirm, setMetadataRewriteConfirm] = useState(false)
   const [renameSeasonFolders, setRenameSeasonFolders] = useState(true)
   const [fileRenameProfileId, setFileRenameProfileId] = useState<number | undefined>(undefined)
   const [searchParams, setSearchParams] = useSearchParams()
   const reconciling = searchParams.get('move') === '1'
   const seasonParam = searchParams.get('season')
+  // The search is kept in the address, so going back to the page from an episode shows the same results.
+  const searchParam = searchParams.get('search') ?? ''
+  const [searchState, setSearchState] = useState(() => ({slug: id, text: searchParam, open: searchParam !== ''}))
+  let searchView = searchState
+  if (searchState.slug !== id) {
+    searchView = {slug: id, text: searchParam, open: searchParam !== ''}
+    setSearchState(searchView)
+  }
+  const searchText = searchView.text
+  const searchOpen = searchView.open
+  const search = searchParam.trim()
+  const searching = search !== ''
+  useEffect(() => {
+    if (searchText.trim() === searchParam.trim()) return
+    const timer = window.setTimeout(() => setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (searchText.trim()) next.set('search', searchText.trim())
+      else next.delete('search')
+      return next
+    }, {replace: true}), searchText.trim() ? SEARCH_DELAY_MS : 0)
+    return () => window.clearTimeout(timer)
+  }, [searchText, searchParam, setSearchParams])
   const setReconciling = (open: boolean) => setSearchParams((current) => {
     const next = new URLSearchParams(current)
     if (open) next.set('move', '1')
@@ -291,6 +318,7 @@ export default function CollectionPage() {
     seasonId: episodeSeasonId,
     episodeTypes,
     hideLocked: !showLocked,
+    search,
     enabled: Boolean(collection) && (!showingSeasons || selectedSeasonId !== null),
   })
 
@@ -306,13 +334,14 @@ export default function CollectionPage() {
     const ofTypes = cachedPreviewEpisodes.filter((episode) => (
       (!typeFiltered || (episode.episodeType !== null && episodeTypeFilter.has(episode.episodeType)))
       && (showLocked || !episode.access || episode.accessGranted)
+      && (!searching || titleMatches(episode.title, search))
     ))
     if (!bySeason) return ofTypes
     if (selectedSeasonId === null) return []
     return ofTypes
       .filter((episode) => episode.seasonId === selectedSeasonId)
       .sort((a, b) => newestFirst ? b.index - a.index : a.index - b.index)
-  }, [cachedPreviewEpisodes, bySeason, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, newestFirst])
+  }, [cachedPreviewEpisodes, bySeason, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, searching, search, newestFirst])
   const fetchedEpisodes = useMemo(
     () => episodePagesData?.pages.flatMap((page) => page.items) ?? [],
     [episodePagesData],
@@ -358,7 +387,6 @@ export default function CollectionPage() {
   const deleteDownloadsOperation = useActiveOperation('collection.delete_downloads', 'collection', operationResourceId)
   const redownloadOperation = useActiveOperation('collection.redownload_episodes', 'collection', operationResourceId)
   const downloadAllOperation = useActiveOperation('collection.download_all', 'collection', operationResourceId)
-  const metadataRewriteOperation = useActiveOperation('collection.rewrite_metadata', 'collection', operationResourceId)
   const identificationOperation = useActiveOperation('collection.change_identification', 'collection', operationResourceId)
   const renumberOperation = useActiveOperation('collection.renumber', 'collection', operationResourceId)
   const removeLeftOperation = useActiveOperation('collection.remove_left_episodes', 'collection', operationResourceId)
@@ -448,7 +476,7 @@ export default function CollectionPage() {
   if (!id) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
+        <div className="view-header"><h1>Collection</h1></div>
         <p>Collection not found.</p>
       </section>
     )
@@ -457,8 +485,8 @@ export default function CollectionPage() {
   if (isLoading && !collection) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
-        <p>Loading show...</p>
+        <div className="view-header"><h1>Collection</h1></div>
+        <p>Loading collection…</p>
       </section>
     )
   }
@@ -466,7 +494,7 @@ export default function CollectionPage() {
   if (!collection) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
+        <div className="view-header"><h1>Collection</h1></div>
         <p>{error instanceof ApiError && error.status === 404 ? 'This collection no longer exists.' : (error as any)?.message ?? 'Collection not found.'}</p>
       </section>
     )
@@ -488,10 +516,11 @@ export default function CollectionPage() {
 
   const openOnName = collection.site?.name ?? (sources.get(collection.sourceKey)?.domains.includes('*') ? (collection.sharingUrl ? siteName(collection.sharingUrl) : null) ?? sources.name(collection.sourceKey) : sources.name(collection.sourceKey))
 
+  const refreshesInfo = sourceControls(collection).metadataRefresh
   const metadataRefreshDisabledReason = metadataRefreshOperation
     ? metadataRefreshOperation.status === 'WAITING'
       ? metadataRefreshOperation.message || OPERATION_WAITING_MESSAGE
-      : `VODLoft is refreshing the info of ${nameInText(collection.title)} from ${openOnName}.${metadataRefreshOperation.progressTotal > 0
+      : `VODLoft is refreshing the info of ${nameInText(collection.title)}${refreshesInfo ? ` from ${openOnName}` : ''}.${metadataRefreshOperation.progressTotal > 0
         ? ` ${metadataRefreshOperation.progressCurrent}/${metadataRefreshOperation.progressTotal} ${words.episode.plural} have finished.`
         : ''}`
     : undefined
@@ -511,11 +540,6 @@ export default function CollectionPage() {
     ? fileRenameOperation.status === 'WAITING'
       ? fileRenameOperation.message || OPERATION_WAITING_MESSAGE
       : `A File Rename operation is running for ${nameInText(collection.title)}.`
-    : identificationDisabledReason ?? downloadStateDisabledReason
-  const metadataRewriteDisabledReason = metadataRewriteOperation
-    ? metadataRewriteOperation.status === 'WAITING'
-      ? metadataRewriteOperation.message || OPERATION_WAITING_MESSAGE
-      : `VODLoft is writing the metadata of ${nameInText(collection.title)} into its files.`
     : identificationDisabledReason ?? downloadStateDisabledReason
   const bulkDeleteOperation = deleteDownloadsOperation ?? redownloadOperation
   const deleteDownloadsDisabledReason = bulkDeleteOperation
@@ -612,8 +636,9 @@ export default function CollectionPage() {
       icon: faIcon('fass', 'circle-user') as [string, string],
       onSelect: () => setCreatorDialog('add'),
     }] : []),
-    ...(sourceControls(collection).metadataRefresh ? [{
-      label: `Refresh info from ${openOnName}`,
+    ...(refreshesInfo || downloadLocalMediaProfiles.length > 0 ? [{
+      // Without a lookup at the Site, it only writes what VODLoft knows into the files.
+      label: refreshesInfo ? `Refresh info from ${openOnName}` : 'Write new metadata into files',
       icon: faIcon('fass', 'clipboard-list') as [string, string],
       disabled: metadataRefreshBusy,
       disabledReason: metadataRefreshDisabledReason,
@@ -637,16 +662,6 @@ export default function CollectionPage() {
       starting: isStarting('collection.rename_files'),
       controls: operationControls(fileRenameOperation, 'File Rename'),
       onSelect: () => setFileRenameConfirm(true),
-    },
-    {
-      label: 'Write metadata into files',
-      icon: faIcon('fass', 'file-lines'),
-      disabled: metadataRewriteDisabledReason !== undefined,
-      disabledReason: metadataRewriteDisabledReason,
-      operation: metadataRewriteOperation,
-      starting: isStarting('collection.rewrite_metadata'),
-      controls: operationControls(metadataRewriteOperation, 'writing metadata into files'),
-      onSelect: () => setMetadataRewriteConfirm(true),
     },
     {
       label: 'Match existing files',
@@ -713,7 +728,25 @@ export default function CollectionPage() {
             <ActionMenu items={actionItems}/>
               </>
             )}
+            {!searchOpen && (
+              <CollectionSearchButton
+                label={`Search ${words.episode.plural}`}
+                onOpen={() => setSearchState({slug: id, text: '', open: true})}
+              />
+            )}
           </div>
+
+          {searchOpen && (
+            <CollectionSearchField
+              label={`Search ${words.episode.plural}`}
+              value={searchText}
+              onChange={(text) => setSearchState({slug: id, text, open: true})}
+              onClose={() => setSearchState({slug: id, text: '', open: false})}
+              count={searching && displayedTotal && !episodesPlaceholder
+                ? `${displayedTotal} ${displayedTotal === 1 ? countNouns.singular : countNouns.plural}`
+                : undefined}
+            />
+          )}
 
           {can('library', 'manage') && (
             <ExistingFilesBanner
@@ -730,7 +763,7 @@ export default function CollectionPage() {
                 label: 'Indexing',
                 icon: faIcon('fass', 'list'),
                 operation: indexingOperation,
-                status: indexingOperation ? presentIndexingStatus(indexingOperation) ?? undefined : undefined,
+                status: indexingOperation ? presentIndexingStatus(indexingOperation, words.episode) ?? undefined : undefined,
               },
               {
                 label: `Changing ${words.episode.singular} identification`,
@@ -755,11 +788,12 @@ export default function CollectionPage() {
                 icon: faIcon('fass', 'arrows-rotate'),
                 operation: syncOperation,
                 starting: syncStarting,
-                status: syncOperation ? presentScanningStatus(syncOperation) ?? undefined : undefined,
+                status: syncOperation ? presentScanningStatus(syncOperation, words.episode) ?? undefined : undefined,
               },
               ...actionItems,
             ]}
           />
+          {indexingOperation && collection.site ? <ApiKeyIndexingNote siteKey={collection.site.key}/> : null}
 
           {(attachedDownloadProfiles.length > 0 || attachedStreamProfiles.length > 0) && (
             <div className="collection-profile-summary" aria-label="Profiles attached to this show">
@@ -799,7 +833,7 @@ export default function CollectionPage() {
                       )
                       const what = {rss: 'RSS URL', iptv: 'playlist URL', webdav: 'share URL'}[impl.type]
                       const copied = copiedStreamProfileId === profile.id
-                      const label = `${profile.type.toUpperCase()} ${preferredFormatLabel(profile.preferredFormat)}`
+                      const label = `${profile.type.toUpperCase()} ${[...new Set(profile.sites.map((site) => preferredFormatLabel(site.preferredFormat)))].join(' / ')}`
                       return (
                         <div key={`${profile.type}-${profile.id}`} className="collection-profile-chip-group">
                           <Link
@@ -882,7 +916,7 @@ export default function CollectionPage() {
 
         {indexingOperation && (showingSeasons
           ? !seasonViewLoading && seasons.length === 0
-          : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden) ? (
+          : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden && !searching) ? (
           // Nothing to show yet because the collection is still being listed for the first time.
           <div className="collection-season-empty" role="status">{nameInText(collection.title)} is still indexing. Please come back later.</div>
         ) : showingSeasons && !seasonViewLoading && seasons.length === 0 ? (
@@ -897,9 +931,11 @@ export default function CollectionPage() {
               </div>
             ))}
           </div>
-        ) : (typeFiltered || lockedHidden) && visibleItems.length === 0 && episodePagesData !== undefined ? (
+        ) : (typeFiltered || lockedHidden || searching) && visibleItems.length === 0 && episodePagesData !== undefined && !episodesPlaceholder ? (
           <div className="collection-season-empty" role="status">
-            {typeFiltered
+            {searching
+              ? `No ${typeFiltered ? `${words.episode.plural} of the selected types` : words.episode.plural}${bySeason ? ` in this ${words.season.singular}` : ''} match “${search}”.`
+              : typeFiltered
               ? `No ${lockedHidden ? 'unlocked ' : ''}${words.episode.plural} of the selected types${bySeason ? ` in this ${words.season.singular}` : ''}.`
               : `Every ${words.episode.singular}${bySeason ? ` in this ${words.season.singular}` : ''} is locked. Turn on Locked to show them.`}
           </div>
@@ -999,24 +1035,24 @@ export default function CollectionPage() {
         onDismiss={() => setCreatorDialog(null)}
       />
 
-      <ActionConfirmDialogue
+      <MetadataRefreshDialogue
         open={metadataRefreshConfirm}
         operationDefinition={frontendOperationDefinitions['collection.refresh_metadata']}
         onStartingChange={onStartingChange('collection.refresh_metadata')}
         requestPath={`/collections/${encodeURIComponent(id)}/refresh-metadata`}
         resourceLabel={collection.title}
-        title={`Refresh info from ${openOnName}`}
+        title={refreshesInfo ? `Refresh info from ${openOnName}` : 'Write new metadata into files'}
         onDismiss={() => setMetadataRefreshConfirm(false)}
-        icon={faIcon('fass', 'arrows-rotate')}
-        confirmLabel="Refresh info"
         disabled={metadataRefreshBusy}
+        refreshes={refreshesInfo}
+        localMediaProfiles={actionLocalMediaProfiles}
       >
         <p>
-          Look every {words.episode.singular} in "{collection.title}" up at {openOnName} again, so changed titles,
-          descriptions and thumbnails reach VODLoft. This can take a while and is usually not needed. Downloaded files
-          keep their tags: use Write metadata into files for those.
+          {refreshesInfo
+            ? `Look every ${words.episode.singular} in "${collection.title}" up at ${openOnName} again, so changed titles, descriptions, thumbnails and chapters reach VODLoft. This can take a while.`
+            : `Write the titles, descriptions, numbers and other details VODLoft has now into the downloaded files of "${collection.title}", as their Local Media Profile keeps them, and remove what the profile no longer asks for.`}
         </p>
-      </ActionConfirmDialogue>
+      </MetadataRefreshDialogue>
 
       <ReconcileDialog
         open={reconciling}
@@ -1062,28 +1098,6 @@ export default function CollectionPage() {
             </span>
           </span>
         </label>
-      </ActionConfirmDialogue>
-
-      <ActionConfirmDialogue
-        open={metadataRewriteConfirm}
-        operationDefinition={frontendOperationDefinitions['collection.rewrite_metadata']}
-        onStartingChange={onStartingChange('collection.rewrite_metadata')}
-        requestPath={`/collections/${encodeURIComponent(id)}/rewrite-metadata`}
-        resourceLabel={collection.title}
-        title="Write metadata into files"
-        onDismiss={() => setMetadataRewriteConfirm(false)}
-        icon={faIcon('fass', 'file-lines')}
-        confirmLabel="Write metadata"
-        disabled={metadataRewriteOperation !== undefined}
-        scope_by_local_media_profile
-        localMediaProfiles={actionLocalMediaProfiles}
-      >
-        <p>
-          Write the titles, descriptions, numbers and other details VODLoft has now into the downloaded files of
-          "{collection.title}" and their NFO files, as the Local Media Profile keeps them. Nothing is looked up at
-          {' '}{openOnName} and nothing is downloaded again:
-          each file is copied once with its new details, so this needs free space for the largest file.
-        </p>
       </ActionConfirmDialogue>
 
       <ActionConfirmDialogue

@@ -1,5 +1,6 @@
 import type {SettingsTabProps} from './SettingsTabTypes'
 import {DurationField, NumberField, SettingsDisclosure, TextField} from './SettingsControls'
+import ReadMore from '../../utils/ReadMore'
 
 /** Daily Wire's own settings, shown on its card in Settings › Sites. */
 export default function DailyWireSettingsTab({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
@@ -119,6 +120,62 @@ export default function DailyWireSettingsTab({draft, updateDraft, environmentVar
                     onChange={(value) => updateDraft((next) => {
                         next.dwTimeout.minSlowRequestMs = value
                     })}
+                />
+            </SettingsDisclosure>
+
+            <SettingsDisclosure
+                title="Episode lifecycle timing"
+                description="Fallback and cleanup thresholds used while an episode's state at The Daily Wire is settling."
+            >
+                <DurationField
+                    id="settings-published-final"
+                    label="Final publication threshold"
+                    value={draft.episodeStatusTiming.publishedFinalAfterMinutes}
+                    backendUnit="minutes"
+                    error={errorFor('episodeStatusTiming.publishedFinalAfterMinutes')}
+                    environmentVariable={environmentVariableFor('episodeStatusTiming.publishedFinalAfterMinutes')}
+                    onChange={(value) => updateDraft((next) => {
+                        next.episodeStatusTiming.publishedFinalAfterMinutes = value
+                    })}
+                    help={
+                        <ReadMore summary={<span>Set to published final if still at published with countdown after this duration.</span>}>
+                            <p>
+                                Usually, VODLoft can determine an episode's status accurately. However, sometimes it might get stuck in <code>published
+                                with countdown</code>.
+                                If your download profiles are setup to only download <code>published final</code> episodes, this means they still skip
+                                it. This setting acts
+                                as a safety net to ensure <code>published with countdown</code> episodes eventually will always be considered <code>published
+                                final</code>,
+                                even if the conventional method of detecting this change failed.
+                            </p>
+                            <p>
+                                This duration is measured starting from the time the episode was published.
+                            </p>
+                        </ReadMore>
+                    }
+                />
+                <DurationField
+                    id="settings-dw-processing-max"
+                    label="Processing safeguard"
+                    value={draft.episodeStatusTiming.dwProcessingMaxMinutes}
+                    backendUnit="minutes"
+                    error={errorFor('episodeStatusTiming.dwProcessingMaxMinutes')}
+                    environmentVariable={environmentVariableFor('episodeStatusTiming.dwProcessingMaxMinutes')}
+                    onChange={(value) => updateDraft((next) => {
+                        next.episodeStatusTiming.dwProcessingMaxMinutes = value
+                    })}
+                    help={
+                        <ReadMore summary={<span>Treat an episode still processing at The Daily Wire after this duration as removed from it.</span>}>
+                            <p>
+                                Usually, VODLoft can determine an episode's status accurately. However, sometimes an episode might get stuck
+                                in <code>Processing at the source</code> at The Daily Wire. Once this duration passed, VODLoft treats it like an episode The
+                                Daily Wire no longer has: without files it is deleted after a few more hours, with files it is marked Removed.
+                            </p>
+                            <p>
+                                This duration is measured starting from the time the episode was published.
+                            </p>
+                        </ReadMore>
+                    }
                 />
             </SettingsDisclosure>
         </>

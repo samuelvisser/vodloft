@@ -13,7 +13,7 @@ from backend.types.collection_contracts import (
     CollectionContract,
     collection_contract,
 )
-from backend.types.collection_types import CollectionType
+from backend.types.collection_types import CollectionType, EpisodeIdentifier
 from backend.types.local_media_profile_types import CollectionLocalMediaProfileScope
 from sources import Names
 
@@ -25,7 +25,8 @@ def test_every_type_has_a_contract_that_sets_only_what_differs_from_the_fallback
     scope = CollectionLocalMediaProfileScope
     assert collection_contract("series") == CollectionContract(CollectionType.SERIES, profile_scope=scope.SERIES)
     assert collection_contract("podcast") == CollectionContract(
-        CollectionType.PODCAST, profile_scope=scope.PODCAST, downloads_by_season=False)
+        CollectionType.PODCAST, profile_scope=scope.PODCAST, downloads_by_season=False,
+        custom_identifier=EpisodeIdentifier.DATE_BASED)
     for collection_type in (CollectionType.PODCAST, CollectionType.SERIES):
         assert collection_contract(collection_type).words_for(audio=True) == DEFAULT_WORDS
     music = collection_contract("music")

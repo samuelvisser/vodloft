@@ -1,0 +1,58 @@
+name: Debian package
+
+# Builds the Debian package on every change that can affect it, installs it on the oldest and newest Debian and
+# Ubuntu it supports, and checks it with lintian, so a release never builds it for the first time.
+on:
+  pull_request:
+    paths:
+      - ".debian/**"
+      - ".github/workflows/debian-package.yml"
+      - ".python-version"
+      - "pyproject.toml"
+      - "uv.lock"
+      - "server/*/pyproject.toml"
+      - "config/config.yml.default"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # The release takes its UI from the release image; the package itself does not depend on which UI it holds.
+      - name: Build the package
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/ui"
+          echo '<!doctype html><html><body>VODLoft</body></html>' > "$RUNNER_TEMP/ui/index.html"
+          # A throwaway key in place of the repository's own, which only releases get.
+          export GNUPGHOME="$RUNNER_TEMP/gnupg"
+          install -d -m 700 "$GNUPGHOME"
+          gpg --batch --quiet --passphrase '' --quick-generate-key "VODLoft CI" ed25519 sign 1d
+          gpg --batch --export > "$RUNNER_TEMP/keyring.gpg"
+          .debian/build-deb.sh --ui-dir "$RUNNER_TEMP/ui" --build-id "ci-${{ github.run_id }}" \
+            --keyring "$RUNNER_TEMP/keyring.gpg" --arch "${{ matrix.arch }}" --out dist
+
+      - name: Install and start it
+        shell: bash
+        run: .debian/smoke-test.sh dist/vodloft_*.deb debian:12 debian:13 ubuntu:22.04 ubuntu:26.04
+
+      - name: Check it with lintian
+        shell: bash
+        run: |
+          docker run --rm -v "$PWD/dist:/dist:ro" debian:13 bash -euo pipefail -c '
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq lintian >/dev/null
+            lintian --fail-on error,warning --tag-display-limit 0 /dist/vodloft_*.deb
+          '

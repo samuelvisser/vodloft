@@ -7,6 +7,7 @@ on npo.nl too.
 from __future__ import annotations
 
 import os
+import threading
 from collections.abc import Iterable, Sequence
 from http.cookiejar import LoadError, MozillaCookieJar
 from pathlib import Path
@@ -57,10 +58,18 @@ def cookies_file(lines: Sequence[str]) -> str:
 
 
 def store(path: Path, text: str) -> None:
-    """Write the file so that only VODLoft's own user can read it."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text)
-    os.chmod(path, 0o600)
+    """Write the file so that only VODLoft's own user can read it, at no moment either.
+
+    It is made with those rights beside the file and then moved over it, so a reader also never sees half of it."""
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    temporary = path.with_name(f".{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    try:
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write(text)
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def load(path: Path) -> MozillaCookieJar | None:

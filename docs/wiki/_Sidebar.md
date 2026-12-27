@@ -14,6 +14,7 @@
 **Using VODLoft**
 - [[Collections-and-Library]]
 - [[Local-Media-Profiles]]
+- [[Collection-Artwork]]
 - [[Download-Profiles]]
 - [[Downloads-and-File-Integrity]]
 - [[Existing-Files-and-Imports]]

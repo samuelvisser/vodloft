@@ -29,7 +29,9 @@ from backend.db.models import (
     LocalMediaProfileBase,
     MediaDownloadBase,
 )
-from backend.services.adoption import AdoptionError, adopt, download_root, find_file, real_path, virtual_path
+from backend.services.adoption import (
+    AdoptionError, FoundFile, adopt, download_root, find_file, real_path, virtual_path,
+)
 from backend.services.download_options import effective_filename_mode
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.custom_index import CustomIndexNotReadyError
@@ -224,9 +226,10 @@ def _episode_facts(session: Session, collection: Collection, profile: LocalMedia
         values = episode_output_template_values(episode)
         expected: str | None = None
         try:
+            # With an extension, the path is cleaned and shortened as a downloaded file's is.
             path = resolve_episode_output_path(
                 profile.output_template, episode=episode, local_media_profile=profile,
-                filename_mode=effective_filename_mode(profile),
+                filename_mode=effective_filename_mode(profile), extension="ext",
             )
             expected = virtual_path(path).removesuffix(".ext")
         except (CustomIndexNotReadyError, ValueError, OSError):
@@ -361,7 +364,7 @@ def _collection_folders(session: Session, scan: ExistingFileScan, collection: Co
             try:
                 expected.append(resolve_episode_output_path(
                     profile.output_template, episode=episode, local_media_profile=profile,
-                    filename_mode=effective_filename_mode(profile),
+                    filename_mode=effective_filename_mode(profile), extension="ext",
                 ))
             except (CustomIndexNotReadyError, ValueError, OSError):
                 continue
@@ -504,10 +507,23 @@ def profile_review(session: Session, profile: LocalMediaProfileBase) -> dict[str
     }
 
 
+def find_matched_files(paths: Iterable[str]) -> dict[str, FoundFile | Exception]:
+    """Read each matched file and its sidecars, or why that failed, before the transaction that adopts them with
+    ``adopt_matches``: reading hundreds of files on a network mount would hold every other writer up."""
+    found: dict[str, FoundFile | Exception] = {}
+    for path in paths:
+        try:
+            found[path] = find_file(real_path(path))
+        except (AdoptionError, OSError, ValueError) as exc:
+            found[path] = exc
+    return found
+
+
 def adopt_matches(
     session: Session, scan: ExistingFileScan, matches: Iterable[tuple[str, int]],
+    found: dict[str, FoundFile | Exception],
 ) -> dict[str, Any]:
-    """Adopt each ``(path, episode id)``; a path must be one the scan found."""
+    """Adopt each ``(path, episode id)`` with what ``find_matched_files`` read; a path must be one the scan found."""
     profile = session.get(LocalMediaProfileBase, scan.local_media_profile_id)
     by_path = {item["path"]: index for index, item in enumerate(scan.results)}
     results = [dict(item) for item in scan.results]
@@ -520,10 +536,14 @@ def adopt_matches(
             errors.append({"path": path, "error": "This file or episode is not part of the scan"})
             continue
         item = results[index]
+        file = found.get(path)
+        if file is None or isinstance(file, Exception):
+            errors.append({"path": path, "error": str(file) if file is not None else "This file was not read"})
+            continue
         try:
             with session.begin_nested():
                 adopt(
-                    session, media=episode, local_media_profile=profile, found=find_file(real_path(path)),
+                    session, media=episode, local_media_profile=profile, found=file,
                     matched_by=_EVIDENCE_NAMES.get(item.get("evidence") or "", "Picked by hand")
                     if item.get("episode_id") == episode_id else "Picked by hand",
                 )

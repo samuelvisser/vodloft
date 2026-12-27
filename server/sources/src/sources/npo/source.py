@@ -318,6 +318,7 @@ class NpoSource(Source):
     def list_episodes(
         self, url: str, *, known: frozenset[str], feeds: frozenset[str] | None = None,
         listed: Callable[[int, int | None], None] | None = None,
+        looking_up: Callable[[int, int], None] | None = None,
     ) -> Iterator[VideoDetails]:
         parsed = parse_link(url)
         if parsed is None or parsed[0] is not LinkKind.COLLECTION:

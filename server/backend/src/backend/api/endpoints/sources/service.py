@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.api.models.source import (
+    DownloadOptionsAPIRead, DownloadProfileDefaultsAPIRead, SiteOptionsAPIRead, UpgradeChecksAPIRead,
     ApiKeyNoteAPIRead, ApiStatusAPIRead, LinkFirstLookAPIRead, ProgramStatusAPIRead, SourceProblemAPIRead, ResolvedLinkAPIRead, ResolvedLinkPreviewAPIRead, SearchResultsAPIRead, CollectionDetailsAPIRead,
     SourceAPIRead, SourceSiteAPIRead,
 )
@@ -24,6 +25,8 @@ from backend.services.link_seasons import seasons_plan
 from backend.services.media_access import access_locked, link_access
 from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.sites import collection_kind, preferred_sources, site_record
+from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
+from config.settings.site_settings import SiteSettingGroup
 from backend.services.source_requests import asking_source
 from config.network import is_no_internet_error
 from progress_plan import PlanTracker, StageSpec
@@ -43,6 +46,21 @@ _HIGHEST = MembershipLevel(HIGHEST_LEVEL, "Highest allowed", "Whatever the membe
 
 class LinkNotRecognisedError(LookupError):
     pass
+
+
+def site_options_read(site: Site, source: Source) -> SiteOptionsAPIRead:
+    """What a Site offers its collections beyond the usual choices of the Source that reads them."""
+    return SiteOptionsAPIRead(
+        settings=offered_settings(site, SiteSettingGroup.DOWNLOAD_PROFILE),
+        profile_defaults=DownloadProfileDefaultsAPIRead.model_validate(download_profile_defaults(site)),
+        profile_seasons=profile_seasons(site, source),
+        upgrade_checks=UpgradeChecksAPIRead.model_validate(site.upgrade_checks), site_key=site.key, site_name=site.name,
+        stream_methods=site.stream_methods,
+        stream_video_heights=site.stream_video_heights, stream_file_height=site.stream_file_height,
+        stream_proxy_choice=site.stream_proxy_choice,
+        video_output_help=site.video_output_help,
+        downloads=DownloadOptionsAPIRead.model_validate(site.downloads),
+    )
 
 
 def list_sources(s: Session) -> list[SourceAPIRead]:

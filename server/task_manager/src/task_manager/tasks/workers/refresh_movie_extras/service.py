@@ -22,14 +22,14 @@ async def run_refresh_movie_extras(
     session.rollback()
 
     if progress is not None:
-        progress.set(10, f"Fetching metadata for '{movie_title}'")
+        progress.set(None, f"Fetching metadata for '{movie_title}'")
 
     tokens = DeviceAuthClient().get_token()
     client = MovieMiddlewareClient(access_token=tokens.access_token if tokens else None)
     movie_data = client.get_movie_page(movie_slug)
 
     if progress is not None:
-        progress.set(65, f"Indexing {len(movie_data.movie_extras)} movie extra(s)")
+        progress.set(None, f"Indexing {len(movie_data.movie_extras)} movie extra(s)")
 
     # The canonical movie page contains both the parent movie metadata and extras,
     # so one refresh captures status/release changes and newly published extras.

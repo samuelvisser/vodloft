@@ -15,7 +15,6 @@ type Props = {
     sharePath?: string
     onRegenerateToken?: () => void | Promise<void>
     regeneratingToken?: boolean
-    siteName?: string
 }
 
 /** The settings of a WebDAV share that media players open as a TV show, and its address. */
@@ -25,7 +24,6 @@ export default function WebdavStreamProfileForm({
     sharePath,
     onRegenerateToken,
     regeneratingToken,
-    siteName = 'its site',
 }: Props) {
     const {control, formState: {errors}} = form
 
@@ -112,7 +110,6 @@ export default function WebdavStreamProfileForm({
 
             <StreamDeliveryFields
                 form={form}
-                app="media player"
                 maxItemsLabel="Maximum episodes in the folder"
                 maxItemsHelp={(
                     <ReadMore summary={<span>Only the newest episodes are in the share.</span>}>
@@ -123,9 +120,6 @@ export default function WebdavStreamProfileForm({
                         <p>Set to 0 to remove all limits.</p>
                     </ReadMore>
                 )}
-                offersLiveEpisodes={false}
-                proxyChoice={false}
-                siteName={siteName}
             />
 
             {!isCreating && sharePath && (

@@ -25,6 +25,8 @@ from backend.api.endpoints.episodes.service import episode_view_columns
 from backend.api.endpoints.movies.service import add_movies
 from backend.db.models import Creator, CreatorAccount, CreatorTier, Collection, Episode
 from backend.services import creators
+from backend.services.change_preview import ChangePreview, check_unchanged
+from backend.services.collection_file_moves import preview_settings_change
 from backend.services.errors import ServiceError
 from progress_plan import PlanSnapshot, PlanTracker, StageSpec
 from sources import CreatorDetails, Feature, Names, SectionRef, SectionType, Site, get_source
@@ -457,6 +459,22 @@ def update_creator(s: Session, slug: str, body: CreatorAPIUpdate) -> CreatorPage
     return creator_page(s, slug)
 
 
+def preview_creator_update(s: Session, slug: str, body: CreatorAPIUpdate) -> ChangePreview:
+    """What saving ``body`` does to the downloaded files of the creator's collections, such as moving those named by
+    the creator's name. Changes the creator in ``s`` to work it out: the caller rolls it back."""
+    creator = _creator(s, slug)
+    title = (body.title or "").strip()
+    if not title or title == creator.title:
+        return ChangePreview()
+    return preview_settings_change(s, list(creator.collections), lambda: creators.name_creator(creator, title))
+
+
+def check_creator_update(s: Session, slug: str, body: CreatorAPIUpdate) -> None:
+    """Refuse the save when it would now move other files than the preview the user agreed to showed. Changes the
+    creator in ``s`` to work it out: the caller rolls it back."""
+    check_unchanged(body.fingerprint, preview_creator_update(s, slug, body))
+
+
 def account_link(s: Session, slug: str, account_id: int) -> AccountLink:
     """The Source and the link or id that look one of the creator's accounts up, read before the slow lookup."""
     account = _account(s, slug, account_id)
@@ -479,7 +497,7 @@ def combine_creator(s: Session, slug: str, body: CreatorCombineAPIIn) -> Creator
     creator = _creator(s, slug)
     other = s.scalar(select(Creator).where(Creator.slug == body.other_slug))
     if other is None:
-        raise ServiceError("This creator is not in the Library", field="other_slug")
+        raise ServiceError("This creator is not in the Library", field="otherSlug")
     creators.combine_creators(s, creator, other)
     s.expire_all()
     return creator_page(s, slug)
@@ -595,7 +613,7 @@ def add_collection_to_creator(s: Session, collection_slug: str, creator_slug: st
     collection = _collection(s, collection_slug)
     creator = s.scalar(select(Creator).where(Creator.slug == creator_slug))
     if creator is None:
-        raise ServiceError("This creator is not in the Library", field="creator_slug")
+        raise ServiceError("This creator is not in the Library", field="creatorSlug")
     creators.join_creator(s, collection, creator)
     s.refresh(collection)
     return CollectionAPIRead.model_validate(collection)

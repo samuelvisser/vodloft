@@ -1,4 +1,4 @@
-import {collectionWords, type Noun} from '../../lib/collectionWords'
+import {collectionWords, type CollectionWords, type Noun} from '../../lib/collectionWords'
 import {Fragment, useEffect, useMemo, useRef, useState, type DragEvent, type MouseEvent} from 'react'
 import {Controller, useFieldArray, useWatch, type UseFormReturn} from 'react-hook-form'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
@@ -41,8 +41,8 @@ type Props = {
     seasons: readonly SeasonDetachedOut[]
     /** The saved Collection; counts need its indexed episodes. */
     collectionId?: number
-    /** What the collection calls its seasons: albums in a Music collection. */
-    season?: Noun
+    /** What the collection calls its seasons and episodes: albums and tracks in a Music collection. */
+    words?: CollectionWords
 }
 
 /** A date line downloads or keeps; skipping by date would not mean anything. */
@@ -52,13 +52,15 @@ const DateLineActionReg = createSelectRegistry('DateLineAction', {
 })
 
 // Read after "Only download" or "Keep".
-const PublishedModeReg = createSelectRegistry('PublishedMode', {
-    count: {label: 'the latest … episodes'},
-    days: {label: 'episodes published in the last … days'},
-    since: {label: 'episodes published since a date'},
-    between: {label: 'episodes published between two dates'},
-})
-type PublishedMode = (typeof PublishedModeReg)['values'][number]
+function publishedModeReg(episode: Noun) {
+    return createSelectRegistry('PublishedMode', {
+        count: {label: `the latest … ${episode.plural}`},
+        days: {label: `${episode.plural} published in the last … days`},
+        since: {label: `${episode.plural} published since a date`},
+        between: {label: `${episode.plural} published between two dates`},
+    })
+}
+type PublishedMode = ReturnType<typeof publishedModeReg>['values'][number]
 
 const UPCOMING_SEASONS = '__upcoming__'
 
@@ -85,7 +87,9 @@ function toggleFromSentence(event: MouseEvent<HTMLDivElement>, toggle: () => voi
     toggle()
 }
 
-function CountBadge({count, waiting, active, onShow}: {count: number | undefined; waiting: boolean; active: boolean; onShow: () => void}) {
+function CountBadge({count, waiting, active, onShow, episode}: {
+    count: number | undefined; waiting: boolean; active: boolean; onShow: () => void; episode: Noun
+}) {
     if (count === undefined) {
         // The counts load after the form; the line shows it is waiting for its number.
         return waiting ? <span className="which-episodes-count is-loading" aria-label="Counting">…</span> : null
@@ -93,7 +97,7 @@ function CountBadge({count, waiting, active, onShow}: {count: number | undefined
     return (
         <button
             type="button" className={`which-episodes-count${count === 0 ? ' is-zero' : ''}`}
-            title={active ? 'Show all episodes again' : 'Show the episodes this filter leaves out'}
+            title={active ? `Show all ${episode.plural} again` : `Show the ${episode.plural} this filter leaves out`}
             disabled={count === 0} onClick={onShow} aria-pressed={!!active}
         >
             −{count}
@@ -109,7 +113,9 @@ function numberOrNull(value: string): number | null {
 }
 
 /** One list of filters, from top to bottom, that decides which episodes a Download Profile downloads and keeps. */
-export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, collectionId, season = collectionWords(null).season}: Props) {
+export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, collectionId, words = collectionWords(null)}: Props) {
+    const {season, episode} = words
+    const PublishedModeReg = publishedModeReg(episode)
     const {control, getValues, setValue, trigger} = form
     const {fields, insert, remove, move} = useFieldArray({control, name: 'filters'})
     const seasonal = episodeIdentifier === EpisodeIdentifierReg.Enum.seasonal
@@ -158,7 +164,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
     const typeLabel = (key: string) => tags?.find((tag) => tag.key === key)?.label ?? key
     const seasonLabel = (slug: string) => seasons.find((season) => season.slug === slug)?.name ?? slug
     const seasonSlugs = useMemo(() => seasons.map((season) => season.slug), [seasons])
-    const sentenceOf = (filter: EpisodeFilter) => filterSentence(filter, typeLabel, seasonLabel, deleteOlder, undefined, season, seasonSlugs)
+    const sentenceOf = (filter: EpisodeFilter) => filterSentence(filter, typeLabel, seasonLabel, deleteOlder, undefined, words, seasonSlugs)
     const tagOptions = createSelectRegistry(
         'WhichEpisodesEpisodeTypes',
         Object.fromEntries((tags ?? []).map((tag) => [tag.key, {label: tag.label}])),
@@ -185,7 +191,13 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         }).map((field) => [field, field === 'seasons' ? {label: season.singular} : EpisodeFilterFieldReg.spec[field]]),
     ))
 
-    const openLine = (id: string, index: number) => {
+    // The line that is open is finished before another opens: one left incomplete would close with its error unseen.
+    const openLineIsDone = async () => {
+        const openIndex = openId ? fields.findIndex((field) => field.id === openId) : -1
+        return openIndex < 0 || await trigger([`filters.${openIndex}`, 'filters'])
+    }
+    const openLine = async (id: string, index: number) => {
+        if (!(await openLineIsDone())) return
         // A copy: the form changes the line's own object in place while it is edited.
         snapshot.current = {
             filter: structuredClone(getValues(`filters.${index}`)),
@@ -212,7 +224,8 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         if (await trigger([`filters.${index}`, 'filters'])) closeLine()
     }
 
-    const addFilter = () => {
+    const addFilter = async () => {
+        if (!(await openLineIsDone())) return
         const filter = newEpisodeFilter('title')
         const index = insertIndex(filters, filter.field)
         insert(index, filter)
@@ -273,8 +286,8 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
 
     const shownReg = useMemo(() => {
         const spec: Record<string, {label: string}> = {
-            all: {label: `All episodes${result ? ` (${result.total})` : ''}`},
-            downloads: {label: `Episodes that download${result ? ` (${result.downloaded})` : ''}`},
+            all: {label: `All ${episode.plural}${result ? ` (${result.total})` : ''}`},
+            downloads: {label: `${episode.Plural} that download${result ? ` (${result.downloaded})` : ''}`},
         }
         sentIndexes.forEach((index, sent) => {
             const filter = filters[index]
@@ -314,7 +327,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                         onChange={(options) => setValue(`${name}.episodeTypes`, options.map((option) => option.value), {shouldDirty: true})}
                     />
                     <div className="help">
-                        <ReadMore summary={<span>The episode types of the collection’s Source</span>}>
+                        <ReadMore summary={<span>The {episode.singular} types of the collection’s Source</span>}>
                             {(tags ?? []).map((tag) => <p key={tag.key}><b>{tag.label}</b>: {tag.help}.</p>)}
                         </ReadMore>
                     </div>
@@ -378,7 +391,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                             {shouldDirty: true},
                         )}
                     />
-                    <div className="help">Episodes whose length isn’t known yet are never left out by a duration filter.</div>
+                    <div className="help">{episode.Plural} whose length isn’t known yet are never left out by a duration filter.</div>
                 </div>
             )
         }
@@ -390,7 +403,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                     {filter.field === 'published' && (
                         <div className="form-row">
                             <SimpleSelect
-                                inputId={`${id}-mode`} aria-label="Which episodes by date"
+                                inputId={`${id}-mode`} aria-label={`Which ${episode.plural} by date`}
                                 registry={PublishedModeReg} value={mode}
                                 onChange={(value) => changePublishedMode(index, value as PublishedMode)}
                             />
@@ -398,13 +411,13 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                     )}
                     {mode === 'count' && (
                         <div className="form-row">
-                            <label htmlFor={`${id}-count`}>Episodes</label>
+                            <label htmlFor={`${id}-count`}>{episode.Plural}</label>
                             <NumberInput
                                 id={`${id}-count`} inputMode="numeric" min={1} step={1}
                                 value={filter.count ?? ''}
                                 onChange={(event) => setValue(`${name}.count`, numberOrNull(event.target.value), {shouldDirty: true})}
                             />
-                            <div className="help">The newest episodes that pass the filters above this one.</div>
+                            <div className="help">The newest {episode.plural} that pass the filters above this one.</div>
                         </div>
                     )}
                     {mode === 'days' && (
@@ -416,7 +429,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                                 onChange={(event) => setValue(`${name}.days`, numberOrNull(event.target.value), {shouldDirty: true})}
                             />
                             {filter.field === 'downloaded' && filter.action === 'only' && (
-                                <div className="help">Only episodes published in this many days are downloaded.</div>
+                                <div className="help">Only {episode.plural} published in this many days are downloaded.</div>
                             )}
                         </div>
                     )}
@@ -438,7 +451,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                             />
                             <div className="help">
                                 {filter.action === 'only'
-                                    ? 'To keep a closed period, such as a finished series. Leave From empty for everything up to the end date. Episodes outside the dates that are already downloaded are not deleted.'
+                                    ? `To keep a closed period, such as a finished series. Leave From empty for everything up to the end date. ${episode.Plural} outside the dates that are already downloaded are not deleted.`
                                     : 'Leave From empty for everything up to the end date.'}
                             </div>
                         </div>
@@ -453,7 +466,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                                 clearButtonLabel="Clear the date"
                             />
                             {filter.action === 'only' && (
-                                <div className="help">Episodes from before the date that are already downloaded are not deleted.</div>
+                                <div className="help">{episode.Plural} from before the date that are already downloaded are not deleted.</div>
                             )}
                         </div>
                     )}
@@ -520,7 +533,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         <div className="form-row which-episodes">
             <div className="which-episodes-header">
                 <label>Which episodes</label>
-                <button type="button" className="btn btn-link" onClick={addFilter}>
+                <button type="button" className="btn btn-link" onClick={() => void addFilter()}>
                     <FontAwesomeIcon icon={faIcon('fass', 'plus')}/> Add filter
                 </button>
             </div>
@@ -528,7 +541,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                 {fields.length === 0 && (
                     <li className="which-episodes-line">
                         <div className="which-episodes-sentence is-empty">
-                            <span className="which-episodes-text">Download <b>every</b> episode</span>
+                            <span className="which-episodes-text">Download <b>every</b> {episode.singular}</span>
                         </div>
                     </li>
                 )}
@@ -536,7 +549,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                     const filter: EpisodeFilter = filters[index] ?? newEpisodeFilter()
                     const isOpen = openId === item.id
                     const parts = sentenceOf(filter)
-                    const toggle = () => isOpen ? closeLine() : openLine(item.id, index)
+                    const toggle = () => isOpen ? closeLine() : void openLine(item.id, index)
                     const fieldReg = fieldRegFor(index)
                     return (
                         <li
@@ -582,6 +595,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                                 {filter.action === 'keep'
                                     ? <span className="which-episodes-count is-keep" title="Keep never stops a download; it protects matching downloads from deletion">keeps</span>
                                     : <CountBadge
+                                        episode={episode}
                                         count={counts.get(index)} waiting={request !== null && filterComplete(filter)}
                                         active={showWhich && shown === `filter:${sentIndexes.indexOf(index)}`}
                                         onShow={() => showLeftOutBy(index)}
@@ -603,6 +617,8 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                                     <FontAwesomeIcon icon={faIcon('fass', 'trash')}/>
                                 </button>
                             </div>
+                            {/* A closed line still shows what is wrong with it, such as an error the server gave. */}
+                            {!isOpen && <FilterError form={form} index={index}/>}
                             {isOpen && (
                                 <div className="which-episodes-editor">
                                     {editor(filter, index)}
@@ -638,13 +654,13 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                                 {result ? (
                                     <span>
                                         <b className="which-episodes-total__count">{result.downloaded} of {result.total}</b>
-                                        {exampleCollection ? ' newest episodes would be downloaded' : ' indexed episodes will be downloaded'}
+                                        {exampleCollection ? ` newest ${episode.plural} would be downloaded` : ` indexed ${episode.plural} will be downloaded`}
                                         {result.unavailable > 0 && <span className="which-episodes-muted"> ({result.unavailable} can’t be downloaded)</span>}
                                     </span>
                                 ) : loading ? (
-                                    <span><FontAwesomeIcon icon={faIcon('fass', 'spinner')} spin/> Counting episodes…</span>
+                                    <span><FontAwesomeIcon icon={faIcon('fass', 'spinner')} spin/> Counting {episode.plural}…</span>
                                 ) : (
-                                    <span>Couldn’t count the episodes</span>
+                                    <span>Couldn’t count the {episode.plural}</span>
                                 )}
                             </span>
                             <button
@@ -671,6 +687,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                         {showWhich && (episodes || loading) && (
                             <EpisodeList
                                 className="which-episodes-list"
+                                episode={episode}
                                 typeLabel={typeLabel}
                                 hasMore={hasMore}
                                 loadingMore={loadingMore}

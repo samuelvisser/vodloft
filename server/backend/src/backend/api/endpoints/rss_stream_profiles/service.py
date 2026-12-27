@@ -41,9 +41,7 @@ def create_stream_profile_rss(
         body: RssStreamProfileAPICreate,
         access: Access,
 ) -> RssStreamProfileAPIRead:
-    item = new_profile(
-        s, access, RssStreamProfile, body, exclude_fields=_OWN_FIELDS, video_output_mode=body.video_output_mode,
-    )
+    item = new_profile(s, access, RssStreamProfile, body, exclude_fields=_OWN_FIELDS)
     item.feed_url = (body.feed_url or "").strip() or build_rss_feed_url(
         request_base_url(request),
         token=item.token,
@@ -60,7 +58,7 @@ def update_stream_profile_rss(
         body: RssStreamProfileAPIUpdate,
 ) -> RssStreamProfileAPIRead:
     item = owned_profile(s, access, RssStreamProfile, stream_profile_id)
-    change_profile(item, body, exclude_fields=_OWN_FIELDS, video_output_mode=body.video_output_mode)
+    change_profile(item, body, access, exclude_fields=_OWN_FIELDS)
     item.feed_url = body.feed_url.strip()
     s.flush()
     return RssStreamProfileAPIRead.model_validate(item)

@@ -705,3 +705,34 @@ def test_startup_recovery_drops_an_unpublished_attempt_it_cannot_finish(
     assert sidecar.read_bytes() == b"<old />"
     assert not list(old.parent.glob(".vodloft-replacement-*.json"))
     assert not list(old.parent.glob(".vodloft-replace-*.part"))
+
+
+def test_a_redownload_leaves_a_file_that_has_a_new_sidecars_name(tmp_path):
+    from downloader.storage import replacement
+    from downloader.storage.identity import inspect_artifact
+
+    old = tmp_path / "library" / "Episode.mp4"
+    old.parent.mkdir()
+    old.write_bytes(b"old media")
+    # The profile writes NFOs now; a media server saved one here before.
+    theirs = old.with_suffix(".nfo")
+    theirs.write_bytes(b"<theirs />")
+    identity = inspect_artifact(old)
+    previous = replacement.capture_previous_download(
+        str(old), size_bytes=identity.size_bytes, fingerprint=identity.fingerprint, assets=(),
+    )
+    media = tmp_path / "new.mp4"
+    media.write_bytes(b"new media")
+    nfo = tmp_path / "new.nfo"
+    nfo.write_bytes(b"<ours />")
+
+    journal, _identity, published = replacement.publish_replacement(
+        media_download_id=1, previous=previous, media_source=media,
+        sidecars=(replacement.ReplacementSidecar("nfo", "nfo", nfo, ".nfo"),),
+        downloaded_bytes=1, format_downloaded="new", downloaded_publish_status=None, should_cancel=lambda: False,
+    )
+
+    assert published == ()
+    assert old.read_bytes() == b"new media"
+    assert theirs.read_bytes() == b"<theirs />"
+    journal.cleanup_committed()

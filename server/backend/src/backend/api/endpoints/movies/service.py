@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from backend.services.change_preview import ChangePreview, check_unchanged
+from backend.services.movie_file_moves import moving_movie_files, preview_movie_change
 from backend.utils.helpers import name_in_text
 from typing import Optional
 
@@ -12,13 +14,15 @@ from backend.db.model_mapping import create_database_fields, update_database_fie
 from backend.api.models.movie import *
 from backend.db.models.media_download import MediaDownloadBase
 from backend.db.models.media_item import Movie, MovieExtra
-from backend.integrations.tmdb import lookup_movie_release_metadata
+from backend.db.core import get_session
+from backend.integrations.tmdb import MovieReleaseLookupResult, lookup_movie_release_metadata
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.media_types import MediaType
 from backend.services.movies import (
     DAILYWIRE_RELEASE_SOURCE,
     apply_movie_release_lookup,
     index_dailywire_movie,
+    look_up_release,
     sync_indexed_dailywire_movie,
 )
 from backend.services.errors import ServiceError
@@ -143,8 +147,7 @@ def request_movie_download_delete(s: Session, movie_slug: str) -> dict[str, bool
     }
 
 
-def retry_movie_release_metadata(s: Session, movie_slug: str) -> MovieAPIRead:
-    """Retry a transient TMDB lookup failure for an already-persisted movie."""
+def _movie_to_retry(s: Session, movie_slug: str) -> Movie:
     item: Optional[Movie] = s.query(Movie).filter(Movie.slug == movie_slug).one_or_none()
     if item is None:
         raise HTTPException(status_code=404, detail="Movie not found")
@@ -158,7 +161,13 @@ def retry_movie_release_metadata(s: Session, movie_slug: str) -> MovieAPIRead:
             status_code=409,
             detail="TMDB release metadata can only be retried after a lookup error",
         )
+    return item
 
+
+def retry_release_lookup(s: Session, movie_slug: str) -> MovieReleaseLookupResult:
+    """Look a movie's release date up at TMDB again after a lookup error. With a read session, before the write
+    transaction that stores it with ``store_retried_release``."""
+    item = _movie_to_retry(s, movie_slug)
     lookup = lookup_movie_release_metadata(
         title=item.title,
         description=item.description,
@@ -169,7 +178,11 @@ def retry_movie_release_metadata(s: Session, movie_slug: str) -> MovieAPIRead:
             status_code=422,
             detail="Configure a TMDB API Read Access Token before retrying movie release metadata",
         )
+    return lookup
 
+
+def store_retried_release(s: Session, movie_slug: str, lookup: MovieReleaseLookupResult) -> MovieAPIRead:
+    item = _movie_to_retry(s, movie_slug)
     apply_movie_release_lookup(item, lookup)
     s.flush()
     return MovieAPIRead.model_validate(item)
@@ -194,7 +207,7 @@ def create_movie(s: Session, body: MovieAPICreate) -> MovieAPIRead:
             None,
         )
         if official_trailer is None:
-            raise ValueError("The official trailer must be included in movie_extras")
+            raise ServiceError("The official trailer must be one of the movie's extras", field="officialTrailerSlug")
         item.official_trailer = official_trailer
         s.flush()
 
@@ -205,13 +218,15 @@ def refresh_dailywire_movie(
     s: Session,
     movie_slug: str,
     movie_data: DwMovieRecord,
+    *,
+    release: MovieReleaseLookupResult | None = None,
 ) -> MovieAPIRead:
     """Refresh a movie that is already indexed without ever creating a new row."""
     item: Optional[Movie] = s.query(Movie).filter(Movie.slug == movie_slug).one_or_none()
     if item is None:
         raise HTTPException(status_code=404, detail="Movie not found")
 
-    sync_indexed_dailywire_movie(s, movie=item, movie_data=movie_data)
+    sync_indexed_dailywire_movie(s, movie=item, movie_data=movie_data, release=release)
     return MovieAPIRead.model_validate(item)
 
 
@@ -220,9 +235,26 @@ def update_movie(s: Session, movie_slug: str, body: MovieAPIUpdate) -> MovieAPIR
     if item is None:
         raise HTTPException(status_code=404, detail="Movie not found")
 
-    update_database_fields(item, body)
-    s.flush()
+    # The files a Video profile names by what changed, such as the title, move right away.
+    with moving_movie_files(item):
+        update_database_fields(item, body, exclude_fields={"fingerprint"})
+        s.flush()
     return MovieAPIRead.model_validate(item)
+
+
+def preview_movie_update(s: Session, movie_slug: str, body: MovieAPIUpdate) -> ChangePreview:
+    """What saving ``body`` does to the downloaded files of the movie and its extras, such as moving those a new title
+    renames. Changes the movie in ``s`` to work it out: the caller rolls it back."""
+    item = s.query(Movie).filter(Movie.slug == movie_slug).one_or_none()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Movie not found")
+    return preview_movie_change(s, item, lambda: update_database_fields(item, body, exclude_fields={"fingerprint"}))
+
+
+def check_movie_update(s: Session, movie_slug: str, body: MovieAPIUpdate) -> None:
+    """Refuse the save when it would now move other files than the preview the user agreed to showed. Changes the
+    movie in ``s`` to work it out: the caller rolls it back."""
+    check_unchanged(body.fingerprint, preview_movie_update(s, movie_slug, body))
 
 
 def delete_movie(s: Session, movie_slug: str) -> MovieAPIRead:
@@ -236,16 +268,23 @@ def delete_movie(s: Session, movie_slug: str) -> MovieAPIRead:
     return payload
 
 
-def look_up_movies(source_key: str, slugs: list[str]) -> list[DwMovieRecord]:
-    """The Source's records of the movies ``slugs``, such as a Daily Wire host's movies a creator adds, looked up
-    before the write transaction that adds them with ``add_movies``."""
+def look_up_movies(
+    source_key: str, slugs: list[str],
+) -> list[tuple[DwMovieRecord, MovieReleaseLookupResult | None]]:
+    """The Source's records of the movies ``slugs``, such as a Daily Wire host's movies a creator adds, with their
+    release dates, looked up before the write transaction that adds them with ``add_movies``."""
     if not slugs:
         return []
     if source_key != DAILYWIRE:
         raise ServiceError("VODLoft can't add movies from this site")
-    return [get_movie_for_action(slug) for slug in slugs]
+    records = [get_movie_for_action(slug) for slug in slugs]
+    s = get_session()
+    try:
+        return [(record, look_up_release(s, record)) for record in records]
+    finally:
+        s.close()
 
 
-def add_movies(s: Session, records: list[DwMovieRecord]) -> list[Movie]:
+def add_movies(s: Session, movies: list[tuple[DwMovieRecord, MovieReleaseLookupResult | None]]) -> list[Movie]:
     """Put movies looked up with ``look_up_movies`` in the Library. ``s`` is a write transaction's session."""
-    return [index_dailywire_movie(s, record)[0] for record in records]
+    return [index_dailywire_movie(s, record, release=release)[0] for record, release in movies]

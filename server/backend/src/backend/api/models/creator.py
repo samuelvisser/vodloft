@@ -166,6 +166,9 @@ class CreatorAPIUpdate(RequestBase):
     content_rating: Optional[str] = Field(default=None, max_length=50)
     ytdlp_options: Optional[str] = Field(default=None, max_length=MAX_OPTIONS_LENGTH)
     """Your own yt-dlp options for the creator's collections; left out, they stay as they are."""
+    fingerprint: Optional[str] = None
+    """The fingerprint of the preview of the save the user agreed to, such as of the files a new name moves; the save
+    is refused when it would now do something else. Left out, it is not checked."""
 
     @field_validator("ytdlp_options")
     @classmethod

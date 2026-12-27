@@ -140,7 +140,9 @@ class Effects:
     """What the change does to each Local Media Profile's files: renamed, and their metadata written again."""
     downloads: list[DownloadProfileChange] = field(default_factory=list)
     joining: int = 0
-    """New videos that join the collection, which its Download Profiles then download."""
+    """New videos that join the collection. What each Download Profile downloads of them is in ``downloads``."""
+    joining_unknown: int = 0
+    """Of those, the ones VODLoft could not look up yet, so it cannot tell whether a Download Profile downloads them."""
     leaving: Videos = field(default_factory=Videos)
     """Videos that leave the collection."""
     extra: Videos = field(default_factory=Videos)
@@ -165,6 +167,7 @@ class Effects:
             "renumbered": _size(len(self.renumbered)),
             "renamed": _size(sum(files.count for files in self.renamed)),
             "joining": _size(self.joining),
+            "downloaded": sorted((change.name, _size(change.newly_wanted)) for change in self.downloads if change.newly_wanted),
             "leaving": _size(self.leaving.count),
         }
         text = json.dumps(agreed, sort_keys=True)

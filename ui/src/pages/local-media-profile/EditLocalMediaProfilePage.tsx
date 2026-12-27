@@ -35,6 +35,7 @@ import {ProfileFitProvider} from '../../components/LocalMediaProfile/ProfileFit'
 import UnsavedChangesBar from '../../components/FormDraft/UnsavedChangesBar'
 import {apiUrl} from '../../lib/api'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 function canonicalProfileValues(profile: LocalMediaProfileRead): LocalMediaProfileUpdateIn {
     if (profile.type === 'video') return VideoLocalMediaProfileUpdateSchema.parse(profile)
@@ -66,6 +67,7 @@ export default function EditLocalMediaProfilePage() {
             return await res.json() as Promise<LocalMediaProfileRead>
         },
     })
+    useDocumentTitle(profile ? `Edit ${profile.name}` : 'Edit local media profile')
 
     const formCollection = useForm<WithRoot<CollectionLocalMediaProfileUpdateIn>>({
         resolver: zodResolver(CollectionLocalMediaProfileUpdateSchema),

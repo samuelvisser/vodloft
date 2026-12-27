@@ -34,10 +34,10 @@ def user_accounts_settings():
 
 @router.put("/settings", response_model=UserAccountsSettingsRead)
 def user_accounts_settings_update(
-    body: UserAccountsSettingsUpdate, response: Response, acting: Access = Depends(administrator),
+    body: UserAccountsSettingsUpdate, request: Request, response: Response, acting: Access = Depends(administrator),
 ):
     """Turn user accounts on or off. Turning them on the first time creates the first administrator."""
-    return run_write_transaction(lambda s: service.update_accounts_settings(s, body, acting, response))
+    return run_write_transaction(lambda s: service.update_accounts_settings(s, body, acting, request, response))
 
 
 @router.get("/access-options", response_model=AccessOptionsRead)

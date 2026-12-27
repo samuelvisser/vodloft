@@ -210,10 +210,10 @@ def test_movie_and_extra_downloads_share_one_persisted_release_lookup(tmp_path, 
     )
     body = MediaDownloadAPICreate(local_media_profile_id=profile.id)
 
-    movie_download = create_movie_download(session, index_dailywire_movie(session, movie_data)[0], body)
+    movie_download = create_movie_download(session, index_dailywire_movie(session, movie_data, release=movie_service.look_up_release(session, movie_data))[0], body)
     trailer_download = create_movie_extra_download(
         session,
-        index_dailywire_movie(session, movie_data)[0],
+        index_dailywire_movie(session, movie_data, release=movie_service.look_up_release(session, movie_data))[0],
         "run-hide-fight-trailer",
         body,
     )
@@ -281,7 +281,7 @@ def test_collection_date_component_placeholders_use_episode_publish_datetime(tmp
         index=1,
         extra_index=None,
         title="Episode",
-        source_number="1",
+        site_number="1",
         episode_identifier="ep.1",
         published_date=datetime(2026, 8, 30, 12, 34, 56, tzinfo=timezone.utc),
     )

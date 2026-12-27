@@ -16,6 +16,7 @@ import './AddEmptyCollectionDialog.css'
 
 /** The types of custom collection, which starts empty and is filled with links. */
 const EmptyCollectionTypeReg = createSelectRegistry('EmptyCollectionType', {
+    podcast: {label: 'Podcast', help: 'Episodes by date, newest first, with a list for each link you add'},
     series: {label: 'Series', help: 'Videos, with a list for each link you add'},
     music: {label: 'Music', help: 'Tracks, with an album for each link you add'},
 })

@@ -21,6 +21,7 @@ import LookupSteps from './creator/LookupSteps'
 import type {ProgressStep} from '../types/progress'
 import type {LinkFirstLookRead} from '../types/schemas/source'
 import './creator/CreatorPages.css'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 type AddMediaPageProps = {
     onboarding?: boolean
@@ -37,6 +38,7 @@ type AddMediaPageProps = {
 }
 
 export default function AddMediaPage({onboarding = false, onCollection, onMovie, onVideo, onBrowse, onBack, onSkip, initialUrl}: AddMediaPageProps = {}) {
+    useDocumentTitle(onboarding ? 'Add your first media' : 'Add media')
     const navigate = useNavigate()
     const [params] = useSearchParams()
     const {data: sources} = useSources()
@@ -376,7 +378,8 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
                             </p>
                         ) : collectionsUnsupported ? (
                             <p role="alert">
-                                VODLoft cannot add creators or playlists from {link.source.name} yet. Paste the link to one video instead.
+                                VODLoft cannot add {kindNames(link.source, 'creator')?.plural} or {kindNames(link.source, 'collection')?.plural} from
+                                {link.source.name} yet. Paste the link to one {kindNames(link.source, 'video')?.singular} instead.
                             </p>
                         ) : (
                             <p role="alert">

@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 import os
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 from backend.utils.episode import EpisodeIdentifierInfo
 from xml.etree.ElementTree import Element
@@ -65,6 +66,7 @@ def test_rss_video_output_modes_use_stable_vodloft_urls(
         media_base_url="https://vodloft.example/feeds/rss/token",
         episode=_episode(),
         profile=_profile(mode),
+        settings=_profile(mode),
     )
 
     item = channel.find("item")
@@ -72,7 +74,7 @@ def test_rss_video_output_modes_use_stable_vodloft_urls(
     enclosure = item.find("enclosure")
     assert enclosure is not None
     assert enclosure.attrib["type"] == primary_type
-    assert enclosure.attrib["url"].endswith(primary_suffix)
+    assert urlsplit(enclosure.attrib["url"]).path.endswith(primary_suffix)
     # Audio gives its size at 128 kbit/s and 1080p MP4 video at 3 Mbit/s; the episode is half an hour long.
     assert enclosure.attrib["length"] == ("28800000" if primary_suffix.endswith(".m4a") else "675000000")
 
@@ -85,7 +87,7 @@ def test_rss_video_output_modes_use_stable_vodloft_urls(
         # An app may pass over an MP4 video that says it is empty; an HLS stream has no size.
         assert alternates[0].attrib["length"] == ("675000000" if alternate_type == "video/mp4" else "0")
         source = _children(alternates[0], "podcast:source")[0]
-        assert source.attrib["uri"].endswith(alternate_suffix)
+        assert urlsplit(source.attrib["uri"]).path.endswith(alternate_suffix)
 
     assert item.find("guid").text == "episode-uuid"
 
@@ -100,6 +102,7 @@ def test_mp4_video_in_the_stream_cache_gives_its_own_size(monkeypatch):
         media_base_url="https://vodloft.example/feeds/rss/token",
         episode=_episode(),
         profile=_profile("audio_mp4"),
+        settings=_profile("audio_mp4"),
         joined_height=1080,
         video_height=1080,
     )
@@ -122,12 +125,13 @@ def test_audio_only_uses_stable_m4a_without_video_alternate():
         media_base_url="https://vodloft.example/feeds/rss/token",
         episode=_episode(),
         profile=profile,
+        settings=profile,
     )
 
     enclosure = channel.find("item/enclosure")
     assert enclosure is not None
     assert enclosure.attrib == {
-        "url": "https://vodloft.example/feeds/rss/token/episodes/episode-1/audio.m4a",
+        "url": "https://vodloft.example/feeds/rss/token/episodes/episode-1/audio.m4a?v=site",
         "length": "28800000",
         "type": "audio/mp4",
     }
@@ -356,10 +360,12 @@ def test_hls_parts_are_served_without_checking_the_whole_download_again(monkeypa
 
     monkeypatch.setattr(service, "resolve_media_download_file", reconcile)
     monkeypatch.setattr(service, "_offered_episode", lambda s, profile, slug: SimpleNamespace(id=1))
+    monkeypatch.setattr(service, "episode_settings", lambda profile, episode: _profile("audio_hls"))
+    from backend.db.models.stream_profile import RssStreamProfile
 
-    assert service.get_local_hls_master(None, _profile("audio_hls"), "episode-1") == Path("/c/episode.m3u8")
+    assert service.get_local_hls_master(None, RssStreamProfile(), "episode-1") == Path("/c/episode.m3u8")
     downloads.pop()
-    assert service.get_local_hls_master(None, _profile("audio_hls"), "episode-1") is None
+    assert service.get_local_hls_master(None, RssStreamProfile(), "episode-1") is None
 
 
 def test_a_part_of_a_downloaded_hls_episode_is_served_for_the_profile_type_in_its_address(monkeypatch, tmp_path):
@@ -390,3 +396,51 @@ def test_a_part_of_a_downloaded_hls_episode_is_served_for_the_profile_type_in_it
     assert asked == [("rss", "token")]
     assert (Path(response.path), response.media_type) == (bundle / "part-1.ts", "video/mp2t")
 
+
+
+@pytest.mark.parametrize(
+    ("version", "served_from_site"),
+    [("site", True), (None, False), ("5-10", False)],
+)
+def test_an_address_that_played_from_the_site_keeps_doing_so_after_the_download_lands(
+        monkeypatch, tmp_path, version, served_from_site,
+):
+    """An app that started the episode from the Site knows that file's index, so the address it plays keeps serving
+    the Site's file; the feed's new address serves the download."""
+    from contextlib import contextmanager
+
+    from fastapi.responses import FileResponse
+
+    import backend.api.endpoints.feeds.router as feed_router
+    import backend.services.stream_episodes as stream_episodes
+
+    downloaded = tmp_path / "episode.m4a"
+    downloaded.write_bytes(b"audio")
+    profile = SimpleNamespace(media_kinds=("audio",))
+    episode = SimpleNamespace(publish_status="published_final", slug="episode-1", source_key="youtube")
+
+    @contextmanager
+    def fake_db_session():
+        yield SimpleNamespace()
+
+    monkeypatch.setattr(feed_router, "db_session", fake_db_session)
+    monkeypatch.setattr(feed_router, "_stream_profile", lambda _s, _type, _token: profile)
+    monkeypatch.setattr(feed_router, "get_stream_episode", lambda _s, _profile, _slug: episode)
+    monkeypatch.setattr(feed_router, "_save_feed_state", lambda _s: None)
+    monkeypatch.setattr(feed_router, "get_local_download_for_episode", lambda *_args, **_kwargs: object())
+    monkeypatch.setattr(feed_router, "_resolved_download_path", lambda _s, _download: downloaded)
+    monkeypatch.setattr(feed_router, "can_stream_from_source", lambda _profile, _episode: True)
+    monkeypatch.setattr(stream_episodes, "can_stream_from_source", lambda _profile, _episode: True)
+    monkeypatch.setattr(feed_router, "get_source", lambda _key: SimpleNamespace(has=lambda _feature: False))
+    monkeypatch.setattr(
+        feed_router, "get_source_stream_url", lambda _profile, _episode, **_kwargs: "https://site.example/audio",
+    )
+
+    response = feed_router.episode_audio("rss", "token", "episode-1", SimpleNamespace(method="GET"), v=version)
+
+    if served_from_site:
+        assert response.status_code == 302
+        assert response.headers["location"] == "https://site.example/audio"
+    else:
+        assert isinstance(response, FileResponse)
+        assert Path(response.path) == downloaded

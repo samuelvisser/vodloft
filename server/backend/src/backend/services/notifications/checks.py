@@ -102,28 +102,32 @@ def read_only_check(session: Session, paths: list[str]) -> None:
     })
 
 
-def sources_with_problems() -> list[tuple[object, list]]:
-    """Each Source with the problems it reports. Asking may go out to the Source."""
-    found = []
+def sources_with_problems() -> list[tuple[object, list | None]]:
+    """Each Source with the problems it reports, or None when it could not be asked. Asking may go out to the
+    Source."""
+    found: list[tuple[object, list | None]] = []
     for source in all_sources():
         try:
             found.append((source, list(source.problems())))
         except Exception:
             logger.debug("Could not ask %s for its problems", source.name, exc_info=True)
+            found.append((source, None))
     return found
 
 
-def source_problems(session: Session, found: list[tuple[object, list]]) -> None:
+def source_problems(session: Session, found: list[tuple[object, list | None]]) -> None:
     """A Source that needs you, such as a sign-in that expired or a site that wants cookies, until it no longer says so.
 
-    ``found`` is what ``sources_with_problems()`` returned.
+    ``found`` is what ``sources_with_problems()`` returned. What a Source that could not be asked said last time stays
+    open, so a Source that does not answer once does not close its alert and open it again, telling you twice.
     """
+    unasked = tuple(f"source:{source.id}:" for source, problems in found if problems is None)
     sync_states(session, Happening.SIGN_IN_NEEDED, {
         f"source:{source.id}:{problem.title}"[:128]: Found(
             f"{source.name}: {problem.title}", problem.detail, "/settings?tab=sources",
         )
-        for source, problems in found for problem in problems
-    })
+        for source, problems in found for problem in problems or ()
+    }, unknown=lambda subject_key: subject_key.startswith(unasked))
 
 
 def _version_tuple(text: str) -> tuple[int, int, int] | None:

@@ -16,6 +16,7 @@ from backend.db.core import get_session, run_write_transaction
 from backend.db.models import Episode
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase
 from backend.services.collection_cookies import note_failed_download
+from backend.services.download_metadata import thumbnail_source
 from backend.services.download_plans import prepare_download_plan
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.unplayable_formats import downloads_unplayable_formats, tries_unplayable_formats
@@ -36,7 +37,7 @@ from config.network import is_no_internet_error
 from sources import UnknownSourceError, get_source
 from sources.pacing import RequestCanceled, request_context
 from downloader import (
-    AccessRequiredError, DownloadCanceled, EncryptedMediaError, ThrottledError, UnplayableFormatsError, media_duration,
+    AccessRequiredError, DownloadCanceled, EncryptedMediaError, ThrottledError, UnplayableFormatsError, media_chapters, media_duration,
 )
 from downloader.capacity import resources
 from downloader.coordinator import DownloadExecution, execute_download_plan
@@ -228,7 +229,7 @@ def _written_metadata(plan, execution: DownloadExecution) -> tuple[str | None, s
 
 
 def _record_download(
-    session: Session, *, media_download_id: int, execution: DownloadExecution, plan, duration, publish_status,
+    session: Session, *, media_download_id: int, execution: DownloadExecution, plan, duration, chapters, publish_status,
     is_redownload: bool, lifecycle, started: datetime, attempt: dict, title: str, progress,
 ) -> TaskResult:
     """Record the finished download, and complete its task run in the same transaction."""
@@ -248,6 +249,9 @@ def _record_download(
     download.artifact_stat_dev, download.artifact_stat_ino = identity.stat_dev, identity.stat_ino
     download.artifact_size_bytes, download.artifact_fingerprint = identity.size_bytes, identity.fingerprint
     download.tags_fingerprint, download.nfo_fingerprint = _written_metadata(plan, execution)
+    # The picture its artwork was made from, which a later refresh compares the video's picture with.
+    made_artwork = any(spec.id == "artwork" for spec in plan.assets)
+    download.artwork_source = (thumbnail_source(download.media) if made_artwork else None) or NO_METADATA
     download.artifact_status = MediaDownloadArtifactStatus.AVAILABLE.value
     download.artifact_error = None
     download.automatic_retry_suppressed = False
@@ -260,6 +264,12 @@ def _record_download(
     video = execution.result.video
     download.video_height, download.video_codec = (video.height, video.codec) if video is not None else (None, None)
     download.duration = duration
+    download.chapters = None if chapters is None else [chapter._asdict() for chapter in chapters]
+    site_chapters = execution.result.site_chapters
+    # What the Site had as the file was made, which a later refresh compares its chapters with. A part of a split
+    # video is only its stretch of the video, which the video's chapters do not line up with.
+    if site_chapters is not None and getattr(download.media, "part_of", None) is None:
+        download.site_chapters = download.media.site_chapters = [chapter._asdict() for chapter in site_chapters]
     download.subtitle_languages = (
         [subtitle.language for subtitle in execution.result.subtitles if not subtitle.auto_generated]
         if plan.source.ytdlp_command else None
@@ -387,6 +397,10 @@ def run_download(
             )
             tracker.ensure_active()
             duration = media_duration(execution.result.path, ffmpeg_path=plan.ffmpeg_path)
+            chapters = (
+                execution.result.chapters if plan.source.hls_bundle
+                else media_chapters(execution.result.path, ffmpeg_path=plan.ffmpeg_path)
+            )
             # Stop concurrent reporting before entering the final transaction;
             # no auxiliary thread owns a Session or writes past publication.
             lifecycle = tracker.finish()
@@ -396,7 +410,7 @@ def run_download(
             def publish(session: Session) -> TaskResult:
                 return _record_download(
                     session, media_download_id=media_download_id, execution=execution, plan=plan,
-                    duration=duration, publish_status=publish_status, is_redownload=is_redownload,
+                    duration=duration, chapters=chapters, publish_status=publish_status, is_redownload=is_redownload,
                     lifecycle=lifecycle, started=started, attempt=attempt, title=title,
                     progress=progress if isinstance(progress, ProgressUpdater) else None,
                 )

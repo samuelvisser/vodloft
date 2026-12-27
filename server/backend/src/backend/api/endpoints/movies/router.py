@@ -17,6 +17,7 @@ from ..dailywire.movies.service import (
 )
 from ..media_downloads.service import create_movie_download, create_movie_extra_download
 from backend.app import db_session
+from backend.api.models.change_preview import ChangePreviewAPIRead
 from task_manager.scheduler.types import OperationSource
 from task_manager.tasks.media_download_operations import (
     create_media_download_operation,
@@ -27,6 +28,12 @@ from backend.security.deps import may_delete_files, requires, signed_in
 from backend.db.core import run_write_transaction
 
 router = APIRouter(prefix="/movies", tags=["Movies"])
+
+
+def _release(movie_data):
+    """The movie's release date from TMDB when one is due, looked up before the write transaction."""
+    with db_session() as s:
+        return look_up_release(s, movie_data)
 
 
 @router.post("/bulk/delete", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=BulkResultRead)
@@ -43,9 +50,10 @@ def movie_index(movie_slug: str, access: Access = signed_in()):
         movie_data = get_dailywire_movie(movie_slug)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    release = _release(movie_data)
 
     def work(s):
-        movie, _ = index_dailywire_movie(s, movie_data)
+        movie, _ = index_dailywire_movie(s, movie_data, release=release)
         return MovieAPIRead.model_validate(movie)
 
     return run_write_transaction(work)
@@ -63,8 +71,10 @@ def movie_download_create(movie_slug: str, body: MediaDownloadAPICreate):
         movie_data = get_dailywire_movie(movie_slug)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    release = _release(movie_data)
+
     def work(s):
-        movie, _ = index_dailywire_movie(s, movie_data)
+        movie, _ = index_dailywire_movie(s, movie_data, release=release)
         download = create_movie_download(s, movie, body)
         operation = create_media_download_operation(
             s,
@@ -94,8 +104,10 @@ def movie_extra_download_create(movie_slug: str, movie_extra_slug: str, body: Me
         movie_data = get_dailywire_movie(movie_slug)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    release = _release(movie_data)
+
     def work(s):
-        movie, _ = index_dailywire_movie(s, movie_data)
+        movie, _ = index_dailywire_movie(s, movie_data, release=release)
         download = create_movie_extra_download(s, movie, movie_extra_slug, body)
         operation = create_media_download_operation(
             s,
@@ -172,10 +184,9 @@ def movie_create(body: MovieAPICreate, access: Access = signed_in()):
 
 @router.post("/{movie_slug}/release-metadata/retry", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=MovieAPIRead)
 def movie_release_metadata_retry(movie_slug: str):
-    def work(s):
-        return retry_movie_release_metadata(s, movie_slug)
-
-    return run_write_transaction(work)
+    with db_session() as s:
+        lookup = retry_release_lookup(s, movie_slug)
+    return run_write_transaction(lambda s: store_retried_release(s, movie_slug, lookup))
 
 
 @router.post("/{movie_slug}/refresh", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=MovieAPIRead)
@@ -185,9 +196,10 @@ def movie_refresh(movie_slug: str):
         movie_data = get_live_dailywire_movie(movie_slug)
     except Exception as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+    release = _release(movie_data)
 
     def work(s):
-        return refresh_dailywire_movie(s, movie_slug, movie_data)
+        return refresh_dailywire_movie(s, movie_slug, movie_data, release=release)
 
     return run_write_transaction(work)
 
@@ -198,8 +210,27 @@ def movie_detail(movie_slug: str):
         return get_movie(s, movie_slug)
 
 
+@router.post("/{movie_slug}/preview", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=ChangePreviewAPIRead)
+def movie_update_preview(movie_slug: str, body: MovieAPIUpdate):
+    """What saving these settings does to the downloaded files of the movie and its extras, such as moving those a
+    new title renames, and which settings cause it. Changes nothing."""
+    with db_session() as s:
+        try:
+            return ChangePreviewAPIRead.model_validate(preview_movie_update(s, movie_slug, body))
+        finally:
+            s.rollback()
+
+
 @router.patch("/{movie_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=MovieAPIRead)
 def movie_update(movie_slug: str, body: MovieAPIUpdate):
+    """Change the movie. The downloaded files that a new title, for one, renames move to their new paths right away."""
+    if body.fingerprint is not None:
+        with db_session() as s:
+            try:
+                check_movie_update(s, movie_slug, body)
+            finally:
+                s.rollback()
+
     def work(s):
         return update_movie(s, movie_slug, body)
 

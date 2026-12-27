@@ -106,16 +106,20 @@ def test_the_refresh_never_asks_the_daily_wire_about_a_listed_episode(listed, se
 def test_metadata_refresh_cannot_be_requested_for_listed_episodes(listed, session):
     from backend.api.endpoints.collections.service import request_collection_metadata_refresh
     from backend.api.endpoints.episodes.service import request_episode_metadata_refresh
+    from backend.api.models.collection import MetadataRefreshAPIRequest
 
     collection = _collection(session)
-    _episode(session, collection, "VsUtykQi2uE", "ep.2021-01-01T00:00:00.000000")
+    episode = _episode(session, collection, "VsUtykQi2uE", "ep.2021-01-01T00:00:00.000000")
 
     with pytest.raises(HTTPException) as collection_refresh:
-        request_collection_metadata_refresh(session, "PL1")
+        request_collection_metadata_refresh(session, "PL1", MetadataRefreshAPIRequest(writeFiles=False))
     assert collection_refresh.value.status_code == 409
     with pytest.raises(HTTPException) as episode_refresh:
-        request_episode_metadata_refresh(session, "VsUtykQi2uE")
+        request_episode_metadata_refresh(session, "VsUtykQi2uE", MetadataRefreshAPIRequest(writeFiles=False))
     assert episode_refresh.value.status_code == 409
+    # Their files can still get what VODLoft knows now; nothing is looked up.
+    assert request_episode_metadata_refresh(session, "VsUtykQi2uE", MetadataRefreshAPIRequest())["queued"]
+    assert episode.metadata_is_final
 
 
 def test_the_background_migration_restores_listed_episodes_marked_unusable(listed, session):

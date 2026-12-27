@@ -10,6 +10,7 @@ import {useCollections, useSourceLookup, useSourceSearch} from '../lib/queries'
 import {SearchNoticeRead, SearchResultRead, SourceFeature, kindNames, sourceHas} from '../types/schemas/source'
 import {capitalized} from '../types/creator'
 import {AccessBadge} from '../components/common/AccessLocked'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 /** How the search was answered, such as through an API or a slower fallback. */
 function SearchNotice({notice}: {notice: SearchNoticeRead}) {
@@ -63,6 +64,7 @@ export default function SourceSearchPage({sourceId: givenSourceId, siteKey: give
     const searching = !!query && results.isFetching
     const {data: localCollections} = useCollections()
     const sourceName = site?.name ?? siteKey ?? 'this service'
+    useDocumentTitle(source && !canSearch ? 'Browse' : `Search ${sourceName}`)
 
     const choose = (result: SearchResultRead) => {
         if (onChoose) {

@@ -81,6 +81,11 @@ class DownloadExecution:
             self.workspace.cleanup()
 
 
+def _name_taken(kind: str, name: str) -> str:
+    """The warning for a sidecar left out because another file already has its name."""
+    return f"Optional {kind} was not published: another file is already called '{name}'"
+
+
 @contextmanager
 def _local_activity(tracker: DownloadTracker, resources: DownloadResources, activity: str) -> Iterator[None]:
     with tracker.activity(activity):
@@ -239,8 +244,9 @@ def execute_download_plan(
                         subtitles_dir=workspace.workspace if any(spec.kind == "subtitle" for spec in ytdlp_assets) else None,
                         subtitles=plan.source.ytdlp_subtitles,
                         sponsorblock=plan.source.ytdlp_sponsorblock,
+                        chapters=plan.source.ytdlp_chapters,
                         **({} if plan.source.hls_bundle else {
-                            "throttle_guard": plan.source.ytdlp_throttle_guard, "chapters": plan.source.ytdlp_chapters,
+                            "throttle_guard": plan.source.ytdlp_throttle_guard,
                             "info_json_dir": workspace.workspace if info_json else None,
                             "separate_audio_dir": workspace.workspace if any(spec.kind == "audio" for spec in ytdlp_assets) else None,
                         }),
@@ -340,6 +346,10 @@ def execute_download_plan(
                     PublishedSidecar(sidecar.asset_key, sidecar.kind, str(path), identity)
                     for sidecar, path, identity in replacement_assets
                 )
+                written = {sidecar.suffix for sidecar, _path, _identity in replacement_assets}
+                for asset in acquired:
+                    if asset.spec.publish and asset.target_suffix not in written:
+                        tracker.warn(_name_taken(asset.spec.kind, destination.stem + asset.target_suffix))
             else:
                 if plan.download_mode == "temporary":
                     media_size = media_path.stat().st_size
@@ -384,6 +394,9 @@ def execute_download_plan(
                             asset.path, asset.target_suffix, should_cancel=tracker.is_canceled,
                             progress=lambda value, activity=activity: tracker.progress(activity, value),
                         )
+                        if path is None:
+                            tracker.warn(_name_taken(asset.spec.kind, destination.stem + asset.target_suffix))
+                            continue
                         published.append(PublishedSidecar(asset.spec.id, asset.spec.kind, str(path), inspect_artifact(path)))
         if plan.file_date is not None:
             _set_file_date(plan.file_date, destination, *(sidecar.path for sidecar in published))
@@ -397,7 +410,7 @@ def execute_download_plan(
         tracker.ensure_active()
         successful = True
         return DownloadExecution(
-            DownloadResult(str(destination), result.bytes_downloaded, result.segments_downloaded, sponsorblock=result.sponsorblock, video=result.video, subtitles=result.subtitles, cut_chapters=result.cut_chapters),
+            DownloadResult(str(destination), result.bytes_downloaded, result.segments_downloaded, sponsorblock=result.sponsorblock, video=result.video, subtitles=result.subtitles, cut_chapters=result.cut_chapters, chapters=result.chapters, site_chapters=result.site_chapters),
             plan.source.format_downloaded, identity, tuple(published), workspace, journal,
             replacement_journal=replacement_journal,
         )

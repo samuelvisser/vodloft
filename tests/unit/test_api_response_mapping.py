@@ -106,20 +106,17 @@ def test_stream_profile_view_uses_relationship_aliases():
         id=5,
         collection_id=1,
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=False,
-        preferred_format="audio",
-        prefer_exact_match=False,
-        ep_id_type_list=["ep"],
+        sites=[SimpleNamespace(
+            site_key="dailywire", use_downloads=True, use_source_stream=False, preferred_format="format_audio_only",
+            prefer_exact_match=False, ep_id_type_list=["ep"], video_output_mode=None, stream_live_episodes=False,
+            proxy_source_stream=False,
+        )],
         type="rss",
         created_at=NOW,
         updated_at=NOW,
         collection=SimpleNamespace(title="Collection", slug="collection", source_key="dailywire"),
         feed_url="https://example.test/feed",
         overwrite_collection_title=None,
-        video_output_mode="audio_mp4",
-        stream_live_episodes=False,
-        proxy_source_stream=False,
         max_items=200,
     )
 
@@ -129,6 +126,7 @@ def test_stream_profile_view_uses_relationship_aliases():
 
     assert view.collection_slug == "collection"
     assert view.stream_profile_impl.feed_url == "https://example.test/feed"
+    assert view.sites[0].site_key == "dailywire"
 
 
 def test_media_download_view_maps_composed_sources_without_manual_serialization():

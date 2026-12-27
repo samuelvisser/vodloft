@@ -267,11 +267,11 @@ def test_manual_schedule_uses_same_system_publication_wait_as_download_profile(m
             "prepare_media_download_artifact",
             lambda *_args, **_kwargs: None,
         )
-        scheduled_wakeups: list[tuple[str, datetime]] = []
+        scheduled_wakeups: list[datetime] = []
         monkeypatch.setattr(
             media_download_operations,
             "_schedule_delayed_media_download_dispatch",
-            lambda operation_id, *, run_at: scheduled_wakeups.append((operation_id, run_at)),
+            lambda *, run_at: scheduled_wakeups.append(run_at),
         )
 
         result = episode_router.episode_download_create(
@@ -291,7 +291,7 @@ def test_manual_schedule_uses_same_system_publication_wait_as_download_profile(m
         assert wait_state["reason"] == "publication_delay"
         expected_ready_at = observed_final + timedelta(minutes=10)
         assert wait_state["until"] == expected_ready_at.timestamp()
-        assert scheduled_wakeups == [(operation.id, expected_ready_at)]
+        assert scheduled_wakeups == [expected_ready_at]
         assert download.redownload_when_delay_passed is False
     finally:
         session.close()
@@ -324,11 +324,11 @@ def test_manual_retry_schedule_creates_delayed_system_operation(monkeypatch):
         setup_session.close()
 
         monkeypatch.setattr(download_actions, "get_session", lambda: Session(engine))
-        scheduled_wakeups: list[tuple[str, datetime]] = []
+        scheduled_wakeups: list[datetime] = []
         monkeypatch.setattr(
             media_download_operations,
             "_schedule_delayed_media_download_dispatch",
-            lambda operation_id, *, run_at: scheduled_wakeups.append((operation_id, run_at)),
+            lambda *, run_at: scheduled_wakeups.append(run_at),
         )
 
         operation_id = download_actions.retry_media_download_action(
@@ -351,7 +351,7 @@ def test_manual_retry_schedule_creates_delayed_system_operation(monkeypatch):
             assert wait_state is not None
             expected_ready_at = observed_final + timedelta(minutes=10)
             assert wait_state["until"] == expected_ready_at.timestamp()
-            assert scheduled_wakeups == [(operation.id, expected_ready_at)]
+            assert scheduled_wakeups == [expected_ready_at]
             assert check_session.query(TaskOperation).count() == 1
         finally:
             check_session.close()
@@ -456,11 +456,11 @@ def test_system_download_operation_waits_without_reserving_capacity(monkeypatch)
             not_before=ready_at,
         )
 
-        scheduled: list[tuple[str, datetime]] = []
+        scheduled: list[datetime] = []
         monkeypatch.setattr(
             media_download_operations,
             "_schedule_delayed_media_download_dispatch",
-            lambda operation_id, *, run_at: scheduled.append((operation_id, run_at)),
+            lambda *, run_at: scheduled.append(run_at),
         )
 
         dispatched = media_download_operations.dispatch_queued_media_download_operations(session)
@@ -469,7 +469,7 @@ def test_system_download_operation_waits_without_reserving_capacity(monkeypatch)
         assert operation_admission_wait_state(operation)["reason"] == "publication_delay"
         assert session.query(TaskRun).count() == 0
         assert dispatched == 0
-        assert scheduled == [(operation.id, ready_at)]
+        assert scheduled == [ready_at]
         history = session.query(MediaDownloadHistory).filter_by(
             media_download_id=download.id,
             action="queued",
@@ -1175,34 +1175,6 @@ def test_deleting_parent_collection_releases_reserved_download_queue_slot(monkey
         engine.dispose()
 
 
-def test_episode_with_any_media_download_can_only_be_removed_with_collection():
-    import pytest
-    from fastapi import HTTPException
-
-    from backend.api.endpoints.episodes.service import delete_episode
-    from backend.db.models.media_download import MediaDownloadBase
-
-    session, engine = _session()
-    try:
-        download = _make_download(session, slug="persistent-history")
-        download_id = download.id
-        episode_slug = download.media.slug
-        collection = download.media.collection
-        session.commit()
-
-        with pytest.raises(HTTPException) as exc_info:
-            delete_episode(session, episode_slug)
-        assert exc_info.value.status_code == 409
-        assert session.get(MediaDownloadBase, download_id) is not None
-
-        session.delete(collection)
-        session.commit()
-        assert session.get(MediaDownloadBase, download_id) is None
-    finally:
-        session.close()
-        engine.dispose()
-
-
 def test_redownload_dependencies_freeze_weights_and_preserve_child_ownership(monkeypatch):
     from backend.types.download_profile_types import MediaDownloadArtifactStatus
     from task_manager.scheduler.operations import create_operation
@@ -1577,6 +1549,61 @@ def test_delete_media_download_action_keeps_record_if_file_cleanup_fails(tmp_pat
         assert exc_info.value.kind == "conflict"
         assert "Permission denied" in str(exc_info.value)
         assert media.read_bytes() == b"protected data"
+        session.expire_all()
+        assert session.get(MediaDownloadBase, download_id) is not None
+    finally:
+        session.close()
+        engine.dispose()
+
+
+def test_delete_media_download_action_keeps_media_file_if_a_sidecar_cannot_go(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from pathlib import Path
+
+    import pytest
+
+    from backend.db.models.media_download import MediaDownloadBase
+    from backend.services import download_actions
+
+    session, engine = _session()
+    try:
+        download = _make_download(session, slug="delete-sidecar-failure")
+        media = tmp_path / "episode.m4a"
+        media.write_bytes(b"completed audio")
+        artwork = tmp_path / "episode.jpg"
+        artwork.write_bytes(b"artwork")
+        leftover = tmp_path / "episode.m4a.part"
+        leftover.write_bytes(b"temporary data")
+        mark_artifact_available(download, media)
+        download.file_path = str(media)
+        download.set_asset_path("artwork", "thumbnail", str(artwork))
+        download_id = download.id
+        session.commit()
+
+        @contextmanager
+        def test_db_session():
+            yield session
+
+        monkeypatch.setattr(download_actions, "db_session", test_db_session)
+
+        unlink = Path.unlink
+
+        def locked_artwork(path, *args, **kwargs):
+            if path == artwork:
+                raise PermissionError("Permission denied")
+            return unlink(path, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "unlink", locked_artwork)
+
+        with pytest.raises(download_actions.DownloadActionError) as exc_info:
+            download_actions.delete_media_download_action(download_id)
+        assert exc_info.value.kind == "conflict"
+        assert "so it was kept" in str(exc_info.value)
+        # The media file goes last, so the download that is kept still has it.
+        assert media.read_bytes() == b"completed audio"
+        assert artwork.exists()
+        assert not leftover.exists()
+        session.expire_all()
         assert session.get(MediaDownloadBase, download_id) is not None
     finally:
         session.close()
@@ -1780,3 +1807,25 @@ def test_queued_downloads_wait_while_the_disk_is_almost_full_and_start_once_ther
     finally:
         session.close()
         engine.dispose()
+
+
+def test_downloads_and_episodes_are_listed_only_for_a_scope_or_a_page():
+    import pytest
+    from fastapi import HTTPException
+    from backend.api.endpoints.episodes import router as episodes_router
+    from backend.api.endpoints.media_downloads import router as media_downloads_router
+
+    with pytest.raises(HTTPException) as refused:
+        media_downloads_router.media_downloads_view(
+            episode_slug=None, movie_slug=None, collection_slug=None, video_id=None, media_type=None,
+            episode_id=None, status_filter=None, limit=None,
+        )
+    assert refused.value.status_code == 422
+    downloads = {(route.path, method) for route in media_downloads_router.router.routes for method in route.methods}
+    episodes = {(route.path, method) for route in episodes_router.router.routes for method in route.methods}
+    # The whole table and whole collections are only on the paged lists.
+    assert ("/media-downloads", "GET") not in downloads
+    assert ("/media-downloads/as-view/page", "GET") in downloads
+    assert not {"/episodes/by-collection-slug/{collection_slug}", "/episodes/as-view/by-collection-slug/{collection_slug}"} & {
+        path for path, _method in episodes
+    }

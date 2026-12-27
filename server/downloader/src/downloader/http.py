@@ -40,11 +40,22 @@ class HttpResponse:
         return result
 
     def iter_chunks(self, chunk_size: int = 256 * 1024) -> Iterator[bytes]:
+        """The body in chunks; raises DownloadError when it ends before its Content-Length.
+
+        A server that closes the connection early ends the read without an error, so a short body would
+        otherwise pass for a complete one.
+        """
+        raw_length = self.headers.get("Content-Length")
+        expected = int(raw_length) if raw_length and raw_length.isdigit() else None
+        received = 0
         while True:
             _check_canceled()
             chunk = self._raw.read(chunk_size)
             if not chunk:
+                if expected is not None and received < expected:
+                    raise DownloadError(f"The connection closed after {received} of {expected} bytes")
                 return
+            received += len(chunk)
             # Every download shares one speed limit; a change applies to the next chunk.
             limiter.throttle(len(chunk), cancel_check.get())
             yield chunk

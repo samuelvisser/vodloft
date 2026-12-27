@@ -70,7 +70,7 @@ export const episodeQueryKeys = {
 
 export async function fetchEpisodePage(
   collectionSlug: string,
-  params: {cursor: string | null; limit: number; seasonId?: number; episodeTypes?: readonly string[]; hideLocked?: boolean},
+  params: {cursor: string | null; limit: number; seasonId?: number; episodeTypes?: readonly string[]; hideLocked?: boolean; search?: string},
   signal?: AbortSignal,
 ) {
   const query = new URLSearchParams({
@@ -82,6 +82,7 @@ export async function fetchEpisodePage(
   }
   for (const episodeType of params.episodeTypes ?? []) query.append('episode_type', episodeType)
   if (params.hideLocked) query.set('hide_locked', 'true')
+  if (params.search) query.set('search', params.search)
   return fetchParsed(
     `${apiUrl()}/episodes/as-view/by-collection-slug/${encodeURIComponent(collectionSlug)}/page?${query}`,
     EpisodeReadViewPageSchema,

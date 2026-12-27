@@ -11,7 +11,7 @@ import {
 import {AudioFormatReg, AudioLanguageReg, QualityDownloadReg, QualityGoalReg, languageName} from '../../types/quality'
 import type {SponsorBlockSegments} from '../../types/schemas/local_media_profile_base'
 import {sponsorBlockSummary} from './SponsorBlockSection'
-import {chaptersSummary} from './ChaptersSection'
+import {chaptersSummary, useOffersChapters} from './ChaptersSection'
 import {useOffersInfoFile} from './MediaFilesFields'
 
 function where(value: string | undefined, inside: string, beside: string): string {
@@ -57,6 +57,7 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
     const {data: sites} = useLocalMediaProfileSites()
     const {data: defaults} = useLibraryDefaults()
     const offersInfoFile = useOffersInfoFile(form, mode)
+    const offersChapters = useOffersChapters(form, mode)
     const follows = (value: string | undefined) => (value ?? 'system') === 'system'
 
     const siteNames = (siteKeys ?? []).map((key) => sites?.sites.find((site) => site.key === key)?.name ?? key)
@@ -81,6 +82,7 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
     const files = [
         `Thumbnail ${thumbnail === 'no_thumbnail' ? 'not saved' : where(thumbnail, 'inside', 'beside')}${follows(thumbnailMode) ? ' (Settings)' : ''}`,
         `metadata ${metadata === 'no_metadata' ? 'not saved' : where(metadata, 'inside', 'as NFO')}${follows(metadataMode) ? ' (Settings)' : ''}`,
+        offersChapters ? `chapters ${keepChapters ? 'inside' : 'not saved'}` : '',
         mode === 'collection' && episodeNfo === 'music_video' ? 'as music videos' : '',
         mode === 'collection' && showNfo ? 'show NFO' : '',
         mode === 'collection' && (collectionAssets ?? defaults?.downloadCollectionAssets) ? 'poster and background' : '',
@@ -102,7 +104,7 @@ export function useLocalMediaProfileSummaries(form: UseFormReturn<any>, mode: Lo
         : FilenameRestrictionModeReg.getLabelLoose(filenameMode)
     const outputPath = `Filenames: ${filenameLabel}`
 
-    const chapters = chaptersSummary(keepChapters, cutChapters)
+    const chapters = chaptersSummary(cutChapters)
 
     return {profile, quality, files, subtitles, sponsorblock, chapters, outputPath}
 }

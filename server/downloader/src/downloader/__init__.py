@@ -17,7 +17,7 @@ from .errors import (
     MediaUnavailableError,
     ThrottledError,
 )
-from .ffmpeg import convert_video_to_m4a, embed_metadata, embed_thumbnail, ffmpeg_available, media_duration, remux_to_mp4
+from .ffmpeg import convert_video_to_m4a, embed_metadata, embed_thumbnail, ffmpeg_available, media_chapters, media_duration, remux_to_mp4
 from .hls_bundle import (
     download_hls_bundle,
     hls_asset_marker,
@@ -49,6 +49,7 @@ __all__ = [
     "embed_metadata",
     "ffmpeg_available",
     "media_duration",
+    "media_chapters",
     "MediaInfo",
     "MediaKind",
     "VideoRendition",

@@ -10,7 +10,6 @@ from typing import Any
 # therefore creates circular imports purely from package initialization order.
 _WORKER_EXPORTS = {
     "background_migration_runner": ".workers.background_migration_runner",
-    "debug_ep_details": ".workers.debug_ep_details",
     "download_episode": ".workers.download_episode",
     "download_movie": ".workers.download_movie",
     "refresh_movie_extras": ".workers.refresh_movie_extras",
@@ -22,7 +21,6 @@ _WORKER_EXPORTS = {
     "refresh_metadata": ".workers.refresh_metadata",
     "rename_file_worker": ".workers.rename_file_worker",
     "rename_collection_profile_files": ".workers.rename_collection_profile_files",
-    "rewrite_collection_profile_metadata": ".workers.rewrite_collection_profile_metadata",
     "change_collection_identification": ".workers.change_collection_identification",
     "rename_movie_profile_files": ".workers.rename_movie_profile_files",
     "move_collection_profile_episodes": ".workers.move_collection_profile_episodes",
@@ -36,11 +34,11 @@ _WORKER_EXPORTS = {
     "import_adopt_files": ".workers.import_run",
     "manage_custom_indexes": ".workers.manage_custom_indexes",
     "file_watcher": ".workers.file_watcher",
-    "trigger_task_worker": ".workers.trigger_task_worker",
     "update_source_programs": ".workers.update_source_programs",
     "quick_check_new_videos": ".workers.quick_check_new_videos",
     "quick_download": ".workers.quick_download",
     "upgrade_check": ".workers.upgrade_check",
+    "update_outdated_files": ".workers.update_outdated_files",
     "check_locked_media": ".workers.check_locked_media",
     "check_collection_health": ".workers.check_collection_health",
     "rescan_quick_checked_collections": ".workers.quick_check_new_videos",

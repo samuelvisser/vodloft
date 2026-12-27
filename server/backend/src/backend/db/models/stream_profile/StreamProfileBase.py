@@ -6,16 +6,12 @@ from sqlalchemy.ext.mutable import MutableList
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 from backend.db.datetime_types import UTCDateTime
-from backend.types.download_profile_types import EpIdType
 from backend.types.stream_profile_types import StreamMediaKind, StreamProfileType
 from backend.utils.helpers import generate_stream_profile_token
 
 if TYPE_CHECKING:
     from backend.db.models import Collection
-
-
-def _default_episode_types() -> list[str]:
-    return [EpIdType.EP.value, EpIdType.AUX.value]
+    from .StreamProfileSite import StreamProfileSite
 
 
 class StreamProfileBase(Base):
@@ -31,6 +27,10 @@ class StreamProfileBase(Base):
     # Whether the profile can stream episodes straight from their Site, and choose to pass that stream through
     # VODLoft; one that cannot only offers downloads.
     streams_from_site = True
+    # Whether the profile chooses how it serves video, as an RSS feed's video output does.
+    video_outputs = False
+    # Whether a new profile offers live episodes where its Site streams them, as a TV channel does.
+    live_by_default = False
 
     # Columns
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
@@ -46,24 +46,7 @@ class StreamProfileBase(Base):
         unique=True, index=True, default=generate_stream_profile_token
     )
 
-    use_downloads: Mapped[bool] = mapped_column(default=False, comment="Use local downloads for stream")
-    use_source_stream: Mapped[bool] = mapped_column(default=False, comment="Stream episodes straight from their Source when the collection's Site can stream")
-    preferred_format: Mapped[str] = mapped_column(comment="Preferred format for stream, used when choosing the correct downloaded file "
-                                                          "or whether to stream audio or video from DW")
-    prefer_exact_match: Mapped[bool] = mapped_column(comment="Stream from Daily Wire if the exact resolution the stream profile prefers is not available locally (even if another resolution is)")
-    ep_id_type_list: Mapped[list[str]] = mapped_column(
-        MutableList.as_mutable(JSON),
-        default=_default_episode_types,
-        server_default='["ep", "aux"]',
-        nullable=False,
-    )
-
     max_items: Mapped[int] = mapped_column(default=0, server_default="0", comment="The most episodes offered, newest first; 0 offers every one")
-    stream_live_episodes: Mapped[bool] = mapped_column(default=False, server_default="0", nullable=False)
-    proxy_source_stream: Mapped[bool] = mapped_column(
-        default=True, server_default="1", nullable=False,
-        comment="Pass the Site's stream on through VODLoft instead of sending apps to the Site",
-    )
     # Live episodes played from the Site that stay playable from there until their final download lands.
     live_episode_handoff_ids: Mapped[list[int]] = mapped_column(
         MutableList.as_mutable(JSON),
@@ -86,12 +69,15 @@ class StreamProfileBase(Base):
 
     # Relationships
     collection: Mapped["Collection"] = relationship(back_populates="stream_profiles")
+    sites: Mapped[list["StreamProfileSite"]] = relationship(
+        back_populates="profile", cascade="all, delete-orphan", passive_deletes=True, lazy="selectin",
+        order_by="StreamProfileSite.id",
+    )
+    """What the profile does on each Site of its collection (``backend.services.stream_profile_sites``)."""
 
-
-    @property
-    def media_kinds(self) -> tuple[StreamMediaKind, ...]:
-        """What the profile serves of each episode, its main media first."""
+    def media_kinds(self, settings: "StreamProfileSite") -> tuple[StreamMediaKind, ...]:
+        """What the profile serves of each episode of a Site with these settings, its main media first."""
         raise NotImplementedError
 
     def __repr__(self) -> str:
-        return f"<StreamProfileBase(id={self.id}, enable_profile={self.enable_profile}, use_downloads={self.use_downloads}, use_source_stream={self.use_source_stream}, created_at={self.created_at}, updated_at={self.updated_at})>"
+        return f"<StreamProfileBase(id={self.id}, type={self.type}, enable_profile={self.enable_profile}, created_at={self.created_at}, updated_at={self.updated_at})>"

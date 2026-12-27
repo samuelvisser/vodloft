@@ -70,7 +70,10 @@ class MovieAPICreate(_MovieAPIBaseIn):
 
 class MovieAPIUpdate(_MovieAPIBaseIn):
     """Request body for updating a movie."""
-    pass
+
+    fingerprint: Optional[str] = None
+    """The fingerprint of the preview of the save the user agreed to, such as of the files a new title moves; the save
+    is refused when it would now do something else. Left out, it is not checked."""
 
 
 # ---------- Lenient output (read) ----------

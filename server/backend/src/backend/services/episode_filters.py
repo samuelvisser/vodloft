@@ -189,12 +189,15 @@ def _available(
         # Media protected by DRM cannot be downloaded, nor can media the Source no longer has.
         and (unplayable or not episode.drm_protected)
         and (at_source or not episode.removed_from_source)
+        # Nor is a video that left the collection: it only waits for the Home page's answer about its files.
+        and not episode.left_collection
         # Nor can media locked behind an access VODLoft does not have, such as a channel membership.
         and not locks.locked(episode)
     )
 
 
-def _newest_first(episodes: Iterable[Episode]) -> list[Episode]:
+def newest_first(episodes: Iterable[Episode]) -> list[Episode]:
+    """The episodes newest first, as the filters' date lines read them; the undated ones last, newest added first."""
     # A query result can only be read once, and it is read twice below.
     episodes = list(episodes)
     dated = [episode for episode in episodes if published_at(episode) is not None]
@@ -210,7 +213,7 @@ def collection_episodes(s: Session, collection_id: int) -> list[Episode]:
     Their metadata rows are left for whoever asks for one: the filters never read them, and in a
     large Collection they outnumber the episodes many times over.
     """
-    return _newest_first(s.scalars(
+    return newest_first(s.scalars(
         select(Episode).where(Episode.collection_id == collection_id)
         .options(selectinload(Episode.season), lazyload(Episode.meta_items))
     ))
@@ -237,6 +240,8 @@ class Evaluation:
     """A Keep filter on the downloaded date protects downloads downloaded since each of these."""
     removed_from_source: set[int] = field(default_factory=set)
     """Episodes the Source no longer has: their downloads wait for the person's keep answer."""
+    left_collection: set[int] = field(default_factory=set)
+    """Episodes that left the collection on their own: their downloads wait for the person's keep answer too."""
     removed_by_retention: set[int] = field(default_factory=set)
     """Of those, the ones their Site's retention removed, which VODLoft expected to go: nothing waits for an answer."""
     as_if_at_source: Optional["Evaluation"] = None
@@ -320,6 +325,7 @@ def _walk(
         keep_downloaded_since=keep_downloaded_since,
         removed_from_source={episode.id for episode in episodes if episode.removed_from_source},
         removed_by_retention={episode.id for episode in episodes if episode.removed_by_retention},
+        left_collection={episode.id for episode in episodes if episode.left_collection},
     )
 
 
@@ -366,6 +372,7 @@ def kept_by(evaluation: Evaluation, download) -> Optional[DownloadKeptBy]:
     if awaits_keep_answer(
         download, removed_from_source=download.media_item_id in evaluation.removed_from_source,
         removed_by_retention=download.media_item_id in evaluation.removed_by_retention,
+        left_collection=download.media_item_id in evaluation.left_collection,
     ):
         return DownloadKeptBy.KEEP_QUESTION
     if download.downloaded_at is not None and any(

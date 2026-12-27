@@ -1,3 +1,4 @@
+import {collectionWords, type Noun} from '../../lib/collectionWords'
 import {Controller, useWatch, type UseFormReturn} from 'react-hook-form'
 import Switch from 'react-switch'
 
@@ -17,6 +18,8 @@ type Props = {
     sourceKey?: string
     /** The link of a collection that is not saved yet. */
     collectionUrl?: string
+    /** What the collection calls its episodes: tracks in a Music collection. */
+    episode?: Noun
 }
 
 const SWITCH = {onColor: '#0ea5e9', offColor: '#d1d5db', uncheckedIcon: false, checkedIcon: false} as const
@@ -33,7 +36,7 @@ const CHOICES: Record<Exclude<UpgradeImprovement, 'length'>, {label: string, hel
  * Collection's Site decides what shows: whether it has countdown downloads, and what can count as better.
  * A Site with neither has no upgrade check at all.
  */
-export default function UpgradeCheckCard({form, collectionId, sourceKey, collectionUrl}: Props) {
+export default function UpgradeCheckCard({form, collectionId, sourceKey, collectionUrl, episode = collectionWords(null).episode}: Props) {
     const {control, register, setValue, formState: {errors}} = form
     const [withCountdown, upgradeCheck, afterDays, improvements, localMediaProfileId] = useWatch({
         control,
@@ -177,7 +180,7 @@ export default function UpgradeCheckCard({form, collectionId, sourceKey, collect
                                     <span>{CHOICES[key].label} <span className="upgrade-check-choice-help">{CHOICES[key].help}</span></span>
                                 </label>
                             ))}
-                            <div className="help">Checks stop early once an episode can’t get any better.</div>
+                            <div className="help">Checks stop early once {episode.a} can’t get any better.</div>
                         </fieldset>
                     </>
                 )}

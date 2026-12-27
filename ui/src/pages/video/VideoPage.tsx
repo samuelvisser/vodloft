@@ -26,6 +26,7 @@ import DurationPill from '../../components/common/DurationPill'
 import {addLocalMediaProfilePath} from '../../types/local_media_profile'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
 import LinkedText from '../../components/common/LinkedText'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 /** The site a video is on, since one Source can serve many sites. */
 export default function VideoPage() {
@@ -34,6 +35,7 @@ export default function VideoPage() {
     const navigate = useNavigate()
     const qc = useQueryClient()
     const {data: video, isPending, error} = useVideo(videoId)
+    useDocumentTitle(video?.title)
     const {data: profiles, error: profilesError} = useLocalMediaProfiles()
     const {data: downloads, error: downloadsError, hasDomainData: hasDownloadState} = useVideoDownloads(videoId)
     const sourceName = useSourceLookup().name(video?.sourceKey)

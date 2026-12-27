@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import exists, func, or_, select, true, update
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.services.check_frequency import check_suggestion
@@ -34,7 +34,8 @@ from backend.types.collection_types import CollectionType, EpisodeIdentifier, Ep
 from backend.api.endpoints.media_downloads.service import create_new_episode_download
 from config import get_settings
 from backend.services.custom_indexes import request_collection_custom_index_reconciliation
-from backend.services.metadata_refresh import refreshes_metadata
+from backend.services.collection_file_moves import move_after_settings_change, naming_settings, preview_settings_change
+from backend.services.metadata_refresh import check_files_to_write, sweeps_metadata
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.utils.episode import episode_identifier_type_predicate
 from backend.utils.episode_download_scope import EpisodeDownloadScope
@@ -50,9 +51,8 @@ from task_manager.tasks.helpers.download_profiles import (
 from task_manager.tasks.media_download_operations import attach_redownload_dependencies
 from task_manager.scheduler.types import OperationSource
 
-from backend.api.models.operations import CollectionMetadataRewriteOperationAccepted, TaskOperationAccepted
+from backend.api.models.operations import TaskOperationAccepted
 from backend.services.episode_identification import preview_identification, request_identification_change
-from backend.services.metadata_rewrite import request_metadata_rewrite
 from backend.services.collections import (
     add_collection, add_links_only_collection, delete_episodes_of, index_new_collection, set_kind,
 )
@@ -194,6 +194,7 @@ def _queue_collection_download_maintenance(
 def get_collections_list(s: Session) -> list[CollectionAPIRead]:
     collections = (
         s.query(Collection)
+        .options(selectinload(Collection.creator), selectinload(Collection.lists))
         .order_by(Collection.title.asc())
         .all()
     )
@@ -303,22 +304,15 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
         )
     if body.type is not None and body.type != collection.type:
         _check_profiles_suit_type(collection, CollectionType(body.type))
-    left_out = {
-        name for name in (
-            "membership_level", "type", "ytdlp_options", "cookies_mode", "split_chapters", "show_seasons", "episode_order",
-            "check_frequency",
-            "check_cron",
-        )
-        if getattr(body, name) is None
-    } | {name for name in ("genre", "content_rating") if name not in body.model_fields_set}
+    naming = naming_settings(collection)
     link = (body.sharing_url or "").strip() or None
     if link is None and not holds_only_link_seasons(collection):
         raise ServiceError(
             "Give the collection its link: only a collection that holds what its playlists have can go without",
-            field="sharing_url",
+            field="sharingUrl",
         )
     moved = link != collection.sharing_url
-    update_database_fields(collection, body, exclude_fields=(left_out | {"sharing_url"}))
+    _apply_settings(collection, body)
     if moved:
         collection.sharing_url = link
         # The type of list was the old link's.
@@ -332,7 +326,7 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
                     f"A custom collection with {collection_words(collection).season.plural} can only take a channel's "
                     f"link. Add the {names.singular} as one more of its {collection_words(collection).season.plural} "
                     "instead",
-                    field="sharing_url",
+                    field="sharingUrl",
                 )
             collection.outside_videos = OutsideVideos.LEAVE_OUT.value
             collection.link_seasons = LinkSeasons.OFF.value
@@ -343,11 +337,13 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
         if link is not None and holds_only_link_seasons(collection) and not lists_playlists(collection):
             raise ServiceError(
                 "Give the link of a whole channel whose playlists VODLoft can list, or leave it empty",
-                field="sharing_url",
+                field="sharingUrl",
             )
         place_collection(s, collection)
     s.flush()
     request_collection_custom_index_reconciliation(s, collection.id)
+    # A new name, for one, moves the files an output template names by it, as the Edit page showed before saving.
+    move_after_settings_change(s, collection, naming)
 
     queue_event(s, "collection.updated", {
         "resource_id": collection.id,
@@ -356,6 +352,32 @@ def update_collection(s: Session, collection_slug: str, body: CollectionAPIUpdat
     })
 
     return CollectionAPIRead.model_validate(collection)
+
+
+def _apply_settings(collection: Collection, body: CollectionAPIUpdate) -> None:
+    """Give the collection the settings of ``body``, apart from its link; a setting left out stays as it is."""
+    left_out = {
+        name for name in (
+            "membership_level", "type", "ytdlp_options", "cookies_mode", "split_chapters", "show_seasons", "episode_order",
+            "check_frequency",
+            "check_cron",
+        )
+        if getattr(body, name) is None
+    } | {name for name in ("genre", "content_rating") if name not in body.model_fields_set}
+    update_database_fields(collection, body, exclude_fields=(left_out | {"sharing_url", "fingerprint"}))
+
+
+def preview_collection_update(s: Session, collection_slug: str, body: CollectionAPIUpdate) -> ChangePreview:
+    """What saving ``body`` does to the collection's downloaded files, such as moving those a new name renames.
+    Changes the collection in ``s`` to work it out: the caller rolls it back."""
+    collection = _collection_or_404(s, collection_slug)
+    return preview_settings_change(s, [collection], lambda: _apply_settings(collection, body))
+
+
+def check_collection_update(s: Session, collection_slug: str, body: CollectionAPIUpdate) -> None:
+    """Refuse the save when it would now move other files than the preview the user agreed to showed. Changes the
+    collection in ``s`` to work it out: the caller rolls it back."""
+    check_unchanged(body.fingerprint, preview_collection_update(s, collection_slug, body))
 
 
 def _check_profiles_suit_type(collection: Collection, collection_type: CollectionType) -> None:
@@ -426,8 +448,10 @@ def request_collection_sync(s: Session, collection_slug: str) -> dict[str, bool 
 def request_collection_metadata_refresh(
         s: Session,
         collection_slug: str,
+        body: MetadataRefreshAPIRequest,
 ) -> dict[str, bool | int | str]:
-    """Queue the normal metadata refresh flow for every episode in one collection."""
+    """Queue the normal metadata refresh flow for every episode in one collection. On a Source whose episodes the daily
+    catalogue refresh keeps up to date, it only writes what VODLoft knows into their files."""
     collection = (
         s.query(Collection)
         .filter_by(slug=collection_slug)
@@ -435,7 +459,8 @@ def request_collection_metadata_refresh(
     )
     if collection is None:
         raise HTTPException(status_code=404, detail="Collection not found")
-    if not refreshes_metadata(collection.source_key):
+    refreshes = sweeps_metadata(collection.source_key)
+    if not refreshes and not body.write_files:
         raise HTTPException(
             status_code=409,
             detail=f"The episodes of {name_in_text(collection.title)} are kept up to date by the daily catalogue refresh",
@@ -446,9 +471,13 @@ def request_collection_metadata_refresh(
         .filter_by(collection_id=collection.id)
         .all()
     )
+    if body.write_files:
+        check_files_to_write(s, [episode.id for episode in episodes], body.local_media_profile_id)
     operation = create_operation(
         s,
-        CollectionMetadataRefreshOperation(collection, episodes),
+        CollectionMetadataRefreshOperation(
+            collection, episodes, write_files=body.write_files, local_media_profile_id=body.local_media_profile_id,
+        ),
     )
 
     if not episodes:
@@ -460,7 +489,7 @@ def request_collection_metadata_refresh(
         )
     else:
         for episode in episodes:
-            if queue_operation_target_dispatch(s, operation.id, f"episode:{episode.id}"):
+            if queue_operation_target_dispatch(s, operation.id, f"episode:{episode.id}") and refreshes:
                 episode.metadata_is_final = False
 
     s.flush()
@@ -528,7 +557,11 @@ def request_collection_download_all(
         )
     else:
         if body.season_ids:
-            raise HTTPException(status_code=422, detail="Podcast downloads cannot filter by season")
+            raise HTTPException(
+                status_code=422,
+                detail=f"{name_in_text(collection.title)} downloads its newest {collection_words(collection).episode.plural}, "
+                f"not by {collection_words(collection).season.singular}",
+            )
         if body.download_days_in_past:
             cutoff = datetime.now(timezone.utc) - timedelta(days=body.download_days_in_past)
             statement = statement.where(or_(published_at.is_(None), published_at >= cutoff))
@@ -892,11 +925,3 @@ def change_collection_identification(
     )
     return TaskOperationAccepted(queued=True, operation_id=operation.id)
 
-
-def request_collection_metadata_rewrite(
-        s: Session, collection_slug: str, local_media_profile_id: int | None,
-) -> CollectionMetadataRewriteOperationAccepted:
-    request = request_metadata_rewrite(s, _collection_or_404(s, collection_slug), local_media_profile_id)
-    return CollectionMetadataRewriteOperationAccepted(
-        queued=True, operation_id=request.operation_id, local_media_profiles_queued=request.local_media_profiles_queued,
-    )

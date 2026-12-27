@@ -220,6 +220,10 @@
     margin: 0;
 }
 
+.media-files-grid > .media-files-grid__none {
+    color: var(--muted);
+}
+
 .media-files-checks {
     display: grid;
     gap: 10px;

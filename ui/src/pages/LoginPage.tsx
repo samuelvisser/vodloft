@@ -10,6 +10,7 @@ import { getPublicConfig } from '../lib/publicConfig'
 import { ClearInputButton } from '../components/common/ClearInputButton'
 import './LoginPage.css'
 import {apiUrl} from '../lib/api'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 const LoginSchema = z.object({
   // Only asked for once user accounts are on; empty signs in with the environment password.
@@ -19,6 +20,7 @@ const LoginSchema = z.object({
 type LoginValues = z.input<typeof LoginSchema>
 
 export default function LoginPage() {
+  useDocumentTitle('Sign in')
   const accountsEnabled = Boolean(getPublicConfig()?.userAccounts?.enabled)
   const [showPassword, setShowPassword] = useState(false)
   const form = useForm<LoginValues>({

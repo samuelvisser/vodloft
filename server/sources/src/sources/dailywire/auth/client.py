@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import logging
+import threading
 import time
 from typing import Any, Callable, Dict, Optional
 import requests
@@ -8,6 +10,13 @@ from .config import DeviceAuthConfig, OAuthTokens, get_default_config, DeviceAut
 from .storage import TokenStore
 
 from config import get_settings  # type: ignore
+
+logger = logging.getLogger(__name__)
+# Downloads, listings and the API all ask for the token, each with a client of its own. One of them renews it at a
+# time, so they do not all send the same refresh token, and a renewed refresh token is not lost to a second renewal.
+_refresh_lock = threading.Lock()
+# The issuer's answers that are worth asking again later rather than reading as a refused sign-in.
+_TRANSIENT_CODES = frozenset({408, 429})
 
 class DeviceAuthClient:
     """
@@ -36,17 +45,26 @@ class DeviceAuthClient:
         return OAuthTokens(**rec.__dict__)
 
     def get_token(self) -> Optional[OAuthTokens]:
+        """The access token, renewed when it is about to run out. None when VODLoft is not signed in, or The Daily Wire
+        refused to renew the sign-in, which signs VODLoft out. Raises when the issuer could not be asked."""
         rec = self.store.load(self._store_key)
         if rec and rec.expires_at - time.time() > 60:
             return OAuthTokens(**rec.__dict__)
+        if not (rec and rec.refresh_token):
+            return None
 
-        if rec and rec.refresh_token:
+        with _refresh_lock:
+            # Another caller may have renewed it while this one waited.
+            rec = self.store.load(self._store_key)
+            if rec and rec.expires_at - time.time() > 60:
+                return OAuthTokens(**rec.__dict__)
+            if not (rec and rec.refresh_token):
+                return None
             refreshed = self._refresh(rec.refresh_token)
-            if refreshed:
-                self.store.save(self._store_key, refreshed)
-                return OAuthTokens(**refreshed.__dict__)
-
-        return None
+            if refreshed is None:
+                return None
+            self.store.save(self._store_key, refreshed)
+            return OAuthTokens(**refreshed.__dict__)
 
     def revoke(self) -> None:
         from ..membership import remember_level
@@ -173,9 +191,21 @@ class DeviceAuthClient:
             "client_id": self.config.client_id,
         }
         r = self.session.post(self.config.token_endpoint, data=data, timeout=30)
-        if r.status_code != 200:
-            return None
-        return self._to_record(r.json(), existing_refresh=refresh_token)
+        if r.status_code == 200:
+            return self._to_record(r.json(), existing_refresh=refresh_token)
+        if r.status_code >= 500 or r.status_code in _TRANSIENT_CODES:
+            # The issuer could not answer now: the sign-in may still be good, so it is kept.
+            r.raise_for_status()
+        try:
+            error = r.json().get("error")
+        except Exception:
+            error = None
+        if error == "invalid_grant":
+            # The refresh token was revoked or ran out: the stored sign-in is no good any more, so VODLoft shows
+            # itself signed out and the user knows to sign in again.
+            logger.warning("The Daily Wire refused to renew VODLoft's sign-in; sign in again under Settings, Sites, Authentication")
+            self.revoke()
+        return None
 
     @staticmethod
     def _to_record(j: Dict[str, Any], existing_refresh: Optional[str] = None) -> OAuthTokens:

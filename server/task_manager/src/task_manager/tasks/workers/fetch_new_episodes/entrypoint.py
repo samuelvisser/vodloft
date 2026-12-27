@@ -33,6 +33,8 @@ from .service import run_fetch_new_episodes
     allowed_resource_types=("collection",),
     default_max_retries=5,
     tracks_progress=False,
+    # Listing a whole channel waits on its Site one lookup at a time, which YouTube can slow down for long.
+    stall_patience=3,
     findings=("episodes_found",),
 )
 async def fetch_new_episodes(

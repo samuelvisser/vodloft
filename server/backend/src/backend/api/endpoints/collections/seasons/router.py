@@ -86,7 +86,10 @@ def collection_seasons_put(collection_slug: str, body: CollectionSeasonsAPIUpdat
         replaced = stop_replaced_work(collection_slug)
     with plan_step(plan, "look_up"):
         added = [
-            replace(_look_up(collection_slug, link.url), as_season=link.as_season, items=listed.links.get(link.url, ()))
+            replace(
+                _look_up(collection_slug, link.url), as_season=link.as_season, season_name=link.season_name,
+                items=listed.links.get(link.url, ()),
+            )
             for link in body.added_links
         ]
     return _found(lambda: run_write_transaction(lambda s: update_seasons(s, collection_slug, body, added, listed, plan, replaced)))

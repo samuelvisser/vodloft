@@ -24,6 +24,8 @@ export interface CollectionWords {
     inSeason: string
     /** An episode is named by its number in its season alone, as an album's tracks are: Track 3, not S01E03. */
     numberedInSeason: boolean
+    /** What it calls a season of specials, season 0 in media servers; null for a type that has none, such as Music. */
+    specials: Noun | null
     /** A number with the word it counts, such as 1 track or 12 tracks. */
     count: (count: number, noun?: Noun) => string
 }
@@ -40,10 +42,13 @@ function noun({singular, plural, a}: BackendNames): Noun {
 }
 
 /** A collection's words as the backend gives them, such as a creator's, in the forms a sentence needs. */
-export function wordsOf(names: {season: BackendNames, episode: BackendNames, inSeason: string, numberedInSeason?: boolean}): CollectionWords {
+export function wordsOf(names: {
+    season: BackendNames, episode: BackendNames, inSeason: string, numberedInSeason?: boolean, specials?: BackendNames | null,
+}): CollectionWords {
     const episode = noun(names.episode)
     return {
         season: noun(names.season), episode, inSeason: names.inSeason, numberedInSeason: names.numberedInSeason ?? false,
+        specials: names.specials ? noun(names.specials) : null,
         count: (count, counted = episode) => `${count.toLocaleString()} ${count === 1 ? counted.singular : counted.plural}`,
     }
 }
@@ -52,7 +57,7 @@ const STORAGE_KEY = 'vodloft.collectionContracts'
 type Contract = Record<MediaKind, CollectionWords> & {
     downloadsBySeason: boolean, creatorNames: BackendNames | null, profileScope: string, profileScopes: string[],
 }
-let contracts: {fallback: CollectionWords, types: Map<string, Contract>} | undefined
+let contracts: {fallback: CollectionWords, types: Map<string, Contract>, resources: Record<string, BackendNames>} | undefined
 
 /** Keep the collection contracts the backend gave, which every function here names things from. */
 export function setCollectionContracts(loaded: CollectionContracts) {
@@ -62,7 +67,15 @@ export function setCollectionContracts(loaded: CollectionContracts) {
             video: wordsOf(type.words), audio: wordsOf(type.audioWords), downloadsBySeason: type.downloadsBySeason, creatorNames: type.creatorNames,
             profileScope: type.profileScope, profileScopes: type.profileScopes,
         }])),
+        resources: loaded.resourceNames,
     }
+}
+
+/** What VODLoft calls a kind of thing in the Library, such as a collection, movie or creator. */
+export function resourceNoun(kind: 'collection' | 'movie' | 'video' | 'creator' | 'episode'): Noun {
+    const names = contracts?.resources[kind]
+    if (!names) throw new Error(`No name for ${kind}`)
+    return noun(names)
 }
 
 /** Keep what each collection type calls its seasons and episodes, from the public config, before anything renders.

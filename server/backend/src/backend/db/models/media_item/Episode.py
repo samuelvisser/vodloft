@@ -23,7 +23,7 @@ from backend.utils.episode_publication_timing import (
 )
 
 if TYPE_CHECKING:
-    from backend.db.models import Collection, Season
+    from backend.db.models import Collection, Season, Site
 
 # A Download Profile does not recreate a download record the user deleted.
 DOWNLOAD_DISMISSED_META_PREFIX = "download_dismissed.local_media_profile."
@@ -81,7 +81,7 @@ class Episode(
                 "Extras are numbered in the order of their index, and an extra keeps its number",
     )
     episode_identifier: Mapped[str] = mapped_column(comment="Unique identifier that is used to identify the episode within the collection")
-    source_number: Mapped[Optional[str]] = mapped_column(comment="The episode number as its Site writes it, such as 2460.10 on The Daily Wire; empty on most Sites")
+    site_number: Mapped[Optional[str]] = mapped_column(comment="The episode number as its Site writes it, such as 2460.10 on The Daily Wire; empty on most Sites")
     slug: Mapped[str] = mapped_column(index=True, unique=True)
     source_slug: Mapped[str] = mapped_column(
         default=lambda context: context.get_current_parameters()["slug"],
@@ -101,6 +101,11 @@ class Episode(
     video_url: Mapped[Optional[str]]
     audio_url: Mapped[Optional[str]]
     sharing_url: Mapped[str]
+    site_key: Mapped[Optional[str]] = mapped_column(
+        ForeignKey("sites.key"), index=True,
+        comment="The Site the episode's video is on, which is not always the collection's: a custom collection holds "
+                "links of several Sites. Filled in the background for older episodes",
+    )
     went_live_date: Mapped[Optional[datetime]]
     published_date: Mapped[Optional[datetime]]
     scheduled_date: Mapped[Optional[datetime]]
@@ -113,10 +118,18 @@ class Episode(
         default=False, server_default="0",
         comment="Added because a playlist that is a season lists it, not the collection's own link",
     )
+    left_collection: Mapped[bool] = mapped_column(
+        default=False, server_default="0",
+        comment=(
+            "Left the collection on its own, such as a second copy of a video or one a playlist no longer lists; "
+            "downloaded files are kept until the Home page's question is answered"
+        ),
+    )
 
     # Relationships
     collection: Mapped["Collection"] = relationship(back_populates="episodes")
     season: Mapped["Season"] = relationship(back_populates="episodes")
+    site: Mapped[Optional["Site"]] = relationship()
 
     @hybrid_property
     def video_slug(self) -> str:

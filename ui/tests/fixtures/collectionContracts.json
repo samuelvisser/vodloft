@@ -11,7 +11,12 @@
       "a": "an episode"
     },
     "inSeason": "in",
-    "numberedInSeason": false
+    "numberedInSeason": false,
+    "specials": {
+      "singular": "special",
+      "plural": "specials",
+      "a": "a special"
+    }
   },
   "types": [
     {
@@ -28,7 +33,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "audioWords": {
         "season": {
@@ -42,7 +52,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "creatorNames": null,
       "looseSeason": null,
@@ -67,7 +82,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "audioWords": {
         "season": {
@@ -81,7 +101,12 @@
           "a": "an episode"
         },
         "inSeason": "in",
-        "numberedInSeason": false
+        "numberedInSeason": false,
+        "specials": {
+          "singular": "special",
+          "plural": "specials",
+          "a": "a special"
+        }
       },
       "creatorNames": null,
       "looseSeason": null,
@@ -106,7 +131,8 @@
           "a": "a music video"
         },
         "inSeason": "on",
-        "numberedInSeason": true
+        "numberedInSeason": true,
+        "specials": null
       },
       "audioWords": {
         "season": {
@@ -120,7 +146,8 @@
           "a": "a track"
         },
         "inSeason": "on",
-        "numberedInSeason": true
+        "numberedInSeason": true,
+        "specials": null
       },
       "creatorNames": {
         "singular": "artist",
@@ -134,5 +161,57 @@
       ],
       "downloadsBySeason": true
     }
-  ]
+  ],
+  "resourceNames": {
+    "collection": {
+      "singular": "collection",
+      "plural": "collections",
+      "a": "a collection"
+    },
+    "season": {
+      "singular": "season",
+      "plural": "seasons",
+      "a": "a season"
+    },
+    "episode": {
+      "singular": "episode",
+      "plural": "episodes",
+      "a": "an episode"
+    },
+    "movie": {
+      "singular": "movie",
+      "plural": "movies",
+      "a": "a movie"
+    },
+    "creator": {
+      "singular": "creator",
+      "plural": "creators",
+      "a": "a creator"
+    },
+    "video": {
+      "singular": "video",
+      "plural": "videos",
+      "a": "a video"
+    },
+    "download_profile": {
+      "singular": "Download Profile",
+      "plural": "Download Profiles",
+      "a": "a Download Profile"
+    },
+    "local_media_profile": {
+      "singular": "Local Media Profile",
+      "plural": "Local Media Profiles",
+      "a": "a Local Media Profile"
+    },
+    "media_download": {
+      "singular": "download",
+      "plural": "downloads",
+      "a": "a download"
+    },
+    "system": {
+      "singular": "system",
+      "plural": "system",
+      "a": "a system"
+    }
+  }
 }

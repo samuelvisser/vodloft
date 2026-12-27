@@ -23,6 +23,22 @@ def test_scheduler_uses_configured_worker_limit(monkeypatch):
     assert download_executor._pool._max_workers == 8
 
 
+def test_scheduled_runs_wait_for_a_busy_pool_instead_of_being_skipped(monkeypatch):
+    import task_manager.scheduler.scheduler as scheduler_module
+
+    settings = SimpleNamespace(
+        timezone="UTC",
+        scheduler=SimpleNamespace(enabled=False, max_workers=3),
+        download_settings=SimpleNamespace(max_concurrent_downloads=4),
+    )
+    monkeypatch.setattr(scheduler_module, "get_settings", lambda: settings)
+
+    # Cron jobs and user schedules name no misfire grace time of their own, so they take the scheduler's.
+    for scheduler in (scheduler_module._new_scheduler(), scheduler_module._new_critical_scheduler()):
+        assert scheduler._job_defaults["misfire_grace_time"] is None
+        assert scheduler._job_defaults["coalesce"] is True
+
+
 def test_download_tasks_use_their_reserved_executor(monkeypatch):
     import task_manager.scheduler.registry as registry_module
     import task_manager.scheduler.scheduler as scheduler_module

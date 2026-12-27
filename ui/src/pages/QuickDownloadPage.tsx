@@ -43,6 +43,7 @@ import {can, getAccess} from '../lib/access'
 import type {QuickChoice, QuickDownloadHistoryEntry, QuickDownloadOptions} from '../types/schemas/quick_download'
 import type {SettingsFieldPath} from '../types/schemas/settings'
 import type {SourceRead} from '../types/schemas/source'
+import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 function duration(seconds: number | null | undefined): string | null {
     if (!seconds) return null
@@ -54,6 +55,7 @@ function duration(seconds: number | null | undefined): string | null {
 }
 
 export default function QuickDownloadPage() {
+    useDocumentTitle('Quick download')
     const [params] = useSearchParams()
     const queryClient = useQueryClient()
     const {data: quickSettings} = useQuickDownloadSettings()
@@ -135,6 +137,8 @@ export default function QuickDownloadPage() {
     const autoLookup = useAutoLookup({lookUp: (value) => void lookUp(value), cancel: cancelLookup})
 
     useEffect(() => {
+        // Once, with the defaults: a lookup before them would be thrown away and asked again.
+        if (quickSettings === undefined) return
         const initial = params.get('url')
         if (initial) void lookUp(initial, params.get('source') ?? undefined)
         return () => requestRef.current?.abort()

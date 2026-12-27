@@ -101,6 +101,22 @@ def collection_site(collection: Collection) -> SourceSite:
     return _site_of(first.url, first.source_key or collection.source_key) if first is not None else NO_SITE
 
 
+def collection_sites(collection: Collection) -> list[SourceSite]:
+    """Every Site a collection's episodes are on: its own, or for a collection that holds what its link seasons have,
+    each of its links' Sites in the order it got them, such as a YouTube playlist's and a Vimeo showcase's. A stream
+    profile keeps its settings per Site (``backend.services.stream_profile_sites``)."""
+    if collection.outside_videos != OutsideVideos.ONLY:
+        sites = [collection_site(collection)]
+    else:
+        links = sorted(collection.lists, key=lambda link: link.id or 0)
+        sites = [_site_of(link.url, link.source_key or collection.source_key) for link in links]
+    unique: dict[str, SourceSite] = {}
+    for site in sites:
+        if site.key:
+            unique.setdefault(site.key, site)
+    return list(unique.values())
+
+
 def collection_creator_names(collection: Collection) -> Names:
     """What the collection's Site calls the creator behind it, such as host on The Daily Wire, or artist when the
     collection is a Music collection."""
@@ -115,6 +131,17 @@ def collection_words(collection: Collection, *, audio: bool | None = None) -> Co
     words = collection_contract(collection.type).words_for(site.audio_only if audio is None else audio)
     seasons = site_season_names(site, collection.type, collection.kind)
     return replace(words, season=seasons) if seasons is not None else words
+
+
+def specials_names_on(site: SourceSite, collection_type: str) -> tuple[str, ...] | None:
+    """The names that make a new season of a collection of ``collection_type`` on ``site`` start as specials, as
+    ``season_type_from_name`` takes them: None when the type has no specials, as Music has none."""
+    return site.specials_names if collection_contract(collection_type).words.specials is not None else None
+
+
+def collection_specials_names(collection: Collection) -> tuple[str, ...] | None:
+    """``specials_names_on`` for the collection's Site and type."""
+    return specials_names_on(collection_site(collection), collection.type)
 
 
 def site_season_names(site: SourceSite, collection_type: str, kind: str | None) -> Names | None:
@@ -151,7 +178,13 @@ def main_tag_of_type(collection: Collection, episode_type: str) -> str:
     playlist, is of the Site's main type there."""
     if episode_type != EpIdType.AUX:
         return episode_type
-    tags = collection_episode_tags(collection)
+    return _main_tag_among(collection_episode_tags(collection), episode_type)
+
+
+def _main_tag_among(tags: Iterable[EpisodeTag], episode_type: str) -> str:
+    if episode_type != EpIdType.AUX:
+        return episode_type
+    tags = tuple(tags)
     if any(tag.key == episode_type for tag in tags):
         return episode_type
     return next((tag.key for tag in tags if tag.main), episode_type)
@@ -160,8 +193,17 @@ def main_tag_of_type(collection: Collection, episode_type: str) -> str:
 def with_main_type(collection: Collection, episode_types: Iterable[str]) -> set[str]:
     """Episode types picked from a collection's Site's types, with the auxiliary episodes the Site counts as its main
     type (``main_tag_of_type``) when that type is picked."""
+    return _with_main_type(collection_episode_tags(collection), episode_types)
+
+
+def site_types_with_main(site: SourceSite, episode_types: Iterable[str]) -> set[str]:
+    """``with_main_type`` for the episodes of one Site, such as one Site of a collection with links of several."""
+    return _with_main_type(site.episode_tags, episode_types)
+
+
+def _with_main_type(tags: Iterable[EpisodeTag], episode_types: Iterable[str]) -> set[str]:
     picked = set(episode_types)
-    if main_tag_of_type(collection, EpIdType.AUX) in picked:
+    if _main_tag_among(tags, EpIdType.AUX) in picked:
         picked.add(EpIdType.AUX.value)
     return picked
 
@@ -178,19 +220,20 @@ def episode_tags_named(tags: Iterable[EpisodeTag], words: CollectionWords) -> tu
 
 
 def episode_site(episode: Episode) -> SourceSite:
-    """The Site an episode's video is on. Only a collection that holds what its link seasons have can hold links of
-    several Sites, so there each episode is on its own Site; everywhere else it is on the collection's."""
+    """The Site an episode's video is on. That is mostly its collection's, but a custom collection holds links of
+    several Sites, and a list of a collection can come through another Source: there each episode is on its own."""
     collection = episode.collection
-    if collection.outside_videos == OutsideVideos.ONLY and episode.sharing_url:
-        return _site_of(episode.sharing_url, episode.source_key)
-    return collection_site(collection)
+    if (
+        collection.sharing_url is not None and episode.site_key == collection.site_key
+        and episode.source_key == collection.source_key
+    ):
+        return collection_site(collection)
+    return _site_of(episode.sharing_url, episode.source_key)
 
 
 def episode_site_key(episode: Episode) -> Optional[str]:
-    """The key of the Site an episode is on, as ``episode_site`` tells it, from the stored key where it can."""
-    if episode.collection.outside_videos == OutsideVideos.ONLY:
-        return episode_site(episode).key or None
-    return episode.collection.site_key
+    """The key of the Site an episode is on, told from its link while VODLoft has not stored it yet."""
+    return episode.site_key or episode_site(episode).key or None
 
 
 def video_site(video: Video) -> SourceSite:
@@ -221,6 +264,11 @@ def _site_of(url: str, source_key: str) -> SourceSite:
 def place_video(s: Session, video: Video) -> None:
     """Give a video the Site its link is on."""
     video.site_key = site_record(s, site_for(video.sharing_url, video.source_key)).key
+
+
+def place_episode(s: Session, episode: Episode) -> None:
+    """Give an episode the Site its link is on."""
+    episode.site_key = site_record(s, site_for(episode.sharing_url, episode.source_key)).key
 
 
 def preferred_sources(s: Session) -> dict[str, str]:
@@ -330,23 +378,17 @@ def add_site(s: Session, site: SourceSite) -> Site:
 
 
 def sites_in_use(s: Session) -> set[str]:
-    """The keys of the Sites VODLoft has something from: a collection, a video, a creator, a movie, or an episode
-    of a collection that holds the links of several Sites."""
+    """The keys of the Sites VODLoft has something from: a collection, a video, a creator, a movie, or an episode,
+    which a custom collection can have from several Sites."""
     keys = set(s.scalars(union(
         select(Collection.site_key).where(Collection.site_key.is_not(None)),
         select(Video.site_key).where(Video.site_key.is_not(None)),
+        select(Episode.site_key).where(Episode.site_key.is_not(None)),
         select(CreatorAccount.site_key),
     )))
     keys.update(
         _site_of(url, source_key).key
         for url, source_key in s.execute(select(Movie.sharing_url, Movie.source_key).where(Movie.sharing_url.is_not(None)).distinct())
-    )
-    keys.update(
-        _site_of(url, source_key).key
-        for url, source_key in s.execute(
-            select(Episode.sharing_url, Episode.source_key).join(Episode.collection)
-            .where(Collection.outside_videos == OutsideVideos.ONLY).distinct()
-        )
     )
     return keys
 

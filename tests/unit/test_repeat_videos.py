@@ -102,17 +102,32 @@ def test_a_downloaded_extra_leaves_with_its_files_when_the_user_made_it_one_and_
     # The one without files left at once.
     assert len(_episodes(session, "b")) == 1
     kept, extra = sorted(_episodes(session, "a"), key=lambda episode: episode.id != a_later.id)[::-1]
-    assert (kept.season_id, kept.removed_from_source) == (first_season, False)
+    assert (kept.season_id, kept.left_collection) == (first_season, False)
     assert extra.id == a_later.id
     assert extra_episodes(load_state(session, session.get(Collection, collection.id))) == {extra.id}
     if by_user:
         # The user was told its files go: the task that deletes them removes it, and Home asks nothing.
-        assert not extra.removed_from_source and extra.downloads[0].removal_answered_at is not None
+        assert not extra.left_collection and extra.downloads[0].removal_answered_at is not None
         assert not held_back(extra)
     else:
-        # Nobody chose this: it stays, marked removed, until Home asked whether to keep it.
-        assert extra.removed_from_source and extra.downloads[0].removal_answered_at is None
+        # Nobody chose this: it stays until Home asked whether to keep it. Its Site still has it, so Home says it is a
+        # second copy, not that the Site removed it.
+        assert extra.left_collection and not extra.removed_from_source and extra.downloads[0].removal_answered_at is None
         assert held_back(extra)
+        from datetime import datetime, timezone
+
+        from backend.db.core import run_write_transaction
+        from backend.db.models import AttentionState, Season
+        from backend.services.attention_checks import keep_questions
+
+        session.rollback()
+        run_write_transaction(lambda s: keep_questions(s, datetime.now(timezone.utc)))
+        (question,) = session.scalars(select(AttentionState).where(
+            AttentionState.kind == "keep_question", AttentionState.resolved_at.is_(None),
+        )).all()
+        kept_in = session.get(Season, first_season).name
+        assert (question.data["reason"], question.data["alsoIn"]) == ("copy", kept_in)
+        assert question.body.endswith(f"A second copy: the collection keeps this video in {kept_in}.")
 
 
 def test_lists_part_of_the_collection_by_year_give_a_video_one_episode(links_source, session):

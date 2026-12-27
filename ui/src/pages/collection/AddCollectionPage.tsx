@@ -1,5 +1,6 @@
 import AddCollectionPageImpl from '../../components/AddCollectionPage/AddCollectionPage'
 import {useSearchParams} from 'react-router-dom'
+import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 export type AddCollectionPageProps = {
   onCancel: () => void
@@ -7,6 +8,7 @@ export type AddCollectionPageProps = {
 }
 
 export default function AddCollectionPage({ onCancel, onCreated }: AddCollectionPageProps) {
+  useDocumentTitle('Add collection')
   const [params] = useSearchParams()
   const initialUrl = params.get('url') || undefined
   const initialCreator = params.get('creator') || undefined

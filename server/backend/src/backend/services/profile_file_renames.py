@@ -198,15 +198,52 @@ def preview_file_renames(s: Session, profile: LocalMediaProfileBase, rules: Path
             MediaDownloadBase.file_path.is_not(None),
         ).order_by(MediaDownloadBase.id.asc())
     ))
+    try:
+        return ChangePreview(effects=Effects(renamed=renamed_files(s, downloads, rules)))
+    except CannotNameFiles as exc:
+        raise ServiceError(f"The output template can't name the files: {exc}", field="outputTemplate") from exc
+
+
+def collection_renames(s: Session, collection_id: int) -> list[RenamedFiles]:
+    """The collection's downloaded files that get another path when they are renamed under their Local Media
+    Profiles as the collection is now, such as in a session that holds a change of the collection not saved yet. Reading
+    only.
+
+    Raises ``ServiceError`` when a profile's output template can't name a file."""
+    downloads = list(s.scalars(
+        select(EpisodeMediaDownload)
+        .join(Episode, Episode.id == EpisodeMediaDownload.media_item_id)
+        .where(
+            Episode.collection_id == collection_id,
+            EpisodeMediaDownload.artifact_status.in_(_PHYSICAL_ARTIFACT_STATUSES),
+            EpisodeMediaDownload.file_path.is_not(None),
+        ).order_by(EpisodeMediaDownload.id.asc())
+    ))
+    try:
+        return renamed_files(s, downloads)
+    except CannotNameFiles as exc:
+        raise ServiceError(f"A Local Media Profile's output template can't name the files: {exc}") from exc
+
+
+class CannotNameFiles(Exception):
+    """An output template that can't name a file."""
+
+
+def renamed_files(
+    s: Session, downloads: list[MediaDownloadBase], rules: PathRules | None = None,
+) -> list[RenamedFiles]:
+    """Which of the ``downloads`` get another path when renamed, by collection, as the rename gives it
+    (``media_destination``): under their own Local Media Profile's rules, or under ``rules``. A file whose path needs a
+    custom index VODLoft has not worked out yet has no new path: the rename works it out."""
     planned: list[tuple[MediaDownloadBase, Path, Path | None]] = []
     for download in downloads:
         source = Path(download.file_path)
         try:
-            destination = media_destination(s, download, profile, source, rules)
+            destination = media_destination(s, download, download.local_media_profile, source, rules)
         except CustomIndexNotReadyError:
             destination = None
         except (TemplateError, ValueError, TypeError, ArithmeticError) as exc:
-            raise ServiceError(f"The output template can't name the files: {exc}", field="outputTemplate") from exc
+            raise CannotNameFiles(str(exc)) from exc
         planned.append((download, source, destination))
 
     known = [(source, destination) for _download, source, destination in planned if destination is not None]
@@ -217,7 +254,7 @@ def preview_file_renames(s: Session, profile: LocalMediaProfileBase, rules: Path
         if settled == source:
             continue
         media = download.media
-        holder = media.collection.title if isinstance(media, Episode) else profile.name
+        holder = media.collection.title if isinstance(media, Episode) else download.local_media_profile.name
         groups.setdefault(holder, []).append((download, source, settled))
 
     def newest(item: tuple[MediaDownloadBase, Path, Path | None]):
@@ -231,4 +268,4 @@ def preview_file_renames(s: Session, profile: LocalMediaProfileBase, rules: Path
             MovedFile(download.media.title, str(source), str(destination) if destination is not None else None)
             for download, source, destination in files[:_FILES]
         ]))
-    return ChangePreview(effects=Effects(renamed=renamed))
+    return renamed

@@ -87,9 +87,8 @@ VODLoft does not play media itself; it downloads, organizes and streams it for y
 self-hosted media server such as Plex or Jellyfin for video, or Audiobookshelf for podcasts and audio. For RSS, add the
 VODLoft feed to your favorite podcast app.
 
-This project was inspired by [Pinchflat](https://github.com/kieraneglin/pinchflat), an awesome project that
-automatically downloads videos from YouTube channels and playlists. VODLoft takes that idea further, to many more
-sites, and can import an existing Pinchflat installation for you.
+VODLoft is very much based on [Pinchflat](https://github.com/kieraneglin/pinchflat). It takes Pinchflat's idea further,
+to many more sites, and can import an existing Pinchflat installation for you.
 
 
 ## Features
@@ -102,20 +101,16 @@ sites, and can import an existing Pinchflat installation for you.
 - Organize your library exactly how you want with configurable naming, directory structures, and powerful Jinja templates.
 - Automatically embed metadata and artwork, generate NFO files, and download collection artwork for media servers such as Jellyfin and Plex.
 - Create private audio or video RSS feeds for your collections and use them in your favorite podcast app.
+- Watch your collections as live TV channels in an IPTV app, or open your downloads as a network drive through WebDAV.
+- Get told when something needs you, on Discord, Telegram, email or a webhook, and have Jellyfin, Emby or Plex pick up new downloads right away.
 - Automatically discover, download, refresh, and clean up media in the background.
 - Configure automatic retention rules to remove older content from your server.
 - Adopt files you already have, or import an existing Pinchflat installation, so nothing is downloaded twice.
 - Grab a single file from a link with Quick download, without adding anything to your library.
 - Share VODLoft with your household through user accounts.
 - Keeps yt-dlp up to date on its own, because sites change often.
-
-### Built-in support for The Daily Wire and NPO Start
-
-On top of yt-dlp, VODLoft has its own built-in support for [The Daily Wire](https://www.dailywire.com) and
-[NPO Start](https://npo.nl/start), for extra stability on those sites. For The Daily Wire this includes member content
-through your own subscription, movies with their extras, smart handling of live episodes, and RSS feeds that stream
-episodes without downloading them first. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
-each site can do.
+- Built-in support for The Daily Wire and NPO Start on top of yt-dlp. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+  each site can do.
 
 ### Good to know
 
@@ -141,6 +136,8 @@ docker compose up -d
 ```
 
 Then open http://localhost:5274.
+
+On Debian or Ubuntu you can also install VODLoft with apt, without Docker: see [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#install-on-debian-or-ubuntu).
 
 See **Volumes** and **Useful environment variables** below for persistence and configuration options. Edit the Compose file in place if you want to change anything beyond the defaults.
 
@@ -175,6 +172,8 @@ services:
 * `TZ` -- Container timezone. Defaults to `UTC`.
 * `VL_ADMIN_AUTH__PASSWORD` -- Set this to require a password to access the Web UI. Leave it unset for open access on your local network. Always set this when exposing VODLoft through a reverse proxy.
 * `VL_DATABASE_URL` -- Keep the database in PostgreSQL instead of SQLite, for example `postgresql+psycopg://vodloft:password@postgres/vodloft`. [`.docker/docker-compose.postgresql.yml`](.docker/docker-compose.postgresql.yml) sets this up with a PostgreSQL container. An empty PostgreSQL database is filled from the existing SQLite database on its first start. See [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#choose-a-database).
+* `PUID`, `PGID` -- Run VODLoft as this user and group, so downloads belong to them (`id` shows their numbers).
+* `UMASK` -- The permissions of new files and folders. Defaults to `022`; `002` lets the group change them too.
 * `API_URL` -- Override the API base URL given to the Web UI. This defaults to the relative `/api`, which works out of the box regardless of which host port you map. The Web UI adds the API version itself (`/api/v1/...`), so leave it out here.
 
 Literally every setting VODLoft provides can be managed by environment variables, too. However, I generally do not advise
@@ -186,12 +185,14 @@ The [wiki](https://github.com/samuelvisser/vodloft/wiki) covers everything else,
 
 ## Special thanks
 
+VODLoft is very much based on [Pinchflat](https://github.com/kieraneglin/pinchflat), an awesome project that
+automatically downloads videos from YouTube channels and playlists. Definitely check it out!
+
 Everything VODLoft downloads from YouTube and most other sites goes through [yt-dlp](https://github.com/yt-dlp/yt-dlp),
 which does the hard work of keeping up with all those sites.
 
-VODLoft grew out of [WireLoft](https://github.com/samuelvisser/wireloft), an earlier project of mine for The Daily Wire,
-and can import a WireLoft installation. The open-source [DailyWirePodcastProxy](https://github.com/fpnewton/DailyWirePodcastProxy)
-project has helped tremendously in figuring out how The Daily Wire API works. Definitely check it out if you're interested!
+VODLoft grew out of [WireLoft](https://github.com/samuelvisser/wireloft), an earlier project of mine, and can import a
+WireLoft installation.
 
 
 ## License
@@ -204,6 +205,6 @@ network, the AGPL asks you to offer them its source code too.
 
 
 ## Disclaimer
-This project is not affiliated with or endorsed by YouTube, The Daily Wire, NPO or any other site it can download from.
+This project is not affiliated with or endorsed by YouTube, Twitch, SoundCloud or any other site it can download from.
 Only download media you are allowed to, only connect accounts you are authorized to use, and comply with all
 applicable terms and laws.

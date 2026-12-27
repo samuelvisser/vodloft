@@ -3,9 +3,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
-from ..contract import CustomIndexPlan, Support
+from ..contract import SUPPORT_ORDER as _ORDER, CustomIndexPlan, Support
 
-_ORDER = {"exact": 0, "close": 1, "unsupported": 2}
 
 
 @dataclass(frozen=True)
@@ -16,7 +15,7 @@ class PartReport:
     """What it became in the VODLoft template; empty when it was left out."""
     support: Support
     reason: str | None = None
-    """Why it is close or unsupported, and what the import did instead."""
+    """Why it is improved, close or unsupported, and what the import did instead."""
 
 
 @dataclass(frozen=True)
@@ -35,7 +34,8 @@ class ConversionReport:
 
     @property
     def support(self) -> Support:
-        """The weakest support of any part: the template is only as exact as its least exact part."""
+        """The weakest support of any part: the template is only as exact as its least exact part. An improved part
+        loses nothing, so it only makes the template improved when every other part is exact."""
         if self.output_template is None:
             return "unsupported"
         return max((part.support for part in (*self.parts, *self.actions)), key=_ORDER.__getitem__, default="exact")
@@ -52,7 +52,7 @@ class ConversionReport:
                 # A metadata action the template doesn't use changes nothing for this profile.
                 continue
             result = _quoted(part.result) if part.result else "nothing"
-            how = {"exact": "exact", "close": "nearly the same"}.get(part.support, "not converted")
+            how = {"exact": "exact", "improved": "improved", "close": "nearly the same"}.get(part.support, "not converted")
             line = f"{_quoted(part.source)} becomes {result} ({how}). {part.reason or ''}".rstrip()
             if line not in lines:
                 lines.append(line)

@@ -76,7 +76,7 @@ def test_pending_movie_gets_one_lookup_after_tmdb_is_configured(tmp_path, monkey
 
     create_movie_download(
         session,
-        index_dailywire_movie(session, movie_data)[0],
+        index_dailywire_movie(session, movie_data, release=movie_service.look_up_release(session, movie_data))[0],
         MediaDownloadAPICreate(local_media_profile_id=profiles[0].id),
     )
     session.commit()
@@ -87,7 +87,7 @@ def test_pending_movie_gets_one_lookup_after_tmdb_is_configured(tmp_path, monkey
     configured = True
     create_movie_extra_download(
         session,
-        index_dailywire_movie(session, movie_data)[0],
+        index_dailywire_movie(session, movie_data, release=movie_service.look_up_release(session, movie_data))[0],
         "run-hide-fight-trailer",
         MediaDownloadAPICreate(local_media_profile_id=profiles[1].id),
     )
@@ -97,7 +97,7 @@ def test_pending_movie_gets_one_lookup_after_tmdb_is_configured(tmp_path, monkey
 
     create_movie_download(
         session,
-        index_dailywire_movie(session, movie_data)[0],
+        index_dailywire_movie(session, movie_data, release=movie_service.look_up_release(session, movie_data))[0],
         MediaDownloadAPICreate(local_media_profile_id=profiles[2].id),
     )
     session.commit()

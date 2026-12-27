@@ -2,10 +2,11 @@ from fastapi import APIRouter, Query, status
 
 from .service import *
 from ...models.episode import *
+from ...models.collection import MetadataRefreshAPIRequest
 from ...models.reconcile import MovePreviewAPIRead, ReconcileAPIIn, ReconcileAPIRead
 from ..reconcile import episode_scope, move_as_shown, preview_move
 from ...models.media_download import EpisodeDownloadAPICreate
-from ...models.operations import EpisodeMetadataOperationAccepted, MediaDownloadOperationAccepted, TaskOperationAccepted
+from ...models.operations import EpisodeMetadataOperationAccepted, MediaDownloadOperationAccepted
 from ..media_downloads.service import create_episode_download
 from backend.app import db_session
 from backend.db.models import Episode
@@ -60,20 +61,6 @@ def episode_download_create(episode_slug: str, body: EpisodeDownloadAPICreate):
     return run_write_transaction(work)
 
 
-@router.get("/by-collection-slug/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[EpisodeAPIRead])
-def episodes_by_collection_list(collection_slug: str, limit: int | None = None):
-    """List complete episode records for callers that need episode detail fields."""
-    with db_session() as s:
-        return get_episodes_by_collection_list(s, collection_slug, limit)
-
-
-@router.get("/as-view/by-collection-slug/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[EpisodeAPIReadView])
-def episode_views_by_collection_list(collection_slug: str, limit: int | None = None):
-    """List compact episode fields."""
-    with db_session() as s:
-        return get_episode_views_by_collection_list(s, collection_slug, limit)
-
-
 @router.get("/as-view/by-collection-slug/{collection_slug}/page", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=EpisodeAPIReadViewPage)
 def episode_views_by_collection_page(
         collection_slug: str,
@@ -82,11 +69,13 @@ def episode_views_by_collection_page(
         season_id: int | None = Query(default=None, ge=1),
         episode_type: list[EpisodeTagKey] = Query(default_factory=list, max_length=20),
         hide_locked: bool = Query(default=False),
+        search: str = Query(default="", max_length=200),
 ):
     """Return one compact episode page for a collection grid or browser cache preview.
 
     Repeat ``episode_type`` to list only episodes with those tags, such as ``short``; without it, every episode.
     ``hide_locked`` leaves out the episodes that need an access VODLoft does not have, such as a channel membership.
+    ``search`` lists only the episodes whose title has every one of its words.
     """
     with db_session() as s:
         return get_episode_views_by_collection_page(
@@ -97,6 +86,7 @@ def episode_views_by_collection_page(
             season_id=season_id,
             episode_types=episode_type,
             hide_locked=hide_locked,
+            search=search,
         )
 
 
@@ -109,30 +99,16 @@ def recently_indexed_episode_views(
         return get_recently_indexed_episodes(s, limit=limit)
 
 
-@router.post("", dependencies=[requires(Area.ADD_MEDIA, Level.VIEW)], response_model=EpisodeAPIRead, status_code=status.HTTP_201_CREATED)
-def episode_create(body: EpisodeAPICreate):
-    """
-    Create a new episode for a collection.
-
-    Creates a new episode with the provided metadata and associates it with a collection.
-    Returns the created episode with a generated slug identifier.
-    """
-    def work(s):
-        return create_episode(s, body)
-
-    return run_write_transaction(work)
-
-
 @router.post(
     "/{episode_slug}/refresh-metadata",
     dependencies=[requires(Area.LIBRARY, Level.MANAGE)],
     response_model=EpisodeMetadataOperationAccepted,
     status_code=status.HTTP_202_ACCEPTED,
 )
-def episode_metadata_refresh(episode_slug: str):
-    """Queue an immediate metadata refresh for one episode."""
+def episode_metadata_refresh(episode_slug: str, body: MetadataRefreshAPIRequest):
+    """Queue an immediate metadata refresh for one episode, which writes what it finds into its files when asked."""
     def work(s):
-        return request_episode_metadata_refresh(s, episode_slug)
+        return request_episode_metadata_refresh(s, episode_slug, body)
 
     return run_write_transaction(work)
 
@@ -187,17 +163,3 @@ def episode_detail(episode_slug: str):
         return get_episode(s, episode_slug)
 
 
-@router.patch("/{episode_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=EpisodeAPIRead)
-def episode_update(episode_slug: str, body: EpisodeAPIUpdate):
-    def work(s):
-        return update_episode(s, episode_slug, body)
-
-    return run_write_transaction(work)
-
-
-@router.delete("/{episode_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=EpisodeAPIRead)
-def episode_delete(episode_slug: str):
-    def work(s):
-        return delete_episode(s, episode_slug)
-
-    return run_write_transaction(work)

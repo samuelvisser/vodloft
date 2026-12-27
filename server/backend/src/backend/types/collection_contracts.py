@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from sources import Names, Site
 
-from .collection_types import CollectionType
+from .collection_types import CollectionType, EpisodeIdentifier
 from .link_season_types import RepeatVideos
 from .local_media_profile_types import CollectionLocalMediaProfileScope as ProfileScope
 
@@ -22,6 +22,9 @@ class CollectionWords:
     """The word for being in one of its seasons, such as on for a track on an album."""
     numbered_in_season: bool = False
     """An episode is named by its number in its season alone, as an album's tracks are: Track 3, not S01E03."""
+    specials: Names | None = Names("special", "specials")
+    """What it calls a season of specials, which media servers show as season 0; None for a type that has no such
+    season, as an artist's albums have none."""
 
 
 DEFAULT_WORDS = CollectionWords(Names("season", "seasons"), Names("episode", "episodes"))
@@ -64,6 +67,10 @@ class CollectionContract:
     """Downloads pick the collection's seasons, as for a series or an artist's albums; otherwise its newest episodes,
     by a number of days or of episodes, as for a podcast."""
 
+    custom_identifier: EpisodeIdentifier = EpisodeIdentifier.SEASONAL
+    """How a new custom collection of the type, which starts without links, identifies its episodes: by the season
+    each link becomes, or by date, as a podcast's newest episodes are."""
+
     repeat_videos: RepeatVideos = RepeatVideos.ONE_SEASON
     """What a new collection of the type does with a video that belongs in several of its seasons: one episode, or
     one in each, as an artist's albums each show every track they have."""
@@ -96,7 +103,10 @@ class CollectionContract:
         return self.audio_words if audio else self.words
 
 
-PODCAST = CollectionContract(CollectionType.PODCAST, profile_scope=ProfileScope.PODCAST, downloads_by_season=False)
+PODCAST = CollectionContract(
+    CollectionType.PODCAST, profile_scope=ProfileScope.PODCAST, downloads_by_season=False,
+    custom_identifier=EpisodeIdentifier.DATE_BASED,
+)
 """A podcast, whose newest episodes are what is downloaded."""
 
 SERIES = CollectionContract(CollectionType.SERIES, profile_scope=ProfileScope.SERIES)
@@ -104,8 +114,12 @@ SERIES = CollectionContract(CollectionType.SERIES, profile_scope=ProfileScope.SE
 
 MUSIC = CollectionContract(
     CollectionType.MUSIC,
-    words=CollectionWords(Names("album", "albums"), Names("music video", "music videos"), in_season="on", numbered_in_season=True),
-    audio_words=CollectionWords(Names("album", "albums"), Names("track", "tracks"), in_season="on", numbered_in_season=True),
+    words=CollectionWords(
+        Names("album", "albums"), Names("music video", "music videos"), in_season="on", numbered_in_season=True, specials=None,
+    ),
+    audio_words=CollectionWords(
+        Names("album", "albums"), Names("track", "tracks"), in_season="on", numbered_in_season=True, specials=None,
+    ),
     creator_names=Names("artist", "artists"),
     loose_season="Singles",
     media_are_episodes=True,

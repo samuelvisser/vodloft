@@ -13,6 +13,7 @@ import {createSelectRegistry} from '../../utils/selectRegistry'
 import {useLocalMediaProfileTemplateVariables} from '../../lib/localMediaProfileTemplateSources'
 import {FollowCheck, FollowsSettingsBadge, FollowsSettingsSelect} from './FollowsSettings'
 import {useExampleEpisode} from './ExampleEpisodeContext'
+import {useOffersChapters} from './ChaptersSection'
 import {useJinjaCompletions} from './OutputTemplateEditor'
 import {outputTemplateSyntaxExtensions} from './outputTemplateCodeMirror'
 import {getOutputTemplateVariables, type OutputTemplateVariable} from './outputTemplateVariables'
@@ -104,6 +105,37 @@ function GridRow({form, name, modes, systemValue, label, description, insideLabe
     )
 }
 
+/**
+ * The chapters a video comes with, in the grid. They go inside the media only: no NFO or other file beside the media
+ * that media servers read holds chapters. An HLS download keeps them in its playlist, and feeds hand them to apps.
+ */
+function ChaptersRow({form}: {form: UseFormReturn<any>}) {
+    return (
+        <Controller
+            control={form.control}
+            name="keepChapters"
+            render={({field}) => (
+                <>
+                    <div className="media-files-grid__name">
+                        <strong>Chapters</strong>
+                        <span>Named parts, such as “Intro”</span>
+                    </div>
+                    <div>
+                        <FollowCheck
+                            id="mp-keep-chapters"
+                            checked={!!field.value}
+                            following={false}
+                            onChange={(checked) => field.onChange(checked)}
+                            label={<span className="media-files-grid__label">Embed</span>}
+                        />
+                    </div>
+                    <div className="media-files-grid__none" title="No file beside the media holds chapters">—</div>
+                </>
+            )}
+        />
+    )
+}
+
 function PlainCheck({form, name, id, label, description}: {
     form: UseFormReturn<any>
     name: string
@@ -142,8 +174,9 @@ export default function MediaFilesFields({form, mode}: {form: UseFormReturn<any>
     const musicVideos = mode === 'collection' && musicKind(collectionScope, preferredFormat) === 'music_videos'
     const effectiveMetadata = (metadataMode ?? 'system') === 'system' ? defaults?.metadataMode : metadataMode
     const offersInfoFile = useOffersInfoFile(form, mode)
+    const offersChapters = useOffersChapters(form, mode)
     const writesNfo = isBeside(METADATA, effectiveMetadata) || (mode === 'collection' && !!showNfo)
-    const fieldErrors = ['thumbnailMode', 'metadataMode', 'kodiSafeNfo', 'showNfo', 'downloadCollectionAssets', 'fileDateFromPublishDate', 'saveInfoJson']
+    const fieldErrors = ['thumbnailMode', 'metadataMode', 'keepChapters', 'kodiSafeNfo', 'showNfo', 'downloadCollectionAssets', 'fileDateFromPublishDate', 'saveInfoJson']
         .map((name) => errors[name]?.message)
         .filter(Boolean)
 
@@ -167,7 +200,17 @@ export default function MediaFilesFields({form, mode}: {form: UseFormReturn<any>
                     form={form} name="metadataMode" modes={METADATA} systemValue={defaults?.metadataMode}
                     label="Metadata" description="Title, date, description" insideLabel="Embed" besideLabel="NFO file"
                 />
+                {offersChapters && <ChaptersRow form={form}/>}
             </div>
+            {offersChapters && (
+                <div className="help">
+                    <ReadMore summary="Chapters let a player jump between the parts a video names itself.">
+                        <p>VODLoft writes them into MP4, MKV, M4A, MP3 and Opus files, and into the playlist of an HLS download.
+                            Feeds hand them to podcast apps that show chapters. SponsorBlock chapters bring the video's own
+                            chapters along, even when this is off.</p>
+                    </ReadMore>
+                </div>
+            )}
 
             {writesNfo && mode === 'collection' && (
                 <div className="form-row media-files-checks--indented">

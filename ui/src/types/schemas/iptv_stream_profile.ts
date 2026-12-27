@@ -1,11 +1,11 @@
 import {z} from 'zod'
 import {StreamProfileFieldsReadSchema, StreamProfileFieldsSchema} from './stream_profile_fields'
 import {IptvBetweenLiveEpisodesReg} from '../stream_profile'
+import {IptvStreamSiteSettingsSchema} from './stream_profile_site'
 
 // ---------- Strict request (create/update) ----------
 const IptvStreamProfileBaseSchema = StreamProfileFieldsSchema.extend({
-    // A channel plays live episodes as they air, so it starts with them on.
-    streamLiveEpisodes: z.boolean().default(true),
+    sites: z.array(IptvStreamSiteSettingsSchema).default([]),
     // Empty takes the number after the owner's highest channel.
     channelNumber: z.int().min(1).max(99999).nullable().default(null),
     // Empty uses the collection's Site name.
@@ -16,17 +16,10 @@ const IptvStreamProfileBaseSchema = StreamProfileFieldsSchema.extend({
 })
 
 const validateLive = (
-    value: {preferredFormat: string; streamLiveEpisodes: boolean; betweenLiveEpisodes: string},
+    value: {sites: {streamLiveEpisodes: boolean}[]; betweenLiveEpisodes: string},
     ctx: z.RefinementCtx,
 ) => {
-    if (value.streamLiveEpisodes && value.preferredFormat === 'format_audio_only') {
-        ctx.addIssue({
-            code: 'custom',
-            path: ['streamLiveEpisodes'],
-            message: 'Live episode streaming requires a video preferred format',
-        })
-    }
-    if (value.betweenLiveEpisodes === 'hide_channel' && !value.streamLiveEpisodes) {
+    if (value.betweenLiveEpisodes === 'hide_channel' && !value.sites.some((site) => site.streamLiveEpisodes)) {
         ctx.addIssue({
             code: 'custom',
             path: ['betweenLiveEpisodes'],

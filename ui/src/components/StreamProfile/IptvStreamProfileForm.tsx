@@ -23,9 +23,7 @@ type Props = {
     addresses?: IptvAddresses
     onRegenerateToken?: () => void | Promise<void>
     regeneratingToken?: boolean
-    /** Whether the collection's Site streams live episodes. */
-    liveEpisodes?: boolean
-    proxyChoice?: boolean
+    /** Names the collection's Sites, for the channel group the channel goes in by default. */
     siteName?: string
 }
 
@@ -36,12 +34,9 @@ export default function IptvStreamProfileForm({
     addresses,
     onRegenerateToken,
     regeneratingToken,
-    liveEpisodes = true,
-    proxyChoice = false,
     siteName = 'its site',
 }: Props) {
     const {control, formState: {errors}, register, watch} = form
-    const preferredFormat: string | undefined = watch('preferredFormat')
     const listEpisodes: boolean = watch('listEpisodes')
     const {data: nextChannelNumber} = useQuery({
         queryKey: ['iptvNextChannelNumber'],
@@ -156,16 +151,12 @@ export default function IptvStreamProfileForm({
 
             <StreamDeliveryFields
                 form={form}
-                app="TV app"
                 maxItemsLabel="Maximum episodes in the guide"
                 maxItemsHelp={(
                     <ReadMore summary={<span>Only the newest episodes play on the channel and fill its guide.</span>}>
                         <p>Set to 0 to remove all limits.</p>
                     </ReadMore>
                 )}
-                offersLiveEpisodes={liveEpisodes && preferredFormat !== 'format_audio_only'}
-                proxyChoice={proxyChoice}
-                siteName={siteName}
             />
 
             <div className="form-row">

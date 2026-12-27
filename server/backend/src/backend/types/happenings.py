@@ -52,6 +52,7 @@ class Happening(StrEnum):
     NEW_EPISODES = "new_episodes"
     SIGN_IN_NEEDED = "sign_in_needed"
     TASK_FAILING = "task_failing"
+    TASK_STUCK = "task_stuck"
     DESTINATION_FAILING = "destination_failing"
     DISK_ALMOST_FULL = "disk_almost_full"
     DISK_READ_ONLY = "disk_read_only"
@@ -148,6 +149,10 @@ HAPPENINGS: tuple[HappeningDefinition, ...] = (
     HappeningDefinition(
         Happening.TASK_FAILING, "a task keeps failing", Severity.PROBLEM, Tone.FAILURE, Shape.STATE,
         audience=(Area.TASKS, Level.VIEW),
+    ),
+    HappeningDefinition(
+        Happening.TASK_STUCK, "work that holds up all other work stops making progress", Severity.PROBLEM,
+        Tone.FAILURE, Shape.STATE, audience=(Area.TASKS, Level.VIEW),
     ),
     HappeningDefinition(
         Happening.DESTINATION_FAILING, "a destination keeps failing", Severity.PROBLEM, Tone.FAILURE, Shape.STATE,
