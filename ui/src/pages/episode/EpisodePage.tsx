@@ -34,6 +34,7 @@ import ReconcileDialog from '../../components/ReconcileDialog/ReconcileDialog'
 import {can} from '../../lib/access'
 import {AccessNotice, ItemAccessBadge} from '../../components/common/AccessLocked'
 import SponsorBlockTimeline from '../../components/Episode/SponsorBlockTimeline'
+import EpisodeChapters from '../../components/Episode/EpisodeChapters'
 import {apiUrl} from '../../lib/api'
 import DurationPill from '../../components/common/DurationPill'
 import EpisodeTypePill from '../../components/Episode/EpisodeTypePill'
@@ -454,6 +455,15 @@ export default function EpisodePage() {
                         <p><LinkedText text={episode.description}/></p>
                     </section>
                 )}
+
+                <EpisodeChapters
+                    episodeSlug={episode.slug}
+                    episodeTitle={episode.title}
+                    otherSlugs={sameVideo.filter((other) => other.slug !== episode.slug).map((other) => other.slug)}
+                    otherSeasons={sameVideo.filter((other) => other.slug !== episode.slug).map((other) => other.seasonName)}
+                    canEdit={can('library', 'manage')}
+                    words={words}
+                />
 
                 {isDownloadable && (
                     <div className="episode-downloads" aria-labelledby="episode-downloads-title">

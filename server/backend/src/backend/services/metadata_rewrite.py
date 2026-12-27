@@ -4,7 +4,8 @@ Several things start it, and each writes what the files' Local Media Profile ask
 longer asks for. A change of a collection's episode identification or its file names goes through every file of one
 profile. Refresh info on an episode or a collection, when it writes new metadata into files, goes through the files
 of the episodes it looked up. And a refresh in the background that finds a video's title, description, picture or
-chapters changed at its Site marks the video (``files_outdated``), and a background task then updates its files. Each
+chapters changed at its Site marks the video (``files_outdated``), and so do chapters set by hand, and a background
+task then updates its files. Each
 writes a file once, with everything that changed: its tags, its chapters (``backend.services.download_chapters``) and
 its artwork, and writes its NFO and the thumbnail beside it.
 
@@ -91,8 +92,8 @@ class MetadataRewrite:
     """VODLoft does not know what the NFO says: it compares it before it writes ``nfo``."""
     chapters: tuple[Chapter, ...] | None = None
     """New chapters for the media; None when its chapters stay."""
-    site_chapters: list[dict] | None = None
-    """The Site's chapters the media has once this is written, which the download remembers."""
+    video_chapters: list[dict] | None = None
+    """The video's chapters the media has once this is written, which the download remembers."""
     artwork: str | None = None
     """The picture (``thumbnail_source``) to make new artwork from; None when the artwork stays."""
     embed_artwork: bool = False
@@ -351,7 +352,7 @@ def _rewrite(download: MediaDownloadBase) -> tuple[MetadataRewrite | None, bool]
         nfo=nfo, nfo_path=nfo_path, removed_nfo=removed_nfo,
         tags_unknown=download.tags_fingerprint is None, nfo_unknown=download.nfo_fingerprint is None,
         chapters=chapters.chapters if chapters is not None else None,
-        site_chapters=chapters.site_chapters if chapters is not None else None,
+        video_chapters=chapters.video_chapters if chapters is not None else None,
         artifact_fingerprint=download.artifact_fingerprint,
         **(artwork or {}),
     ), takes_no_tags
@@ -473,8 +474,8 @@ def record_metadata_rewrite(rewrite: MetadataRewrite, written: MetadataWritten) 
             for asset in [asset for asset in download.assets if asset.kind == "nfo"]:
                 download.assets.remove(asset)
             download.nfo_fingerprint = NO_METADATA
-        if rewrite.site_chapters is not None:
-            download.site_chapters = rewrite.site_chapters
+        if rewrite.video_chapters is not None:
+            download.video_chapters = rewrite.video_chapters
         if rewrite.chapters is not None:
             download.chapters = [chapter._asdict() for chapter in rewrite.chapters]
         if sidecar is not None:

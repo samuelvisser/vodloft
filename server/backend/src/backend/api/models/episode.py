@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any, Optional, Union
+from typing import Annotated, Any, Optional, Union
 from datetime import datetime
 
-from pydantic import model_validator
+from pydantic import Field, StringConstraints, model_validator
 
-from backend.api.models.base import ResponseBase, response_model_config
+from backend.api.models.base import RequestBase, ResponseBase, response_model_config
 from backend.api.models.pagination import CursorPageRead
 from backend.api.models.source import NamesAPIRead, RetentionResponse, SiteAPIRead, SourcedResponse
 from backend.types.episode_types import EpisodePublishStatus
@@ -154,3 +154,51 @@ class EpisodeSeasonPlaceAPIRead(ResponseBase):
     """The playlist it belongs in now; None when it belongs with the videos in no playlist."""
     link_names: Optional[NamesAPIRead] = None
     """What the collection's Site calls its link seasons, such as playlist, or album on Bandcamp."""
+
+
+# ---------- Chapters ----------
+class ChapterAPIRead(ResponseBase):
+    title: str
+    start: float
+    end: float
+
+
+class EpisodeChaptersAPIRead(ResponseBase):
+    """An episode's chapters, as the chapter editor shows them (``backend.services.episode_chapters``)."""
+
+    duration: float
+    chapters: list[ChapterAPIRead]
+    """The chapters the episode has in VODLoft: the ones set by hand, or else its Site's."""
+    site_chapters: Optional[list[ChapterAPIRead]]
+    """The Site's chapters; None while VODLoft does not know them."""
+    edited: bool
+    site_name: str
+    editable: bool
+    downloads: int
+
+
+class ChapterAPIIn(RequestBase):
+    title: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    start: float = Field(ge=0)
+
+
+class EpisodeChaptersAPIUpdate(RequestBase):
+    """The chapters to set by hand, in the order the editor shows them; None for the Site's chapters again."""
+
+    chapters: Optional[list[ChapterAPIIn]] = Field(default=None, max_length=500)
+
+    def chapter_list(self) -> list[tuple[str, float]] | None:
+        return None if self.chapters is None else [(chapter.title, chapter.start) for chapter in self.chapters]
+
+
+class ChapterFilesProfileAPIRead(ResponseBase):
+    name: str
+    files: int
+
+
+class ChapterFilesPreviewAPIRead(ResponseBase):
+    """What saving the chapters does to the video's downloaded files."""
+
+    written: list[ChapterFilesProfileAPIRead]
+    unchanged: int
+    may_not_write: bool

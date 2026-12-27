@@ -203,6 +203,12 @@ The files are not downloaded again: a file that changes is copied once with its 
 
 You rarely need it for new videos: while VODLoft still looks a new video up again in its first days, and in the daily check of a channel, it writes what changed into the files it already downloaded by itself.
 
+### Chapters
+
+An episode's page lists its chapters under **Chapters**, as its site gives them. **Edit chapters** opens the chapter editor, where you can rename, move, add and remove chapters: type where each starts, such as `1:05` or `1:02:30`, and its title; each chapter runs until the next one starts. The second step shows what changes before anything is saved. A video that is in several seasons gets the same chapters in each.
+
+Your chapters replace the site's, also when the site changes its own later. A button in the editor, such as **Use YouTube's chapters**, brings back the site's, and from then on the episode follows the site again. When you save, the downloaded files get the new chapters right away, without downloading them again, as their Local Media Profile keeps chapters. Files whose profile keeps no chapters, or whose format can't hold them (such as FLAC), keep theirs, and so do all files when **Downloaded files** in Settings is set so VODLoft doesn't change them.
+
 ## Movies and extras
 
 Some sites, such as The Daily Wire, have movies. The Library's **Movies** view only appears once a site with movies is added. Movies are managed separately from collections and are downloaded manually rather than through collection Download Profiles.
