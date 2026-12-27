@@ -16,7 +16,7 @@ import {
 } from '../../types/schemas/episode_chapters'
 import {useDialogFocus, useOverlayClick} from '../Modal/useDialogFocus'
 import {useDismissOnEscape} from '../Modal/useDismissOnEscape'
-import {useNarrow} from '../CollectionSeasons/seasonsSettings'
+import {useNarrow} from '../../lib/useNarrow'
 import {names, Step, Steps, titleItems, type StepItems} from '../common/ChangePreview/ChangeSteps'
 import LoadingNote from '../common/LoadingNote'
 import ChapterTimeline from './ChapterTimeline'

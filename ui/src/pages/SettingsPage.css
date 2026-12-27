@@ -186,6 +186,100 @@
     outline-offset: 2px;
 }
 
+/* A phone opens Settings on this list; each section then opens on its own page. */
+.settings-section-list {
+    overflow: hidden;
+    border: 1px solid rgba(100, 116, 139, 0.2);
+    border-radius: 13px;
+    background: #fff;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.035);
+}
+
+.settings-section-list__item {
+    appearance: none;
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 0;
+    border-top: 1px solid rgba(100, 116, 139, 0.14);
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    font: inherit;
+    text-align: left;
+}
+
+.settings-section-list__item:first-child {
+    border-top: 0;
+}
+
+.settings-section-list__item:active {
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.settings-section-list__item:focus-visible {
+    outline: 3px solid rgba(14, 165, 233, 0.38);
+    outline-offset: -3px;
+}
+
+.settings-section-list__icon {
+    display: grid;
+    flex: none;
+    width: 32px;
+    height: 32px;
+    place-items: center;
+    border-radius: 9px;
+    background: rgba(37, 99, 235, 0.1);
+    color: #2563eb;
+    font-size: 15px;
+}
+
+.settings-section-list__text {
+    flex: 1;
+    min-width: 0;
+}
+
+.settings-section-list__text strong,
+.settings-section-list__text small {
+    display: block;
+}
+
+.settings-section-list__text strong {
+    font-size: 15px;
+    font-weight: 700;
+}
+
+.settings-section-list__text small {
+    margin-top: 2px;
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 1.35;
+}
+
+.settings-section-list__chevron {
+    flex: none;
+    color: var(--muted);
+    font-size: 13px;
+}
+
+.settings-back {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0 0 6px -4px;
+    padding: 4px;
+    border: 0;
+    background: transparent;
+    color: var(--link-color);
+    cursor: pointer;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 650;
+}
+
 .settings-panel {
     display: grid;
     gap: 16px;
@@ -519,6 +613,7 @@
     }
 
     .settings-tab.is-active,
+    .settings-section-list,
     .settings-section,
     .settings-disclosure,
     .settings-error {
@@ -528,8 +623,18 @@
     .settings-section,
     .settings-disclosure,
     .settings-tabs,
+    .settings-section-list,
     .settings-error {
         border-color: rgba(148, 163, 184, 0.2);
+    }
+
+    .settings-section-list__item {
+        border-top-color: rgba(148, 163, 184, 0.12);
+    }
+
+    .settings-section-list__icon {
+        background: rgba(96, 165, 250, 0.16);
+        color: #93c5fd;
     }
 
     .settings-number-input > span,
@@ -558,10 +663,10 @@
 
 }
 
+/* Narrower windows wrap the tabs onto more rows rather than scrolling them sideways. Phones get the section list. */
 @media (max-width: 1100px) {
     .settings-tabs {
-        grid-template-columns: repeat(5, minmax(135px, 1fr));
-        overflow-x: auto;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
     }
 }
 
@@ -588,16 +693,6 @@
 
     .settings-field--wide {
         grid-column: auto;
-    }
-
-    .settings-tabs {
-        margin-right: -12px;
-        margin-left: -12px;
-        padding-right: 12px;
-        padding-left: 12px;
-        border-right: 0;
-        border-left: 0;
-        border-radius: 0;
     }
 
     .settings-section,
