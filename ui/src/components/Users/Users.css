@@ -36,3 +36,8 @@
 .user-editor__members { margin-top: 12px; }
 .user-editor__summary { margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: rgba(100, 116, 139, 0.1); }
 .user-editor__summary p { margin: 4px 0; font-size: 14px; }
+
+.single-sign-on-form { padding: 0; }
+.single-sign-on-copy { display: flex; gap: 8px; align-items: center; }
+.single-sign-on-copy .input { flex: 1; min-width: 0; }
+.single-sign-on-advanced summary { cursor: pointer; font-weight: 600; margin-bottom: 8px; }

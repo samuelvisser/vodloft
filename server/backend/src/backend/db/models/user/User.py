@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
-from sqlalchemy import JSON, ForeignKey, false, func, true
+from sqlalchemy import JSON, ForeignKey, Index, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from backend.db import Base
@@ -25,14 +25,15 @@ class User(Base):
     """
 
     __tablename__ = "users"
+    __table_args__ = (Index("uq_users_oidc_identity", "oidc_issuer", "oidc_subject", unique=True),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     username: Mapped[str] = mapped_column(
         case_insensitive_string(64), unique=True,
         comment="Sign-in name; unique regardless of upper or lower case",
     )
-    password_hash: Mapped[str] = mapped_column(
-        comment="scrypt over the value the browser derives from the password",
+    password_hash: Mapped[Optional[str]] = mapped_column(
+        comment="scrypt over the value the browser derives from the password; null: signs in only through OpenID Connect",
     )
     is_enabled: Mapped[bool] = mapped_column(default=True, server_default=true())
     must_change_password: Mapped[bool] = mapped_column(
@@ -82,6 +83,15 @@ class User(Base):
     stream_token: Mapped[str] = mapped_column(
         unique=True, default=generate_stream_profile_token,
         comment="Secret in the addresses of the user's own playlist and guide, with all their channels",
+    )
+    oidc_issuer: Mapped[Optional[str]] = mapped_column(
+        comment="The OpenID Connect provider the user is linked to",
+    )
+    oidc_subject: Mapped[Optional[str]] = mapped_column(
+        comment="The user's own id at that provider (its sub claim)",
+    )
+    oidc_name: Mapped[Optional[str]] = mapped_column(
+        comment="The user's name at that provider when it was linked, to show",
     )
     created_by_id: Mapped[Optional[int]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),

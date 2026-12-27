@@ -14,6 +14,10 @@ export const UserReadSchema = z.object({
     sites: SiteRulesSchema.nullable(),
     membersOnly: z.boolean(),
     deleteFiles: z.boolean(),
+    /** False: the user signs in only through single sign-on. */
+    hasPassword: z.boolean(),
+    /** The user's name at the single sign-on provider they are linked to. */
+    singleSignOn: z.string().nullable(),
     createdBy: z.string().nullable(),
     createdAt: z.coerce.date(),
     lastLoginAt: z.coerce.date().nullable(),
@@ -26,6 +30,22 @@ export const UserAccountsSettingsReadSchema = z.object({
     administrators: z.number(),
 })
 export type UserAccountsSettingsRead = z.infer<typeof UserAccountsSettingsReadSchema>
+
+export const SingleSignOnSettingsReadSchema = z.object({
+    enabled: z.boolean(),
+    providerName: z.string().nullable(),
+    issuer: z.string().nullable(),
+    clientId: z.string().nullable(),
+    clientSecretConfigured: z.boolean(),
+    scopes: z.string(),
+    usernameClaim: z.string(),
+    matchUsernames: z.boolean(),
+    createUsers: z.boolean(),
+    newUserTemplate: z.string(),
+    passwords: z.boolean(),
+    linkedUsers: z.number(),
+})
+export type SingleSignOnSettingsRead = z.infer<typeof SingleSignOnSettingsReadSchema>
 
 export const AccessOptionsReadSchema = z.object({
     areas: z.array(z.object({area: z.string(), levels: z.array(z.enum(LEVELS))})),

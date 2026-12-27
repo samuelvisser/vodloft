@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import JSON, Boolean, String, Text, false, func
+from sqlalchemy import JSON, Boolean, String, Text, false, func, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from backend.db import Base
@@ -45,6 +45,43 @@ class Settings(Base):
     api_key_note_off: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default=false(), nullable=False,
         comment="Home never asks for an API key",
+    )
+    oidc_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False,
+        comment="Users may sign in through the OpenID Connect provider below",
+    )
+    oidc_provider_name: Mapped[Optional[str]] = mapped_column(
+        String(64), nullable=True, comment="The provider's name on the sign-in button, such as Authentik",
+    )
+    oidc_issuer: Mapped[Optional[str]] = mapped_column(
+        String(512), nullable=True, comment="The provider's issuer, as its discovery document names it",
+    )
+    oidc_client_id: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    oidc_encrypted_client_secret: Mapped[Optional[str]] = mapped_column(
+        Text, nullable=True, comment="The client secret, encrypted",
+    )
+    oidc_scopes: Mapped[str] = mapped_column(
+        String(255), default="openid profile email", server_default="openid profile email", nullable=False,
+    )
+    oidc_username_claim: Mapped[str] = mapped_column(
+        String(64), default="preferred_username", server_default="preferred_username", nullable=False,
+        comment="The claim that holds the username a new or matched user gets",
+    )
+    oidc_match_usernames: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False,
+        comment="A first sign-in links the user whose username is the provider's username",
+    )
+    oidc_create_users: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False,
+        comment="A first sign-in without a user to link creates one",
+    )
+    oidc_new_user_template: Mapped[str] = mapped_column(
+        String(32), default="viewer", server_default="viewer", nullable=False,
+        comment="The access template a user created at their first sign-in gets",
+    )
+    oidc_passwords: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default=true(), nullable=False,
+        comment="Off: only administrators may still sign in with a password",
     )
     alembic_version_num: Mapped[Optional[str]] = mapped_column(
         String(32),

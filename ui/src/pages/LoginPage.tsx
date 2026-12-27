@@ -11,6 +11,7 @@ import { ClearInputButton } from '../components/common/ClearInputButton'
 import './LoginPage.css'
 import {apiUrl} from '../lib/api'
 import {useDocumentTitle} from '../lib/useDocumentTitle'
+import {singleSignOnError, singleSignOnStartUrl} from '../lib/users'
 
 const LoginSchema = z.object({
   // Only asked for once user accounts are on; empty signs in with the environment password.
@@ -22,7 +23,21 @@ type LoginValues = z.input<typeof LoginSchema>
 export default function LoginPage() {
   useDocumentTitle('Sign in')
   const accountsEnabled = Boolean(getPublicConfig()?.userAccounts?.enabled)
+  const singleSignOn = accountsEnabled ? getPublicConfig()?.userAccounts?.singleSignOn ?? null : null
   const [showPassword, setShowPassword] = useState(false)
+  // Without passwords for everyone, the password form is only for administrators, so it waits behind a link.
+  const [passwordForm, setPasswordForm] = useState(!singleSignOn || singleSignOn.passwords)
+  // Why signing in through the provider did not work, from the address the backend sent the browser back to.
+  const [ssoError] = useState(() => {
+    const params = new URLSearchParams(window.location.search)
+    const message = singleSignOnError(params.get('ssoError'))
+    if (params.has('ssoError')) {
+      params.delete('ssoError')
+      const query = params.toString()
+      window.history.replaceState(null, '', `${window.location.pathname}${query ? `?${query}` : ''}${window.location.hash}`)
+    }
+    return message
+  })
   const form = useForm<LoginValues>({
     resolver: zodResolver(LoginSchema),
     defaultValues: LoginSchema.partial().parse({}),
@@ -78,9 +93,30 @@ export default function LoginPage() {
           <img src="/logo-square-full.png" alt="VODLoft" style={{ width: 200, objectFit: 'contain', filter: 'drop-shadow(0 6px 16px rgba(0,0,0,0.5))' }} />
           <h1 style={{ color: 'white', fontSize: 24, margin: 0, fontWeight: 600 }}>Welcome</h1>
           <p style={{ color: 'rgba(255,255,255,0.7)', margin: 0, fontSize: 14 }}>
-            {accountsEnabled ? 'Sign in with your username and password' : 'Enter the admin password to continue'}
+            {!accountsEnabled
+              ? 'Enter the admin password to continue'
+              : singleSignOn && !passwordForm
+                ? 'Sign in to continue'
+                : 'Sign in with your username and password'}
           </p>
         </div>
+
+        {ssoError && !errors.root && (
+          <div role="alert" style={{ background: 'rgba(255, 77, 77, 0.12)', color: '#ffb3b3', border: '1px solid rgba(255,77,77,0.3)', borderRadius: 10, padding: '10px 12px', marginBottom: 12 }}>
+            {ssoError}
+          </div>
+        )}
+
+        {singleSignOn && (
+          <a className="login-sso-button" href={singleSignOnStartUrl()}>
+            <FontAwesomeIcon icon={faIcon('fass', 'arrow-right-to-bracket')} />
+            {singleSignOn.label}
+          </a>
+        )}
+
+        {singleSignOn && passwordForm && (
+          <div className="login-divider" role="separator"><span>{singleSignOn.passwords ? 'or' : 'administrators'}</span></div>
+        )}
 
         {/* Root error banner */}
         {errors.root && (
@@ -89,7 +125,13 @@ export default function LoginPage() {
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
+        {!passwordForm && (
+          <button type="button" className="login-link-button" onClick={() => setPasswordForm(true)}>
+            Administrator? Sign in with your password
+          </button>
+        )}
+
+        {passwordForm && <form onSubmit={handleSubmit}>
           <div style={{ display: 'grid', gap: 10 }}>
             {accountsEnabled && (
               <>
@@ -98,7 +140,7 @@ export default function LoginPage() {
                   <input
                     id="username"
                     type="text"
-                    autoFocus
+                    autoFocus={!singleSignOn || !singleSignOn.passwords}
                     autoComplete="username"
                     autoCapitalize="none"
                     {...register('username')}
@@ -152,11 +194,11 @@ export default function LoginPage() {
               {accountsEnabled ? 'Sign in' : 'Unlock'}
             </button>
           </div>
-        </form>
+        </form>}
 
         <div style={{ marginTop: 18, textAlign: 'center', color: 'rgba(255,255,255,0.55)', fontSize: 12 }}>
           {accountsEnabled
-            ? 'Forgot your password? Ask the person who runs this VODLoft.'
+            ? passwordForm ? 'Forgot your password? Ask the person who runs this VODLoft.' : 'Trouble signing in? Ask the person who runs this VODLoft.'
             : 'Protected by local password set by the admin. Only authorized users are allowed to access VODLoft.'}
         </div>
       </div>

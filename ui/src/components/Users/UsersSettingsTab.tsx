@@ -11,6 +11,7 @@ import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import {SegmentedOptions} from '../SegmentedOptions'
 import {SettingsLoading, SettingsSection} from '../Settings/SettingsControls'
 import UserEditor from './UserEditor'
+import SingleSignOnSection from './SingleSignOnSection'
 import {getAccess} from '../../lib/access'
 import {AREA_LABELS} from '../../lib/accessLabels'
 import {useSiteChoices} from '../../lib/queries'
@@ -20,6 +21,7 @@ import {
     USER_ACCOUNTS_KEY,
     errorMessage,
     useAccessOptions,
+    useSingleSignOnSettings,
     useUserAccountsSettings,
     useUsers,
     usersRequest,
@@ -33,6 +35,7 @@ export default function UsersSettingsTab() {
     const settings = useUserAccountsSettings()
     const options = useAccessOptions()
     const users = useUsers(Boolean(settings.data?.enabled))
+    const singleSignOn = useSingleSignOnSettings(Boolean(settings.data?.enabled))
     const [editing, setEditing] = useState<UserRead | 'new' | null>(null)
 
     if (settings.isError) return <p role="alert">Could not load user accounts: {settings.error.message}</p>
@@ -67,6 +70,9 @@ export default function UsersSettingsTab() {
                         ))}
                     </ul>
                 </SettingsSection>
+            )}
+            {settings.data.enabled && singleSignOn.data && (
+                <SingleSignOnSection settings={singleSignOn.data} options={options.data} />
             )}
         </>
     )
@@ -241,6 +247,8 @@ function UserRow({user, options, onEdit}: {user: UserRead, options: AccessOption
                 {me && <span className="users-badge">You</span>}
                 {!user.enabled && <span className="users-badge is-off">Disabled</span>}
                 {user.mustChangePassword && <span className="users-badge">One-time password</span>}
+                {user.singleSignOn && <span className="users-badge" title={`Signs in through single sign-on as ${user.singleSignOn}`}>Single sign-on</span>}
+                {!user.hasPassword && <span className="users-badge">No password</span>}
                 <small>
                     {describeLevels(user, options)}
                     {limits ? ` · Only ${limits}` : ''}
@@ -250,7 +258,17 @@ function UserRow({user, options, onEdit}: {user: UserRead, options: AccessOption
             </div>
             <div className="users-row__actions">
                 <button type="button" className="btn" onClick={onEdit}>Edit</button>
-                <button type="button" className="btn" onClick={() => setDialog('password')}>Reset password</button>
+                <button type="button" className="btn" onClick={() => setDialog('password')}>{user.hasPassword ? 'Reset password' : 'Give a password'}</button>
+                {user.singleSignOn && (
+                    <button type="button" className="btn" disabled={busy || !user.hasPassword}
+                            title={user.hasPassword ? `Stop ${user.username} signing in through single sign-on` : 'Give them a password first, or they could not sign in any more'}
+                            onClick={() => void run(
+                                () => usersRequest(`/${user.id}/single-sign-on`, 'DELETE'),
+                                `${user.username} no longer signs in through single sign-on`,
+                            )}>
+                        Unlink single sign-on
+                    </button>
+                )}
                 {!me && (
                     <button type="button" className="btn" disabled={busy} onClick={() => void run(
                         () => usersRequest(`/${user.id}`, 'PATCH', {enabled: !user.enabled}),

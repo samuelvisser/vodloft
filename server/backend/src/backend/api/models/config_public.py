@@ -14,8 +14,16 @@ class PublicAdminAuth(ResponseBase):
     enabled: bool = Field(description="Whether admin auth is enabled (derived from presence of a configured password hash)")
 
 
+class PublicSingleSignOn(ResponseBase):
+    label: str = Field(description="What the sign-in button says, such as Sign in with Authentik")
+    passwords: bool = Field(description="False: only administrators still sign in with a password")
+
+
 class PublicUserAccounts(ResponseBase):
     enabled: bool = Field(description="Whether everyone signs in with their own username and password")
+    single_sign_on: PublicSingleSignOn | None = Field(
+        default=None, description="The OpenID Connect provider users may sign in through, when there is one",
+    )
 
 
 class ConfigPublicRead(ResponseBase):

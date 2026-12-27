@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional
 
 from fastapi import HTTPException, Request, Response, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, object_session
 
 from backend.api.models.auth import SiteRulesRead
 from backend.api.models.user import (
@@ -13,6 +13,8 @@ from backend.api.models.user import (
     UserAccessInput,
     UserAccountsSettingsRead,
     UserAccountsSettingsUpdate,
+    SingleSignOnSettingsRead,
+    SingleSignOnSettingsUpdate,
     UserCreate,
     UserRead,
     UserUpdate,
@@ -20,7 +22,7 @@ from backend.api.models.user import (
 from backend.db.models import User
 from backend.security.access import AREA_LEVELS, TEMPLATES, Access, Area, Level
 from backend.security.auth import clear_session_cookie, set_session_cookie
-from backend.services import users
+from backend.services import single_sign_on, users
 from backend.services.users import AccessList, UserError
 from backend.types.site_rules import SiteRules
 from config import get_settings
@@ -40,7 +42,10 @@ def _access_list(body: UserAccessInput) -> AccessList:
     )
 
 
-def user_read(user: User) -> UserRead:
+def user_read(user: User, issuer: Optional[str] = None) -> UserRead:
+    """``issuer``: the configured single sign-on provider; read from the user's session when not given."""
+    if issuer is None:
+        issuer = single_sign_on.configured_issuer(object_session(user))
     access = users.access_of(user)
     rules = users.site_rules_of(user)
     return UserRead(
@@ -54,6 +59,8 @@ def user_read(user: User) -> UserRead:
         sites=None if rules is None else SiteRulesRead.model_validate(rules, from_attributes=True),
         members_only=user.members_only,
         delete_files=user.delete_files,
+        has_password=user.password_hash is not None,
+        single_sign_on=single_sign_on.linked_name(user, issuer),
         created_by=user.created_by.username if user.created_by else None,
         created_at=user.created_at,
         last_login_at=user.last_login_at,
@@ -68,7 +75,8 @@ def _user(session: Session, user_id: int) -> User:
 
 
 def list_users(session: Session) -> list[UserRead]:
-    return [user_read(user) for user in users.list_users(session)]
+    issuer = single_sign_on.configured_issuer(session)
+    return [user_read(user, issuer) for user in users.list_users(session)]
 
 
 def get_user(session: Session, user_id: int) -> UserRead:
@@ -175,3 +183,50 @@ __all__ = [
     "update_accounts_settings",
     "update_user",
 ]
+
+
+# Single sign-on --------------------------------------------------------------
+
+
+def single_sign_on_settings(session: Session) -> SingleSignOnSettingsRead:
+    provider = single_sign_on.provider_settings(session)
+    return SingleSignOnSettingsRead(
+        enabled=provider.enabled,
+        provider_name=provider.provider_name,
+        issuer=provider.issuer,
+        client_id=provider.client_id,
+        client_secret_configured=bool(provider.client_secret),
+        scopes=provider.scopes,
+        username_claim=provider.username_claim,
+        match_usernames=provider.match_usernames,
+        create_users=provider.create_users,
+        new_user_template=provider.new_user_template,
+        passwords=provider.passwords,
+        linked_users=single_sign_on.linked_users(session, provider.issuer),
+    )
+
+
+def checked_single_sign_on_changes(session: Session, body: SingleSignOnSettingsUpdate) -> single_sign_on.ProviderChanges:
+    """The changes, checked against what is stored. Reads only."""
+    return single_sign_on.check_changes(
+        single_sign_on.ProviderChanges(
+            enabled=body.enabled,
+            provider_name=body.provider_name,
+            issuer=body.issuer,
+            client_id=body.client_id,
+            client_secret=body.client_secret,
+            scopes=body.scopes,
+            username_claim=body.username_claim,
+            match_usernames=body.match_usernames,
+            create_users=body.create_users,
+            new_user_template=body.new_user_template,
+            passwords=body.passwords,
+        ),
+        single_sign_on.provider_settings(session),
+    )
+
+
+def unlink_single_sign_on(session: Session, user_id: int) -> UserRead:
+    user = _user(session, user_id)
+    single_sign_on.unlink(session, user)
+    return user_read(user)

@@ -42,6 +42,9 @@ PUBLIC_API_PATHS = frozenset({
     "/auth/status",
     "/auth/login",
     "/auth/logout",
+    # Signing in through the OpenID Connect provider, and coming back from it.
+    "/auth/oidc/start",
+    "/auth/oidc/callback",
     "/config/public",
     # For Prometheus; it only reports counts.
     "/metrics",
@@ -272,18 +275,11 @@ def create_app() -> FastAPI:
             return await call_next(request)
 
     # Added after the auth guard so it wraps it: its 401 and 403 answers get CORS headers too.
-    # The pages that may call the API with the user's sign-in from another address, from VL_CORS_ORIGINS
-    # (comma-separated). Unset, that is the Vite dev server, which calls the backend on its own port during
-    # development. The Docker image and the Debian package set it empty: their UI is served from the API's address.
-    import os
-    origins_env = os.environ.get("VL_CORS_ORIGINS")
-    if origins_env is None:
-        allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
-    else:
-        allow_origins = [o.strip() for o in origins_env.split(",") if o.strip()]
+    # The pages that may call the API with the user's sign-in from another address.
+    from backend.security.origins import allowed_origins
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=allow_origins,
+        allow_origins=allowed_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],

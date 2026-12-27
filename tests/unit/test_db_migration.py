@@ -40,7 +40,7 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
-HEAD_REVISION = "63c37d1837f0"
+HEAD_REVISION = "9d3f6b2a71c4"
 # The last revision before stream profiles kept their Site-dependent settings per Site.
 BEFORE_STREAM_PROFILE_SITES_REVISION = "436d957b40cf"
 
@@ -1929,9 +1929,11 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
         connection.execute(text("INSERT INTO users (username, password_hash, stream_token) VALUES ('user-5', 'x', 'user-5')"))
         # The upgrade counts on from the highest id still there; from then on a deleted id never comes back.
         assert connection.execute(text("SELECT id FROM users WHERE username = 'user-5'")).scalar_one() == 4
-        assert connection.exec_driver_sql(
+        indexes_after = connection.exec_driver_sql(
             "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' ORDER BY name"
-        ).all() == indexes_before
+        ).all()
+        # Besides the one index added since: a user's identity at the OpenID Connect provider.
+        assert [index for index in indexes_after if index[0] != "uq_users_oidc_identity"] == indexes_before
         assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
 
 

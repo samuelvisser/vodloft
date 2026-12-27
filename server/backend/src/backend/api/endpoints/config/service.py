@@ -3,6 +3,7 @@ from __future__ import annotations
 from config import get_settings
 
 from backend.db import get_session
+from backend.services import single_sign_on
 from backend.services.users import accounts_enabled
 
 from backend.api.models.collection_contract import CollectionContractsAPIRead
@@ -23,15 +24,21 @@ def get_public_config() -> ConfigPublicRead:
         admin_auth=PublicAdminAuth(
             enabled=s.admin_auth.enabled
         ),
-        user_accounts=PublicUserAccounts(enabled=_accounts_enabled()),
+        user_accounts=_user_accounts(),
         collection_contracts=get_collection_contracts(),
     )
 
     return config
 
-def _accounts_enabled() -> bool:
+def _user_accounts() -> PublicUserAccounts:
     with get_session() as session:
-        return accounts_enabled(session)
+        provider = single_sign_on.active_provider(session)
+        return PublicUserAccounts(
+            enabled=accounts_enabled(session),
+            single_sign_on=None if provider is None else PublicSingleSignOn(
+                label=provider.button_label, passwords=provider.passwords,
+            ),
+        )
 
 
 def get_collection_contracts() -> CollectionContractsAPIRead:
