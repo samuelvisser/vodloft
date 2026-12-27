@@ -141,3 +141,46 @@
     gap: 8px;
     align-items: center;
 }
+
+/* The cookies file's buttons inside the area a cookies.txt file can be dropped on; once saved, the file is shown there. */
+.site-cookies-actions {
+    flex-direction: column;
+    align-items: stretch;
+    flex-shrink: 0;
+    max-width: 360px;
+}
+
+.site-cookies-drop {
+    padding: 14px;
+}
+
+.site-cookies-drop .file-drop__filled > span {
+    display: grid;
+}
+
+.site-cookies-drop .file-drop__filled strong svg {
+    color: var(--success, #16a34a);
+}
+
+.site-cookies-drop__file {
+    font-size: 28px;
+    color: var(--success, #16a34a);
+}
+
+/* Cookies that no longer sign in: the saved file is shown, but not as green. */
+.site-cookies-drop.is-filled.is-problem {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.07);
+}
+
+.site-cookies-drop.is-problem .file-drop__filled strong svg,
+.site-cookies-drop.is-problem .site-cookies-drop__file {
+    color: var(--warning, #b45309);
+}
+
+@media (max-width: 640px) {
+    .site-cookies-actions {
+        align-self: stretch;
+        max-width: none;
+    }
+}
