@@ -15,22 +15,6 @@
     margin: 0 0.15rem;
 }
 
-.import-drop {
-    display: grid;
-    justify-items: center;
-    gap: 0.5rem;
-    padding: 1.5rem 1rem;
-    border: 2px dashed var(--border-color, rgba(127, 127, 127, 0.4));
-    border-radius: 12px;
-    text-align: center;
-}
-
-.import-drop.is-dragging {
-    border-color: var(--accent-color, #3b82f6);
-    background: rgba(59, 130, 246, 0.08);
-}
-
-.import-drop__actions,
 .import-actions {
     display: flex;
     flex-wrap: wrap;

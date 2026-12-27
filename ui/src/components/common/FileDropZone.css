@@ -1,0 +1,27 @@
+.file-drop {
+    display: grid;
+    justify-items: center;
+    gap: 0.5rem;
+    padding: 1.5rem 1rem;
+    border: 2px dashed var(--border-color, rgba(127, 127, 127, 0.4));
+    border-radius: 12px;
+    text-align: center;
+}
+
+.file-drop.is-dragging {
+    border-color: var(--accent-color, #3b82f6);
+    background: rgba(59, 130, 246, 0.08);
+}
+
+.file-drop__actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+    align-items: center;
+}
+
+.file-drop__hint {
+    opacity: 0.75;
+}
+

@@ -1,5 +1,6 @@
-import {useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode} from 'react'
+import {useEffect, useMemo, useRef, useState, type ReactNode} from 'react'
 import {useFileChangeRules} from '../../lib/fileChanges'
+import FileDropZone from '../common/FileDropZone'
 import Switch from 'react-switch'
 import {Link} from 'react-router-dom'
 import {useQueryClient} from '@tanstack/react-query'
@@ -128,7 +129,6 @@ function UploadStep({importer, onUploaded}: {importer: Importer, onUploaded: () 
     const [error, setError] = useState<string | null>(null)
     const [skipped, setSkipped] = useState<string[]>([])
     const [folder, setFolder] = useState('')
-    const [dragging, setDragging] = useState(false)
     const folderInput = useRef<HTMLInputElement>(null)
     const archiveInput = useRef<HTMLInputElement>(null)
     const abort = useRef<AbortController | null>(null)
@@ -172,13 +172,6 @@ function UploadStep({importer, onUploaded}: {importer: Importer, onUploaded: () 
         }
     }
 
-    function onDrop(event: DragEvent) {
-        event.preventDefault()
-        setDragging(false)
-        const files = Array.from(event.dataTransfer.files)
-        if (files.length) void send(files)
-    }
-
     return (
         <div className="import-step">
             <p className="import-help">
@@ -208,15 +201,7 @@ function UploadStep({importer, onUploaded}: {importer: Importer, onUploaded: () 
                 </div>
             )}
 
-            <div
-                className={`import-drop${dragging ? ' is-dragging' : ''}`}
-                onDragOver={(event) => {
-                    event.preventDefault()
-                    setDragging(true)
-                }}
-                onDragLeave={() => setDragging(false)}
-                onDrop={onDrop}
-            >
+            <FileDropZone hint="or drop an archive here" disabled={busy} onFiles={(files) => void send(files)}>
                 <input
                     ref={folderInput}
                     type="file"
@@ -239,16 +224,13 @@ function UploadStep({importer, onUploaded}: {importer: Importer, onUploaded: () 
                         if (files.length) void send(files)
                     }}
                 />
-                <div className="import-drop__actions">
-                    <button type="button" className="btn btn-primary" disabled={busy} onClick={() => folderInput.current?.click()}>
-                        Choose the config folder
-                    </button>
-                    <button type="button" className="btn" disabled={busy} onClick={() => archiveInput.current?.click()}>
-                        Choose an archive
-                    </button>
-                </div>
-                <small>or drop an archive here</small>
-            </div>
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => folderInput.current?.click()}>
+                    Choose the config folder
+                </button>
+                <button type="button" className="btn" disabled={busy} onClick={() => archiveInput.current?.click()}>
+                    Choose an archive
+                </button>
+            </FileDropZone>
 
             {progress && (
                 <div className="import-progress" role="status">
