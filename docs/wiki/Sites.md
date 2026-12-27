@@ -2,6 +2,17 @@
 
 A **site** is a website you add media from, such as YouTube, Twitch, SoundCloud or Vimeo. VODLoft works with YouTube and [well over a thousand other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), and often with a plain page that has one video on it too. Whatever the site, everything after adding works the same: profiles, file naming, metadata, artwork, NFO files and feeds.
 
+## Best supported sites
+
+VODLoft works with every site yt-dlp supports, but these sites are the most tested and get the most from VODLoft:
+
+| Site | How VODLoft reaches it | What works best there |
+|---|---|---|
+| YouTube | yt-dlp, plus the YouTube Data API when you add a key | Channels and playlists, search, upcoming streams and premieres, SponsorBlock, feeds that stream without downloading, and much faster checks with an API key |
+| The Daily Wire | VODLoft's own built-in support, which talks to The Daily Wire directly (see [[The-Daily-Wire]]) | Signing in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
+
+Other sites work too, and many of them well, but they have been tested less.
+
 ## Your sites
 
 VODLoft keeps a list of the sites you use. You pick them in the [[First-Run-Setup]], and a site is added by itself when you add something from it. **Settings → Sites** lists them under **Authentication**, where you can also add one ahead of time: paste a link to a channel or video on that site and choose **Add site**. A link to a site's home page is often not enough for VODLoft to tell which site it is.
@@ -44,8 +55,8 @@ Paste a link on the **Add media** page. VODLoft finds the site it comes from and
 - A page that plays one video from another site, such as a film's website with a Vimeo player that opens when you click, is recognised by that video, even when the player only appears on a click.
 - A share link, such as `on.soundcloud.com/…` or `youtu.be/…`, works like the full link it stands for.
 
-yt-dlp may sometimes have broken, incomplete or no support for sites. VODLoft can therefore also use it's own implementation for fetching and downloading
-from a site. Today that is dailywire.com and npo.nl. If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
+yt-dlp may sometimes have broken, incomplete or no support for sites. VODLoft therefore has its own built-in support for some sites, separate from
+yt-dlp. Today that is The Daily Wire (dailywire.com) and NPO Start (npo.nl). If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
 service to use to fetch from this site. **Which Source to ask first** under **Settings → Sites** changes the default for that site. A collection keeps fetching the way it was added.
 
 ## Searching

@@ -109,8 +109,17 @@ to many more sites, and can import an existing Pinchflat installation for you.
 - Grab a single file from a link with Quick download, without adding anything to your library.
 - Share VODLoft with your household through user accounts.
 - Keeps yt-dlp up to date on its own, because sites change often.
-- Built-in support for The Daily Wire and NPO Start on top of yt-dlp. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+- Built-in support for The Daily Wire and NPO Start, separate from yt-dlp. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
   each site can do.
+
+### Best supported sites
+
+VODLoft works with every site yt-dlp supports, but these sites are the most tested and get the most from VODLoft:
+
+| Site | How VODLoft reaches it | What works best there |
+|---|---|---|
+| YouTube | yt-dlp, plus the YouTube Data API when you add a key | Channels and playlists, search, upcoming streams and premieres, SponsorBlock, feeds that stream without downloading, and much faster checks with an API key |
+| The Daily Wire | VODLoft's own built-in support, which talks to The Daily Wire directly | Signing in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
 
 ### Good to know
 
