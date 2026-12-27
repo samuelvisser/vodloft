@@ -114,12 +114,28 @@ to many more sites, and can import an existing Pinchflat installation for you.
 
 ### Best supported sites
 
-VODLoft works with every site yt-dlp supports, but these sites are the most tested and get the most from VODLoft:
+VODLoft is more than a front end for yt-dlp. Many popular sites have their own support in VODLoft, made to fit how
+that site works: VODLoft uses the site's own words for its creators, lists and episodes (artists and albums on
+SoundCloud, hosts and shows on The Daily Wire), tells its kinds of video apart (Shorts, livestreams, clips), and knows
+its sign-in, its members-only levels, its video qualities and its search. Two sites go further still: VODLoft talks to
+The Daily Wire and NPO Start directly, with support of its own instead of yt-dlp's.
 
-| Site | How VODLoft reaches it | What works best there |
-|---|---|---|
-| YouTube | yt-dlp, plus the YouTube Data API when you add a key | Channels and playlists, search, upcoming streams and premieres, SponsorBlock, feeds that stream without downloading, and much faster checks with an API key |
-| The Daily Wire | VODLoft's own built-in support, which talks to The Daily Wire directly | Signing in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
+| Site | What VODLoft does for it |
+|---|---|
+| The Daily Wire | Its own built-in support: sign in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
+| NPO Start | Its own built-in support: programmes from the Dutch public broadcasters, search, and NPO Plus programmes with your sign-in |
+| YouTube | Shorts and livestreams told apart, members-only and Premium videos recognised, search, SponsorBlock, feeds that stream without downloading, and much faster checks with a YouTube Data API key |
+| Twitch | Past broadcasts, clips and playlists, sign-in like Twitch's TV app for subscriber-only videos, channel search, and it knows Twitch deletes past broadcasts after 7 to 60 days |
+| SoundCloud and Bandcamp | Music collections of artists, albums, playlists and singles, in sound only. SoundCloud adds search and sign-in |
+| Patreon | Creators' posts and playlists, with each creator's patron tiers |
+| Nebula, CuriosityStream and Dropout | Sign in with your subscription. Nebula adds search |
+| Niconico | Search, members-only and Premium videos, and sign-in |
+| TikTok, Instagram and X | Episodes named after their caption instead of "Video by…", and TikTok accounts as creators |
+| Dailymotion, Kick, Odysee and PeerTube | Search on **Add media** |
+| Floatplane and Rumble | Creators' channels, with Floatplane's subscriber-only videos marked as such |
+
+Every other site yt-dlp supports, well over a thousand, works too, and so does a plain page with one video on it more
+often than not.
 
 ### Good to know
 
