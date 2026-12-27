@@ -104,7 +104,12 @@ def test_stream_profile_view_uses_relationship_aliases():
 
     profile = SimpleNamespace(
         id=5,
+        scope="collection",
         collection_id=1,
+        chosen_collection_ids=[1],
+        site_key=None,
+        effective_title="Collection",
+        filters=[],
         enable_profile=True,
         sites=[SimpleNamespace(
             site_key="dailywire", use_downloads=True, use_source_stream=False, preferred_format="format_audio_only",
@@ -116,13 +121,11 @@ def test_stream_profile_view_uses_relationship_aliases():
         updated_at=NOW,
         collection=SimpleNamespace(title="Collection", slug="collection", source_key="dailywire"),
         feed_url="https://example.test/feed",
-        overwrite_collection_title=None,
+        title=None,
         max_items=200,
     )
 
-    view = StreamProfileAPIReadView.model_validate(
-        SimpleNamespace(profile=profile, implementation=profile)
-    )
+    view = StreamProfileAPIReadView.model_validate(SimpleNamespace(profile=profile, covered_collections=1))
 
     assert view.collection_slug == "collection"
     assert view.stream_profile_impl.feed_url == "https://example.test/feed"

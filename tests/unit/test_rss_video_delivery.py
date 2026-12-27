@@ -34,6 +34,7 @@ def _profile(mode: str):
     return SimpleNamespace(
         preferred_format="format_1080p",
         video_output_mode=mode,
+        scope="collection",
         collection=SimpleNamespace(episode_identifier="numbered"),
     )
 
@@ -117,6 +118,7 @@ def test_audio_only_uses_stable_m4a_without_video_alternate():
     profile = SimpleNamespace(
         preferred_format="format_audio_only",
         video_output_mode=None,
+        scope="collection",
         collection=SimpleNamespace(episode_identifier="numbered"),
     )
     channel = Element("channel")

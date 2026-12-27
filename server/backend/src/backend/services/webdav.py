@@ -1,5 +1,8 @@
 """What a WebDAV stream profile's share holds: a folder per show, laid out the way media players read a TV show.
 
+Each collection a profile covers is a show of its own. A share opened by a user's or the install's address holds the
+shows of all their profiles.
+
 A show's folder holds its episodes, sorted into a folder per season, per year or none, each named
 ``<Show> - S01E05 - <Title>`` or ``<Show> - 2026-03-15 - <Title>``. Only downloaded episodes are listed, as a
 player seeks in a whole file; a share never streams from the Site. Beside them,
@@ -23,6 +26,7 @@ from backend.db.models.stream_profile import WebdavStreamProfile
 from backend.services.collection_assets import collection_asset_sources
 from backend.services.download_metadata import build_episode_metadata, build_season_metadata, build_show_metadata, is_special
 from backend.services.stream_episodes import get_stream_items
+from backend.services.stream_profile_scope import profile_collections, profile_title, single_collection
 from backend.services.stream_profile_sites import episode_settings
 from backend.services.stream_tokens import profiles_for_token
 from backend.services.thumbnails import own_thumbnail_file
@@ -108,9 +112,18 @@ def artwork_file(artwork: Artwork, *, fetch: bool) -> Optional[Path]:
     return target
 
 
-def shows_for_token(s: Session, token: str) -> list[WebdavStreamProfile]:
-    """The enabled shows a share address opens: one profile's own, or all of a user's."""
-    return profiles_for_token(s, token, WebdavStreamProfile, what="Share")
+@dataclass(frozen=True)
+class Show:
+    """One show of a share: the episodes a profile offers of one of its collections."""
+
+    profile: WebdavStreamProfile
+    collection: Collection
+
+
+def shows_for_token(s: Session, token: str) -> list[Show]:
+    """The shows of the enabled profiles a share address opens: one profile's own, or all of a user's."""
+    profiles = profiles_for_token(s, token, WebdavStreamProfile, what="Share")
+    return [Show(profile, collection) for profile in profiles for collection in profile_collections(profile)]
 
 
 def _name(value: str) -> str:
@@ -118,8 +131,11 @@ def _name(value: str) -> str:
     return sanitize_path_component(value, mode=FilenameRestrictionMode.WINDOWS).strip() or "Untitled"
 
 
-def show_name(profile: WebdavStreamProfile) -> str:
-    return _name(profile.overwrite_collection_title or profile.collection.title)
+def show_name(show: Show) -> str:
+    """A profile of one collection names its show by its title; another names each show by its collection."""
+    if single_collection(show.profile) is not None:
+        return _name(profile_title(show.profile))
+    return _name(show.collection.title)
 
 
 def _modified(path: Path) -> datetime:
@@ -211,10 +227,10 @@ def _add_episode_extra(
     ))
 
 
-def show_folder(s: Session, profile: WebdavStreamProfile) -> ShareFolder:
+def show_folder(s: Session, show: Show) -> ShareFolder:
     """The show's folder, with every downloaded episode and, as the profile chooses, its NFO files and artwork."""
-    collection = profile.collection
-    name = show_name(profile)
+    profile, collection = show.profile, show.collection
+    name = show_name(show)
     metadata = WebdavMetadataFiles(profile.metadata_files)
     nfo = metadata is WebdavMetadataFiles.NFO_AND_ARTWORK
     artwork = metadata is not WebdavMetadataFiles.NONE
@@ -226,7 +242,7 @@ def show_folder(s: Session, profile: WebdavStreamProfile) -> ShareFolder:
     # The folder and file name of each listed episode by its season and number, for the extras listed beside it.
     listed: dict[tuple[Optional[int], Optional[str]], tuple[ShareFolder, str]] = {}
     extras: list[tuple[Episode, Path, datetime]] = []
-    for episode, download in get_stream_items(s, profile):
+    for episode, download in get_stream_items(s, profile, [collection]):
         if download is None or not (path := Path(download.file_path)).is_file():
             continue
         modified = _modified(path)
@@ -276,14 +292,14 @@ def show_folder(s: Session, profile: WebdavStreamProfile) -> ShareFolder:
     return folder
 
 
-def shows_by_name(profiles: list[WebdavStreamProfile]) -> dict[str, WebdavStreamProfile]:
+def shows_by_name(shows: list[Show]) -> dict[str, Show]:
     """The shows of a share by their folder's name: their own, numbered where two are the same."""
     root = ShareFolder("", datetime.fromtimestamp(0, timezone.utc))
-    named: dict[str, WebdavStreamProfile] = {}
-    for profile in profiles:
-        stub = ShareFolder(show_name(profile), utc_datetime(profile.collection.updated_at))
+    named: dict[str, Show] = {}
+    for show in shows:
+        stub = ShareFolder(show_name(show), utc_datetime(show.collection.updated_at))
         root.add(stub)
-        named[stub.name] = profile
+        named[stub.name] = show
     return named
 
 
@@ -292,13 +308,13 @@ def _named(names, name: str):
     return next((key for key in names if key.lower() == name.lower()), None)
 
 
-def find(s: Session, profiles: list[WebdavStreamProfile], parts: list[str]) -> Optional[Union[ShareFolder, ShareFile]]:
+def find(s: Session, shows_listed: list[Show], parts: list[str]) -> Optional[Union[ShareFolder, ShareFile]]:
     """The folder or file at ``parts`` in the share. Only the show it is in is looked through."""
-    shows = shows_by_name(profiles)
+    shows = shows_by_name(shows_listed)
     if not parts:
         root = ShareFolder("", datetime.fromtimestamp(0, timezone.utc))
-        for name, profile in shows.items():
-            root.add(ShareFolder(name, utc_datetime(profile.collection.updated_at)))
+        for name, show in shows.items():
+            root.add(ShareFolder(name, utc_datetime(show.collection.updated_at)))
         return root
     show = _named(shows, parts[0])
     if show is None:

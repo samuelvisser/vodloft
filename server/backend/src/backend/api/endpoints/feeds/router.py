@@ -29,7 +29,7 @@ from .source_tracks import (
     track_playlist_response,
     track_redirect_response,
 )
-from .service import enclosure_kind, podcast_chapters, render_rss_feed
+from .service import enclosure_kind, feed_picture_collection, podcast_chapters, render_rss_feed
 from backend.services.stream_episodes import (
     can_stream_from_source,
     get_local_download_for_episode,
@@ -263,7 +263,8 @@ def feed_picture(token: str, name: str):
     """The picture the user gave the feed's custom collection, which podcast apps load without signing in."""
     with db_session() as s:
         profile = get_stream_profile_by_token(s, token, StreamProfileType.RSS)
-        shown = own_picture_name(profile.collection) == name
+        pictured = feed_picture_collection(profile)
+        shown = pictured is not None and own_picture_name(pictured) == name
         s.rollback()
     path = thumbnail_file(name) if shown else None
     if path is None:

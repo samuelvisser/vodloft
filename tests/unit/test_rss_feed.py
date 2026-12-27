@@ -700,7 +700,7 @@ def test_create_stream_profile_generates_plain_stable_feed_url(db_session):
 
     collection = _make_collection(db_session)
     body = RssStreamProfileAPICreate(
-        collection_id=collection.id,
+        collection_ids=[collection.id],
         title=collection.title,
         enable_profile=True,
         sites=[_site_body(
@@ -715,7 +715,7 @@ def test_create_stream_profile_generates_plain_stable_feed_url(db_session):
 
     stored = db_session.get(RssStreamProfile, created.id)
     assert stored is not None
-    assert stored.overwrite_collection_title is None
+    assert stored.title is None
     assert created.effective_title == collection.title
     assert created.feed_url.startswith("https://vodloft.test/feeds/rss/")
     assert created.feed_url.endswith("/collection.xml")
@@ -756,7 +756,7 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
         db_session,
         _FakeRequest(),
         RssStreamProfileAPICreate(
-            collection_id=collection.id,
+            collection_ids=[collection.id],
             title=custom_title,
             enable_profile=True,
             sites=[_site_body(
@@ -769,7 +769,7 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
 
     stored = db_session.get(RssStreamProfile, created.id)
     assert stored is not None
-    assert stored.overwrite_collection_title == custom_title
+    assert stored.title == custom_title
     assert created.effective_title == custom_title
     assert f"<title>{custom_title}</title>" in render_rss_feed(
         db_session,
@@ -784,6 +784,7 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
         RssStreamProfileAPIUpdate(
             title=collection.title,
             enable_profile=True,
+            collection_ids=[collection.id],
             feed_url=created.feed_url,
             sites=[_site_body(
                 None, None,
@@ -792,7 +793,7 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
         ),
     )
 
-    assert stored.overwrite_collection_title is None
+    assert stored.title is None
     assert updated.effective_title == collection.title
 
 
@@ -800,7 +801,7 @@ def test_api_defaults_to_audio_hls_with_live_streaming_off():
     from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
 
     profile = RssStreamProfileAPICreate(
-        collection_id=1,
+        collection_ids=[1],
         title="Test Show",
         enable_profile=True,
         sites=[_site_body(
@@ -821,7 +822,7 @@ def test_stream_profile_rejects_local_hls_as_preferred_format():
 
     with pytest.raises(ValidationError, match="Local Media Profile download format"):
         RssStreamProfileAPICreate(
-            collection_id=1,
+            collection_ids=[1],
             title="Test Show",
             enable_profile=True,
             sites=[_site_body(
@@ -838,7 +839,7 @@ def test_live_streaming_requires_hls_video_output_mode():
 
     with pytest.raises(ValidationError, match="requires an HLS"):
         RssStreamProfileAPICreate(
-            collection_id=1,
+            collection_ids=[1],
             title="Test Show",
             enable_profile=True,
             sites=[_site_body(

@@ -13,9 +13,10 @@ from ...models.stream_profile import *
 from backend.app import db_session
 from backend.security.access import Access, Area, Level
 from backend.security.deps import requires, requires_any, signed_in
+from backend.api.models.source import SiteAPIRead
 from backend.api.models.stream_profile_site import StreamProfileSiteOptionsRead
 from backend.types.collection_types import CollectionType
-from backend.types.stream_profile_types import StreamProfileType
+from backend.types.stream_profile_types import StreamProfileScope, StreamProfileType
 
 router = APIRouter(prefix="/stream-profiles", tags=["Stream Profiles (base)"])
 
@@ -34,29 +35,40 @@ def stream_profiles_list(access: Access = signed_in()):
 
 @router.get("/by-collection-slug/{collection_slug}", dependencies=[requires_any((Area.STREAM_PROFILES, Level.VIEW), (Area.LIBRARY, Level.MANAGE))], response_model=list[StreamProfileAPIRead])
 def stream_profiles_by_collection_slug_list(collection_slug: str, access: Access = signed_in()):
-    """
-    List all download profiles in any collection.
-    """
+    """The stream profiles that cover a collection, also with other collections."""
     with db_session() as s:
         return get_stream_profiles_list(s, access, collection_slug)
 
 @router.get("/site-options", dependencies=[requires_any((Area.STREAM_PROFILES, Level.VIEW), (Area.LIBRARY, Level.MANAGE))], response_model=StreamProfileSiteOptionsRead)
 def stream_profiles_site_options(
     profile_type: StreamProfileType = Query(alias="type"),
-    collection_id: Optional[int] = Query(default=None, alias="collectionId"),
+    scope: StreamProfileScope = Query(default=StreamProfileScope.COLLECTION),
+    collection_ids: list[int] = Query(default_factory=list, alias="collectionIds"),
+    site_key: Optional[str] = Query(default=None, alias="siteKey"),
     source_key: Optional[str] = Query(default=None, alias="sourceKey"),
     url: Optional[str] = Query(default=None, max_length=2048),
     collection_type: Optional[CollectionType] = Query(default=None, alias="collectionType"),
     profile_id: Optional[int] = Query(default=None, alias="profileId"),
     access: Access = signed_in(),
 ):
-    """What a stream profile form shows for each Site of a saved collection, or of the link a new collection is added
+    """What a stream profile form shows for each Site its scope covers, or of the link a new collection is added
     from: such as streaming YouTube's episodes and serving Vimeo's from their downloads."""
     with db_session() as s:
         return stream_site_options(
-            s, access, profile_type, collection_id=collection_id, source_key=source_key, url=url,
-            collection_type=collection_type.value if collection_type else None, profile_id=profile_id,
+            s, access, profile_type, scope=scope, collection_ids=collection_ids, site_key=site_key,
+            source_key=source_key, url=url, collection_type=collection_type.value if collection_type else None,
+            profile_id=profile_id,
         )
+
+
+@router.get(
+    "/scope-sites", dependencies=[requires_any((Area.STREAM_PROFILES, Level.VIEW), (Area.LIBRARY, Level.MANAGE))],
+    response_model=list[SiteAPIRead],
+)
+def stream_profiles_scope_sites(access: Access = signed_in()):
+    """The Sites a stream profile can cover every episode of."""
+    with db_session() as s:
+        return scope_site_choices(s, access)
 
 
 @router.get("/stream-access", dependencies=[requires(Area.STREAM_PROFILES, Level.VIEW)], response_model=StreamAccessRead)

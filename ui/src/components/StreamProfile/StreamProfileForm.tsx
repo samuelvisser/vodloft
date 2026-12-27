@@ -11,7 +11,12 @@ import StreamProfileAdvisory, {type StreamDownloadProfileDefault} from './Stream
 import LocalMediaProfileSection from '../LocalMediaProfile/LocalMediaProfileSection'
 import SiteIcon from '../common/SiteIcon'
 import './StreamSiteSections.css'
-import {useCollections, useSourceLookup, useStreamSiteOptions} from '../../lib/queries'
+import {useCollectionSeasons, useCollections, useSourceLookup, useStreamScopeSites, useStreamSiteOptions} from '../../lib/queries'
+import WhichEpisodes from '../DownloadProfile/WhichEpisodes'
+import {collectionWords} from '../../lib/collectionWords'
+import StreamProfileScopeField from './StreamProfileScopeField'
+import type {StreamProfileScope} from '../../types/schemas/stream_profile_fields'
+import {IptvBetweenLiveEpisodesReg, WebdavSeasonFoldersReg} from '../../types/stream_profile'
 import type {
     StreamProfileSiteOptions,
     StreamSiteOptions,
@@ -57,9 +62,13 @@ type Props = {
     downloadProfileDefaults?: StreamDownloadProfileDefault[]
     episodeTypesManuallyChanged?: boolean
     onEpisodeTypesManuallyChanged?: () => void
+    /** The profile is sent with the collection being added, and covers that collection alone. */
+    newCollection?: boolean
+    /** That collection, once it is saved. */
     collectionSlug?: string
+    /** The title of a collection that is not saved yet, which the profile is named after. */
     collectionTitle?: string
-    /** The Source of a collection that is not saved yet. */
+    /** The Source of a collection that is not saved yet. A profile sent with its new collection covers it alone. */
     sourceKey?: string
     /** The link of a collection that is not saved yet. */
     collectionUrl?: string
@@ -82,7 +91,8 @@ export default function StreamProfileForm({
     downloadProfileDefaults,
     episodeTypesManuallyChanged,
     onEpisodeTypesManuallyChanged,
-    collectionSlug,
+    newCollection = false,
+    collectionSlug: newCollectionSlug,
     collectionTitle,
     sourceKey,
     collectionUrl,
@@ -95,19 +105,37 @@ export default function StreamProfileForm({
     collectionRoot ??= true
     const siteMode = mode === 'base' ? 'rss' : mode
 
-    // What each of the collection's Sites offers, such as a YouTube playlist's and a Vimeo showcase's. A collection
-    // that is not saved yet is told by the link it is added from.
+    // A profile sent with the collection it is added with covers that collection alone; any other picks what it covers.
+    const linked = newCollection
+    const profileScope = (watch('scope') ?? 'collection') as StreamProfileScope
+    const collectionIds = (watch('collectionIds') ?? []) as number[]
+    const siteKey = (watch('siteKey') ?? null) as string | null
+    const filters = (watch('filters') ?? []) as unknown[]
+
+    // What each Site of the episodes the profile covers offers, such as a YouTube playlist's and a Vimeo showcase's.
+    // A collection that is not saved yet is told by the link it is added from.
     const {data: collections} = useCollections()
     const sources = useSourceLookup()
-    const collection = collectionSlug ? collections?.find((item) => item.slug === collectionSlug) : undefined
+    const collection = linked
+        ? newCollectionSlug ? collections?.find((item) => item.slug === newCollectionSlug) : undefined
+        : profileScope === 'collection' && collectionIds.length === 1
+            ? collections?.find((item) => item.id === collectionIds[0])
+            : undefined
+    const collectionSlug = collection?.slug
+    const byLink = linked && !collection
     const {data: siteOptions} = useStreamSiteOptions({
         type: siteMode,
-        collectionId: collection?.id,
+        scope: linked ? 'collection' : profileScope,
+        collectionIds: linked ? (collection ? [collection.id] : []) : collectionIds,
+        siteKey,
         profileId: saved?.id,
-        sourceKey,
-        url: collectionUrl,
+        sourceKey: byLink ? sourceKey : undefined,
+        url: byLink ? collectionUrl : undefined,
         collectionType,
     })
+    const {data: seasons} = useCollectionSeasons(collectionSlug)
+    const {data: scopeSites} = useStreamScopeSites(profileScope === 'site')
+    const words = collectionWords(collection?.type ?? collectionType ?? null)
     const streamSource = sources.get(collection?.sourceKey ?? sourceKey ?? '')
     // A Source that streams from the video's page, such as yt-dlp, streams the page's own MP4; others build it from HLS first.
     const streamsMp4Directly = !!streamSource && sourceHas(streamSource, SourceFeature.PAGE_STREAMS)
@@ -153,15 +181,17 @@ export default function StreamProfileForm({
         if (episodeTypesManuallyChanged !== true) onEpisodeTypesManuallyChanged?.()
     }
 
+    // A profile of one collection is named after it until the user names it.
+    const suggestedTitle = collectionTitle ?? collection?.title
     const lastSuggestedTitle = useRef<string | undefined>(undefined)
     useEffect(() => {
-        if (!collectionTitle) return
+        if (!suggestedTitle) return
         const currentTitle = (getValues('title') || '') as string
         if (!currentTitle || currentTitle === lastSuggestedTitle.current) {
-            setValue('title', collectionTitle, {shouldDirty: false, shouldValidate: true})
+            setValue('title', suggestedTitle, {shouldDirty: false, shouldValidate: true})
         }
-        lastSuggestedTitle.current = collectionTitle
-    }, [getValues, setValue, collectionTitle])
+        lastSuggestedTitle.current = suggestedTitle
+    }, [getValues, setValue, suggestedTitle])
 
     const siteNames = siteNamesIn(siteOptions?.sites.map((site) => site.siteName) ?? [])
     const scope = (rows: number[]): SiteFieldScope => ({
@@ -209,6 +239,25 @@ export default function StreamProfileForm({
     }
     const inSection = new Set(sections.map(({index}) => index))
 
+    const title = (watch('title') ?? '') as string
+    const enabled = !!watch('enableProfile')
+    const one = linked || profileScope === 'collection'
+    // A profile of one collection names its feed, channel or show folder; another only itself.
+    const titleLabel = one && mode === 'webdav' ? 'Folder name' : one && mode === 'iptv' ? 'Channel name' : 'Title'
+    const titleHelp = !one
+        ? 'The name of the profile. Each collection keeps its own name in the ' + (mode === 'iptv' ? 'channel list.' : mode === 'webdav' ? 'share.' : 'feed.')
+        : mode === 'webdav' ? 'The show\'s folder in the share, and the name in front of each episode.' : undefined
+    const coverage = linked ? (collectionTitle ?? 'This collection') : profileScope === 'collection' ? (collection?.title ?? 'No collection yet')
+        : profileScope === 'collections' ? `${collectionIds.length} ${collectionIds.length === 1 ? 'collection' : 'collections'}`
+            : profileScope === 'all' ? 'Every collection'
+                : `Everything from ${scopeSites?.find((site) => site.key === siteKey)?.name ?? 'a Site'}`
+    const filterCount = filters.length
+    const typeSummary = mode === 'iptv'
+        ? `Channel ${watch('channelNumber') ?? 'next free number'} · ${IptvBetweenLiveEpisodesReg.getLabelLoose(watch('betweenLiveEpisodes') ?? '')}`
+        : mode === 'webdav'
+            ? `${WebdavSeasonFoldersReg.getLabelLoose(watch('seasonFolders') ?? '')} · up to ${watch('maxItems') || 'all'} episodes`
+            : `Up to ${watch('maxItems') || 'all'} episodes`
+
     return (
         <>
             {collectionRoot && errors.root && (
@@ -217,124 +266,162 @@ export default function StreamProfileForm({
                 </div>
             )}
 
-            <div className="form-row">
-                {/* A WebDAV share names the show's folder by the title. */}
-                <label htmlFor="stream-profile-title">{mode === 'webdav' ? 'Folder name' : 'Title'}</label>
-                <input
-                    id="stream-profile-title"
-                    className="input"
-                    type="text"
-                    {...register('title')}
-                    aria-invalid={!!errors.title}
-                    aria-describedby={errors.title
-                        ? 'stream-profile-title-error'
-                        : mode === 'webdav' ? 'stream-profile-title-help' : undefined}
-                />
-                {errors.title && (
-                    <div id="stream-profile-title-error" className="error" role="alert" aria-live="polite">
-                        {String(errors.title.message)}
+            <LocalMediaProfileSection
+                form={form} title="Profile" description="Its name, and which collections it streams"
+                summary={`${title || 'No title yet'} · ${coverage}${enabled ? '' : ' · off'}`}
+                fields={['title', 'enableProfile', 'scope', 'collectionIds', 'siteKey']} defaultOpen
+            >
+                {linked ? null : <StreamProfileScopeField form={form} mode={mode}/>}
+
+                <div className="form-row">
+                    <label htmlFor="stream-profile-title">{titleLabel}</label>
+                    <input
+                        id="stream-profile-title"
+                        className="input"
+                        type="text"
+                        {...register('title')}
+                        aria-invalid={!!errors.title}
+                        aria-describedby={errors.title
+                            ? 'stream-profile-title-error'
+                            : titleHelp ? 'stream-profile-title-help' : undefined}
+                    />
+                    {errors.title && (
+                        <div id="stream-profile-title-error" className="error" role="alert" aria-live="polite">
+                            {String(errors.title.message)}
+                        </div>
+                    )}
+                    {titleHelp ? <div className="help" id="stream-profile-title-help">{titleHelp}</div> : null}
+                </div>
+
+                <div className="form-row">
+                    <label htmlFor="enable-profile">Enable streaming</label>
+                    <Controller
+                        control={control}
+                        name="enableProfile"
+                        render={({field}) => (
+                            <Switch
+                                id="enable-profile"
+                                checked={!!field.value}
+                                onChange={(checked) => field.onChange(checked)}
+                                onColor="#0ea5e9"
+                                offColor="#d1d5db"
+                                uncheckedIcon={false}
+                                checkedIcon={false}
+                                aria-invalid={!!errors.enableProfile}
+                                aria-describedby={errors.enableProfile ? 'enable-profile-errors' : 'enable-profile-help'}
+                            />
+                        )}
+                    />
+                    {errors.enableProfile && (
+                        <div id="enable-profile-errors" className="error" role="alert" aria-live="polite">
+                            {String(errors.enableProfile.message)}
+                        </div>
+                    )}
+                    <div className="help" id="enable-profile-help">
+                        <ReadMore summary={<span>Enable streaming the content from VODLoft.</span>}>
+                            <p>When enabled, this stream profile will do its job and open your chosen stream.</p>
+                            <p>You can disable it if you want to retain all the stream profile settings but for whatever reason do not want
+                                the streaming enabled.</p>
+                        </ReadMore>
                     </div>
+                </div>
+            </LocalMediaProfileSection>
+
+            <LocalMediaProfileSection
+                form={form} title="Which episodes" description={`Which ${words.episode.plural} the profile offers`}
+                summary={filterCount ? `${filterCount} ${filterCount === 1 ? 'filter' : 'filters'}` : `Every ${words.episode.singular}`}
+                fields={['filters']} defaultOpen={filterCount > 0}
+            >
+                <WhichEpisodes
+                    form={form}
+                    purpose="stream"
+                    seasons={one ? seasons ?? [] : []}
+                    collectionId={collection?.id}
+                    words={words}
+                />
+                {errors.filters && !Array.isArray(errors.filters) && (
+                    <div className="error" role="alert" aria-live="polite">{String(errors.filters.message)}</div>
+                )}
+            </LocalMediaProfileSection>
+
+            <LocalMediaProfileSection
+                form={form} title="Streaming" description={several ? `What the profile streams of ${siteNames}` : 'What the profile streams'}
+                summary={siteOptions ? (siteNames || 'No episodes yet') : 'Choose what the profile covers first'}
+                fields={['sites']} defaultOpen={!!isCreating}
+            >
+                {!siteOptions && !linked && (profileScope === 'site' ? !siteKey : profileScope !== 'all' && !collectionIds.length) ? (
+                    <p className="help">Choose what the profile covers first: its settings depend on the Sites of those episodes.</p>
+                ) : null}
+                {siteOptions?.note && !sections.length ? <p className="help">{siteOptions.note}</p> : null}
+                {siteOptions && !siteOptions.sites.length ? (
+                    <p className="help">The profile covers no episodes yet. Each Site&apos;s settings appear here once it does.</p>
+                ) : null}
+                {ready ? (
+                    <>
+                        <SiteSettingFields scope={scope(allRows)} settings={places.shared}/>
+                        {several && places.shared.some((setting) => showsSetting(scope(allRows), setting)) ? (
+                            <p className="help">The settings above apply to {siteNames}.</p>
+                        ) : null}
+                        {allRows.filter((index) => !inSection.has(index)).map((index) => <Fragment key={index}>{advisory(index)}</Fragment>)}
+                    </>
+                ) : null}
+            </LocalMediaProfileSection>
+
+            {sections.map(({site, index, settings}) => (
+                <SiteSection
+                    key={site.siteKey}
+                    form={form}
+                    mode={siteMode}
+                    site={site}
+                    index={index}
+                    row={sites[index]}
+                    isNew={!!savedKeys && !savedKeys.has(site.siteKey)}
+                >
+                    <SiteSettingFields scope={scope([index])} settings={settings}/>
+                    {advisory(index)}
+                </SiteSection>
+            ))}
+
+            <LocalMediaProfileSection
+                form={form}
+                title={mode === 'iptv' ? 'Channels' : mode === 'webdav' ? 'Share' : 'Feed'}
+                description={mode === 'iptv'
+                    ? 'Where the channels go in your TV app, and their addresses'
+                    : mode === 'webdav' ? 'How the shows are laid out, and the share\'s address' : 'How long the feed is, and its address'}
+                summary={typeSummary}
+                fields={['maxItems', 'feedUrl', 'channelNumber', 'channelGroup', 'betweenLiveEpisodes', 'catchUpDays', 'listEpisodes',
+                    'seasonFolders', 'metadataFiles', 'episodeExtras']}
+                defaultOpen={!isCreating}
+            >
+                {mode === 'iptv' && (
+                    <IptvStreamProfileForm
+                        form={form}
+                        isCreating={isCreating}
+                        addresses={saved?.type === 'iptv' ? saved : undefined}
+                        onRegenerateToken={onRegenerateToken}
+                        regeneratingToken={regeneratingToken}
+                        siteName={several || !one ? 'the Site of each collection' : siteNames || 'its site'}
+                        severalChannels={!one}
+                    />
                 )}
                 {mode === 'webdav' && (
-                    <div className="help" id="stream-profile-title-help">
-                        The show&apos;s folder in the share, and the name in front of each episode.
-                    </div>
+                    <WebdavStreamProfileForm
+                        form={form}
+                        isCreating={isCreating}
+                        sharePath={saved?.type === 'webdav' ? saved.sharePath : undefined}
+                        onRegenerateToken={onRegenerateToken}
+                        regeneratingToken={regeneratingToken}
+                    />
                 )}
-            </div>
-
-            <div className="form-row">
-                <label htmlFor="enable-profile">Enable streaming</label>
-                <Controller
-                    control={control}
-                    name="enableProfile"
-                    render={({field}) => (
-                        <Switch
-                            id="enable-profile"
-                            checked={!!field.value}
-                            onChange={(checked) => field.onChange(checked)}
-                            onColor="#0ea5e9"
-                            offColor="#d1d5db"
-                            uncheckedIcon={false}
-                            checkedIcon={false}
-                            aria-invalid={!!errors.enableProfile}
-                            aria-describedby={errors.enableProfile ? 'enable-profile-errors' : 'enable-profile-help'}
-                        />
-                    )}
-                />
-                {errors.enableProfile && (
-                    <div id="enable-profile-errors" className="error" role="alert" aria-live="polite">
-                        {String(errors.enableProfile.message)}
-                    </div>
-                )}
-                <div className="help" id="enable-profile-help">
-                    <ReadMore summary={<span>Enable streaming the content from VODLoft.</span>}>
-                        <p>When enabled, this stream profile will do its job and open your chosen stream.</p>
-                        <p>You can disable it if you want to retain all the stream profile settings but for whatever reason do not want
-                            the streaming enabled.</p>
-                    </ReadMore>
-                </div>
-            </div>
-
-            {siteOptions?.note && !sections.length ? <p className="help">{siteOptions.note}</p> : null}
-            {ready ? (
-                <>
-                    <SiteSettingFields scope={scope(allRows)} settings={places.shared}/>
-                    {several && places.shared.some((setting) => showsSetting(scope(allRows), setting)) ? (
-                        <p className="help">The settings above apply to {siteNames}.</p>
-                    ) : null}
-                </>
-            ) : null}
-
-            {mode === 'iptv' && (
-                <IptvStreamProfileForm
-                    form={form}
-                    isCreating={isCreating}
-                    addresses={saved?.type === 'iptv' ? saved : undefined}
-                    onRegenerateToken={onRegenerateToken}
-                    regeneratingToken={regeneratingToken}
-                    siteName={siteNames || 'its site'}
-                />
-            )}
-            {mode === 'webdav' && (
-                <WebdavStreamProfileForm
-                    form={form}
-                    isCreating={isCreating}
-                    sharePath={saved?.type === 'webdav' ? saved.sharePath : undefined}
-                    onRegenerateToken={onRegenerateToken}
-                    regeneratingToken={regeneratingToken}
-                />
-            )}
-            {mode === 'rss' ? (
-                <RssStreamProfileForm
-                    form={form}
-                    isCreating={isCreating}
-                    onRegenerateToken={onRegenerateToken}
-                    regeneratingToken={regeneratingToken}
-                />
-            ) : undefined}
-
-            {ready ? allRows.filter((index) => !inSection.has(index)).map((index) => <Fragment key={index}>{advisory(index)}</Fragment>) : null}
-
-            {sections.length ? (
-                <div className="form-row stream-site-sections">
-                    <label>Streaming per Site</label>
-                    {siteOptions?.note ? <div className="help">{siteOptions.note}</div> : null}
-                    {sections.map(({site, index, settings}) => (
-                        <SiteSection
-                            key={site.siteKey}
-                            form={form}
-                            mode={siteMode}
-                            site={site}
-                            index={index}
-                            row={sites[index]}
-                            isNew={!!savedKeys && !savedKeys.has(site.siteKey)}
-                        >
-                            <SiteSettingFields scope={scope([index])} settings={settings}/>
-                            {advisory(index)}
-                        </SiteSection>
-                    ))}
-                </div>
-            ) : null}
+                {mode === 'rss' ? (
+                    <RssStreamProfileForm
+                        form={form}
+                        isCreating={isCreating}
+                        onRegenerateToken={onRegenerateToken}
+                        regeneratingToken={regeneratingToken}
+                    />
+                ) : undefined}
+            </LocalMediaProfileSection>
         </>
     )
 }

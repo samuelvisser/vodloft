@@ -20,8 +20,6 @@ class _WebdavStreamProfileAPIBaseIn(StreamProfileFieldsIn):
 class WebdavStreamProfileAPICreate(_WebdavStreamProfileAPIBaseIn):
     """Request body for creating a WebDAV stream profile."""
 
-    collection_id: int
-
 
 class WebdavStreamProfileAPIUpdate(_WebdavStreamProfileAPIBaseIn):
     """Request body for updating a WebDAV stream profile."""

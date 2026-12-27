@@ -146,7 +146,7 @@ def _profile(session, access, collection):
 
     site = StreamSiteSettingsRead.model_validate(stream_site(session, collection, video_output_mode="audio_mp4"))
     return create_stream_profile_rss(session, _Request(), RssStreamProfileAPICreate(
-        collection_id=collection.id, title="Collection", enable_profile=True, sites=[site.model_dump()],
+        collection_ids=[collection.id], title="Collection", enable_profile=True, sites=[site.model_dump()],
         feed_url="https://vodloft.test/feed",
     ), access)
 
@@ -253,7 +253,7 @@ def test_a_feed_streams_only_what_its_owner_may_use(session, monkeypatch):
             asked.append(members_only)
             return SimpleNamespace(audio_url="https://cdn/a.m4a", video_url="https://cdn/v.mp4")
 
-    episode = SimpleNamespace(slug="ep", source_key="dailywire")
+    episode = SimpleNamespace(slug="ep", source_key="dailywire", collection=profile.collection)
     feeds.get_source_stream_url(profile, episode, media_kind="audio", source=Source())
     session.get(User, 1).members_only = True
     feeds.get_source_stream_url(profile, episode, media_kind="audio", source=Source())

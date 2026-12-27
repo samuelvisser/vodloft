@@ -4,7 +4,7 @@ import {useForm} from 'react-hook-form'
 import {zodResolver} from '@hookform/resolvers/zod'
 import {Link, useNavigate, useParams} from 'react-router-dom'
 import {useQuery, useQueryClient} from '@tanstack/react-query'
-import {useCollectionDownloadProfilesView} from '../../lib/queries'
+import {useCollectionDownloadProfilesView, useCollections} from '../../lib/queries'
 import {StreamProfileReadView} from '../../types/schemas/stream_profile_base'
 import StreamProfileForm from '../../components/StreamProfile/StreamProfileForm'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
@@ -48,19 +48,6 @@ export default function EditStreamProfilePage() {
         },
     })
 
-    const {data: downloadProfiles} = useCollectionDownloadProfilesView(streamProfile?.collectionSlug)
-    const downloadProfileDefaults = useMemo(() => {
-        if (!streamProfile) return []
-        if (!downloadProfiles) return undefined
-        return downloadProfiles
-            .map((profile) => ({
-                id: profile.id,
-                preferredFormat: profile.localMediaProfilePreferredFormat,
-                episodeTypes: downloadedEpisodeTypes(profile.filters),
-                enabled: profile.enableProfile,
-            }))
-    }, [downloadProfiles, streamProfile?.collectionSlug])
-
     const profileType = isStreamProfileType(type) ? STREAM_PROFILE_TYPES[type] : undefined
     const updateSchema = (profileType ?? STREAM_PROFILE_TYPES.rss).updateSchema
     const form = useForm<any>({
@@ -69,6 +56,25 @@ export default function EditStreamProfilePage() {
         shouldFocusError: true,
     })
     const {formState: {errors, isSubmitting}} = form
+
+    // Download Profiles suggest the episode types of a profile of one collection, also one the user picks here.
+    const {data: collections} = useCollections()
+    const collectionIds = (form.watch('collectionIds') ?? []) as number[]
+    const collectionSlug = form.watch('scope') === 'collection'
+        ? collections?.find((collection) => collection.id === collectionIds[0])?.slug
+        : undefined
+    const {data: downloadProfiles} = useCollectionDownloadProfilesView(collectionSlug)
+    const downloadProfileDefaults = useMemo(() => {
+        if (!streamProfile || !collectionSlug) return []
+        if (!downloadProfiles) return undefined
+        return downloadProfiles
+            .map((profile) => ({
+                id: profile.id,
+                preferredFormat: profile.localMediaProfilePreferredFormat,
+                episodeTypes: downloadedEpisodeTypes(profile.filters),
+                enabled: profile.enableProfile,
+            }))
+    }, [downloadProfiles, streamProfile, collectionSlug])
 
     // Changes not saved yet are kept in this browser, such as while the user creates the Download Profile this
     // profile needs, and come back with the form.
@@ -194,13 +200,6 @@ export default function EditStreamProfilePage() {
                         <div style={{padding: '6px 0'}}>{profileType.label}</div>
                     </div>
 
-                    <div className="form-row">
-                        <label>Collection</label>
-                        <div style={{padding: '6px 0'}}>
-                            <Link className="quiet-link" to={`/collection/${streamProfile?.collectionSlug}`}>{streamProfile?.collectionTitle}</Link>
-                        </div>
-                    </div>
-
                     {errors.root && (
                         <div className="form-error-card" role="alert" aria-live="polite">
                             {String(errors.root.message)}
@@ -215,8 +214,6 @@ export default function EditStreamProfilePage() {
                         onRegenerateToken={onRegenerateToken}
                         regeneratingToken={regenerating}
                         downloadProfileDefaults={downloadProfileDefaults}
-                        collectionSlug={streamProfile?.collectionSlug}
-                        collectionTitle={streamProfile?.collectionTitle}
                     />
 
                     <div className="actions">
@@ -252,7 +249,7 @@ export default function EditStreamProfilePage() {
             <ConfirmDeleteDialog
                 ref={confirmRef}
                 title="Delete stream profile"
-                subjectProp="collectionTitle"
+                subjectProp="effectiveTitle"
                 deleteRequest={() => fetch(`${apiUrl()}/${profileType?.endpoint}/${profileId}`, {method: 'DELETE', credentials: 'include'})}
                 invalidateQueries={[['streamProfilesView']]}
                 inUseMessage="This stream profile is in use, it cannot be deleted"
@@ -261,12 +258,12 @@ export default function EditStreamProfilePage() {
 
             <ConfirmDialog
                 open={regenerateConfirmOpen}
-                title={type === 'rss' ? 'Regenerate RSS feed URL' : 'Regenerate channel addresses'}
+                title={type === 'rss' ? 'Regenerate RSS feed URL' : type === 'webdav' ? 'Regenerate share address' : 'Regenerate channel addresses'}
                 onDismiss={() => setRegenerateConfirmOpen(false)}
                 icon={faIcon('fass', 'rotate')}
                 iconTone="danger"
                 confirmButton={{
-                    label: type === 'rss' ? 'Regenerate URL' : 'Regenerate addresses',
+                    label: type === 'rss' ? 'Regenerate URL' : type === 'webdav' ? 'Regenerate address' : 'Regenerate addresses',
                     onClick: regenerateToken,
                     icon: faIcon('fass', 'rotate'),
                     className: 'btn btn-danger',
@@ -279,8 +276,10 @@ export default function EditStreamProfilePage() {
                     </>
                 ) : (
                     <>
-                        <p>Regenerating will immediately invalidate the channel&apos;s current playlist, guide and channel addresses.</p>
-                        <p>Any TV app that uses the channel&apos;s own playlist will need the new one. Your account&apos;s playlist with all your channels keeps working.</p>
+                        <p>Regenerating will immediately invalidate the current {type === 'webdav' ? 'share address' : 'playlist, guide and channel addresses of this profile'}.</p>
+                        <p>{type === 'webdav'
+                            ? 'Any media player that opens the share will need the new address.'
+                            : 'Any TV app that uses this profile\'s own playlist will need the new one. Your account\'s playlist with all your channels keeps working.'}</p>
                     </>
                 )}
             </ConfirmDialog>

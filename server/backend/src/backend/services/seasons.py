@@ -5,6 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.db.models import Season
 from backend.services.episode_filters import add_upcoming_season
+from backend.services.stream_filters import add_upcoming_stream_season
 from backend.types.season_types import SeasonOrigin, SeasonType
 from backend.types.collection_contracts import collection_contract
 from backend.utils.season_ordering import season_type_from_name
@@ -77,6 +78,9 @@ def create_season_record(
     ):
         for profile in season.collection.download_profiles:
             add_upcoming_season(profile, season.slug)
+        # Only a stream profile of this one collection filters by its seasons.
+        for stream_profile in season.collection.stream_profiles:
+            add_upcoming_stream_season(stream_profile, season.slug)
         s.flush()
 
     queue_event(

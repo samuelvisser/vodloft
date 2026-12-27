@@ -12,10 +12,17 @@ from backend.db.models.stream_profile import RssStreamProfile
 from backend.utils.feed_urls import build_rss_feed_url, request_base_url
 from backend.security.access import Access
 from backend.services.stream_profile_owners import owned_by
+from backend.services.stream_profile_scope import single_collection
 from backend.utils.helpers import generate_stream_profile_token
 from ..stream_profiles.service import change_profile, new_profile, owned_profile
 
 _OWN_FIELDS = frozenset({"feed_url"})
+
+
+def _feed_name(item: RssStreamProfile) -> str:
+    """The name of the feed's file in its address, which apps show: its one collection's, or "feed"."""
+    collection = single_collection(item)
+    return collection.slug if collection is not None else "feed"
 
 
 def get_rss_stream_profiles_list(s: Session, access: Access) -> list[RssStreamProfileAPIRead]:
@@ -45,7 +52,7 @@ def create_stream_profile_rss(
     item.feed_url = (body.feed_url or "").strip() or build_rss_feed_url(
         request_base_url(request),
         token=item.token,
-        collection_slug=item.collection.slug,
+        collection_slug=_feed_name(item),
     )
     s.flush()
     return RssStreamProfileAPIRead.model_validate(item)
@@ -58,7 +65,7 @@ def update_stream_profile_rss(
         body: RssStreamProfileAPIUpdate,
 ) -> RssStreamProfileAPIRead:
     item = owned_profile(s, access, RssStreamProfile, stream_profile_id)
-    change_profile(item, body, access, exclude_fields=_OWN_FIELDS)
+    change_profile(s, item, body, access, exclude_fields=_OWN_FIELDS)
     item.feed_url = body.feed_url.strip()
     s.flush()
     return RssStreamProfileAPIRead.model_validate(item)
@@ -80,7 +87,7 @@ def regenerate_stream_profile_rss_token(
     item.feed_url = build_rss_feed_url(
         request_base_url(request),
         token=item.token,
-        collection_slug=item.collection.slug,
+        collection_slug=_feed_name(item),
     )
     s.flush()
     return RssStreamProfileAPIRead.model_validate(item)

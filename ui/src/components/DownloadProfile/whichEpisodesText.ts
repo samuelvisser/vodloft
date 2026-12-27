@@ -9,10 +9,15 @@ import {isDateLine, splitIgnoreCase, type FilterLike} from './episodeFilters'
 /** A piece of a sentence; strong pieces are the values you chose. */
 export type Part = {text: string; strong?: boolean; code?: boolean}
 
-const ACTION_WORDS: Record<string, string> = {
-    skip: 'Skip if the',
-    only: 'Only download if the',
-    keep: 'Keep if the',
+/** What the filters decide: what a Download Profile downloads, or what a stream profile offers. */
+export type FilterPurpose = 'download' | 'stream'
+
+/** "download" or "offer", as the sentences of a purpose read. */
+const VERBS: Record<FilterPurpose, string> = {download: 'download', stream: 'offer'}
+
+function actionWords(action: string, purpose: FilterPurpose): string {
+    if (action === 'only') return `Only ${VERBS[purpose]} if the`
+    return action === 'keep' ? 'Keep if the' : 'Skip if the'
 }
 
 const UNITS: Array<[number, string]> = [[86_400, 'day'], [3_600, 'hour'], [60, 'minute'], [1, 'second']]
@@ -68,7 +73,9 @@ function sinceDays(days: number, today: Date): string {
 export type SentenceWords = Pick<CollectionWords, 'season' | 'episode'>
 
 /** A date line: "Only download the latest 25 episodes, and delete older ones". */
-function dateLineSentence(filter: FilterLike, deleteOlder: boolean, today: Date, episode: Pick<Noun, 'singular' | 'plural'>): Part[] {
+function dateLineSentence(
+    filter: FilterLike, deleteOlder: boolean, today: Date, episode: Pick<Noun, 'singular' | 'plural'>, purpose: FilterPurpose,
+): Part[] {
     const only = filter.action === 'only'
     const days = filter.days ?? 0
     if (filter.field === 'downloaded') {
@@ -80,7 +87,7 @@ function dateLineSentence(filter: FilterLike, deleteOlder: boolean, today: Date,
         if (days && deleteOlder) parts.push({text: `, and delete them ${plural(days, 'day')} after downloading`})
         return parts
     }
-    const lead = only ? 'Only download ' : 'Keep '
+    const lead = only ? `Only ${VERBS[purpose]} ` : 'Keep '
     if (filter.count) {
         const parts: Part[] = [{text: `${lead}the `}, {text: `latest ${filter.count}`, strong: true}, {text: ` ${filter.count === 1 ? episode.singular : episode.plural}`}]
         if (only && deleteOlder) parts.push({text: ', and delete older ones'})
@@ -123,10 +130,11 @@ export function filterSentence(
     words: SentenceWords = collectionWords(null),
     /** The slugs of every season of the collection, oldest first, when they are known. */
     allSeasonSlugs?: readonly string[],
+    purpose: FilterPurpose = 'download',
 ): Part[] {
     const {season, episode} = words
-    if (isDateLine(filter)) return dateLineSentence(filter, deleteOlder, today, episode)
-    const lead = {text: `${ACTION_WORDS[filter.action] ?? ACTION_WORDS.skip} `}
+    if (isDateLine(filter)) return dateLineSentence(filter, deleteOlder, today, episode, purpose)
+    const lead = {text: `${actionWords(filter.action, purpose)} `}
     if (filter.field === 'seasons') return [lead, {text: season.singular, strong: true}, ...seasonsList(filter, seasonLabel, season, allSeasonSlugs)]
     if (filter.field === 'types') {
         const labels = (filter.episodeTypes ?? []).map(typeLabel)

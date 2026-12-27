@@ -192,11 +192,8 @@ def test_rss_stream_outage_is_not_downgraded_to_episode_502() -> None:
         def episode_media(self, *, slug, members_only, interactive=False):
             raise outage
 
-    profile = SimpleNamespace(
-        collection=SimpleNamespace(membership_level=FREE_LEVEL),
-        preferred_format="720p",
-    )
-    episode = SimpleNamespace(slug="example-episode")
+    profile = SimpleNamespace(preferred_format="720p")
+    episode = SimpleNamespace(slug="example-episode", collection=SimpleNamespace(membership_level=FREE_LEVEL))
 
     with pytest.raises(MiddlewareAPIError) as exc_info:
         service.get_source_stream_url(profile, episode, source=FakeSource())

@@ -363,7 +363,7 @@ def _stream_profiles(data: WireLoftData) -> list[RecordPlan]:
             continue
         extra = rss[int(row["id"])]
         values = {name: _json(value) for name, value in row.items() if name not in _ROW_KEYS | {"show_id", "overwrite_show_title"}}
-        values["overwrite_collection_title"] = row.get("overwrite_show_title")
+        values["title"] = row.get("overwrite_show_title")
         values.update({name: _json(value) for name, value in extra.items() if name != "id"})
         if "use_dw_stream" in values:
             values["use_source_stream"] = values.pop("use_dw_stream")

@@ -20,7 +20,10 @@ from backend.db.models import Season, Collection, CollectionLocalMediaProfile
 from backend.db.models.download_profile import DownloadProfile
 from backend.db.models.stream_profile import RssStreamProfile
 from backend.services.stream_profile_sites import set_profile_sites
-from ...stream_profiles.service import site_rows
+from ...stream_profiles.service import site_rows, title_override
+from backend.services.stream_filters import set_stream_filters
+from backend.services.stream_profile_scope import profile_sites
+from backend.types.stream_profile_types import StreamProfileScope
 from backend.services.adoption import AdoptionError
 from backend.services.errors import NotFoundError, ServiceError
 from backend.services.existing_files import ExistingFilesError, request_scan
@@ -101,19 +104,18 @@ def create_collection_bundle(
         stream_profile = create_database_fields(
             RssStreamProfile,
             payload.stream_profile,
-            exclude_fields={"collection_id", "feed_url", "title", "sites"},
+            exclude_fields={"collection_ids", "feed_url", "title", "sites", "scope", "site_key", "filters"},
         )
-        normalized_title = payload.stream_profile.title.strip()
-        stream_profile.overwrite_collection_title = (
-            None if normalized_title == collection.title else normalized_title
-        )
+        stream_profile.scope = StreamProfileScope.COLLECTION.value
+        stream_profile.title = title_override(payload.stream_profile.title, collection.title)
         stream_profile.token = token
         stream_profile.feed_url = (
             feed_url
             or build_rss_feed_url(request_base_url(request), token=token, collection_slug=collection.slug)
         )
         stream_profile.collection = collection
-        set_profile_sites(stream_profile, collection, site_rows(payload.stream_profile))
+        set_stream_filters(stream_profile, payload.stream_profile.filters)
+        set_profile_sites(stream_profile, profile_sites(stream_profile), site_rows(payload.stream_profile))
         stream_profile.owner_user_id = current_requester.get()
         s.add(stream_profile)
 

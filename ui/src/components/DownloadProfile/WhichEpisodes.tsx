@@ -29,7 +29,7 @@ import type {EpisodeTagRead} from '../../types/schemas/source'
 import {useWhichEpisodes} from './useWhichEpisodes'
 import {useCollectionExamples} from '../../lib/collectionExamples'
 import {insertIndex, isDateLine, joinIgnoreCase, splitIgnoreCase} from './episodeFilters'
-import {filterComplete, filterSentence, plainText, type Part} from './whichEpisodesText'
+import {filterComplete, filterSentence, type FilterPurpose, plainText, type Part} from './whichEpisodesText'
 import EpisodeList from '../EpisodeList/EpisodeList'
 import {useFileChangeRules} from '../../lib/fileChanges'
 import './WhichEpisodes.css'
@@ -44,6 +44,9 @@ type Props = {
     collectionId?: number
     /** What the collection calls its seasons and episodes: albums and tracks in a Music collection. */
     words?: CollectionWords
+    /** What the filters decide: what a Download Profile downloads (the default), or what a stream profile offers.
+     *  A stream profile's lines skip or only offer, look at what streaming can, and count nothing. */
+    purpose?: FilterPurpose
 }
 
 /** A date line downloads or keeps; skipping by date would not mean anything. */
@@ -51,6 +54,18 @@ const DateLineActionReg = createSelectRegistry('DateLineAction', {
     only: {label: 'Only download'},
     keep: {label: 'Keep'},
 })
+
+/** A stream profile only skips or offers: it keeps nothing. */
+const StreamFilterActionReg = createSelectRegistry('StreamFilterAction', {
+    skip: {label: 'Skip'},
+    only: {label: 'Only offer'},
+})
+const StreamDateLineActionReg = createSelectRegistry('StreamDateLineAction', {
+    only: {label: 'Only offer'},
+})
+
+/** What a stream profile's lines can look at: what is known of an episode before anything is downloaded. */
+const STREAM_FIELDS: readonly EpisodeFilterField[] = ['title', 'description', 'duration', 'seasons', 'published']
 
 // Read after "Only download" or "Keep".
 function publishedModeReg(episode: Noun) {
@@ -114,8 +129,11 @@ function numberOrNull(value: string): number | null {
 }
 
 /** One list of filters, from top to bottom, that decides which episodes a Download Profile downloads and keeps. */
-export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, collectionId, words = collectionWords(null)}: Props) {
+export default function WhichEpisodes({
+    form, episodeIdentifier, tags, seasons, collectionId, words = collectionWords(null), purpose = 'download',
+}: Props) {
     const {season, episode} = words
+    const streams = purpose === 'stream'
     const PublishedModeReg = publishedModeReg(episode)
     const {control, getValues, setValue, trigger} = form
     const {fields, insert, remove, move} = useFieldArray({control, name: 'filters'})
@@ -144,7 +162,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
     // Filters still being written are left out of the count until they are complete.
     const sentIndexes = useMemo(() => filters.flatMap((filter, index) => filterComplete(filter) ? [index] : []), [filters])
     const request = useMemo(() => {
-        if (collectionId === undefined && exampleCollection === undefined) return null
+        if (streams || (collectionId === undefined && exampleCollection === undefined)) return null
         return {
             ...(collectionId !== undefined ? {collectionId} : {exampleCollection}),
             downloadWithCountdown: !!values.downloadWithCountdown,
@@ -152,7 +170,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
             includeEpisodes: showWhich,
             episodesShown: shown === 'all' ? undefined : shown,
         }
-    }, [collectionId, exampleCollection, values.downloadWithCountdown, filters, sentIndexes, showWhich, shown])
+    }, [streams, collectionId, exampleCollection, values.downloadWithCountdown, filters, sentIndexes, showWhich, shown])
     const {result, loading, episodes, hasMore, loadingMore, moreFailed, loadMore} = useWhichEpisodes(request)
     const counts = useMemo(() => {
         const byIndex = new Map<number, number>()
@@ -167,7 +185,9 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
     const typeLabel = (key: string) => tags?.find((tag) => tag.key === key)?.label ?? key
     const seasonLabel = (slug: string) => seasons.find((season) => season.slug === slug)?.name ?? slug
     const seasonSlugs = useMemo(() => seasons.map((season) => season.slug), [seasons])
-    const sentenceOf = (filter: EpisodeFilter) => filterSentence(filter, typeLabel, seasonLabel, deleteOlder, undefined, words, seasonSlugs)
+    const sentenceOf = (filter: EpisodeFilter) => filterSentence(
+        filter, typeLabel, seasonLabel, deleteOlder, undefined, words, seasonSlugs, purpose,
+    )
     const tagOptions = createSelectRegistry(
         'WhichEpisodesEpisodeTypes',
         Object.fromEntries((tags ?? []).map((tag) => [tag.key, {label: tag.label}])),
@@ -186,6 +206,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
     /** What a line can look at: a collection with seasons can filter on them, and the list has one line per date. */
     const fieldRegFor = (index: number) => createSelectRegistry('WhichEpisodesFilterField', Object.fromEntries(
         EpisodeFilterFieldReg.values.filter((field) => {
+            if (streams && !STREAM_FIELDS.includes(field)) return false
             if (field === 'seasons') return seasonal || seasons.length > 0 || filters[index]?.field === 'seasons'
             // Only a collection whose own yt-dlp options allow unplayable formats downloads them.
             if (field === 'unplayable') return !!result?.unplayableFormats || filters[index]?.field === 'unplayable'
@@ -400,7 +421,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
         }
         if (filter.field === 'published' || filter.field === 'downloaded') {
             const mode = filter.field === 'downloaded' ? 'days' : publishedMode(filter)
-            const deletes = deletesFiles && filter.action === 'only' && mode !== 'since'
+            const deletes = !streams && deletesFiles && filter.action === 'only' && mode !== 'since'
             return (
                 <>
                     {filter.field === 'published' && (
@@ -544,7 +565,7 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                 {fields.length === 0 && (
                     <li className="which-episodes-line">
                         <div className="which-episodes-sentence is-empty">
-                            <span className="which-episodes-text">Download <b>every</b> {episode.singular}</span>
+                            <span className="which-episodes-text">{streams ? 'Offer' : 'Download'} <b>every</b> {episode.singular}</span>
                         </div>
                     </li>
                 )}
@@ -582,7 +603,9 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                                     <span className="which-episodes-text which-episodes-rule-head">
                                         <SimpleSelect
                                             inputId={`filter-${index}-action`}
-                                            registry={isDateLine(filter) ? DateLineActionReg : EpisodeFilterActionReg}
+                                            registry={streams
+                                                ? isDateLine(filter) ? StreamDateLineActionReg : StreamFilterActionReg
+                                                : isDateLine(filter) ? DateLineActionReg : EpisodeFilterActionReg}
                                             value={filter.action}
                                             aria-label="What the filter does"
                                             onChange={(value) => setValue(`filters.${index}.action`, value as EpisodeFilterAction, {shouldDirty: true})}
@@ -716,25 +739,38 @@ export default function WhichEpisodes({form, episodeIdentifier, tags, seasons, c
                 )}
             </ul>
             <ListError form={form}/>
-            <div className="help">
-                <ReadMore summary={<span>Filters apply from top to bottom. Drag a filter to change the order. The numbers show how many {exampleCollection
-                    ? 'of the newest episodes, looked up for this collection before it is saved,'
-                    : 'indexed episodes'} each filter leaves out.</span>}>
-                    <p>
-                        An episode is downloaded when no <b>Skip</b> or <b>Only download</b> filter leaves it out. Each filter looks only at
-                        the episodes the filters above it let through, so “the latest 25 episodes” below an episode type filter are the
-                        latest 25 of those types.
-                    </p>
-                    <p>
-                        A <b>Keep</b> filter never stops a download. Wherever it is in the list, it protects the downloads it matches from
-                        being deleted. Only a published or downloaded filter deletes downloads, and only when you turn that on.
-                    </p>
-                    <p>
-                        Changing filters later only affects episodes that aren’t downloaded yet. An episode a filter skips can still be
-                        downloaded by hand from its page.
-                    </p>
-                </ReadMore>
-            </div>
+            {streams ? (
+                <div className="help">
+                    <ReadMore summary={<span>Filters apply from top to bottom. Drag a filter to change the order.</span>}>
+                        <p>
+                            An episode is offered when no <b>Skip</b> or <b>Only offer</b> filter leaves it out. Each filter looks only
+                            at the episodes the filters above it let through, so “the latest 25 episodes” are the latest 25 the profile
+                            can stream.
+                        </p>
+                        <p>Filters never download or delete anything: they only decide what your apps see.</p>
+                    </ReadMore>
+                </div>
+            ) : (
+                <div className="help">
+                    <ReadMore summary={<span>Filters apply from top to bottom. Drag a filter to change the order. The numbers show how many {exampleCollection
+                        ? 'of the newest episodes, looked up for this collection before it is saved,'
+                        : 'indexed episodes'} each filter leaves out.</span>}>
+                        <p>
+                            An episode is downloaded when no <b>Skip</b> or <b>Only download</b> filter leaves it out. Each filter looks only at
+                            the episodes the filters above it let through, so “the latest 25 episodes” below an episode type filter are the
+                            latest 25 of those types.
+                        </p>
+                        <p>
+                            A <b>Keep</b> filter never stops a download. Wherever it is in the list, it protects the downloads it matches from
+                            being deleted. Only a published or downloaded filter deletes downloads, and only when you turn that on.
+                        </p>
+                        <p>
+                            Changing filters later only affects episodes that aren’t downloaded yet. An episode a filter skips can still be
+                            downloaded by hand from its page.
+                        </p>
+                    </ReadMore>
+                </div>
+            )}
         </div>
     )
 }

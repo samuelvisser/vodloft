@@ -837,7 +837,10 @@ export default function CollectionPage() {
                       )
                       const what = {rss: 'RSS URL', iptv: 'playlist URL', webdav: 'share URL'}[impl.type]
                       const copied = copiedStreamProfileId === profile.id
-                      const label = `${profile.type.toUpperCase()} ${[...new Set(profile.sites.map((site) => preferredFormatLabel(site.preferredFormat)))].join(' / ')}`
+                      // A profile of several collections is told apart by its name; one of this collection alone by its formats.
+                      const label = profile.scope === 'collection'
+                        ? `${profile.type.toUpperCase()} ${[...new Set(profile.sites.map((site) => preferredFormatLabel(site.preferredFormat)))].join(' / ')}`
+                        : `${profile.type.toUpperCase()} ${profile.effectiveTitle}`
                       return (
                         <div key={`${profile.type}-${profile.id}`} className="collection-profile-chip-group">
                           <Link

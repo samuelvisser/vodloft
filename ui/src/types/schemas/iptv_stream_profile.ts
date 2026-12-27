@@ -1,14 +1,16 @@
 import {z} from 'zod'
-import {StreamProfileFieldsReadSchema, StreamProfileFieldsSchema} from './stream_profile_fields'
+import {refineStreamScope, StreamProfileFieldsReadSchema, StreamProfileFieldsSchema} from './stream_profile_fields'
 import {IptvBetweenLiveEpisodesReg} from '../stream_profile'
 import {IptvStreamSiteSettingsSchema} from './stream_profile_site'
 
 // ---------- Strict request (create/update) ----------
 const IptvStreamProfileBaseSchema = StreamProfileFieldsSchema.extend({
+    // A playlist of channels usually holds every collection.
+    scope: StreamProfileFieldsSchema.shape.scope.unwrap().default('all'),
     sites: z.array(IptvStreamSiteSettingsSchema).default([]),
-    // Empty takes the number after the owner's highest channel.
+    // The first channel's number, the next collections' after it. Empty takes the number after the owner's highest channel.
     channelNumber: z.int().min(1).max(99999).nullable().default(null),
-    // Empty uses the collection's Site name.
+    // Empty uses the name of each collection's Site.
     channelGroup: z.string().trim().nullable().default(null),
     betweenLiveEpisodes: z.enum(IptvBetweenLiveEpisodesReg.values).default('newest_episode'),
     catchUpDays: z.int('Enter a whole number of days').min(1).max(30).default(7),
@@ -16,9 +18,10 @@ const IptvStreamProfileBaseSchema = StreamProfileFieldsSchema.extend({
 })
 
 const validateLive = (
-    value: {sites: {streamLiveEpisodes: boolean}[]; betweenLiveEpisodes: string},
+    value: z.output<typeof IptvStreamProfileBaseSchema>,
     ctx: z.RefinementCtx,
 ) => {
+    refineStreamScope(value, ctx)
     if (value.betweenLiveEpisodes === 'hide_channel' && !value.sites.some((site) => site.streamLiveEpisodes)) {
         ctx.addIssue({
             code: 'custom',
@@ -28,9 +31,7 @@ const validateLive = (
     }
 }
 
-export const IptvStreamProfileCreateSchema = IptvStreamProfileBaseSchema.extend({
-    collectionId: z.int(),
-}).superRefine(validateLive)
+export const IptvStreamProfileCreateSchema = IptvStreamProfileBaseSchema.superRefine(validateLive)
 export type IptvStreamProfileCreateIn = z.input<typeof IptvStreamProfileCreateSchema>
 export type IptvStreamProfileCreateOut = z.output<typeof IptvStreamProfileCreateSchema>
 
