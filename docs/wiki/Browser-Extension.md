@@ -8,6 +8,11 @@ such as a YouTube video or channel, and it shows what VODLoft found there, with 
 - **Quick download** downloads the file without adding it to your library. You choose its quality, format and codec in
   the extension, and it saves the file into your browser's downloads when it is ready. You don't have to open VODLoft.
 
+Under that, **On this page** lists the other media on the page: videos and audio it plays, players it embeds (such as a
+YouTube video in an article), and links to videos on other sites. Each one can be quick downloaded, and the ones on a
+site VODLoft knows can be added. It is a self-hosted alternative to downloader extensions such as Video DownloadHelper:
+your own VODLoft does the downloading.
+
 It can also send the cookies of a site you are signed in to, so VODLoft can download what your account can see there.
 
 ## Installing it
@@ -49,6 +54,26 @@ It goes by what your account could do the last time it reached VODLoft, and VODL
 download: if your account may no longer quick download, the extension shows why the download failed.
 
 VODLoft deletes a ready file after a while, as set in **Settings › Quick download**. Save it before then.
+
+## Finding media on every page
+
+Turn on **Find media on every page**, under **On this page**, and the extension watches what pages play: video streams
+(HLS and DASH) and video or audio files. That finds media on sites VODLoft has no support for, too. The VODLoft icon then
+shows, for each tab, how many it found there. Your browser asks you to let the extension reach every site the first
+time. What it finds stays in your browser, and goes to VODLoft only when you choose Quick download. Some players only
+start their stream once you play the video: play it, then open the extension.
+
+A stream is downloaded by its own address. A site that only gives out its streams to signed-in viewers may refuse
+VODLoft; send its cookies first (see below).
+
+## Right-click and keyboard shortcut
+
+Right-click a link, a video or a page and choose **Quick download with VODLoft** to download it in one go, with the
+quality and format from **Settings › Quick download**, or **Add to VODLoft** to open it on **Add media**. The download
+shows in the extension like any other.
+
+**Alt+Shift+V** opens the extension. Change the shortcut on `chrome://extensions/shortcuts`, or in Firefox under
+**Add-ons and themes › Manage Extension Shortcuts**.
 
 ## Sending a site's cookies
 

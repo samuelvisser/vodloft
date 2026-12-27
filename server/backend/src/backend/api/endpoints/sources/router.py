@@ -324,7 +324,7 @@ def save_site_cookie_file(site_key: str, body: CookiesAPIUpdate):
     return SiteAuthenticationAPIRead.model_validate(listing)
 
 
-@router.get("/sources/authentication/site-of-page", dependencies=[requires(Area.SOURCES, Level.MANAGE)], response_model=LinkedSiteAPIRead)
+@router.get("/authentication/site-of-page", dependencies=[requires(Area.SOURCES, Level.MANAGE)], response_model=LinkedSiteAPIRead)
 def linked_site(url: str = Query(min_length=1, max_length=4096)):
     """The Site of a page, with the domains whose cookies its cookies file keeps, so a browser knows which of its
     cookies to send."""
@@ -334,7 +334,7 @@ def linked_site(url: str = Query(min_length=1, max_length=4096)):
         raise _field_refused("url", exc) from exc
 
 
-@router.post("/sources/authentication/browser-cookies", dependencies=[requires(Area.SOURCES, Level.MANAGE)], response_model=SiteAuthenticationAPIRead)
+@router.post("/authentication/browser-cookies", dependencies=[requires(Area.SOURCES, Level.MANAGE)], response_model=SiteAuthenticationAPIRead)
 def save_browser_cookie_file(body: BrowserCookiesAPIUpdate):
     """Store the cookies a browser has for a page, such as VODLoft's browser extension sends, as the cookies file of
     that page's Site. A Site VODLoft does not know yet is added."""

@@ -29,6 +29,10 @@ body { width: 380px; }
 .extension-queue { margin-top: 0; }
 .extension-queue .quick-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .extension-auto-save { margin: 0 0 8px; font-size: 12px; }
+.extension-found { margin-top: 0; }
+.extension-found ul { display: flex; flex-direction: column; gap: 8px; }
+.extension-found-row { display: flex; flex-direction: column; gap: 10px; }
+.extension-found .extension-auto-save { margin: 8px 0 0; }
 
 
 .extension-footer {
@@ -52,3 +56,4 @@ body { width: 380px; }
 }
 .extension-popup .extension-actions .action-menu-item { min-height: 0; padding: 8px 10px; font-size: 13.3333px; }
 .extension-popup .extension-actions .action-menu-trigger { min-height: 34px; }
+.extension-found .quick-download-footer { margin: 0; }

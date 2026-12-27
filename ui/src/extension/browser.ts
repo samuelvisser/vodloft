@@ -3,6 +3,8 @@
  * and telling a VODLoft that is down from one that refused.
  */
 import {API_VERSION, ApiError} from '../lib/api'
+import type {AuthMe} from '../lib/access'
+import type {QuickDownloadSettingsForUser} from '../lib/quickDownloads'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 /** Firefox's ``browser`` or Chrome's ``chrome``: both take promises in Manifest V3. */
@@ -73,3 +75,14 @@ export function messageOf(exc: unknown): string {
 }
 
 export const isWebPage = (url: unknown): url is string => typeof url === 'string' && /^https?:\/\//i.test(url)
+
+/** What the user's account could do, and its Quick download settings, the last time VODLoft answered: for when it
+ *  does not, and for downloads started without the popup. Kept with the address they came from, so another VODLoft
+ *  starts without them. */
+export const LAST_KNOWN_KEY = 'lastKnown'
+export type LastKnown = {address: string; access?: AuthMe; settings?: QuickDownloadSettingsForUser}
+
+export async function lastKnownAt(address: string): Promise<LastKnown | undefined> {
+    const {[LAST_KNOWN_KEY]: known} = await ext.storage.local.get(LAST_KNOWN_KEY)
+    return known?.address === address ? known as LastKnown : undefined
+}

@@ -5,10 +5,11 @@
  * restarted, so a download sent while VODLoft was down goes out once it is back.
  */
 import {apiJson} from '../lib/api'
-import {quickDownloadFileUrl, removeQuickDownload, startQuickDownload} from '../lib/quickDownloads'
+import {choiceFromSettings, choiceSummary, quickDownloadFileUrl, removeQuickDownload, startQuickDownload} from '../lib/quickDownloads'
 import {QuickDownloadsSchema} from '../types/schemas/quick_download'
 import {TaskOperationReadSchema} from '../types/schemas/operation'
-import {apiVersionProblem, ext, messageOf, signedOut, storedAddress, unreachable, connectTo} from './browser'
+import {apiVersionProblem, ext, lastKnownAt, messageOf, signedOut, storedAddress, unreachable, connectTo} from './browser'
+import {addStream, findsEverywhere, forgetStreams, streamOf} from './found'
 import {
     autoSave, finished, loadQueue, storeQueue,
     type QueueMessage, type QueuedDownload,
@@ -215,3 +216,95 @@ ext.alarms.onAlarm.addListener((alarm: {name: string}) => {
 
 ext.runtime.onStartup?.addListener(() => void change(check))
 ext.runtime.onInstalled?.addListener(() => void change(check))
+
+/* Finding media on every page, when the user turned it on: the streams and files each tab plays, counted on the
+   toolbar icon of that tab. The browser only tells the extension of other sites' requests once the user allowed it
+   to reach every site, which turning this on asks for. */
+
+/** The toolbar count of a tab with media found on it, in place of the queue's count, which the other tabs show. */
+async function showFound(tabId: number, count: number): Promise<void> {
+    try {
+        await ext.action.setBadgeText({tabId, text: String(count)})
+        await ext.action.setBadgeBackgroundColor({tabId, color: '#f59e0b'})
+    } catch {
+        // The tab closed meanwhile.
+    }
+}
+
+let finding: Promise<unknown> = Promise.resolve()
+
+function noticeResponse(details: {tabId: number; url: string; statusCode: number; responseHeaders?: {name: string; value?: string}[]}): void {
+    // A redirect is not the file yet: where it leads is.
+    if (details.tabId < 0 || (details.statusCode !== 200 && details.statusCode !== 206)) return
+    const header = (name: string) => details.responseHeaders?.find((item) => item.name.toLowerCase() === name)?.value
+    // A part of a file tells the size of the whole file in its range.
+    const length = Number.parseInt(header('content-range')?.split('/')[1] ?? header('content-length') ?? '', 10)
+    const media = streamOf(details.url, header('content-type'), Number.isFinite(length) ? length : undefined)
+    if (!media) return
+    // One at a time, so two requests of one page do not each write the list without the other.
+    finding = finding.then(async () => {
+        if (!await findsEverywhere()) return
+        const found = await addStream(details.tabId, {...media, kind: 'stream'})
+        if (found) await showFound(details.tabId, found.length)
+    }).catch(() => undefined)
+}
+
+try {
+    ext.webRequest.onHeadersReceived.addListener(noticeResponse, {urls: ['<all_urls>'], types: ['media', 'xmlhttprequest', 'other']}, ['responseHeaders'])
+} catch (exc) {
+    console.warn('VODLoft cannot watch requests', exc)
+}
+
+// A new page starts with nothing found; the browser clears the tab's count itself.
+ext.tabs.onUpdated.addListener((tabId: number, info: {status?: string; url?: string}) => {
+    if (info.status === 'loading' && info.url) void forgetStreams(tabId)
+})
+ext.tabs.onRemoved.addListener((tabId: number) => void forgetStreams(tabId))
+
+/* The right-click menu: Quick download or add what a link, a video or the page itself shows, without opening the
+   popup. A quick download takes the user's Quick download defaults and goes into the queue like one from the popup. */
+
+const MENU_QUICK = 'vodloft-quick'
+const MENU_ADD = 'vodloft-add'
+
+function createMenus(): void {
+    ext.contextMenus.removeAll(() => {
+        ext.contextMenus.create({id: MENU_QUICK, title: 'Quick download with VODLoft', contexts: ['link', 'video', 'audio', 'page']})
+        ext.contextMenus.create({id: MENU_ADD, title: 'Add to VODLoft', contexts: ['link', 'video', 'audio', 'page']})
+    })
+}
+
+type MenuClick = {menuItemId: string; linkUrl?: string; srcUrl?: string; pageUrl?: string; selectionText?: string}
+type MenuTab = {title?: string; url?: string} | undefined
+
+/** The link the menu was opened on: a link, else a video's own file (not one a script feeds it), else the page. */
+function menuTarget(info: MenuClick, tab: MenuTab): {url: string; title: string} | null {
+    const media = info.srcUrl && /^https?:/i.test(info.srcUrl) ? info.srcUrl : undefined
+    const url = info.linkUrl ?? media ?? info.pageUrl ?? tab?.url
+    if (!url || !/^https?:/i.test(url)) return null
+    const onPage = url === (info.pageUrl ?? tab?.url)
+    return {url, title: (onPage && tab?.title) || info.selectionText || url}
+}
+
+async function menuClicked(info: MenuClick, tab: MenuTab): Promise<void> {
+    const target = menuTarget(info, tab)
+    const address = await storedAddress()
+    if (!target) return
+    if (!address) {
+        // Not set up yet: the popup asks for the address.
+        await ext.action.openPopup?.().catch(() => undefined)
+        return
+    }
+    if (info.menuItemId === MENU_ADD) {
+        await ext.tabs.create({url: `${address}/add-media?url=${encodeURIComponent(target.url)}`})
+        return
+    }
+    const choice = choiceFromSettings((await lastKnownAt(address))?.settings)
+    await handle({
+        type: 'queue.add',
+        download: {url: target.url, sourceKey: null, title: target.title, imageUrl: null, choice, summary: choiceSummary(choice)},
+    })
+}
+
+ext.contextMenus.onClicked.addListener((info: MenuClick, tab: MenuTab) => void menuClicked(info, tab))
+ext.runtime.onInstalled?.addListener(createMenus)

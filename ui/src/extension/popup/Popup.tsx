@@ -6,10 +6,11 @@ import {allows, can, loadAccess, type AuthMe} from '../../lib/access'
 import {apiJson} from '../../lib/api'
 import type {QuickDownloadSettingsForUser} from '../../lib/quickDownloads'
 import {
-    apiVersionProblem, ext, isWebPage, messageOf, normalAddress, storeAddress, storedAddress, unreachable, connectTo, vodloftOrigins,
+    apiVersionProblem, ext, isWebPage, LAST_KNOWN_KEY, type LastKnown, messageOf, normalAddress, storeAddress, storedAddress, unreachable, connectTo, vodloftOrigins,
 } from '../browser'
 import {ALL_SITES, sendCookies} from '../cookies'
 import ActionMenu, {type ActionMenuItem} from '../../components/ActionMenu/ActionMenu'
+import FoundMedia from './FoundMedia'
 import PageMedia from './PageMedia'
 import QueueList from './QueueList'
 import QuickDownloadForm, {choicesWithoutVodloft} from './QuickDownloadForm'
@@ -18,10 +19,6 @@ type Tab = {id: number; url?: string; title?: string; favIconUrl?: string; cooki
 /** How VODLoft answers: signed in, signed out, or not at all. */
 type Connection = 'checking' | 'signed-in' | 'sign-in' | 'vodloft' | 'outdated'
 
-/** What the user's account could do, and its Quick download settings, the last time VODLoft answered: for when it
- *  does not. Kept with the address they came from, so another VODLoft starts without them. */
-const LAST_KNOWN_KEY = 'lastKnown'
-type LastKnown = {address: string; access?: AuthMe; settings?: QuickDownloadSettingsForUser}
 
 async function currentTab(): Promise<Tab | undefined> {
     const [tab] = await ext.tabs.query({active: true, currentWindow: true})
@@ -262,7 +259,10 @@ export default function Popup() {
             ) : connection === 'outdated' ? (
                 <p className="form-error-card extension-problem" role="alert">{versionProblem}</p>
             ) : connection === 'signed-in' ? (
-                <PageMedia address={address} pageUrl={page.url!} settings={settings} onLost={setConnection}/>
+                <>
+                    <PageMedia address={address} pageUrl={page.url!} settings={settings} onLost={setConnection}/>
+                    <FoundMedia address={address} tabId={page.id} pageUrl={page.url!} settings={settings}/>
+                </>
             ) : (
                 <Unanswered address={address} tab={page} reason={connection} settings={settings} access={known?.access}/>
             )}
