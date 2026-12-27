@@ -310,7 +310,9 @@ signed in and whether it has an API key; open it to change that.
   cookies?** on the row names such extensions and shows the steps. VODLoft uses the site's own file for every lookup
   and download there. A site keeps only its own cookies from the file you choose, so a file with cookies of other sites
   is fine. Choose **Choose file** to pick a `cookies.txt` file you saved, or **Paste cookies** to paste its text, such
-  as a cookie-export extension shows.
+  as a cookie-export extension shows. Or use **Send cookies to VODLoft** in [[VODLoft's browser extension|Browser-Extension]]:
+  open a page of the site while you are signed in there, and send its cookies with one click. VODLoft adds the site if
+  it did not know it yet.
 
 - **Some sites also let you sign in with your account**, without a cookies file. The cookies file stays available on
   them too, and when you use both, the sign-in counts where they overlap. Every site you can sign in to with your

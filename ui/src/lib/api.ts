@@ -5,7 +5,7 @@ export const API_VERSION = 'v1'
 
 /** Where the backend's API is, before any version: ``API_URL`` from the app config, ``/api`` by default. */
 function apiRoot(): string {
-    return ((window as any).appConfig?.API_URL || '/api').replace(/\/+$/, '')
+    return ((globalThis as any).appConfig?.API_URL || '/api').replace(/\/+$/, '')
 }
 
 /** The address of ``path`` in the API version this UI speaks, such as ``apiUrl('/videos')``. */
