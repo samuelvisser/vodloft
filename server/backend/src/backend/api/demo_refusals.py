@@ -21,7 +21,7 @@ _WRITES = "PUT POST PATCH DELETE"
 _REFUSED: tuple[tuple[frozenset[str], re.Pattern[str], str], ...] = tuple(
     (frozenset(methods.split()), re.compile(pattern), reason) for methods, pattern, reason in (
         (_WRITES, r"/settings(/(?!cron/[^/]+/run$).*)?", DEMO_LOCKS.settings),
-        (_WRITES, r"/auth/password", DEMO_LOCKS.accounts),
+        (_WRITES, r"/auth/(password|oidc/link)", DEMO_LOCKS.accounts),
         (_WRITES, r"/users(/.*)?", DEMO_LOCKS.accounts),
         (_WRITES, r"/sources/authentication(/.*)?", DEMO_LOCKS.sign_ins),
         (_WRITES, r"/sources/[^/]+/api/key(/.*)?", DEMO_LOCKS.sign_ins),
