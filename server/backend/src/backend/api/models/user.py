@@ -51,6 +51,8 @@ class UserRead(ResponseBase):
     sites: Optional[SiteRulesRead]
     members_only: bool
     delete_files: bool
+    has_password: bool = Field(description="False: the user signs in only through single sign-on")
+    single_sign_on: Optional[str] = Field(description="The user's name at the single sign-on provider they are linked to")
     created_by: Optional[str] = Field(description="Username of the administrator who created this user")
     created_at: datetime
     last_login_at: Optional[datetime]
@@ -91,3 +93,42 @@ class AccessOptionsRead(ResponseBase):
 
     areas: list[AccessAreaRead]
     templates: list[AccessTemplateRead]
+
+
+class SingleSignOnSettingsRead(ResponseBase):
+    """The OpenID Connect provider users may sign in through. The client secret never leaves VODLoft."""
+
+    enabled: bool
+    provider_name: Optional[str]
+    issuer: Optional[str]
+    client_id: Optional[str]
+    client_secret_configured: bool
+    scopes: str
+    username_claim: str
+    match_usernames: bool
+    create_users: bool
+    new_user_template: str
+    passwords: bool
+    linked_users: int = Field(description="Users linked to the configured provider")
+
+
+class SingleSignOnSettingsUpdate(RequestBase):
+    enabled: bool
+    provider_name: Optional[str] = Field(default=None, max_length=64)
+    issuer: Optional[str] = Field(default=None, max_length=512)
+    client_id: Optional[str] = Field(default=None, max_length=255)
+    client_secret: Optional[str] = Field(default=None, max_length=1024, description="Empty keeps the stored secret")
+    scopes: str = Field(default="openid profile email", max_length=255)
+    username_claim: str = Field(default="preferred_username", max_length=64)
+    match_usernames: bool = False
+    create_users: bool = False
+    new_user_template: str = "viewer"
+    passwords: bool = True
+
+
+class SingleSignOnCheckInput(RequestBase):
+    issuer: str = Field(max_length=512)
+
+
+class SingleSignOnCheckRead(ResponseBase):
+    issuer: str = Field(description="The issuer as the provider names it")

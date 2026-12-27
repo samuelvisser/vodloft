@@ -40,6 +40,8 @@ class AuthUserRead(ResponseBase):
     username: str
     template_key: Optional[str]
     must_change_password: bool
+    has_password: bool = Field(description="False: the user signs in only through single sign-on")
+    single_sign_on: Optional[str] = Field(description="The user's name at the single sign-on provider they are linked to")
 
 
 class AuthMeRead(ResponseBase):

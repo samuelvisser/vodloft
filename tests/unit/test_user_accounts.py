@@ -82,7 +82,7 @@ def test_without_accounts_or_password_everything_is_open(app):
     assert body["accountsEnabled"] is False
     assert body["user"] is None
     assert body["administrator"] is True
-    assert c.get("/api/v1/config/public").json()["userAccounts"] == {"enabled": False}
+    assert c.get("/api/v1/config/public").json()["userAccounts"] == {"enabled": False, "singleSignOn": None}
 
 
 def test_without_accounts_the_environment_password_signs_in(app, environment_password):

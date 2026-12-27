@@ -17,6 +17,13 @@ export const _PublicAdminAuthSchema = z.object({
 
 export const _PublicUserAccountsSchema = z.object({
     enabled: z.boolean(),
+    /** The OpenID Connect provider users may sign in through, when there is one. */
+    singleSignOn: z.object({
+        /** What the sign-in button says. */
+        label: z.string(),
+        /** False: only administrators still sign in with a password. */
+        passwords: z.boolean(),
+    }).nullable(),
 })
 
 /** This VODLoft is the public demo, which downloads nothing and starts over every hour. */

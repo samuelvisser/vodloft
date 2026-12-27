@@ -3,6 +3,8 @@ import {
     AccessOptionsReadSchema,
     UserAccountsSettingsReadSchema,
     UserReadSchema,
+    SingleSignOnSettingsReadSchema,
+    type SingleSignOnSettingsRead,
     type AccessOptionsRead,
     type UserAccountsSettingsRead,
     type UserRead,
@@ -46,6 +48,46 @@ export function useUserAccountsSettings() {
         queryKey: USER_ACCOUNTS_KEY,
         queryFn: ({signal}) => readJson('/users/settings', (data) => UserAccountsSettingsReadSchema.parse(data), signal),
     })
+}
+
+export const SINGLE_SIGN_ON_KEY = ['singleSignOnSettings'] as const
+
+export function useSingleSignOnSettings(enabled = true) {
+    return useQuery<SingleSignOnSettingsRead>({
+        queryKey: SINGLE_SIGN_ON_KEY,
+        enabled,
+        queryFn: ({signal}) => readJson('/users/single-sign-on', (data) => SingleSignOnSettingsReadSchema.parse(data), signal),
+    })
+}
+
+/** Where the browser goes to sign in through the provider, or to link the signed-in user to it. */
+export function singleSignOnStartUrl(link = false): string {
+    const query = new URLSearchParams({returnTo: window.location.origin})
+    if (link) query.set('link', 'true')
+    return `${base()}/auth/oidc/start?${query}`
+}
+
+/** The address the provider sends the browser back to, to enter at the provider. */
+export function singleSignOnRedirectUri(): string {
+    return new URL(`${base()}/auth/oidc/callback`, window.location.origin).toString()
+}
+
+/** What the sign-in page and Your account say when signing in through the provider did not work. */
+export const SINGLE_SIGN_ON_ERRORS: Record<string, string> = {
+    provider: 'VODLoft could not talk to the sign-in provider. Try again, or ask the person who runs VODLoft to check its settings.',
+    cancelled: 'Signing in at the provider was cancelled.',
+    expired: 'Signing in took too long. Please try again.',
+    token: 'The sign-in provider’s answer could not be trusted, so you were not signed in. The VODLoft log says why.',
+    username: 'The sign-in provider did not say what your username is, so VODLoft could not create your account.',
+    unknown_user: 'You signed in at the provider, but no VODLoft user is linked to you yet. Ask the person who runs VODLoft to add you.',
+    disabled: 'Your VODLoft user is disabled. Ask the person who runs VODLoft.',
+    linked_elsewhere: 'That account at the sign-in provider is already linked to another VODLoft user.',
+    off: 'Single sign-on is not switched on.',
+}
+
+export function singleSignOnError(code: string | null): string | null {
+    if (!code) return null
+    return SINGLE_SIGN_ON_ERRORS[code] ?? 'Signing in through the provider did not work. Please try again.'
 }
 
 export function useAccessOptions() {

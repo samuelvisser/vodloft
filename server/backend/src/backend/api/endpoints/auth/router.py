@@ -15,12 +15,14 @@ from backend.security.auth import (
     verify_admin_password_hash,
 )
 from backend.security.login_throttle import login_throttle
-from backend.services import users
+from backend.services import single_sign_on, users
 
+from .oidc import router as oidc_router
 from .service import describe_access
 from backend.security.deps import signed_in
 
 router = APIRouter(tags=["auth"], prefix="/auth")
+router.include_router(oidc_router)
 
 
 def _login_error(field: str, message: str) -> HTTPException:
@@ -54,6 +56,8 @@ def _sign_in(data: LoginInput, request: Request, response: Response, address: st
         if accounts and username and user is None:
             login_throttle.record_failure(username, address)
             raise _login_error("password", "Incorrect username or password")
+        if user is not None and not single_sign_on.password_allowed(s, user):
+            raise _login_error("password", "Sign in with single sign-on. Only administrators may use a password here.")
         if user is not None:
             user_id, session_version = user.id, user.session_version
         elif accounts and users.enabled_administrators(s):
