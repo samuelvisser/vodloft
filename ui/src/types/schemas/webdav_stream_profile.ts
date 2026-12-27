@@ -10,6 +10,8 @@ const WebdavStreamProfileBaseSchema = StreamProfileFieldsSchema.extend({
     seasonFolders: z.enum(WebdavSeasonFoldersReg.values).default('season'),
     metadataFiles: z.enum(WebdavMetadataFilesReg.values).default('nfo_and_artwork'),
     episodeExtras: z.boolean().default(false),
+    // A media player asks for a user name and password, so a share signs in unless the user says otherwise.
+    requireSignIn: StreamProfileFieldsSchema.shape.requireSignIn.unwrap().default(true),
     sites: z.array(WebdavStreamSiteSettingsSchema).default([]),
 })
 

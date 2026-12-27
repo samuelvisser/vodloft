@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from backend.security.access import Access
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session
 
 
@@ -30,7 +31,10 @@ def db_session():
     import backend.db.models  # noqa: F401
     from backend.db import Base
 
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    # The feed's routes run in another thread than the test.
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+    )
     session = Session(engine)
     Base.metadata.create_all(engine)
     yield session
@@ -1118,3 +1122,36 @@ def test_a_downloaded_episode_s_chapters_reach_podcast_apps(db_session, tmp_path
             {"startTime": 15.5, "endTime": 600.0, "title": "Q&A"},
         ],
     }
+
+
+def test_a_feed_that_requires_signing_in_asks_for_its_user_name_and_password(db_session, monkeypatch):
+    from contextlib import contextmanager
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.endpoints.feeds import router as feeds
+
+    profile = _make_rss_profile(db_session, _make_collection(db_session))
+    profile.require_sign_in, profile.sign_in_username, profile.sign_in_password = True, "pod", "pod-password"
+    db_session.flush()
+
+    @contextmanager
+    def session():
+        yield db_session
+
+    monkeypatch.setattr(feeds, "db_session", session)
+    monkeypatch.setattr(feeds, "render_rss_feed", lambda _s, _request, _profile: b"<rss/>")
+    monkeypatch.setattr(feeds, "_save_feed_state", lambda _s: None)
+    app = FastAPI()
+    app.include_router(feeds.router)
+    with TestClient(app) as client:
+        refused = client.get("/feeds/rss/token/collection.xml")
+        assert refused.status_code == 401 and refused.headers["WWW-Authenticate"].startswith("Basic")
+        assert client.get("/feeds/rss/token/collection.xml", auth=("pod", "wrong")).status_code == 401
+        assert client.get("/feeds/rss/token/collection.xml", auth=("other", "pod-password")).status_code == 401
+        signed_in = client.get("/feeds/rss/token/collection.xml", auth=("Pod", "pod-password"))
+        assert (signed_in.status_code, signed_in.content) == (200, b"<rss/>")
+
+        profile.require_sign_in = False
+        assert client.get("/feeds/rss/token/collection.xml").status_code == 200

@@ -42,6 +42,20 @@ class StreamProfileFieldsIn(RequestBase):
     site_key: Optional[str] = None
     """The Site of the site scope."""
     filters: list[StreamProfileFilterAPIIn] = Field(default_factory=list, max_length=50)
+    require_sign_in: bool = False
+    """Apps open the profile with its user name and password, not by its address alone."""
+    sign_in_username: str = Field(default="vodloft", max_length=64)
+
+    @field_validator("sign_in_username")
+    @classmethod
+    def _username_signs_in(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Enter a user name")
+        if ":" in value:
+            # HTTP sign-in puts a colon between the user name and the password.
+            raise ValueError("A user name cannot hold a colon")
+        return value
 
     @field_validator("title")
     @classmethod
@@ -82,6 +96,9 @@ class StreamProfileFieldsOut(ResponseBase):
     effective_title: str
     enable_profile: bool
     max_items: int
+    require_sign_in: bool
+    sign_in_username: str
+    sign_in_password: str
     sites: list[StreamSiteSettingsRead]
     """The profile's settings on each Site it has saved them for."""
     filters: list[StreamProfileFilterAPIRead]

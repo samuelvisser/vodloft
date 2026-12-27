@@ -11,6 +11,7 @@ from backend.api.models.iptv_stream_profile import IptvStreamProfileAPIRead
 from backend.api.models.webdav_stream_profile import WebdavStreamProfileAPIRead
 from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
 from backend.api.models.stream_profile_site import StreamSiteSettingsRead
+from backend.services.stream_tokens import INSTALL_USERNAME
 from backend.types.stream_profile_types import StreamProfileScope, StreamProfileType
 
 
@@ -59,10 +60,18 @@ class StreamProfileViewPageRead(CursorPageRead[StreamProfileAPIReadView]):
     total: int
 
 
+class StreamProfileSignInRead(ResponseBase):
+    """The password apps sign in to a stream profile with."""
+
+    sign_in_password: str
+
+
 class StreamAccessRead(ResponseBase):
     """The addresses of one playlist and guide with all of the user's channels, for apps that list them all."""
 
     stream_token: str = Field(exclude=True)
+    username: Optional[str] = Field(default=None, exclude=True)
+    """The user's, who signs in to their share with it; an install without user accounts has none."""
 
     @computed_field
     @property
@@ -82,4 +91,15 @@ class StreamAccessRead(ResponseBase):
     @computed_field
     @property
     def share_path(self) -> str:
+        """The share's address for apps that cannot sign in. Apps that can sign in at /webdav/ instead."""
         return f"/webdav/{self.stream_token}/"
+
+    @computed_field
+    @property
+    def share_username(self) -> str:
+        return self.username or INSTALL_USERNAME
+
+    @computed_field
+    @property
+    def share_password(self) -> str:
+        return self.stream_token

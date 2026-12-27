@@ -14,6 +14,8 @@ class _WebdavStreamProfileAPIBaseIn(StreamProfileFieldsIn):
     season_folders: WebdavSeasonFolders = WebdavSeasonFolders.SEASON
     episode_extras: bool = False
     metadata_files: WebdavMetadataFiles = WebdavMetadataFiles.NFO_AND_ARTWORK
+    # A media player asks for a user name and password, so a share signs in unless the user says otherwise.
+    require_sign_in: bool = True
     sites: list[WebdavStreamSiteSettingsIn]
 
 
@@ -38,4 +40,5 @@ class WebdavStreamProfileAPIRead(StreamProfileFieldsOut):
     @computed_field
     @property
     def share_path(self) -> str:
-        return f"/webdav/{self.token}/"
+        """Where a media player opens the share: signing in at /webdav/, or by its secret address alone."""
+        return "/webdav/" if self.require_sign_in else f"/webdav/{self.token}/"

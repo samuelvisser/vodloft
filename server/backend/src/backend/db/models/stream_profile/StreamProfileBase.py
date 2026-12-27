@@ -1,13 +1,13 @@
 from datetime import datetime
 from typing import Optional, TYPE_CHECKING
 
-from sqlalchemy import Column, func, ForeignKey, JSON, String, Table
+from sqlalchemy import Column, false, func, ForeignKey, JSON, String, Table
 from sqlalchemy.ext.mutable import MutableList
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 from backend.db import Base
 from backend.db.datetime_types import UTCDateTime
 from backend.types.stream_profile_types import StreamMediaKind, StreamProfileScope, StreamProfileType
-from backend.utils.helpers import generate_stream_profile_token
+from backend.utils.helpers import generate_stream_profile_password, generate_stream_profile_token
 
 if TYPE_CHECKING:
     from backend.db.models import Collection
@@ -65,6 +65,18 @@ class StreamProfileBase(Base):
     # rotated via the regenerate-token endpoint to invalidate a leaked URL.
     token: Mapped[str] = mapped_column(
         unique=True, index=True, default=generate_stream_profile_token
+    )
+    require_sign_in: Mapped[bool] = mapped_column(
+        default=False, server_default=false(),
+        comment="Apps open the profile with its user name and password (HTTP Basic), not by its address alone",
+    )
+    sign_in_username: Mapped[str] = mapped_column(
+        String(64), default="vodloft", server_default="vodloft",
+        comment="The user name apps sign in to the profile with",
+    )
+    sign_in_password: Mapped[str] = mapped_column(
+        String(64), unique=True, index=True, default=generate_stream_profile_password,
+        comment="The password apps sign in to the profile with; VODLoft makes it, so it is no password of the user's",
     )
 
     max_items: Mapped[int] = mapped_column(default=0, server_default="0", comment="The most episodes offered, newest first; 0 offers every one")

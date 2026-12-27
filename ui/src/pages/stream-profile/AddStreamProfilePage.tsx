@@ -22,8 +22,8 @@ import {
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 // Settings whose defaults differ per type, so they start from the new type's default when the type changes: each
-// Site's settings start again from what the Site offers that type.
-const OWN_FIELDS = {sites: true}
+// Site's settings start again from what the Site offers that type, and a share signs in where a feed does not.
+const OWN_FIELDS = {sites: true, requireSignIn: true}
 
 export default function AddStreamProfilePage() {
     useDocumentTitle('Add Stream Profile')

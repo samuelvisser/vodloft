@@ -3,6 +3,7 @@ import {useQuery, useQueryClient} from '@tanstack/react-query'
 import {z} from 'zod'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import StreamAddressField from '../StreamProfile/StreamAddressField'
+import ReadMore from '../../utils/ReadMore'
 import {apiJson, publicAddress} from '../../lib/api'
 import {toast} from '../../lib/toast'
 import {faIcon} from '../../icons/faIcon'
@@ -10,6 +11,7 @@ import './Account.css'
 
 const StreamAccessSchema = z.object({
     playlistPath: z.string(), guidePath: z.string(), episodesPath: z.string(), sharePath: z.string(),
+    shareUsername: z.string(), sharePassword: z.string(),
 })
 const QUERY_KEY = ['streamAccess']
 
@@ -42,7 +44,8 @@ export default function StreamAccessCard() {
             <p>
                 Add this playlist to a TV app, such as TiviMate or Kodi&apos;s IPTV Simple, to watch all your IPTV
                 channels with their guide, or the share to a media player such as Infuse, to watch all your WebDAV
-                shows. Create them with IPTV and WebDAV Stream Profiles.
+                shows. TV apps that sign in to an Xtream Codes server use the user name and password below. Create
+                them with IPTV and WebDAV Stream Profiles.
             </p>
             {error && (
                 <p className="error" role="alert">
@@ -82,8 +85,38 @@ export default function StreamAccessCard() {
                     id="account-share-url"
                     label="WebDAV share URL"
                     what="share URL"
-                    value={data ? publicAddress(data.sharePath) : undefined}
-                    help="A read-only network folder with a folder for each of your WebDAV shows. If an app asks for a user name and password, leave them empty."
+                    value={data ? publicAddress('/webdav/') : undefined}
+                    help={(
+                        <ReadMore summary={<span>A read-only network folder with a folder for each of your WebDAV shows.</span>}>
+                            <p>Media players sign in to it with the user name and password below.</p>
+                            <p>
+                                For an app that cannot sign in, use the secret address{' '}
+                                <code>{data ? publicAddress(data.sharePath) : ''}</code> and leave the user name and
+                                password empty.
+                            </p>
+                        </ReadMore>
+                    )}
+                />
+                <StreamAddressField
+                    id="account-share-username"
+                    label="User name"
+                    what="user name"
+                    value={data?.shareUsername}
+                    help={(
+                        <>
+                            What a media player signs in to your share with, and a TV app to VODLoft as an Xtream
+                            Codes server at <code>{publicAddress('/').replace(/\/$/, '')}</code>.
+                        </>
+                    )}
+                />
+                <StreamAddressField
+                    id="account-share-password"
+                    label="Password"
+                    what="password"
+                    value={data?.sharePassword}
+                    onRegenerate={() => setConfirmOpen(true)}
+                    regenerating={regenerating}
+                    help="VODLoft made this password; it is not your account's. Regenerating it also gives your playlist and share new addresses."
                 />
             </div>
             <ConfirmDialog
@@ -99,7 +132,7 @@ export default function StreamAccessCard() {
                     className: 'btn btn-danger',
                 }}
             >
-                <p>Your current playlist, guide, episode playlist and share addresses stop working at once.</p>
+                <p>Your current playlist, guide, episode playlist and share addresses, and your WebDAV password, stop working at once.</p>
                 <p>Apps that use them will need the new ones.</p>
             </ConfirmDialog>
         </div>

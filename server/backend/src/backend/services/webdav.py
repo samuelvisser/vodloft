@@ -1,7 +1,8 @@
 """What a WebDAV stream profile's share holds: a folder per show, laid out the way media players read a TV show.
 
 Each collection a profile covers is a show of its own. A share opened by a user's or the install's address holds the
-shows of all their profiles.
+shows of all their profiles. A media player signs in to a share with its user name and password, or opens it by its
+address alone where the profile does not require signing in.
 
 A show's folder holds its episodes, sorted into a folder per season, per year or none, each named
 ``<Show> - S01E05 - <Title>`` or ``<Show> - 2026-03-15 - <Title>``. Only downloaded episodes are listed, as a
@@ -28,7 +29,7 @@ from backend.services.download_metadata import build_episode_metadata, build_sea
 from backend.services.stream_episodes import get_stream_items
 from backend.services.stream_profile_scope import profile_collections, profile_title, single_collection
 from backend.services.stream_profile_sites import episode_settings
-from backend.services.stream_tokens import profiles_for_token
+from backend.services.stream_tokens import profiles_for_sign_in, profiles_for_token
 from backend.services.thumbnails import own_thumbnail_file
 from backend.services.video_cache import artwork_cache_path, mark_used
 from backend.utils.collection_asset_files import download_collection_asset
@@ -120,10 +121,21 @@ class Show:
     collection: Collection
 
 
-def shows_for_token(s: Session, token: str) -> list[Show]:
-    """The shows of the enabled profiles a share address opens: one profile's own, or all of a user's."""
-    profiles = profiles_for_token(s, token, WebdavStreamProfile, what="Share")
+def _shows(profiles: list[WebdavStreamProfile]) -> list[Show]:
     return [Show(profile, collection) for profile in profiles for collection in profile_collections(profile)]
+
+
+def shows_for_token(s: Session, token: str) -> list[Show]:
+    """The shows of the enabled profiles a share address opens: one profile's own, or all of a user's.
+
+    A profile that requires signing in does not open by its own address.
+    """
+    return _shows(profiles_for_token(s, token, WebdavStreamProfile, what="Share"))
+
+
+def shows_for_sign_in(s: Session, username: str, password: str) -> list[Show]:
+    """The shows of the enabled profiles that a user name and password open: a profile's own, or a user's."""
+    return _shows(profiles_for_sign_in(s, username, password, WebdavStreamProfile, what="Share"))
 
 
 def _name(value: str) -> str:

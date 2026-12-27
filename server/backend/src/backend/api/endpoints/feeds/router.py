@@ -40,7 +40,9 @@ from backend.services.stream_episodes import (
     keeps_site_stream,
     remember_live_episode_handoff,
 )
+from backend.api.basic_auth import basic_credentials, sign_in_needed
 from backend.app import db_session
+from backend.services.stream_tokens import profile_signs_in
 from backend.db.core import run_write_transaction
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS
@@ -253,6 +255,11 @@ def demo_sample(asset_path: str):
 def rss_feed(token: str, collection_slug: str, request: Request):
     with db_session() as s:
         profile = get_stream_profile_by_token(s, token, StreamProfileType.RSS)
+        # A feed that requires signing in asks for its user name and password. The episodes, pictures and chapters
+        # in it open by the token in their addresses, as not every podcast app signs in again for those.
+        credentials = basic_credentials(request)
+        if profile.require_sign_in and (credentials is None or not profile_signs_in(profile, *credentials)):
+            raise sign_in_needed("feed")
         xml = render_rss_feed(s, request, profile)
         _save_feed_state(s)
     return _rss_response(xml, head_only=request.method == "HEAD")

@@ -84,6 +84,12 @@ def stream_access_regenerate(access: Access = signed_in()):
     return run_write_transaction(lambda s: regenerate_stream_access(s, access))
 
 
+@router.post("/{stream_profile_id}/regenerate-password", dependencies=[requires(Area.STREAM_PROFILES, Level.VIEW)], response_model=StreamProfileSignInRead)
+def stream_profile_regenerate_password(stream_profile_id: int, access: Access = signed_in()):
+    """Give the profile a new sign-in password, so a leaked one stops working."""
+    return run_write_transaction(lambda s: regenerate_sign_in_password(s, access, stream_profile_id))
+
+
 @router.post("/bulk/summary", dependencies=[requires(Area.STREAM_PROFILES, Level.VIEW)], response_model=BulkSummaryRead)
 def stream_profiles_bulk_summary(body: BulkSelectionIn, access: Access = signed_in()):
     """What the chosen profiles are set to now, for the bulk edit's Change settings."""
