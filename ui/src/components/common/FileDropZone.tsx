@@ -3,12 +3,10 @@ import './FileDropZone.css'
 
 /**
  * A dashed area that takes files dropped on it, around the buttons that choose them, with a line that says what to
- * drop. While a file is dragged over it, it lights up. Once it holds what it is for, `filled` shows what that is above
- * the buttons, in a solid green area that still takes a new file.
+ * drop. While a file is dragged over it, it lights up.
  */
-export default function FileDropZone({hint, filled, disabled = false, onFiles, className, children}: {
+export default function FileDropZone({hint, disabled = false, onFiles, className, children}: {
     hint: ReactNode
-    filled?: ReactNode
     disabled?: boolean
     onFiles: (files: File[]) => void
     className?: string
@@ -46,13 +44,12 @@ export default function FileDropZone({hint, filled, disabled = false, onFiles, c
 
     return (
         <div
-            className={['file-drop', filled && 'is-filled', dragging && 'is-dragging', className].filter(Boolean).join(' ')}
+            className={['file-drop', dragging && 'is-dragging', className].filter(Boolean).join(' ')}
             onDragEnter={onDragEnter}
             onDragOver={onDragOver}
             onDragLeave={onDragLeave}
             onDrop={onDrop}
         >
-            {filled && <div className="file-drop__filled">{filled}</div>}
             {children && <div className="file-drop__actions">{children}</div>}
             <small className="file-drop__hint">{hint}</small>
         </div>

@@ -182,16 +182,23 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
 
     const domain = site.domains[0]
     const problem = site.cookiesStatus?.ok === false
+    const saved = site.hasCookies ? (problem ? ' is-problem' : ' is-saved') : ''
     return (
-        <div className="source-setting">
+        <div className={`source-setting site-cookies${saved}`}>
             <div className="source-setting-copy">
                 <h4>
+                    {site.hasCookies && (
+                        <FontAwesomeIcon
+                            className="site-cookies__mark" icon={faIcon('fass', problem ? 'triangle-exclamation' : 'circle-check')}
+                            aria-hidden="true"
+                        />
+                    )}
                     Cookies file{' '}
-                    {site.cookiesStatus && (
+                    {site.cookiesStatus ? (
                         <span className={`youtube-api-state ${site.cookiesStatus.ok ? 'is-ok' : 'is-problem'}`}>
                             {site.cookiesStatus.label}
                         </span>
-                    )}
+                    ) : site.hasCookies && <span className="youtube-api-state is-ok">Saved</span>}
                 </h4>
                 <p>
                     {site.cookiesHelp ?? (
@@ -208,6 +215,7 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
                     You can also drop the file here, paste the cookies, or send them from your browser in one click
                     with VODLoft&apos;s browser extension.
                 </p>
+                {site.hasCookies && <p>The cookies file has {cookieCount(site.cookieCount)} for {site.name}.</p>}
                 {site.cookiesStatus?.detail && (
                     <p className={site.cookiesStatus.ok ? 'youtube-api-ok' : 'source-setting-error'}>{site.cookiesStatus.detail}</p>
                 )}
@@ -218,23 +226,8 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
             </div>
             <div className="source-setting-actions site-cookies-actions">
                 <FileDropZone
-                    className={`site-cookies-drop${problem ? ' is-problem' : ''}`}
-                    hint={site.hasCookies ? 'Drop a new cookies.txt here to replace it' : 'or drop the cookies.txt file here'}
-                    filled={site.hasCookies && (
-                        <>
-                            <FontAwesomeIcon className="site-cookies-drop__file" icon={faIcon('fass', 'file-lines')} aria-hidden="true"/>
-                            <span>
-                                <strong>
-                                    <FontAwesomeIcon
-                                        icon={faIcon('fass', problem ? 'triangle-exclamation' : 'circle-check')} aria-hidden="true"
-                                    />
-                                    {' '}Cookies saved
-                                </strong>
-                                <small>{cookieCount(site.cookieCount)} for {site.name}</small>
-                            </span>
-                        </>
-                    )}
-                    disabled={saving} onFiles={(files) => void drop(files)}
+                    className="site-cookies-drop" disabled={saving} onFiles={(files) => void drop(files)}
+                    hint={site.hasCookies ? 'or drop a new cookies.txt here' : 'or drop the cookies.txt file here'}
                 >
                     <CookiesFileButton
                         label={site.hasCookies ? 'Replace file' : 'Choose file'} ariaLabel={`Cookies file for ${site.name}`}
@@ -245,12 +238,12 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
                             Paste cookies
                         </button>
                     )}
-                    {site.hasCookies && (
-                        <button className="btn" type="button" onClick={() => void save(null)} disabled={saving}>
-                            Remove
-                        </button>
-                    )}
                 </FileDropZone>
+                {site.hasCookies && (
+                    <button className="btn" type="button" onClick={() => void save(null)} disabled={saving}>
+                        Remove
+                    </button>
+                )}
             </div>
         </div>
     )
