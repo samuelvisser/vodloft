@@ -1,6 +1,6 @@
 from __future__ import annotations
 from typing import Literal, Union, Optional
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from backend.api.models.base import RequestBase
 from backend.api.models.download_profile import DownloadProfileAPICreateBundle
@@ -9,6 +9,7 @@ from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
 from backend.api.models.existing_files import ExistingFilesSetup
 from backend.api.models.season import SeasonAPIRequestDetached
 from backend.api.models.collection import CollectionAPICreate
+from backend.types.stream_profile_types import StreamProfileScope
 
 
 class CollectionLocalMediaProfileCreateNew(CollectionLocalMediaProfileAPICreate):
@@ -28,7 +29,13 @@ CollectionLocalMediaProfileAPIChoice = Union[
 
 
 class RssStreamProfileCreateInBundle(RssStreamProfileAPICreate):
-    collection_id: Optional[int] = None
+    """A feed of the collection being added, which has no id yet."""
+
+    scope: Literal[StreamProfileScope.COLLECTION] = StreamProfileScope.COLLECTION
+
+    @model_validator(mode="after")
+    def _scope_needs_its_collections(self):
+        return self
 
 
 class CollectionAPICreateBundle(RequestBase):

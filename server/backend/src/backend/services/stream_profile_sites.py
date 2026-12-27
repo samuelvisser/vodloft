@@ -1,7 +1,7 @@
-"""What a stream profile does on each Site of its collection.
+"""What a stream profile does on each Site of the episodes it covers.
 
-A collection can hold the links of several Sites, such as a YouTube playlist and a Vimeo showcase, and each Site offers
-its own choices: YouTube streams and Vimeo doesn't, YouTube has HLS video and Vimeo only MP4 files. So every setting
+A collection can hold the links of several Sites, such as a YouTube playlist and a Vimeo showcase, and a profile can
+cover several collections; each Site offers its own choices: YouTube streams and Vimeo doesn't, YouTube has HLS video and Vimeo only MP4 files. So every setting
 whose choices come from a Site is kept per Site, in a ``StreamProfileSite`` row, and each episode is served by the row
 of its own Site.
 
@@ -13,10 +13,11 @@ from __future__ import annotations
 from dataclasses import dataclass, fields
 from typing import Callable, Iterable, Optional
 
-from backend.db.models import Collection, Episode
+from backend.db.models import Episode
 from backend.db.models.stream_profile import StreamProfileBase, StreamProfileSite
 from backend.services.errors import ServiceError
-from backend.services.sites import collection_sites, episode_site
+from backend.services.sites import episode_site
+from backend.services.stream_profile_scope import profile_sites
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
 from backend.types.stream_profile_types import RSS_HLS_OUTPUT_MODES, RssVideoOutputMode
 from sources import Site, StreamMethod
@@ -221,23 +222,22 @@ def episode_settings(profile: StreamProfileBase, episode: Episode) -> StreamProf
 
 
 def profile_settings(profile: StreamProfileBase) -> list[StreamProfileSite]:
-    """The settings of every Site of the profile's collection, in the collection's order."""
-    return [profile_site_settings(profile, site) for site in collection_sites(profile.collection)]
+    """The settings of every Site the profile covers, in the order of its collections."""
+    return [profile_site_settings(profile, site) for site in profile_sites(profile)]
 
 
 def set_profile_sites(
-        profile: StreamProfileBase, collection: Collection, wanted: list[StreamProfileSite],
+        profile: StreamProfileBase, sites: list[Site], wanted: list[StreamProfileSite],
         allows_site: Callable[[str], bool] = lambda key: True,
 ) -> None:
-    """Give a profile exactly one row per Site of its collection, with the wanted settings, each fitted to and
-    checked against its Site. Rows of Sites the collection no longer has go; rows of Sites the user may not use stay
+    """Give a profile exactly one row per Site it covers (``sites``), with the wanted settings, each fitted to and
+    checked against its Site. Rows of Sites the profile no longer covers go; rows of Sites the user may not use stay
     as they are."""
     profile_type = type(profile)
-    sites = collection_sites(collection)
     by_key = {row.site_key: (index, row) for index, row in enumerate(wanted)}
     unknown = [row.site_key for row in wanted if row.site_key not in {site.key for site in sites}]
     if unknown:
-        raise ServiceError(f"The collection has no episodes from {', '.join(unknown)}", field="sites")
+        raise ServiceError(f"The profile covers no episodes from {', '.join(unknown)}", field="sites")
     stored = {row.site_key: row for row in profile.sites}
     # Check every Site before changing any, so a refused Site leaves the profile as it was.
     kept: dict[str, Optional[StreamProfileSite]] = {}

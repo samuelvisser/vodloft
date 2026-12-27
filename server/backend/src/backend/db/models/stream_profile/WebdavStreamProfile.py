@@ -46,6 +46,6 @@ class WebdavStreamProfile(StreamProfileBase):
 
     def __repr__(self) -> str:
         return (
-            f"<WebdavStreamProfile(id={self.id}, overwrite_collection_title={self.overwrite_collection_title}, "
+            f"<WebdavStreamProfile(id={self.id}, title={self.title}, "
             f"season_folders={self.season_folders}, enable_profile={self.enable_profile})>"
         )

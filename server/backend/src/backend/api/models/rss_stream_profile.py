@@ -22,7 +22,6 @@ class RssStreamProfileAPICreate(_RssStreamProfileAPIBaseIn):
     secret token. It can always be edited afterwards.
     """
 
-    collection_id: int
     feed_url: Optional[str] = None
 
 

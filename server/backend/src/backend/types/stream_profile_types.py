@@ -11,6 +11,25 @@ class StreamProfileType(Enum):
     BASE = "base"
 
 
+class StreamProfileScope(StrEnum):
+    """Which collections a stream profile covers."""
+
+    COLLECTION = "collection"
+    """One collection, which the profile is named after unless it has a title of its own."""
+    COLLECTIONS = "collections"
+    """The collections the user chose."""
+    ALL = "all"
+    """Every collection on a Site its owner may use, also those added later."""
+    SITE = "site"
+    """Every episode of one Site, in whichever collection it is."""
+
+
+# What a stream profile's episode filters can look at. Episode types are a setting of each Site, and a profile
+# offers what it has, so it neither keeps nor looks at when an episode was downloaded.
+STREAM_FILTER_FIELDS = ("title", "description", "duration", "seasons", "published")
+STREAM_FILTER_ACTIONS = ("skip", "only")
+
+
 class IptvBetweenLiveEpisodes(StrEnum):
     """What an IPTV channel shows while none of its episodes is live."""
 

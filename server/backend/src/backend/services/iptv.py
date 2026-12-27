@@ -1,6 +1,8 @@
 """What an IPTV stream profile's channel shows: its programme guide, what it plays now and what it played before.
 
-A channel's episodes are the ones its stream profile offers (``stream_episodes``). Each sits in the guide
+An IPTV stream profile has a channel for each collection it covers, numbered on from its channel number in the order
+the collections were added. A channel's episodes are the ones its stream profile offers of its collection
+(``stream_episodes``). Each sits in the guide
 from the moment it went live, or else was published, for its length rounded up to whole slots. Between
 episodes the channel loops the newest one it has aired, is off air, or is not listed at all, as its
 profile chooses. A scheduled episode shows as upcoming. The guide reaches back as far as apps may play
@@ -17,14 +19,19 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from backend.db.datetime_types import utc_datetime
-from backend.db.models import Episode
+from backend.db.models import Collection, Episode
 from backend.db.models.stream_profile import IptvStreamProfile
+from backend.services.errors import NotFoundError
 from backend.services.sites import collection_site, episode_site
 from backend.services.stream_episodes import (
     get_local_download_for_episode, get_stream_items, profile_allows_episode, profile_offered_types,
 )
+from backend.services.stream_filters import filters_offer_episode
+from backend.services.stream_profile_scope import episode_clause, profile_collections, profile_title, single_collection
 from backend.services.stream_profile_sites import episode_settings
+from backend.services.stream_episodes import get_stream_profile_by_token
 from backend.services.stream_tokens import profiles_for_token
+from backend.types.stream_profile_types import StreamProfileType
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.stream_profile_types import IptvBetweenLiveEpisodes
 from backend.utils.episode import episode_identifier_type_predicate
@@ -50,26 +57,67 @@ class Programme:
     upcoming: bool = False
 
 
-def channels_for_token(s: Session, token: str) -> list[IptvStreamProfile]:
-    """The enabled channels a playlist or guide address opens, in channel number order."""
-    return profiles_for_token(s, token, IptvStreamProfile, IptvStreamProfile.channel_number, what="Playlist")
+@dataclass(frozen=True)
+class Channel:
+    """One channel of an IPTV stream profile: the episodes of one of the collections it covers."""
+
+    profile: IptvStreamProfile
+    collection: Collection
+    number: int
+
+    @property
+    def id(self) -> str:
+        """The channel's id in the playlist and the guide."""
+        return f"vodloft-{self.profile.id}-{self.collection.id}"
+
+    @property
+    def path(self) -> str:
+        """Where the channel's addresses are, below the profile's own."""
+        return f"/iptv/{self.profile.token}/channels/{self.collection.slug}"
 
 
-def channel_name(profile: IptvStreamProfile) -> str:
-    return profile.overwrite_collection_title or profile.collection.title
+def profile_channels(profile: IptvStreamProfile) -> list[Channel]:
+    """The profile's channels, a collection each, numbered on from its channel number."""
+    return [
+        Channel(profile, collection, profile.channel_number + index)
+        for index, collection in enumerate(profile_collections(profile))
+    ]
 
 
-def channel_group(profile: IptvStreamProfile) -> str:
-    return profile.channel_group or collection_site(profile.collection).name
+def channels_for_token(s: Session, token: str) -> list[Channel]:
+    """The channels of the enabled profiles a playlist or guide address opens, in channel number order."""
+    profiles = profiles_for_token(s, token, IptvStreamProfile, IptvStreamProfile.channel_number, what="Playlist")
+    return sorted((channel for profile in profiles for channel in profile_channels(profile)), key=lambda c: c.number)
+
+
+def channel_of(s: Session, token: str, collection_slug: str) -> Channel:
+    """The channel of the profile with this token that plays this collection."""
+    profile = get_stream_profile_by_token(s, token, StreamProfileType.IPTV)
+    channel = next((channel for channel in profile_channels(profile) if channel.collection.slug == collection_slug), None)
+    if channel is None:
+        raise NotFoundError("Channel")
+    return channel
+
+
+def channel_name(channel: Channel) -> str:
+    """A profile of one collection names its channel by its title; another names each by its collection."""
+    if single_collection(channel.profile) is not None:
+        return profile_title(channel.profile)
+    return channel.collection.title
+
+
+def channel_group(channel: Channel) -> str:
+    return channel.profile.channel_group or collection_site(channel.collection).name
 
 
 def next_channel_number(s: Session, owner_user_id: Optional[int]) -> int:
     """The number after the highest one the owner's channels use."""
-    numbers = s.scalars(
-        select(IptvStreamProfile.channel_number)
-        .where(IptvStreamProfile.owner_user_id.is_not_distinct_from(owner_user_id))
+    profiles = s.scalars(
+        select(IptvStreamProfile).where(IptvStreamProfile.owner_user_id.is_not_distinct_from(owner_user_id))
     ).all()
-    return max(numbers, default=0) + 1
+    return max(
+        (profile.channel_number + max(len(profile_collections(profile)), 1) - 1 for profile in profiles), default=0,
+    ) + 1
 
 
 def _slot_length(episode: Episode) -> timedelta:
@@ -88,20 +136,22 @@ def _round_up(moment: datetime) -> datetime:
     return datetime.fromtimestamp(math.ceil(moment.timestamp() / seconds) * seconds, tz=moment.tzinfo)
 
 
-def _upcoming_episodes(s: Session, profile: IptvStreamProfile, now: datetime) -> list[tuple[datetime, Episode]]:
+def _upcoming_episodes(s: Session, channel: Channel, now: datetime) -> list[tuple[datetime, Episode]]:
+    profile = channel.profile
     allowed_types = profile_offered_types(profile)
     if not allowed_types:
         return []
     episodes = s.scalars(
         select(Episode).where(
-            Episode.collection_id == profile.collection_id,
+            episode_clause(profile, [channel.collection]),
             Episode.publish_status == EpisodePublishStatus.SCHEDULED.value,
             Episode.scheduled_date.is_not(None),
             episode_identifier_type_predicate(Episode.episode_identifier, allowed_types),
         )
     ).all()
     upcoming = [
-        (utc_datetime(episode.scheduled_date), episode) for episode in episodes if profile_allows_episode(profile, episode)
+        (utc_datetime(episode.scheduled_date), episode) for episode in episodes
+        if profile_allows_episode(profile, episode) and filters_offer_episode(profile.filters, episode)
     ]
     return sorted(
         ((start, episode) for start, episode in upcoming if now - SLOT < start < now + GUIDE_AHEAD),
@@ -137,20 +187,21 @@ def _between(
     return []
 
 
-def channel_programmes(s: Session, profile: IptvStreamProfile, now: datetime) -> list[Programme]:
+def channel_programmes(s: Session, channel: Channel, now: datetime) -> list[Programme]:
     """The channel's guide from the start of its catch-up window until a day ahead, in time order and without
     overlaps."""
+    profile = channel.profile
     window_start = _round_up(now - timedelta(days=profile.catch_up_days))
     window_end = _round_up(now + GUIDE_AHEAD)
     aired = sorted(
         (
             (start, episode)
-            for episode, _download in get_stream_items(s, profile)
+            for episode, _download in get_stream_items(s, profile, [channel.collection])
             if (start := _aired_at(episode)) is not None
         ),
         key=lambda item: item[0],
     )
-    upcoming = _upcoming_episodes(s, profile, now)
+    upcoming = _upcoming_episodes(s, channel, now)
     loop_until = upcoming[0][0] if upcoming else window_end
 
     programmes = _between(profile, None, window_start, aired[0][0] if aired else loop_until, after=window_start)
@@ -179,16 +230,16 @@ def channel_programmes(s: Session, profile: IptvStreamProfile, now: datetime) ->
     return [programme for programme in programmes if programme.stop > window_start and programme.start < window_end]
 
 
-def playing_now(s: Session, profile: IptvStreamProfile, now: datetime) -> Optional[Programme]:
+def playing_now(s: Session, channel: Channel, now: datetime) -> Optional[Programme]:
     """What the channel plays now, or None while it is not on at all.
 
     That is the guide's current slot. While that is an episode that has not started yet, a looping channel
     plays the newest episode it aired and another is off air. A channel that is only on while live plays
     nothing else.
     """
-    programmes = [programme for programme in channel_programmes(s, profile, now) if not programme.upcoming]
+    programmes = [programme for programme in channel_programmes(s, channel, now) if not programme.upcoming]
     current = next((programme for programme in programmes if programme.start <= now < programme.stop), None)
-    between = IptvBetweenLiveEpisodes(profile.between_live_episodes)
+    between = IptvBetweenLiveEpisodes(channel.profile.between_live_episodes)
     if between is IptvBetweenLiveEpisodes.HIDE_CHANNEL:
         return current if current is not None and current.live else None
     if current is not None:
@@ -199,16 +250,16 @@ def playing_now(s: Session, profile: IptvStreamProfile, now: datetime) -> Option
     return started[-1] if started else None
 
 
-def listed_channels(s: Session, channels: list[IptvStreamProfile], now: datetime) -> list[IptvStreamProfile]:
+def listed_channels(s: Session, channels: list[Channel], now: datetime) -> list[Channel]:
     """The channels a playlist and guide list now: all but those only on while live, while they are not."""
     return [
         channel for channel in channels
-        if channel.between_live_episodes != IptvBetweenLiveEpisodes.HIDE_CHANNEL.value
+        if channel.profile.between_live_episodes != IptvBetweenLiveEpisodes.HIDE_CHANNEL.value
         or playing_now(s, channel, now) is not None
     ]
 
 
-def catch_up_programme(s: Session, profile: IptvStreamProfile, moment: datetime, now: datetime) -> Optional[Programme]:
+def catch_up_programme(s: Session, channel: Channel, moment: datetime, now: datetime) -> Optional[Programme]:
     """The episode the guide has on at ``moment``, for an app that plays it again; None outside the guide's
     catch-up window, while the channel was off air or for a slot that has not started yet.
 
@@ -218,7 +269,7 @@ def catch_up_programme(s: Session, profile: IptvStreamProfile, moment: datetime,
     if moment > now:
         return None
     programmes = [
-        programme for programme in channel_programmes(s, profile, now)
+        programme for programme in channel_programmes(s, channel, now)
         if programme.episode is not None and not programme.upcoming
     ]
     return next(

@@ -94,7 +94,7 @@ def test_a_setting_with_one_choice_on_every_site_is_not_shown():
 def test_saving_keeps_one_row_per_site_and_gives_a_site_without_choice_its_one_value():
     collection = _custom(YOUTUBE_PLAYLIST, VIMEO_SHOWCASE)
     profile = RssStreamProfile()
-    set_profile_sites(profile, collection, [_row("youtube", use_source_stream=True), _row("vimeo")])
+    set_profile_sites(profile, collection_sites(collection), [_row("youtube", use_source_stream=True), _row("vimeo")])
     assert [row.site_key for row in profile.sites] == ["youtube", "vimeo"]
     assert profile.sites[0].use_source_stream and not profile.sites[1].use_source_stream
 
@@ -102,7 +102,7 @@ def test_saving_keeps_one_row_per_site_and_gives_a_site_without_choice_its_one_v
 def test_a_site_with_one_source_is_given_it_whatever_was_sent():
     collection = _custom(YOUTUBE_PLAYLIST, VIMEO_SHOWCASE)
     profile = RssStreamProfile()
-    set_profile_sites(profile, collection, [_row("youtube"), _row("vimeo", use_downloads=False, use_source_stream=True)])
+    set_profile_sites(profile, collection_sites(collection), [_row("youtube"), _row("vimeo", use_downloads=False, use_source_stream=True)])
     assert profile.sites[1].use_downloads and not profile.sites[1].use_source_stream
 
 
@@ -111,7 +111,7 @@ def test_a_choice_a_site_does_not_offer_is_refused_under_that_sites_field():
     profile = RssStreamProfile()
     wanted = [_row("youtube", video_output_mode="mp4_hls"), _row("vimeo", video_output_mode="mp4_hls")]
     with pytest.raises(ServiceError, match="Vimeo has no HLS video") as refused:
-        set_profile_sites(profile, collection, wanted)
+        set_profile_sites(profile, collection_sites(collection), wanted)
     assert refused.value.field == ("sites", 1, "videoOutputMode")
     # Nothing changes when one Site is refused.
     assert profile.sites == []
@@ -119,7 +119,7 @@ def test_a_choice_a_site_does_not_offer_is_refused_under_that_sites_field():
 
 def test_every_site_of_the_collection_needs_its_settings():
     with pytest.raises(ServiceError, match="episodes from Vimeo"):
-        set_profile_sites(RssStreamProfile(), _custom(YOUTUBE_PLAYLIST, VIMEO_SHOWCASE), [_row("youtube")])
+        set_profile_sites(RssStreamProfile(), collection_sites(_custom(YOUTUBE_PLAYLIST, VIMEO_SHOWCASE)), [_row("youtube")])
 
 
 def test_a_site_added_after_the_profile_was_saved_starts_from_the_values_it_offers_too():

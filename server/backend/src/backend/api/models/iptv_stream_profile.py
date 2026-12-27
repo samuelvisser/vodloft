@@ -14,9 +14,10 @@ from backend.types.stream_profile_types import IptvBetweenLiveEpisodes, StreamPr
 class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
     sites: list[IptvStreamSiteSettingsIn]
     channel_number: Optional[int] = Field(
-        default=None, ge=1, le=99999, description="Empty takes the number after the owner's highest channel",
+        default=None, ge=1, le=99999,
+        description="The first channel's number, the others' on from it; empty takes the number after the owner's highest channel",
     )
-    channel_group: Optional[str] = Field(default=None, description="Empty uses the collection's Site name")
+    channel_group: Optional[str] = Field(default=None, description="Empty uses each collection's Site name")
     between_live_episodes: IptvBetweenLiveEpisodes = IptvBetweenLiveEpisodes.NEWEST_EPISODE
     catch_up_days: int = Field(default=7, ge=1, le=30)
     list_episodes: bool = False
@@ -41,8 +42,6 @@ class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
 class IptvStreamProfileAPICreate(_IptvStreamProfileAPIBaseIn):
     """Request body for creating an IPTV stream profile."""
 
-    collection_id: int
-
 
 class IptvStreamProfileAPIUpdate(_IptvStreamProfileAPIBaseIn):
     """Request body for updating an IPTV stream profile."""
@@ -54,6 +53,7 @@ class IptvStreamProfileAPIRead(StreamProfileFieldsOut):
 
     type: Literal["iptv"] = StreamProfileType.IPTV.value
     channel_number: int
+    """The number of the first channel; each next collection's channel takes the next number."""
     channel_group: Optional[str]
     between_live_episodes: IptvBetweenLiveEpisodes
     catch_up_days: int

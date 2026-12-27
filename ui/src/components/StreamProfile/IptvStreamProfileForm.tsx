@@ -25,6 +25,8 @@ type Props = {
     regeneratingToken?: boolean
     /** Names the collection's Sites, for the channel group the channel goes in by default. */
     siteName?: string
+    /** The profile covers several collections, each a channel of its own. */
+    severalChannels?: boolean
 }
 
 /** The settings of a TV channel for IPTV apps, and the addresses an app subscribes to. */
@@ -35,6 +37,7 @@ export default function IptvStreamProfileForm({
     onRegenerateToken,
     regeneratingToken,
     siteName = 'its site',
+    severalChannels = false,
 }: Props) {
     const {control, formState: {errors}, register, watch} = form
     const listEpisodes: boolean = watch('listEpisodes')
@@ -47,7 +50,7 @@ export default function IptvStreamProfileForm({
     return (
         <>
             <div className="form-row">
-                <label htmlFor="iptv-channel-number">Channel number</label>
+                <label htmlFor="iptv-channel-number">{severalChannels ? 'First channel number' : 'Channel number'}</label>
                 <NumberInput
                     id="iptv-channel-number"
                     inputMode="numeric"
@@ -64,7 +67,9 @@ export default function IptvStreamProfileForm({
                     </div>
                 )}
                 <div className="help" id="iptv-channel-number-help">
-                    Where the channel sits in your TV app&apos;s channel list. Leave it empty for the next free number.
+                    {severalChannels
+                        ? 'Where the first collection\'s channel sits in your TV app\'s channel list; the next collections follow it, oldest first. Leave it empty for the next free number.'
+                        : 'Where the channel sits in your TV app\'s channel list. Leave it empty for the next free number.'}
                 </div>
             </div>
 

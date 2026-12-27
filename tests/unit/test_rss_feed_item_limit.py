@@ -78,8 +78,11 @@ def _profile(max_items: int):
         stream_live_episodes=False,
     )
     return SimpleNamespace(
+        scope="collection",
         collection_id=1,
         collection=_show(),
+        site_key=None,
+        filters=[],
         sites=[settings],
         media_kinds=lambda _settings: ("mp4",),
         live_episode_handoff_ids=[],

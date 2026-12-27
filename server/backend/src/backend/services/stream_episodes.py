@@ -1,8 +1,8 @@
 """Which episodes a stream profile offers, and what it plays for each one.
 
-Every stream profile type (an RSS feed or an IPTV channel) picks its episodes the same way: from its collection,
-the episode types it lists, its downloads and its Site's stream, live episodes and at most
-``max_items`` of them. A type only differs in which media it serves of an episode, its
+Every stream profile type (an RSS feed, IPTV channels or a WebDAV share) picks its episodes the same way: from the
+collections it covers (``stream_profile_scope``), the episode types it lists per Site, its downloads and its Sites'
+streams, live episodes, its filters (``stream_filters``) and at most ``max_items`` of them. A type only differs in which media it serves of an episode, its
 ``media_kinds``, and in how it hands them to an app.
 """
 from __future__ import annotations
@@ -15,7 +15,7 @@ from sqlalchemy import and_, exists, false, func, or_, select
 from sqlalchemy.orm import object_session, Session, joinedload
 
 from sources import FREE_LEVEL, HIGHEST_LEVEL
-from backend.db.models import DownloadProfile, Episode, LocalMediaProfileBase
+from backend.db.models import Collection, DownloadProfile, Episode, LocalMediaProfileBase
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.db.models.stream_profile import StreamProfileBase, StreamProfileSite
 from backend.db.models.user import User
@@ -23,7 +23,8 @@ from backend.services import users
 from backend.services.episode_filters import filters_allow_new_episode
 from backend.services.errors import NotFoundError, ServiceError
 from backend.services.sites import episode_site, site_types_with_main
-from backend.services.sites import collection_sites
+from backend.services.stream_filters import StreamFilterWalk, filters_offer_episode
+from backend.services.stream_profile_scope import episode_clause, profile_collections, profile_sites
 from backend.services.stream_profile_sites import episode_settings, profile_site_settings
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
@@ -300,10 +301,10 @@ def profile_allows_episode(profile: StreamProfileBase, episode: Episode) -> bool
 
 
 def profile_offered_types(profile: StreamProfileBase) -> set[str]:
-    """Every episode type the profile offers on any of its collection's Sites, for narrowing a query down; whether
-    it offers an episode is up to ``profile_allows_episode``."""
+    """Every episode type the profile offers on any of its Sites, for narrowing a query down; whether it offers an
+    episode is up to ``profile_allows_episode``."""
     return set().union(*(
-        _offered_types(site, profile_site_settings(profile, site)) for site in collection_sites(profile.collection)
+        _offered_types(site, profile_site_settings(profile, site)) for site in profile_sites(profile)
     ))
 
 
@@ -330,7 +331,7 @@ def keeps_live_episode_handoff(profile: StreamProfileBase) -> bool:
     lands, on any of its Sites."""
     return any(
         _keeps_handoff(profile, profile_site_settings(profile, site), site)
-        for site in collection_sites(profile.collection)
+        for site in profile_sites(profile)
     )
 
 
@@ -463,22 +464,28 @@ class StreamEntry:
 def get_stream_items(
         s: Session,
         profile: StreamProfileBase,
+        collections: Optional[list[Collection]] = None,
 ) -> list[tuple[Episode, Optional[EpisodeMediaDownload]]]:
     """The episodes the profile offers, newest first, each with the download that stands for it."""
-    return [(entry.episode, entry.download) for entry in get_stream_entries(s, profile)]
+    return [(entry.episode, entry.download) for entry in get_stream_entries(s, profile, collections)]
 
 
 def get_stream_entries(
         s: Session,
         profile: StreamProfileBase,
+        collections: Optional[list[Collection]] = None,
 ) -> list[StreamEntry]:
-    """The episodes the profile offers, newest first, each with its downloads.
+    """The episodes the profile offers, newest first, each with its downloads; of ``collections`` alone when given,
+    such as for one IPTV channel or WebDAV show of a profile of several collections, which each take ``max_items``.
 
     A live episode a download-only profile played stays listed, and playable from its Site, until its
     final HLS download lands (its handoff), so an app that is watching it keeps going.
     """
+    narrowed = collections is not None
+    if collections is None:
+        collections = profile_collections(profile)
     # Each episode is served by its Site's settings; the query only leaves out what no Site's settings offer.
-    sites = collection_sites(profile.collection)
+    sites = profile_sites(profile, collections)
     every_settings = [(site, profile_site_settings(profile, site)) for site in sites]
     use_downloads = any(settings.use_downloads for _, settings in every_settings)
     use_source_stream = any(settings.use_source_stream for _, settings in every_settings)
@@ -493,6 +500,7 @@ def get_stream_entries(
     next_handoffs: set[int] = set()
     items: list[StreamEntry] = []
     seen_episode_ids: set[int] = set()
+    walk = StreamFilterWalk(profile.filters)
 
     order_date = func.coalesce(
         Episode.published_date,
@@ -542,7 +550,7 @@ def get_stream_entries(
     episode_query = (
         s.query(Episode)
         .filter(
-            Episode.collection_id == profile.collection_id,
+            episode_clause(profile, collections),
             episode_identifier_type_predicate(
                 Episode.episode_identifier,
                 allowed_types,
@@ -586,7 +594,7 @@ def get_stream_entries(
 
         is_live = episode.publish_status == EpisodePublishStatus.LIVE.value
         if is_live:
-            if _can_stream_live_episode(s, profile, episode):
+            if _can_stream_live_episode(s, profile, episode) and filters_offer_episode(profile.filters, episode):
                 if collect:
                     items.append(StreamEntry(episode))
                 if episode.id in previous_handoffs and keeps_handoff:
@@ -612,7 +620,7 @@ def get_stream_entries(
             return
 
         streams = settings.use_source_stream and can_stream_from_source(profile, episode)
-        if collect and (streams or _has_required_local_media(profile, local)):
+        if collect and (streams or _has_required_local_media(profile, local)) and walk.offers(episode):
             items.append(StreamEntry(episode, relevant_local, local))
 
     if profile.max_items > 0:
@@ -641,11 +649,17 @@ def get_stream_entries(
         handoff_episodes = (
             s.query(Episode)
             .filter(
-                Episode.collection_id == profile.collection_id,
+                episode_clause(profile),
                 Episode.id.in_(remaining_handoff_ids),
             )
             .all()
         )
+        # The handoffs of the profile's other channels or shows are theirs to reconcile.
+        own = {collection.id for collection in collections}
+        next_handoffs.update(
+            episode.id for episode in handoff_episodes if narrowed and episode.collection_id not in own
+        )
+        handoff_episodes = [episode for episode in handoff_episodes if episode.collection_id in own]
         downloads_by_episode = load_downloads(handoff_episodes)
         for episode in handoff_episodes:
             consider(episode, downloads_by_episode, collect=False)
@@ -662,17 +676,20 @@ def _offered_episode(
         profile: StreamProfileBase,
         episode_slug: str,
 ) -> Episode:
-    """The episode under this slug, if it is of a type the profile offers on its Site; whether it has media is not
-    checked."""
+    """The episode under this slug, if the profile covers it, its filters let it through and it is of a type the
+    profile offers on its Site; whether it has media is not checked."""
     episode: Optional[Episode] = (
         s.query(Episode)
         .filter(
             Episode.slug == episode_slug,
-            Episode.collection_id == profile.collection_id,
+            episode_clause(profile),
         )
         .one_or_none()
     )
-    if episode is None or not profile_allows_episode(profile, episode):
+    if (
+        episode is None or not profile_allows_episode(profile, episode)
+        or not filters_offer_episode(profile.filters, episode)
+    ):
         raise _not_offered()
     return episode
 
@@ -738,7 +755,7 @@ def get_source_stream_url(
 ) -> str:
     """Ask the episode's Source for its current stream URL."""
     source = source or get_source(episode.source_key)
-    members_only = profile.collection.membership_level not in {
+    members_only = episode.collection.membership_level not in {
         FREE_LEVEL,
         HIGHEST_LEVEL,
     } and _owner_may_use_members_only_media(profile)

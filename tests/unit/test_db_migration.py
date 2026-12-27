@@ -40,7 +40,7 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
-HEAD_REVISION = "63c37d1837f0"
+HEAD_REVISION = "5083c7947bba"
 # The last revision before stream profiles kept their Site-dependent settings per Site.
 BEFORE_STREAM_PROFILE_SITES_REVISION = "436d957b40cf"
 
@@ -2505,3 +2505,34 @@ def test_stream_profiles_keep_their_settings_for_their_collections_site(migratio
         (2, "vimeo", 0, "format_720p", "audio_mp4"),
     ]
     assert [json.loads(row[5]) for row in rows] == [["ep", "short"], ["ep", "short"]]
+
+
+def test_stream_profiles_keep_their_one_collection_and_own_title_when_they_get_a_scope(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "63c37d1837f0")
+    with engine.begin() as connection:
+        connection.execute(text(
+            "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+            "author_name, author_slug, source_key, episode_order, outside_videos) VALUES (1, 'c1', 'c1', 'C', "
+            "'https://www.youtube.com/@c1', 'free', 'series', 'date_based', 'Host', 'host', 'ytdlp', 'newest_first', "
+            "'add')"
+        ))
+        for profile_id, title in ((1, "My feed"), (2, None)):
+            connection.execute(text(
+                "INSERT INTO stream_profiles (id, type, collection_id, enable_profile, token, max_items, "
+                "overwrite_collection_title, live_episode_handoff_ids) VALUES (:id, 'rss', 1, 1, :token, 0, :title, '[]')"
+            ), {"id": profile_id, "token": f"t{profile_id}", "title": title})
+            connection.execute(text(
+                "INSERT INTO stream_profiles_rss (id, feed_url) VALUES (:id, :token)"
+            ), {"id": profile_id, "token": f"t{profile_id}"})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        rows = connection.execute(text(
+            "SELECT id, scope, collection_id, site_key, title FROM stream_profiles ORDER BY id"
+        )).all()
+    assert [tuple(row) for row in rows] == [(1, "collection", 1, None, "My feed"), (2, "collection", 1, None, None)]

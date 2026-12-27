@@ -4,6 +4,7 @@ import asyncio
 import json
 import sqlite3
 
+import pytest
 from sqlalchemy.exc import IntegrityError
 
 
@@ -119,7 +120,7 @@ def test_a_stream_profile_refusal_lands_on_the_field_that_fixes_it() -> None:
 
     with pytest.raises(ValidationError) as invalid:
         RssStreamProfileAPICreate.model_validate({
-            "collectionId": 1, "title": "Show", "enableProfile": True, "sites": [{
+            "collectionIds": [1], "title": "Show", "enableProfile": True, "sites": [{
                 "siteKey": "dailywire", "useDownloads": False, "useSourceStream": True,
                 "preferredFormat": "format_audio_only", "preferExactMatch": False, "epIdTypeList": ["ep"],
                 "streamLiveEpisodes": True,
@@ -133,6 +134,40 @@ def test_a_stream_profile_refusal_lands_on_the_field_that_fixes_it() -> None:
     assert [(item["loc"], item["msg"]) for item in detail] == [
         (["body", "sites", 0, "streamLiveEpisodes"], "Live episode streaming requires a video preferred format"),
     ]
+
+
+@pytest.mark.parametrize(
+    ("values", "loc", "message"),
+    [
+        ({"scope": "collections"}, ["body", "collectionIds"], "Choose at least one collection"),
+        ({"scope": "site"}, ["body", "siteKey"], "Choose the Site"),
+        (
+            {"scope": "all", "filters": [{"action": "skip", "field": "seasons", "seasonSlugs": ["one"]}]},
+            ["body", "filters"], "Only a profile of one collection can filter on its seasons",
+        ),
+        (
+            {"scope": "all", "filters": [{"action": "keep", "field": "title", "pattern": "x"}]},
+            ["body", "filters", 0, "action"], "A stream profile's filter skips episodes or only offers some",
+        ),
+    ],
+)
+def test_a_stream_profiles_scope_refusal_lands_on_the_field_that_fixes_it(values, loc, message) -> None:
+    from fastapi.exceptions import RequestValidationError
+    from pydantic import ValidationError
+
+    from backend.api.errors import validation_error_handler
+    from backend.api.models.iptv_stream_profile import IptvStreamProfileAPIUpdate
+
+    with pytest.raises(ValidationError) as invalid:
+        IptvStreamProfileAPIUpdate.model_validate(
+            {"title": "Channels", "enableProfile": True, "sites": [], "channelNumber": 1, **values},
+        )
+    errors = [{**error, "loc": ("body", *error["loc"])} for error in invalid.value.errors()]
+
+    response = asyncio.run(validation_error_handler(None, RequestValidationError(errors)))  # type: ignore[arg-type]
+    detail = json.loads(response.body)["detail"]
+
+    assert [(item["loc"], item["msg"]) for item in detail] == [(loc, message)]
 
 
 def test_a_validators_own_words_reach_the_form_without_pydantics_prefix() -> None:

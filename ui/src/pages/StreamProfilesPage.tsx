@@ -92,6 +92,10 @@ export default function StreamProfilesPage() {
             mobileHidden: true,
         },
         {
+            header: 'Covers',
+            accessor: (p) => coverage(p, (key) => sites?.find((site) => site.key === key)?.name ?? key),
+        },
+        {
             header: 'Preferred Format',
             accessor: (p) => acrossSites(p, (site) => site.preferredFormat, (format) => PreferredFormatReg.getLabelLoose(format)),
         },
@@ -129,12 +133,11 @@ export default function StreamProfilesPage() {
                 title="Stream Profiles"
                 titleId="stream-profiles-title"
                 subtitle={(
-                    <PageSubtitle summary={<>Control how VODLoft streams each collection.</>}>
-                        <p>Stream Profiles allow you to control how each collection is streamed. You can stream episodes straight from the files
-                            you downloaded, or directly from DW. </p>
-                        <p>For now, a stream within VODLoft just means opening an RSS feed for it. More streaming options might come later.</p>
-                        <p>Use multiple profiles per collection to fit different listening or
-                            viewing needs.</p>
+                    <PageSubtitle summary={<>Control how VODLoft streams your collections.</>}>
+                        <p>Stream Profiles stream your collections as a podcast feed (RSS), as TV channels (IPTV) or as a
+                            network folder of shows (WebDAV), from the files you downloaded or straight from their Site.</p>
+                        <p>A profile covers one collection, the collections you choose, every collection, or everything
+                            from one Site. Use several profiles to fit different listening or viewing needs.</p>
                     </PageSubtitle>
                 )}
                 actions={canManage && <ProfileTableActions selection={selection} addTo="/add-stream-profile" addLabel="Add stream profile"/>}
@@ -212,7 +215,7 @@ export default function StreamProfilesPage() {
             <ConfirmDeleteDialog
                 ref={confirmRef}
                 title="Delete stream profile"
-                subjectProp="collectionTitle"
+                subjectProp="effectiveTitle"
                 deleteRequest={(p: StreamProfileReadView) => (
                     fetch(`${apiUrl()}/${STREAM_PROFILE_TYPES[p.type].endpoint}/${p.id}`, {method: 'DELETE', credentials: 'include'})
                 )}
@@ -221,4 +224,12 @@ export default function StreamProfilesPage() {
             />
         </section>
     )
+}
+
+/** What a profile covers, in a few words. */
+function coverage(profile: StreamProfileReadView, siteName: (key: string) => string): string {
+    if (profile.scope === 'collection') return profile.collectionTitle ?? '—'
+    if (profile.scope === 'all') return 'Every collection'
+    const count = `${profile.coveredCollections} ${profile.coveredCollections === 1 ? 'collection' : 'collections'}`
+    return profile.scope === 'site' ? `Everything from ${siteName(profile.siteKey ?? '')} (${count})` : count
 }

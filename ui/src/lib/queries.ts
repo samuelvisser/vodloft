@@ -59,6 +59,7 @@ import {ProfileIdsSchema} from '../types/schemas/profile_bulk'
 
 import {StreamProfileReadView, StreamProfileReadViewSchema} from "../types/schemas/stream_profile_base";
 import {StreamProfileSiteOptionsSchema} from "../types/schemas/stream_profile_site";
+import {type StreamProfileScope} from "../types/schemas/stream_profile_fields";
 import {CollectionRead, CollectionReadView, CollectionReadViewSchema} from "../types/schemas/collection";
 import {
     EpisodeIndexedActivityRead,
@@ -1473,8 +1474,11 @@ export function useSiteOptions(params: {collectionId?: number; sourceKey?: strin
 
 type StreamSiteOptionsParams = {
     type: 'rss' | 'iptv' | 'webdav'
-    /** A saved collection, and for a saved profile its id, so each Site starts from the profile's own settings. */
-    collectionId?: number
+    /** What the profile covers: the collection or chosen ones, every collection, or a Site's episodes. */
+    scope?: StreamProfileScope
+    collectionIds?: readonly number[]
+    siteKey?: string | null
+    /** For a saved profile its id, so each Site starts from the profile's own settings. */
     profileId?: number
     /** Or the link of a collection that is not saved yet, and its type, which names its episodes. */
     sourceKey?: string
@@ -1482,24 +1486,38 @@ type StreamSiteOptionsParams = {
     collectionType?: string
 }
 
-/** What a stream profile form shows for each Site of a collection, and where each setting goes. */
-export function useStreamSiteOptions({type, collectionId, profileId, sourceKey, url, collectionType}: StreamSiteOptionsParams) {
+export function useStreamSiteOptions({
+    type, scope = 'collection', collectionIds = [], siteKey, profileId, sourceKey, url, collectionType,
+}: StreamSiteOptionsParams) {
+    const linked = !!sourceKey && !!url
+    const ready = linked || (scope === 'site' ? !!siteKey : scope === 'all' || collectionIds.length > 0)
     return useQuery({
-        queryKey: ['streamSiteOptions', type, collectionId, profileId, sourceKey, url, collectionType] as const,
-        enabled: collectionId !== undefined || (!!sourceKey && !!url),
+        queryKey: ['streamSiteOptions', type, scope, collectionIds.join(','), siteKey, profileId, sourceKey, url, collectionType] as const,
+        enabled: ready,
         queryFn: ({signal}) => {
             const params = new URLSearchParams({type})
-            if (collectionId !== undefined) {
-                params.set('collectionId', String(collectionId))
-                if (profileId !== undefined) params.set('profileId', String(profileId))
-            } else {
+            if (linked) {
                 params.set('sourceKey', sourceKey ?? '')
                 params.set('url', url ?? '')
                 if (collectionType) params.set('collectionType', collectionType)
+            } else {
+                params.set('scope', scope)
+                for (const id of collectionIds) params.append('collectionIds', String(id))
+                if (siteKey) params.set('siteKey', siteKey)
+                if (profileId !== undefined) params.set('profileId', String(profileId))
             }
             return fetchParsed(`${apiUrl()}/stream-profiles/site-options?${params}`, StreamProfileSiteOptionsSchema, signal)
         },
         refetchOnMount: 'always',
+    })
+}
+
+/** The Sites a stream profile can cover every episode of. */
+export function useStreamScopeSites(enabled = true) {
+    return useQuery({
+        queryKey: ['streamScopeSites'] as const,
+        enabled,
+        queryFn: ({signal}) => fetchParsed(`${apiUrl()}/stream-profiles/scope-sites`, SiteReadSchema.array(), signal),
     })
 }
 

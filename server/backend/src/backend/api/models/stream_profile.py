@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Annotated, Union
+from typing import Annotated, Optional, Union
 
 from pydantic import AliasPath, Field, computed_field
 
@@ -11,7 +11,7 @@ from backend.api.models.iptv_stream_profile import IptvStreamProfileAPIRead
 from backend.api.models.webdav_stream_profile import WebdavStreamProfileAPIRead
 from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
 from backend.api.models.stream_profile_site import StreamSiteSettingsRead
-from backend.types.stream_profile_types import StreamProfileType
+from backend.types.stream_profile_types import StreamProfileScope, StreamProfileType
 
 
 class StreamProfileAPIRead(ResponseBase):
@@ -25,7 +25,10 @@ class StreamProfileAPIRead(ResponseBase):
     model_config = response_model_config(nested_source="profile")
 
     id: int
-    collection_id: int
+    scope: StreamProfileScope
+    collection_id: Optional[int]
+    site_key: Optional[str]
+    effective_title: str
     enable_profile: bool
     sites: list[StreamSiteSettingsRead]
     type: StreamProfileType
@@ -35,11 +38,16 @@ class StreamProfileAPIRead(ResponseBase):
 
 
 class StreamProfileAPIReadView(StreamProfileAPIRead):
-    """Denormalized stream-profile view sourced from ORM relationships."""
+    """Denormalized stream-profile view sourced from ORM relationships. The collection fields are those of the one
+    collection of a profile that covers one."""
 
-    collection_title: str = Field(validation_alias=AliasPath("profile", "collection", "title"))
-    collection_slug: str = Field(validation_alias=AliasPath("profile", "collection", "slug"))
-    collection_source_key: str = Field(validation_alias=AliasPath("profile", "collection", "source_key"))
+    collection_title: Optional[str] = Field(default=None, validation_alias=AliasPath("profile", "collection", "title"))
+    collection_slug: Optional[str] = Field(default=None, validation_alias=AliasPath("profile", "collection", "slug"))
+    collection_source_key: Optional[str] = Field(
+        default=None, validation_alias=AliasPath("profile", "collection", "source_key"),
+    )
+    covered_collections: int
+    """How many collections the profile covers now."""
     stream_profile_impl: Annotated[
         Union[RssStreamProfileAPIRead, IptvStreamProfileAPIRead, WebdavStreamProfileAPIRead], Field(discriminator="type"),
     ] = Field(validation_alias="profile")

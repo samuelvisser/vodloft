@@ -86,6 +86,7 @@ def _download(session, episode, tmp_path, *, preferred_format="format_1080p", su
 
 def _share(session, collection, *, token=None, **values):
     from backend.db.models import WebdavStreamProfile
+    from backend.services.webdav import Show
 
     profile = WebdavStreamProfile(
         collection=collection, enable_profile=True, token=token or f"{collection.slug}-token",
@@ -98,7 +99,7 @@ def _share(session, collection, *, token=None, **values):
     )
     session.add(profile)
     session.flush()
-    return profile
+    return Show(profile, collection)
 
 
 def _tree(node, prefix=""):
@@ -143,7 +144,7 @@ def test_a_show_by_year_names_episodes_by_date_and_can_leave_out_metadata(db_ses
     collection = _collection(db_session)
     _download(db_session, _episode(db_session, collection, 1, at=datetime(2025, 12, 31, tzinfo=timezone.utc)), tmp_path)
     _download(db_session, _episode(db_session, collection, 2, at=datetime(2026, 1, 2, tzinfo=timezone.utc)), tmp_path)
-    profile = _share(db_session, collection, overwrite_collection_title="News", season_folders="year", metadata_files="none")
+    profile = _share(db_session, collection, title="News", season_folders="year", metadata_files="none")
 
     assert _tree(show_folder(db_session, profile)) == [
         "Season 2025/",
@@ -189,7 +190,7 @@ def test_a_show_by_season_numbers_specials_by_their_extra_index_and_keeps_traile
     short.episode_identifier = "short.4"
     _download(db_session, short, tmp_path)
     profile = _share(db_session, collection)
-    profile.sites[0].ep_id_type_list = ["ep", "aux", "trailer", "short"]
+    profile.profile.sites[0].ep_id_type_list = ["ep", "aux", "trailer", "short"]
     number_extras(db_session, collection.id)
     db_session.expire_all()
 
@@ -233,7 +234,7 @@ def test_the_extras_of_an_episode_are_listed_in_the_shows_folders_or_beside_it(
         extra.episode_identifier = identifier
         _download(db_session, extra, tmp_path)
     profile = _share(db_session, collection, metadata_files="none", episode_extras=episode_extras)
-    profile.sites[0].ep_id_type_list = ["ep", "ep-extra"]
+    profile.profile.sites[0].ep_id_type_list = ["ep", "ep-extra"]
 
     assert _tree(show_folder(db_session, profile)) == expected
 
@@ -253,7 +254,7 @@ def test_a_share_only_lists_downloads_and_cannot_stream_from_the_site(db_session
         "Season 01/", "Season 01/The Show - S01E01 - Episode 1： A⧸B.mp4",
     ]
     site = {"siteKey": "dailywire", "preferredFormat": "format_1080p", "epIdTypeList": ["ep"]}
-    fields = {"title": "The Show", "enableProfile": True, "sites": [site]}
+    fields = {"title": "The Show", "enableProfile": True, "collectionIds": [1], "sites": [site]}
     saved = WebdavStreamProfileAPIUpdate.model_validate(fields)
     assert (saved.sites[0].use_downloads, saved.sites[0].use_source_stream) == (True, False)
     with pytest.raises(ValidationError):
@@ -267,8 +268,8 @@ def test_a_user_token_opens_all_their_shows_and_names_that_clash_are_numbered(db
     owner = User(username="owner", password_hash="x", stream_token="owner-token")
     db_session.add(owner)
     db_session.flush()
-    first = _share(db_session, _collection(db_session, "first"), owner_user_id=owner.id, overwrite_collection_title="Show")
-    second = _share(db_session, _collection(db_session, "second"), owner_user_id=owner.id, overwrite_collection_title="Show")
+    first = _share(db_session, _collection(db_session, "first"), owner_user_id=owner.id, title="Show")
+    second = _share(db_session, _collection(db_session, "second"), owner_user_id=owner.id, title="Show")
     _download(db_session, _episode(db_session, second.collection, 1, at=datetime(2026, 3, 1, tzinfo=timezone.utc)), tmp_path)
 
     shows = shows_for_token(db_session, "owner-token")

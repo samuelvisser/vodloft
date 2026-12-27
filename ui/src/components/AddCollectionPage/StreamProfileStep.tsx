@@ -82,6 +82,7 @@ export default function StreamProfileStep({
                         downloadProfileDefaults={downloadProfileDefaults}
                         episodeTypesManuallyChanged={episodeTypesManuallyChanged}
                         onEpisodeTypesManuallyChanged={onEpisodeTypesManuallyChanged}
+                        newCollection
                         collectionSlug={collectionSlug}
                         collectionTitle={collectionTitle}
                         sourceKey={collection?.sourceKey}

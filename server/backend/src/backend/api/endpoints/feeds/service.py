@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 
 from backend.services.sites import episode_site, main_tag_of_type
 from backend.services.collection_pictures import own_picture_name
+from backend.services.stream_profile_scope import profile_collections, profile_title, single_collection
 from backend.services.stream_profile_sites import episode_settings, profile_settings
 from backend.services.thumbnails import is_own_thumbnail
-from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
 from backend.db.datetime_types import utc_datetime
-from backend.db.models import Episode, RssStreamProfile, StreamProfileSite
+from backend.db.models import Collection, Episode, RssStreamProfile, StreamProfileSite
 from backend.db.models.media_download import EpisodeMediaDownload
 from backend.services.stream_episodes import can_stream_from_source, download_kind, get_stream_entries, media_version
 from backend.types.download_profile_types import EpIdType
@@ -113,8 +113,10 @@ def _append_podcast_item_metadata(
         item: Element,
         episode: Episode,
         *,
-        identifier_type: str,
+        identifier_type: Optional[str],
 ) -> None:
+    """``identifier_type`` is that of the feed's one collection; a feed of several collections numbers no episodes,
+    as each collection has its own numbers."""
     info = episode.episode_identifier_info
 
     if (
@@ -315,7 +317,7 @@ def _append_item(
     _append_podcast_item_metadata(
         item,
         episode,
-        identifier_type=profile.collection.episode_identifier,
+        identifier_type=collection.episode_identifier if (collection := single_collection(profile)) else None,
     )
 
     # The chapters of the file the enclosure plays; the Site's stream comes without any.
@@ -378,10 +380,9 @@ def _video_height(settings: StreamProfileSite, site) -> Optional[int]:
     return stream_height(site, preferred_height) or preferred_height
 
 
-def _join_newest_ahead(profile: RssStreamProfile, waiting: list[tuple[Episode, int]]) -> None:
+def _join_newest_ahead(waiting: list[tuple[Episode, int]]) -> None:
     """Start joining the MP4 files of the feed's newest episodes that are not downloaded as MP4, each at its
     height, so they are ready before anyone plays them."""
-    use_cookies = uses_cookies(profile.collection)
     for episode, height in waiting[:NEWEST_EPISODES_JOINED_AHEAD]:
         try:
             source = get_source(episode.source_key)
@@ -389,8 +390,37 @@ def _join_newest_ahead(profile: RssStreamProfile, waiting: list[tuple[Episode, i
             continue
         if source.has(Feature.PAGE_STREAMS):
             join_in_background(source, EpisodeRef(
-                episode.uuid, episode.sharing_url, use_cookies, profile.collection.ytdlp_option_texts,
+                episode.uuid, episode.sharing_url, uses_cookies(episode.collection), episode.collection.ytdlp_option_texts,
             ), height)
+
+
+def _picture_paths(collection: Collection) -> list[str]:
+    """The pictures of a collection a feed can show, square artwork first, as podcast apps want it. A collection
+    without a link of its own takes its link's picture, or the one the user gave it, which the feed serves itself."""
+    return [
+        path for path in (
+            collection.thumbnail_square_path,
+            collection.thumbnail_portrait_path,
+            collection.thumbnail_landscape_path,
+            collection.link_image_path,
+            collection.logo_image_path,
+            collection.author_headshot_path,
+        )
+        if path and (not is_own_thumbnail(path) or path == f"thumbnails/{own_picture_name(collection)}")
+    ]
+
+
+def feed_picture_collection(profile: RssStreamProfile) -> Optional[Collection]:
+    """The collection whose picture the feed shows: its one collection, or the first of its collections that has one."""
+    collection = single_collection(profile)
+    if collection is not None:
+        return collection
+    return next((collection for collection in profile_collections(profile) if _picture_paths(collection)), None)
+
+
+def _common(values: list[Optional[str]]) -> Optional[str]:
+    """The value every collection of a feed shares, or None."""
+    return values[0] if values and all(value == values[0] for value in values) else None
 
 
 def render_rss_feed(
@@ -398,8 +428,11 @@ def render_rss_feed(
         request: Request,
         profile: RssStreamProfile,
 ) -> bytes:
-    collection = profile.collection
-    effective_title = RssStreamProfileAPIRead.model_validate(profile).effective_title
+    """The feed as a podcast. A feed of one collection is that collection's show; a feed of several lists all their
+    episodes, newest first, under its own title, with what the collections share."""
+    collection = single_collection(profile)
+    collections = profile_collections(profile)
+    effective_title = profile_title(profile)
     items = get_stream_entries(s, profile)
 
     media_base_url = f"{request_base_url(request)}/feeds/rss/{profile.token}"
@@ -415,15 +448,19 @@ def render_rss_feed(
     )
     channel = SubElement(rss, "channel")
     _sub_text(channel, "title", effective_title)
-    _sub_text(channel, "link", collection.sharing_url)
+    link = collection.sharing_url if collection is not None else None
+    _sub_text(channel, "link", link)
     _sub_text(
         channel,
         "description",
-        _escape_bare_html_ampersands(collection.description or effective_title),
+        _escape_bare_html_ampersands((collection.description if collection is not None else None) or effective_title),
     )
     _sub_text(channel, "language", "en-us")
     _sub_text(channel, "generator", "VODLoft")
-    _sub_text(channel, "itunes:author", collection.author_name)
+    _sub_text(
+        channel, "itunes:author",
+        _common([item.author_name for item in collections]) or effective_title,
+    )
     _sub_text(channel, "itunes:explicit", "false")
     # The items stay newest first, as feeds list them; itunes:type tells podcast apps which way to show
     # them, and a serial show's episodes by season.
@@ -431,9 +468,9 @@ def render_rss_feed(
         channel,
         "itunes:type",
         (
-            "episodic"
-            if collection.episode_order == EpisodeOrder.NEWEST_FIRST.value
-            else "serial"
+            "serial"
+            if collection is not None and collection.episode_order != EpisodeOrder.NEWEST_FIRST.value
+            else "episodic"
         ),
     )
     SubElement(
@@ -453,22 +490,13 @@ def render_rss_feed(
         else "video",
     )
 
-    # The same picture the Library shows for the collection, square artwork first, as podcast apps want it. A
-    # collection without a link of its own takes its link's picture, or the one the user gave it, which the feed
-    # serves itself: the Library's address of a picture VODLoft keeps needs a signed-in browser, which a podcast app
-    # is not.
+    # The same picture the Library shows for the collection. A picture VODLoft keeps is served by the feed itself:
+    # the Library's address of it needs a signed-in browser, which a podcast app is not.
+    pictured = feed_picture_collection(profile)
     image_url = next(
         (
             (f"{media_base_url}/{path}" if is_own_thumbnail(path) else path)
-            for path in (
-                collection.thumbnail_square_path,
-                collection.thumbnail_portrait_path,
-                collection.thumbnail_landscape_path,
-                collection.link_image_path,
-                collection.logo_image_path,
-                collection.author_headshot_path,
-            )
-            if path and (not is_own_thumbnail(path) or path == f"thumbnails/{own_picture_name(collection)}")
+            for path in (_picture_paths(pictured) if pictured is not None else [])
         ),
         None,
     )
@@ -477,7 +505,7 @@ def render_rss_feed(
         image = SubElement(channel, "image")
         _sub_text(image, "url", image_url)
         _sub_text(image, "title", effective_title)
-        _sub_text(image, "link", collection.sharing_url)
+        _sub_text(image, "link", link)
 
     joining: list[tuple[Episode, int]] = []
     for entry in items:
@@ -503,6 +531,6 @@ def render_rss_feed(
             joined_height=joined_height,
             video_height=_video_height(settings, site),
         )
-    _join_newest_ahead(profile, joining)
+    _join_newest_ahead(joining)
 
     return tostring(rss, encoding="UTF-8", xml_declaration=True)

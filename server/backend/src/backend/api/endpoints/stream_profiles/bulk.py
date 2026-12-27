@@ -27,7 +27,7 @@ from backend.api.profile_bulk import in_order, offered_changes, reason_of, skipp
 from backend.db.models.stream_profile import StreamProfileBase, StreamProfileSite
 from backend.security.access import Access
 from backend.services.errors import ServiceError
-from backend.services.sites import collection_sites
+from backend.services.stream_profile_scope import profile_sites
 from backend.services.stream_profile_sites import profile_site_settings, site_choices
 from backend.services.stream_profile_owners import owned_by
 from backend.types.local_media_profile_types import PreferredFormat
@@ -81,7 +81,7 @@ def _site_offers(profile: StreamProfileBase, settings: StreamProfileSite, site: 
 
 
 def _site_rows(profile: StreamProfileBase) -> list[tuple[Site, StreamProfileSite]]:
-    return [(site, profile_site_settings(profile, site)) for site in collection_sites(profile.collection)]
+    return [(site, profile_site_settings(profile, site)) for site in profile_sites(profile)]
 
 
 def _offers(profile: StreamProfileBase, name: str) -> bool:
@@ -103,7 +103,7 @@ def _profiles(s: Session, access: Access, ids: list[int]) -> list[StreamProfileB
 
 
 def _name(profile: StreamProfileBase) -> str:
-    return profile.overwrite_collection_title or profile.collection.title
+    return profile.effective_title
 
 
 def summarize_stream_profiles(s: Session, access: Access, body: BulkSelectionIn) -> BulkSummaryRead:

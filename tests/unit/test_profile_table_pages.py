@@ -42,6 +42,7 @@ def _collection(index: int, *, source_key: str = "dailywire", title: str | None 
 def _library(s: Session, count: int):
     """``count`` collections, each with an audio and a video Download Profile and a stream profile."""
     from backend.db.models import DownloadProfile, LocalMediaProfile, RssStreamProfile, Site
+    from sources import site_of
 
     audio = LocalMediaProfile(slug="audio", name="Audio", preferred_format="format_audio_only",
                               output_template="/downloads/audio/{{ episode }}.ext")
@@ -62,7 +63,7 @@ def _library(s: Session, count: int):
         s.add(RssStreamProfile(
             collection_id=collection.id, enable_profile=True,
             sites=[stream_site(
-                s, collection, use_downloads=index % 2 == 0, use_source_stream=index % 2 == 1,
+                s, collection, site=site_of(collection.site_key), use_downloads=index % 2 == 0, use_source_stream=index % 2 == 1,
                 preferred_format="format_audio_only",
             )],
             feed_url=f"https://example.test/feed/{index}",

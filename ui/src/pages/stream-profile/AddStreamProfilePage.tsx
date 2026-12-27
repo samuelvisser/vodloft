@@ -1,11 +1,8 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
-import {Controller, useForm} from 'react-hook-form'
+import {useForm} from 'react-hook-form'
 import {zodResolver} from '@hookform/resolvers/zod'
 import {useNavigate, useSearchParams} from 'react-router-dom'
 import {useCollectionDownloadProfilesView, useCollections} from '../../lib/queries'
-import {buildCollectionSelectRegistry} from '../../types/collection'
-import {SelectRegistry} from '../../utils/selectRegistry'
-import Select from '../../components/common/Select'
 import {getZodDefaults} from '../../utils/defaultZod'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import StreamProfileForm from '../../components/StreamProfile/StreamProfileForm'
@@ -55,7 +52,6 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
     const createSchema = STREAM_PROFILE_TYPES[mode].createSchema
 
     const {data: collections} = useCollections()
-    const collectionReg: SelectRegistry = buildCollectionSelectRegistry(collections)
 
     const form = useForm<any>({
         resolver: (values, context, options) => zodResolver(createSchema as any)(values, context, options),
@@ -69,12 +65,15 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
         return () => subscription.unsubscribe()
     }, [draftKey, form, mode])
 
-    // Another type keeps what both types have, and starts its own settings from their defaults.
+    // Another type keeps what both types have, and starts its own settings from their defaults. What it covers starts
+    // from the type's default too (every collection for a playlist or share), until the user chose it.
     const changeMode = (next: StreamProfileType) => {
         if (next === mode) return
         const current = form.getValues()
         const schema = STREAM_PROFILE_TYPES[next].createSchema
-        const shared = Object.keys(schema.shape).filter((key) => key in current && !(key in OWN_FIELDS))
+        const scopeChosen = form.getFieldState('scope').isDirty || prefillApplied.current && !!requestedCollectionSlug
+        const own = scopeChosen ? OWN_FIELDS : {...OWN_FIELDS, scope: true, collectionIds: true, siteKey: true}
+        const shared = Object.keys(schema.shape).filter((key) => key in current && !(key in own))
         form.reset({...getZodDefaults(schema), ...Object.fromEntries(shared.map((key) => [key, current[key]]))})
         setMode(next)
         saveStreamProfileDraft(draftKey, {mode: next, values: form.getValues()})
@@ -82,7 +81,9 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
     const {watch, formState: {errors, isSubmitting}} = form
     const prefillApplied = useRef(false)
     const requestedCollectionSlug = searchParams.get('collection')
-    const selectedCollectionId = watch('collectionId')
+    // Download Profiles suggest the episode types of a profile of one collection.
+    const collectionIds = (watch('collectionIds') ?? []) as number[]
+    const selectedCollectionId = watch('scope') === 'collection' ? collectionIds[0] : undefined
     const useDownloads = ((watch('sites') ?? []) as {useDownloads: boolean}[]).some((site) => site.useDownloads)
     const selectedCollection = collections?.find((collection) => collection.id === selectedCollectionId)
     const {data: downloadProfiles} = useCollectionDownloadProfilesView(selectedCollection?.slug)
@@ -101,15 +102,16 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
 
     useEffect(() => {
         if (prefillApplied.current || !requestedCollectionSlug || !Array.isArray(collections)) return
-        // A restored draft already has the collection the user chose.
-        if (restoredDraft?.values.collectionId != null) {
+        // A restored draft already covers what the user chose.
+        if (restoredDraft?.values.scope != null) {
             prefillApplied.current = true
             return
         }
         const requestedCollection = collections.find((collection) => collection.slug === requestedCollectionSlug)
         if (!requestedCollection) return
 
-        form.setValue('collectionId', requestedCollection.id, {shouldDirty: false, shouldValidate: true})
+        form.setValue('scope', 'collection', {shouldDirty: false})
+        form.setValue('collectionIds', [requestedCollection.id], {shouldDirty: false, shouldValidate: true})
         prefillApplied.current = true
     }, [form, requestedCollectionSlug, collections])
 
@@ -153,33 +155,6 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
                 )}
 
                 <div className="form-row">
-                    <label htmlFor="collection-id">Collection</label>
-                    <Controller
-                        control={form.control}
-                        name={"collectionId"}
-                        render={({field}) => (
-                            <Select
-                                inputId="collection-id"
-                                options={collectionReg.options}
-                                value={collectionReg.options.find(o => Number(o.value) === field.value) ?? null}
-                                onChange={(opt) => field.onChange((opt as any) ? Number((opt as any).value) : undefined)}
-                                onBlur={field.onBlur}
-                                isDisabled={collectionReg.options.length === 0}
-                                placeholder={collectionReg.options.length === 0 ? 'No collections found' : undefined}
-                                isClearable
-                                aria-invalid={!!errors.collectionId}
-                                aria-describedby={errors.collectionId ? 'collection-errors' : undefined}
-                            />
-                        )}
-                    />
-                    {errors.collectionId && (
-                        <div id="collection-errors" className="error" role="alert" aria-live="polite">
-                            {String(errors.collectionId.message)}
-                        </div>
-                    )}
-                </div>
-
-                <div className="form-row">
                     <label>Profile type</label>
                     <SegmentedOptions
                         name="stream-profile-mode"
@@ -190,7 +165,7 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
                                 value: 'rss',
                                 label: 'RSS',
                                 description: (
-                                    <ReadMore summary={<span>Open RSS feed for the collection.</span>}>
+                                    <ReadMore summary={<span>A podcast feed of your collections.</span>}>
                                         <p>RSS is the technology used to distribute podcast feeds.</p>
                                         <p>With an RSS Stream Profile in VODLoft, you can effectively create your very own podcast from
                                         the collections in your library. This is great when you want to listen to the versions included with
@@ -202,9 +177,9 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
                                 value: 'iptv',
                                 label: 'IPTV',
                                 description: (
-                                    <ReadMore summary={<span>A TV channel with a programme guide.</span>}>
+                                    <ReadMore summary={<span>TV channels with a programme guide.</span>}>
                                         <p>
-                                            With an IPTV Stream Profile, the collection becomes a channel in TV apps such as
+                                            With an IPTV Stream Profile, each collection becomes a channel in TV apps such as
                                             TiviMate, Kodi&apos;s IPTV Simple, or Jellyfin and Emby Live TV. Live episodes play
                                             live on the channel, and TV apps with catch-up play older episodes from the guide.
                                         </p>
@@ -215,11 +190,12 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
                                 value: 'webdav',
                                 label: 'WebDAV',
                                 description: (
-                                    <ReadMore summary={<span>A network folder laid out as a TV show.</span>}>
+                                    <ReadMore summary={<span>A network folder laid out as TV shows.</span>}>
                                         <p>
-                                            With a WebDAV Stream Profile, the collection becomes a read-only network folder that
-                                            media players such as Infuse, Kodi and VLC show as a TV show, with its artwork and
-                                            episode details. It lists the episodes VODLoft has a whole file of.
+                                            With a WebDAV Stream Profile, your collections become a read-only network folder
+                                            with a show folder each, which media players such as Infuse, Kodi and VLC show as
+                                            TV shows, with their artwork and episode details. It lists the episodes VODLoft has
+                                            a whole file of.
                                         </p>
                                     </ReadMore>
                                 ),
@@ -234,8 +210,6 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
                     collectionRoot={false}
                     isCreating
                     downloadProfileDefaults={downloadProfileDefaults}
-                    collectionSlug={selectedCollection?.slug}
-                    collectionTitle={selectedCollection?.title}
                 />
 
                 <div className="actions">
@@ -244,7 +218,7 @@ function AddStreamProfileForm({onDiscardDraft}: {onDiscardDraft: () => void}) {
                         type="submit"
                         className="btn btn-primary"
                         value="Create profile"
-                        disabled={isSubmitting || !selectedCollectionId || waitingForDownloadProfileDefaults}
+                        disabled={isSubmitting || waitingForDownloadProfileDefaults}
                     />
                 </div>
             </form>

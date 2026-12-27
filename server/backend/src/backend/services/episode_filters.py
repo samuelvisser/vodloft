@@ -154,27 +154,28 @@ def _local_start(day: date) -> datetime:
     return datetime.combine(day, time.min, tzinfo=ZoneInfo(get_settings().timezone)).astimezone(timezone.utc)
 
 
-def _in_date_line(item: EpisodeFilter, episodes: Sequence[Episode], now: datetime) -> set[int]:
-    """The ids of the episodes, newest first, that a date line lets through."""
-    if item.field == EpisodeFilterField.PUBLISHED and item.count:
-        return {episode.id for episode in episodes[:item.count]}
+def date_line_admits(item: EpisodeFilter, episode: Episode, now: datetime) -> bool:
+    """Whether a date line in days or between dates lets the episode through; a line of "the latest …" lets every
+    episode through here, as only the whole list can tell."""
     if item.days:
-        cutoff = _cutoff(item.days, now)
         # An episode with no publication instant is not left out by the days alone.
-        return {
-            episode.id for episode in episodes
-            if (moment := published_at(episode)) is None or moment >= cutoff
-        }
+        return (moment := published_at(episode)) is None or moment >= _cutoff(item.days, now)
     if item.field == EpisodeFilterField.PUBLISHED and (item.starting_from is not None or item.until is not None):
         start = _local_start(item.starting_from) if item.starting_from is not None else None
         # The whole of the last day counts.
         end = _local_start(item.until + timedelta(days=1)) if item.until is not None else None
-        return {
-            episode.id for episode in episodes
-            if (moment := published_at(episode)) is not None
+        return (
+            (moment := published_at(episode)) is not None
             and (start is None or moment >= start) and (end is None or moment < end)
-        }
-    return {episode.id for episode in episodes}
+        )
+    return True
+
+
+def _in_date_line(item: EpisodeFilter, episodes: Sequence[Episode], now: datetime) -> set[int]:
+    """The ids of the episodes, newest first, that a date line lets through."""
+    if item.field == EpisodeFilterField.PUBLISHED and item.count:
+        return {episode.id for episode in episodes[:item.count]}
+    return {episode.id for episode in episodes if date_line_admits(item, episode, now)}
 
 
 def _available(
