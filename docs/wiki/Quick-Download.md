@@ -7,7 +7,7 @@ Use it for a single video you want to keep on a laptop or phone, or for the audi
 ## Downloading a file
 
 1. Open **Quick download** in the sidebar, or press **Quick download** on **Add media** after looking up a link.
-2. Paste the link and press **Look up**. For a site VODLoft can fetch in more than one way, such as npo.nl, you can choose which one to use.
+2. Paste the link and press **Look up**. For a site VODLoft can fetch in more than one way, such as dailywire.com, you can choose which one to use.
 3. Pick a row: **Best**, a quality such as **1080p**, or **Audio**. The recommended row follows your defaults. The bars show how big each file is, when the site reports sizes.
 4. Press **Download**. The file is prepared in the background and shows up under **Ready to download**, with a notice that links to it. The notice follows your account: if you closed the tab, it shows the next time you open VODLoft, on any device (see [[What-VODLoft-Tells-You]]).
 5. Press **Download file**. Your browser saves it.

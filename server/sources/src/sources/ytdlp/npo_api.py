@@ -8,7 +8,8 @@ from typing import Any
 import requests
 
 from .. import pacing
-from . import account
+from ..ytdlp_runner import YtDlpError
+from . import npo_account as account
 
 ORIGIN = "https://npo.nl"
 API = f"{ORIGIN}/start/api/domain"
@@ -20,8 +21,8 @@ _TIMEOUT_SECONDS = 25
 _PAUSE_SECONDS = 0.3
 
 
-class NpoError(RuntimeError):
-    pass
+class NpoError(YtDlpError):
+    """npo.nl could not answer; the yt-dlp Source handles it as it does yt-dlp's own errors."""
 
 
 class NpoNotFoundError(NpoError):

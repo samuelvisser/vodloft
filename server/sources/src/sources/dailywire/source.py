@@ -13,7 +13,7 @@ from ..contract import (
     AccountSignIn, AccountStatus, DeviceCode, SignInCodeEnded, SignInKind, SignInRejected,
     Access, CollectionArtwork, CollectionDetails, CreatorDetails, FREE_LEVEL, HIGHEST_LEVEL, MembershipLevel, cheapest, Names, SectionType, MAIN_TAG, MIN_NEWEST_EPISODES, SectionKind, SectionRef, EpisodeMedia, EpisodePublishStatus, EpisodeTag, Feature, LinkKind, Playback,
     DownloadOptions, PublishStatusLabel, ResolvedLink, RssEpisodeType, SeasonRef, Site, SiteSetting, SiteSettings, Source, StreamMethod,
-    ItemRef, ItemRefresh, ReleaseDate, UpgradeChecks, UpgradeImprovement, UpgradeOffer, VideoDetails, publish_status_labels_with,
+    ItemRef, ItemRefresh, ProfileSeasons, ReleaseDate, UpgradeChecks, UpgradeImprovement, UpgradeOffer, VideoDetails, publish_status_labels_with,
 )
 from .api.dw_api.client import ByShowSeason, MiddlewareClient
 from .api.dw_api.movie import MovieMiddlewareClient
@@ -245,6 +245,8 @@ class DailyWireSource(Source):
         "dailywire", "The Daily Wire", domains,
         # A custom icon in VODLoft's Font Awesome Kit: The Daily Wire's DW letters.
         icon="fak:dailywire", initials="DW",
+        # Its shows have seasons of their own; a new Download Profile picks the newest.
+        profile_seasons=ProfileSeasons.NEWEST,
         # VODLoft signs in with the user's account the way a TV app does; no Source signs in on it with cookies.
         takes_cookies=False,
         account_sign_in=AccountSignIn(
@@ -303,7 +305,6 @@ class DailyWireSource(Source):
     kind_names = MappingProxyType({LinkKind.COLLECTION: Names("show", "shows"), LinkKind.CREATOR: HOST})
     features = frozenset({
         Feature.COLLECTIONS,
-        Feature.OWN_SEASONS,
         Feature.MOVIES,
         Feature.MOVIE_EXTRAS,
         Feature.BROWSE,

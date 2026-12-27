@@ -122,7 +122,7 @@ def test_profiles_download_protected_episodes_and_can_filter_them(session):
 def test_only_a_source_with_ytdlp_options_tries_unplayable_formats(session):
     from backend.services.unplayable_formats import blocked_by_drm, collection_allows_unplayable_formats
 
-    collection = _collection(session, source_key="npo")
+    collection = _collection(session, source_key="dailywire")
     locked = next(episode for episode in collection.episodes if episode.drm_protected)
     assert not collection_allows_unplayable_formats(collection)
     assert blocked_by_drm(locked)

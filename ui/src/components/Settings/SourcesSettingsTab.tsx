@@ -14,7 +14,7 @@ import type {SettingsTabProps} from './SettingsTabTypes'
 const SETTING_FEATURES = [
     SourceFeature.PROGRAM_UPDATES, SourceFeature.COOKIES, SourceFeature.OPTIONAL_COOKIES, SourceFeature.API_KEY,
     SourceFeature.SITE_API, SourceFeature.YTDLP_OPTIONS, SourceFeature.EPISODE_LOOKUPS, SourceFeature.COLLECTION_DETAILS,
-    SourceFeature.PAGE_STREAMS, SourceFeature.OWN_STUDIO, SourceFeature.OWN_SEASONS,
+    SourceFeature.PAGE_STREAMS, SourceFeature.OWN_STUDIO,
 ] as const
 type ShownFeature = Exclude<SourceFeatureValue, typeof SETTING_FEATURES[number]>
 

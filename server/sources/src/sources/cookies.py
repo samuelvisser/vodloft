@@ -1,8 +1,7 @@
 """Cookies files for a signed-in browser session, one per Site.
 
 A Site's cookies file holds only that Site's cookies, and every Source that signs in with
-cookies uses it on the Site: yt-dlp on YouTube or Twitch, NPO Start on npo.nl, and yt-dlp
-on npo.nl too.
+cookies uses it on the Site, such as yt-dlp on YouTube, Twitch or NPO Start.
 """
 from __future__ import annotations
 

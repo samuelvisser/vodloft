@@ -112,6 +112,7 @@ def prepare_download_plan(session: Session, media_download_id: int, tracker: Dow
     file_date_from_publish_date = profile.file_date_from_publish_date
     save_info_json = profile.save_info_json
     title, slug, media_id = media.title, media.slug, media.id
+    page_link = media.sharing_url
     thumbnail = select_thumbnail(media)
     media_source = get_source(media.source_key)
     throttle_guard = refuses_throttled(session, media_download_id)
@@ -317,7 +318,7 @@ def prepare_download_plan(session: Session, media_download_id: int, tracker: Dow
         file_date=file_date, square_artwork=music,
         # The space the "disk almost full" alert asks for: below it, a download waits instead of failing halfway.
         keep_free_bytes=get_settings().health.min_free_disk_mb * 1024 * 1024,
-        media_lane=(f"source:{media_source.id}", streams) if (streams := media_source.download_streams) else None,
+        media_lane=media_source.download_lane(page_link) if page_link else None,
     )
 
 

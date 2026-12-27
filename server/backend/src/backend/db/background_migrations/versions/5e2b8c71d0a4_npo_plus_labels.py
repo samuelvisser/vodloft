@@ -20,8 +20,9 @@ from sqlalchemy import select
 from backend.db.core import get_session
 from backend.db.core import run_write_transaction
 from backend.db.models import Episode, Collection, Video
-from sources.npo.client import NpoClient, NpoError
-from sources.npo.source import NPO_PLUS, NpoSource, needs_subscription, parse_link
+from sources.ytdlp.npo_api import NpoClient, NpoError
+from sources.ytdlp.site_contracts.npo import NPO_PLUS, NpoStart
+from sources.ytdlp.site_implementations.npo import needs_subscription, parse_link
 
 
 revision = "5e2b8c71d0a4"
@@ -37,13 +38,13 @@ def _unchecked() -> tuple[list[tuple[int, str]], list[tuple[str, str]]]:
     try:
         collections = session.execute(
             select(Collection.id, Collection.sharing_url)
-            .where(Collection.source_key == NpoSource.id)
+            .where(Collection.site_key == NpoStart.key)
             .where(Collection.id.in_(select(Episode.collection_id).where(Episode.access.is_(None))))
             .order_by(Collection.id)
         ).all()
         videos = session.execute(
             select(Video.slug, Video.sharing_url)
-            .where(Video.source_key == NpoSource.id, Video.access.is_(None))
+            .where(Video.site_key == NpoStart.key, Video.access.is_(None))
             .order_by(Video.id)
         ).all()
         return [(row.id, row.sharing_url) for row in collections], [(row.slug, row.sharing_url) for row in videos]
@@ -86,7 +87,7 @@ def _mark_episodes(collection_id: int, slugs: set[str]) -> None:
 def _mark_video(slug: str) -> None:
     def work(session):
         video = session.scalars(
-            select(Video).where(Video.source_key == NpoSource.id, Video.slug == slug)
+            select(Video).where(Video.site_key == NpoStart.key, Video.slug == slug)
         ).one_or_none()
         if video is not None:
             video.access = NPO_PLUS.key

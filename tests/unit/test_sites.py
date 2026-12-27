@@ -26,7 +26,8 @@ from sources import SiteSetting, StreamMethod, UpgradeImprovement, collection_on
     # A Site a Source is made for wins, whichever Source fetches the link.
     ("https://www.dailywire.com/show/a-show", "ytdlp", "dailywire", "The Daily Wire"),
     ("https://www.dailywire.com/show/a-show", "dailywire", "dailywire", "The Daily Wire"),
-    ("https://npo.nl/start/serie/a-series", "npo", "npo", "NPO Start"),
+    # yt-dlp can't read npo.nl's programme pages, so NPO Start is told by its domain.
+    ("https://npo.nl/start/serie/a-series", "ytdlp", "npo", "NPO Start"),
 ])
 def test_a_links_site_is_told_without_the_network(url, source, key, name):
     site = site_for(url, source)
@@ -86,7 +87,7 @@ def test_every_site_offers_a_different_length_as_a_better_version():
 
     youtube = source_site("https://www.youtube.com/@channel", "ytdlp")
     other = source_site("https://rumble.com/c/someone", "ytdlp")
-    npo = source_site("https://npo.nl/start/serie/a-series", "npo")
+    npo = source_site("https://npo.nl/start/serie/a-series", "ytdlp")
     dailywire = source_site("https://www.dailywire.com/show/the-ben-shapiro-show", "dailywire")
     for site in (youtube, other, npo, dailywire):
         assert UpgradeImprovement.LENGTH in site.upgrade_checks.improvements
@@ -197,10 +198,10 @@ def test_add_media_offers_only_the_search_and_catalogue_of_added_sites():
     sources = {source.id: source for source in list_sources(OnlyYouTubeAdded())}
     assert {site.key: site.added for site in sources["ytdlp"].search_sites} == {
         "youtube": True, "twitch": False, "soundcloud": False, "dailymotion": False, "kick": False, "nebula": False,
-        "lbry": False, "peertube": False, "niconico": False,
+        "lbry": False, "peertube": False, "niconico": False, "npo": False,
     }
     assert [(site.key, site.added) for site in sources["dailywire"].sites] == [("dailywire", False)]
-    assert [(site.key, site.added) for site in sources["npo"].search_sites] == [("npo", False)]
+    assert "npo" not in sources
 
 
 def test_add_media_only_searches_twitch_once_its_api_is_set_up(monkeypatch, tmp_path):

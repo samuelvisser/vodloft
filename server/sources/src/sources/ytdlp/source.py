@@ -18,7 +18,7 @@ from progress_plan import PlanTracker
 from ..contract import (
     AccountStatus, DeviceCode, SignInKind, SignInRejected,
     Chapter,
-    ANY_DOMAIN, ApiKeyRejected, combined_tags, CreatorDetails, CreatorTier, SectionRef, EpisodePublishStatus, EpisodeTag, ItemRef, ItemRefresh, ApiQuotaShare, ApiStatus, QuickCheckCollection, QuickCheckCost, DownloadOptions, Feature, LinkKind, LinkPreview, LiveStream, MediaStream, MediaTracks, Playback, PlaybackKind, ProgramStatus,
+    ANY_DOMAIN, ApiKeyRejected, CookiesStatus, combined_tags, CreatorDetails, CreatorTier, SectionRef, EpisodePublishStatus, EpisodeTag, ItemRef, ItemRefresh, ApiQuotaShare, ApiStatus, QuickCheckCollection, QuickCheckCost, DownloadOptions, Feature, LinkKind, LinkPreview, LiveStream, MediaStream, MediaTracks, Playback, PlaybackKind, ProgramStatus,
     ResolvedLink, SearchResults, CollectionDetails, Site, SiteApiStatus, SiteSetting, Source, SourceProblem, SponsorBlockSegment, StreamMethod, UpgradeOffer, VideoDetails, VideoFormat, VideoFormats,
     link_host, on_domain,
 )
@@ -367,6 +367,8 @@ class YtDlpSource(Source):
         if sites.no_page_of_its_site(url):
             # Such as a YouTube video link without its id: not something to add, whatever the page leads to.
             return None
+        if (link := implementation.api_link(url, plan)) is not None:
+            return link
         if collection := implementation.api_collection(url, plan):
             return ResolvedLink(
                 kind=LinkKind.COLLECTION, slug=collection.slug, url=collection.url, title=collection.title,
@@ -493,6 +495,8 @@ class YtDlpSource(Source):
         return tuple(items.values())
 
     def video_details(self, url: str) -> VideoDetails:
+        if (video := self._implementation(url).api_video(url)) is not None:
+            return video
         info = self.info(url)
         if info.get("_type") == "playlist":
             raise runner.YtDlpError("This link is a playlist or channel, not a single video")
@@ -509,12 +513,16 @@ class YtDlpSource(Source):
         return thumbnails.first_frame(url)
 
     def video_formats(self, url: str) -> VideoFormats:
+        if (formats := self._implementation(url).formats(url)) is not None:
+            return formats
         info = self.info(url)
         if info.get("_type") == "playlist":
             raise runner.YtDlpError("This link is a playlist or channel, not a single video")
         return video_formats(info)
 
     def upgrade_offer(self, url: str, *, sponsorblock_categories: Sequence[str] = ()) -> UpgradeOffer:
+        if (offer := self._implementation(url).upgrade_offer(url)) is not None:
+            return offer
         # A fresh lookup: what the site offered when the link was last looked up may have changed.
         info = _lookup("--no-playlist", url)
         if info.get("_type") == "playlist":
@@ -590,8 +598,10 @@ class YtDlpSource(Source):
         yield from found if found is not None else self._list_with_ytdlp(url, known, feeds, listed, looking_up)
 
     def look_up(self, url: str) -> VideoDetails | None:
-        """One video through yt-dlp, or None when it cannot be looked up."""
+        """One video through its Site's own API or yt-dlp, or None when it cannot be looked up."""
         try:
+            if (video := self._implementation(url).api_video(url)) is not None:
+                return video
             info = self.pending_info(url)
         except runner.YtDlpError as exc:
             logger.info("Skipping %s for now: %s", url, exc)
@@ -636,12 +646,15 @@ class YtDlpSource(Source):
         return {**info, "availability": _MEMBERS_AVAILABILITY, "_access": key, "_access_refused": True}
 
     def check_pending(self, items: Sequence[ItemRef]) -> ItemRefresh:
-        """Each item looked up with yt-dlp, which works for every site. A lookup that fails is
-        only a removal when yt-dlp says the site no longer has the video."""
+        """Each item looked up through its Site's own API, or else with yt-dlp, which works for every site. A lookup
+        that fails is only a removal when yt-dlp says the site no longer has the video."""
         details: dict[str, VideoDetails] = {}
         removed: set[str] = set()
         for ref in items:
             try:
+                if (video := self._implementation(ref.url).api_video(ref.url)) is not None:
+                    details[ref.slug] = video
+                    continue
                 info = self.pending_info(ref.url)
             except runner.YtDlpError as exc:
                 if is_gone_message(str(exc)):
@@ -1019,6 +1032,8 @@ class YtDlpSource(Source):
         return max(minutes, default=_QUICK_CHECK_MINUTES)
 
     def video_playback(self, *, slug: str, url: str, use_cookies: bool = True) -> Playback:
+        if (playback := self._implementation(url).playback(url, use_cookies)) is not None:
+            return playback
         return Playback(url=url, kind=PlaybackKind.YTDLP, command=runner.command(cookies=sites.cookies_for(url, use_cookies), warnings=True))
 
     def media_stream(self, url: str, *, audio: bool, use_cookies: bool = True) -> MediaStream | None:
@@ -1065,8 +1080,32 @@ class YtDlpSource(Source):
         runner.update()
         return self.program_status()
 
+    def _own_implementations(self) -> list[OtherSitesImplementation]:
+        """The implementation of every Site that has one of its own."""
+        return [self._implementation_for(sites.site_of(key)) for key in IMPLEMENTATIONS]
+
     def problems(self) -> list[SourceProblem]:
-        return [problem for implementation in self._api_key_implementations() for problem in implementation.api_problems()]
+        found = [problem for implementation in self._api_key_implementations() for problem in implementation.api_problems()]
+        return found + [problem for implementation in self._own_implementations() for problem in implementation.sign_in_problems()]
+
+    def cookies_status(self, site_key: str) -> CookiesStatus | None:
+        return self._implementation_for(sites.site_of(site_key)).cookies_status()
+
+    def cookies_changed(self, site_key: str) -> None:
+        self._implementation_for(sites.site_of(site_key)).cookies_changed()
+
+    def download_lane(self, url: str) -> tuple[str, int] | None:
+        implementation = self._implementation(url)
+        streams = implementation.download_streams
+        return (f"site:{implementation.site.key}", streams) if streams else None
+
+    def has_access(self, key: str) -> bool | None:
+        """What the implementation of the Site the access is its own of says, such as NPO Start's of NPO Plus."""
+        return next((
+            found for implementation in self._own_implementations()
+            if any(access.key == key for access in CONTRACTS[implementation.site.key].accesses)
+            and (found := implementation.has_access(key)) is not None
+        ), None)
 
     def api_status(self, collections: Sequence[QuickCheckCollection] = ()) -> ApiStatus:
         return self._api_key_implementation().api_status(collections)

@@ -40,7 +40,9 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_SITE_NUMBER_REVISION = "7efb4511f16a"
-HEAD_REVISION = "63c37d1837f0"
+HEAD_REVISION = "9d41c7e2b6a8"
+# The last revision before NPO Start became a Site of the yt-dlp Source.
+BEFORE_NPO_THROUGH_YTDLP_REVISION = "63c37d1837f0"
 # The last revision before stream profiles kept their Site-dependent settings per Site.
 BEFORE_STREAM_PROFILE_SITES_REVISION = "436d957b40cf"
 
@@ -2505,3 +2507,58 @@ def test_stream_profiles_keep_their_settings_for_their_collections_site(migratio
         (2, "vimeo", 0, "format_720p", "audio_mp4"),
     ]
     assert [json.loads(row[5]) for row in rows] == [["ep", "short"], ["ep", "short"]]
+
+
+def test_npo_start_moves_to_the_yt_dlp_source_with_its_slugs_and_downloads(migration_database):
+    _database_path, engine = migration_database
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, BEFORE_NPO_THROUGH_YTDLP_REVISION)
+    with engine.begin() as connection:
+        for key, preferred in (("npo", "npo"), ("dailywire", "ytdlp")):
+            connection.execute(
+                text("UPDATE sites SET preferred_source_key = :preferred WHERE key = :key"), {"key": key, "preferred": preferred},
+            )
+        connection.execute(text(
+            "INSERT INTO collections (id, uuid, slug, title, sharing_url, site_key, site_ref, membership_level, type, "
+            "episode_identifier, author_name, author_slug, source_key, episode_order, kind, outside_videos) VALUES "
+            "(1, 'uuid-1', 'een-huis-vol', 'Een huis vol', 'https://npo.nl/start/serie/een-huis-vol/afleveringen', 'npo', "
+            "'een-huis-vol', 'free', 'series', 'seasonal', 'NCRV', 'ncrv', 'npo', 'oldest_first', 'channel', 'add'), "
+            "(2, 'uuid-2', 'c', 'C', 'https://www.dailywire.com/show/c', 'dailywire', 'c', 'free', 'series', 'numbered', "
+            "'Host', 'host', 'dailywire', 'oldest_first', 'channel', 'add')"
+        ))
+        connection.execute(text(
+            "INSERT INTO seasons (id, collection_id, \"index\", slug, name, season_type, season_number) "
+            "VALUES (1, 1, 1, 'seizoen-2', 'Season 2', 'season', 2), (2, 2, 1, 'c-1', 'Season 1', 'season', 1)"
+        ))
+        for episode_id, collection_id, source_key in ((1, 1, "npo"), (2, 2, "dailywire")):
+            connection.execute(text(
+                "INSERT INTO media_items (id, uuid, type, source_key) VALUES (:id, 'e-' || :id, 'episode', :source)"
+            ), {"id": episode_id, "source": source_key})
+            connection.execute(text(
+                "INSERT INTO media_items_episode (id, collection_id, season_id, \"index\", episode_identifier, slug, "
+                "publish_status, sharing_url, source_slug, site_key) VALUES (:id, :collection, :collection, :id, "
+                "'ep.' || :id, 'een-huis-vol_' || :id, 'published_final', 'https://npo.nl/start/afspelen/een-huis-vol_' || :id, "
+                "'een-huis-vol_' || :id, (SELECT site_key FROM collections WHERE id = :collection))"
+            ), {"id": episode_id, "collection": collection_id})
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        collections = connection.execute(text("SELECT id, source_key, slug FROM collections ORDER BY id")).all()
+        media = connection.execute(text(
+            "SELECT m.id, m.source_key, e.slug FROM media_items m JOIN media_items_episode e ON e.id = m.id ORDER BY m.id"
+        )).all()
+        preferred = connection.execute(text(
+            "SELECT key, preferred_source_key FROM sites WHERE key IN ('npo', 'dailywire') ORDER BY key"
+        )).all()
+    assert [tuple(row) for row in collections] == [(1, "ytdlp", "een-huis-vol"), (2, "dailywire", "c")]
+    # The programmes keep NPO Start's own slugs, which the yt-dlp Source's NPO Start implementation gives them too.
+    assert [tuple(row) for row in media] == [(1, "ytdlp", "een-huis-vol_1"), (2, "dailywire", "een-huis-vol_2")]
+    assert [tuple(row) for row in preferred] == [("dailywire", "ytdlp"), ("npo", None)]
+
+    command.downgrade(config, BEFORE_NPO_THROUGH_YTDLP_REVISION)
+    with engine.connect() as connection:
+        assert connection.execute(text("SELECT source_key FROM collections WHERE id = 1")).scalar_one() == "npo"
+        assert connection.execute(text("SELECT source_key FROM media_items WHERE id = 1")).scalar_one() == "npo"

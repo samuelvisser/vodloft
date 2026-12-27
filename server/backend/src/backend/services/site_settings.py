@@ -106,12 +106,10 @@ def download_profile_defaults(site: Site) -> dict[str, Any]:
     return values
 
 
-def profile_seasons(site: Site, source: Source) -> ProfileSeasons:
+def profile_seasons(site: Site) -> ProfileSeasons:
     """Which seasons a new Download Profile of a seasonal collection on the Site picks, beside the upcoming ones: what
-    the Site's contract says, or else the newest where the seasons are the Site's own and all where VODLoft makes them."""
-    if site.profile_seasons is not None:
-        return site.profile_seasons
-    return ProfileSeasons.NEWEST if source.has(Feature.OWN_SEASONS) else ProfileSeasons.ALL
+    the Site's contract says, or else all."""
+    return site.profile_seasons or ProfileSeasons.ALL
 
 
 def _named_sites() -> list[Site]:

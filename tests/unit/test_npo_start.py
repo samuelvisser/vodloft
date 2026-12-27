@@ -1,4 +1,4 @@
-"""NPO Start as a Source, against answers shaped like the ones npo.nl gives."""
+"""NPO Start as a Site of the yt-dlp Source, against answers shaped like the ones npo.nl gives."""
 from __future__ import annotations
 
 from profile_filters import filter_rows, line
@@ -10,10 +10,10 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from sources import Feature, LinkKind, PlaybackKind, get_source, sources_for
-from sources.npo import NpoSource
-from sources.npo.client import NpoError, NpoNotFoundError
-from sources.npo.source import parse_link
+from sources import Feature, LinkKind, PlaybackKind, get_source, site_of, sources_for
+from sources.ytdlp import YtDlpSource, npo_account, sites
+from sources.ytdlp.npo_api import NpoError, NpoNotFoundError
+from sources.ytdlp.site_implementations.npo import NpoImplementation, needs_subscription, parse_link
 from conftest import use_database
 
 CLEAR = "https://vod.ak.md.npox.nl/legacy/package/clear/abc/index.m3u8?hdnts=x"
@@ -90,7 +90,13 @@ class FakeClient:
 @pytest.fixture
 def npo():
     client = FakeClient()
-    return NpoSource(client), client
+    source = YtDlpSource()
+    # The Source makes each Site's implementation once; this one asks the fake npo.nl.
+    source._implementations["npo"] = NpoImplementation(sites.site_of("npo"), source, client)
+    return source, client
+
+
+NPO = sites.site_of("npo")
 
 
 def test_npo_links_are_parsed_by_path():
@@ -103,9 +109,10 @@ def test_npo_links_are_parsed_by_path():
     assert parse_link("https://npo.nl/nieuws/iets") is None
 
 
-def test_npo_is_asked_before_yt_dlp_for_its_own_links():
-    assert [source.id for source in sources_for("https://npo.nl/start/serie/een-huis-vol")][:2] == ["npo", "ytdlp"]
-    assert get_source("npo").has(Feature.SEARCH)
+def test_npo_start_is_a_site_of_the_yt_dlp_source():
+    assert [source.id for source in sources_for("https://npo.nl/start/serie/een-huis-vol")] == ["ytdlp"]
+    assert get_source("ytdlp").site_for("https://npo.nl/start/afspelen/een-huis-vol_2").key == "npo"
+    assert NPO in get_source("ytdlp").search_sites
 
 
 def test_a_series_link_resolves_to_a_collection(npo):
@@ -115,7 +122,8 @@ def test_a_series_link_resolves_to_a_collection(npo):
     assert link.url == "https://npo.nl/start/serie/een-huis-vol/afleveringen"
     assert link.image_url == "https://images.npo.nl/default.jpg"
     assert link.author_name == "NCRV"
-    assert source.resolve("https://npo.nl/start/serie/bestaat-niet") is None
+    with pytest.raises(NpoNotFoundError):
+        source.resolve("https://npo.nl/start/serie/bestaat-niet")
 
 
 def test_an_episode_link_names_its_collection_and_its_drm(npo):
@@ -167,12 +175,12 @@ def test_a_clear_stream_downloads_with_yt_dlp_and_a_protected_one_is_marked(npo)
 
 def test_search_finds_series_and_programmes(npo):
     source, _ = npo
-    results = source.search(source.sites[0], "huis").results
+    results = source.search(NPO, "huis").results
     assert [(r.kind, r.title, r.url) for r in results] == [
         (LinkKind.COLLECTION, "Een huis vol", "https://npo.nl/start/serie/een-huis-vol/afleveringen"),
         (LinkKind.VIDEO, "De film", "https://npo.nl/start/afspelen/de-film_1"),
     ]
-    assert source.search(source.sites[0], "  ").results == []
+    assert source.search(NPO, "  ").results == []
 
 
 @pytest.fixture
@@ -185,9 +193,7 @@ def session():
     use_database(engine)
     s = sessionmaker(bind=engine)()
     from backend.services.sites import site_record
-    from sources import named_sites
-
-    site_record(s, next(site for site in named_sites() if site.key == "npo"))
+    site_record(s, site_of("npo"))
     s.commit()
     yield s
     s.close()
@@ -200,7 +206,7 @@ def test_an_npo_series_is_indexed_with_its_own_seasons(npo, session):
 
     source, client = npo
     collection = Collection(
-        uuid="uuid-huis", slug="een-huis-vol", source_key="npo", title="Een huis vol",
+        uuid="uuid-huis", slug="een-huis-vol", source_key="ytdlp", site_key="npo", title="Een huis vol",
         sharing_url="https://npo.nl/start/serie/een-huis-vol/afleveringen", membership_level="FREE",
         type="podcast", episode_identifier="seasonal", author_name="NCRV", author_slug="ncrv",
     )
@@ -242,7 +248,7 @@ def test_seasons_picked_when_the_collection_was_added_get_its_episodes(npo, sess
 
     source, _ = npo
     collection = Collection(
-        uuid="uuid-huis", slug="een-huis-vol", source_key="npo", title="Een huis vol",
+        uuid="uuid-huis", slug="een-huis-vol", source_key="ytdlp", site_key="npo", title="Een huis vol",
         sharing_url="https://npo.nl/start/serie/een-huis-vol/afleveringen", membership_level="FREE",
         type="series", episode_identifier="seasonal", author_name="NCRV", author_slug="ncrv",
     )
@@ -271,8 +277,6 @@ def _premium(program, *, free_until=None):
 
 
 def test_needs_subscription_follows_the_restriction_open_right_now():
-    from sources.npo.source import needs_subscription
-
     program = _program("een-huis-vol_1", 1, 2, "s2")
     now = datetime(2026, 10, 27, tzinfo=timezone.utc)
     assert needs_subscription(program, now) is False
@@ -294,7 +298,7 @@ def test_programmes_that_need_npo_plus_are_listed_and_not_looked_up(npo):
     }
     # Only the free season's two ends asked for a stream.
     assert client.stream_requests == ["NCRV_een-huis-vol_12", "NCRV_een-huis-vol_11"]
-    assert [access.label for access in source.sites[0].accesses] == ["NPO Plus"]
+    assert NPO.accesses[0].label == "NPO Plus"
 
 
 def test_a_programme_that_needs_npo_plus_resolves_and_plays_as_such(npo):
@@ -317,7 +321,7 @@ def test_episodes_that_need_npo_plus_are_stored_but_not_planned(npo, session):
     client.programs["s2"] = [_premium(program) for program in client.programs["s2"]]
     client.protected = set()
     collection = Collection(
-        uuid="uuid-huis", slug="een-huis-vol", source_key="npo", title="Een huis vol",
+        uuid="uuid-huis", slug="een-huis-vol", source_key="ytdlp", site_key="npo", title="Een huis vol",
         sharing_url="https://npo.nl/start/serie/een-huis-vol/afleveringen", membership_level="FREE",
         type="series", episode_identifier="seasonal", author_name="NCRV", author_slug="ncrv",
     )
@@ -351,13 +355,13 @@ def test_the_background_migration_marks_stored_programmes_that_need_npo_plus(npo
     migration = importlib.import_module("backend.db.background_migrations.versions.5e2b8c71d0a4_npo_plus_labels")
     source, client = npo
     collection = Collection(
-        uuid="uuid-huis", slug="een-huis-vol", source_key="npo", title="Een huis vol",
+        uuid="uuid-huis", slug="een-huis-vol", source_key="ytdlp", site_key="npo", title="Een huis vol",
         sharing_url="https://npo.nl/start/serie/een-huis-vol/afleveringen", membership_level="FREE",
         type="series", episode_identifier="seasonal", author_name="NCRV", author_slug="ncrv",
     )
     session.add(collection)
     session.add(Video(
-        uuid="uuid-video", type="video", source_key="npo", slug="een-huis-vol_2", title="Een huis vol",
+        uuid="uuid-video", type="video", source_key="ytdlp", site_key="npo", slug="een-huis-vol_2", title="Een huis vol",
         sharing_url="https://npo.nl/start/afspelen/een-huis-vol_2", duration=0.0,
     ))
     session.commit()
@@ -390,27 +394,24 @@ COOKIES = "# Netscape HTTP Cookie File\n.npo.nl\tTRUE\t/\tTRUE\t0\tsession\tabc\
 
 @pytest.fixture
 def signed_in():
-    from sources.npo import account
-
-    account.forget_status()
-    yield account
-    account.forget_status()
+    npo_account.forget_status()
+    yield npo_account
+    npo_account.forget_status()
 
 
 def _sign_in():
     """Give the NPO Start Site its cookies file, as Settings › Sites › Authentication does."""
     from sources import cookies
-    from sources.npo import account
 
-    cookies.store_site_cookies(account.SITE_KEY, cookies.cookie_lines(COOKIES))
-    account.forget_status()
+    cookies.store_site_cookies(npo_account.SITE_KEY, cookies.cookie_lines(COOKIES))
+    npo_account.forget_status()
 
 
 def test_a_cookies_file_signs_npo_start_in(npo, signed_in, session):
     from backend.services import site_cookies
 
     source, _ = npo
-    assert source.has(Feature.COOKIES) and source.sites[0].cookies_help
+    assert source.has(Feature.COOKIES) and NPO.cookies_help
     assert source.has_access("npo_plus") is False
     with pytest.raises(ValueError, match="no cookies for npo.nl"):
         site_cookies.save_site_cookies(session, "npo", b"# Netscape HTTP Cookie File\n.example.com\tTRUE\t/\tTRUE\t0\tsession\tabc\n")
@@ -438,8 +439,6 @@ def test_signed_in_programmes_that_need_npo_plus_are_checked_and_played(npo, sig
 
 
 def test_a_sign_in_without_npo_plus_still_cannot_play_them(npo, signed_in):
-    from sources.npo.client import NpoError
-
     source, client = npo
     _sign_in()
     client.programs["s2"] = [_premium(program) for program in client.programs["s2"]]
@@ -460,7 +459,7 @@ def test_signed_in_episodes_that_need_npo_plus_are_planned(npo, session, signed_
     client.programs["s2"] = [_premium(program) for program in client.programs["s2"]]
     client.protected = set()
     collection = Collection(
-        uuid="uuid-huis", slug="een-huis-vol", source_key="npo", title="Een huis vol",
+        uuid="uuid-huis", slug="een-huis-vol", source_key="ytdlp", site_key="npo", title="Een huis vol",
         sharing_url="https://npo.nl/start/serie/een-huis-vol/afleveringen", membership_level="FREE",
         type="series", episode_identifier="seasonal", author_name="NCRV", author_slug="ncrv",
     )
@@ -488,12 +487,14 @@ def test_signed_in_npo_downloads_run_one_at_a_time(npo, signed_in):
     from downloader.capacity import DownloadResources
 
     source, _ = npo
-    assert source.download_streams is None
+    link = "https://npo.nl/start/afspelen/een-huis-vol_2"
+    assert source.download_lane(link) is None
+    assert source.download_lane("https://www.youtube.com/watch?v=dQw4w9WgXcQ") is None
     _sign_in()
-    assert source.download_streams == 1
+    assert source.download_lane(link) == ("site:npo", 1)
     resources = DownloadResources()
-    lane = resources.lane("source:npo", 1)
-    assert resources.lane("source:npo", 1) is lane
+    lane = resources.lane("site:npo", 1)
+    assert resources.lane("site:npo", 1) is lane
     with lane.acquire(should_cancel=lambda: False, waiting=lambda _: None):
         with pytest.raises(Exception, match="Canceled"):
             with lane.acquire(should_cancel=lambda: True, waiting=lambda _: None):
@@ -501,8 +502,7 @@ def test_signed_in_npo_downloads_run_one_at_a_time(npo, signed_in):
 
 
 def test_the_npo_account_decides_whether_npo_plus_downloads(npo, signed_in):
-    from sources.npo import account
-
+    account = npo_account
     source, client = npo
     assert source.problems() == []
     _sign_in()
@@ -531,8 +531,7 @@ def test_the_npo_account_decides_whether_npo_plus_downloads(npo, signed_in):
 
 
 def test_the_cookies_file_says_what_it_signs_in_as(npo, signed_in):
-    from sources.npo import account
-
+    account = npo_account
     source, client = npo
     _sign_in()
     status = source.cookies_status("npo")
@@ -563,13 +562,12 @@ def test_the_authentication_endpoint_reports_the_npo_account(npo, signed_in, ses
     assert source.has_access("npo_plus") is True
     npo_site = next(site for site in router.site_authentication() if site.key == "npo")
     assert npo_site.has_cookies is True and npo_site.cookies_status.label == "NPO Plus"
-    assert "NPO Start" in npo_site.cookie_source_names and npo_site.cookies_help
+    assert list(npo_site.cookie_source_names) == ["yt-dlp"] and npo_site.cookies_help
     assert router.remove_site_cookie_file("npo").cookies_status is None
 
 
 def test_a_session_whose_npo_id_token_ran_out_no_longer_signs_in(npo, signed_in):
-    from sources.npo import account
-
+    account = npo_account
     source, client = npo
     _sign_in()
     client.account = {
@@ -587,7 +585,7 @@ def test_a_session_whose_npo_id_token_ran_out_no_longer_signs_in(npo, signed_in)
 
 def test_npo_renewing_the_sign_in_updates_the_cookies_file(signed_in, monkeypatch):
     import requests
-    from sources.npo import client as npo_client
+    from sources.ytdlp import npo_api as npo_client
 
     _sign_in()
     http = npo_client.NpoClient()

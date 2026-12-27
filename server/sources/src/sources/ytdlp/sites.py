@@ -89,8 +89,8 @@ def cookies_for(url: str, use: bool = True) -> Path | None:
     """The cookies file of the link's Site, which yt-dlp signs in with there, with the user's account sign-in on the
     Site when there is one; ``use`` False leaves both out.
 
-    A Site some Source is made for, such as NPO Start, has its cookies file whichever Source fetches it,
-    and a Site that takes no cookies, such as The Daily Wire, never gets one.
+    A Site some Source is made for has its cookies file whichever Source fetches it, and a Site that takes no
+    cookies, such as The Daily Wire, never gets one.
     """
     site = named_site_for(url) or site_for(url)
     if not use or not site.takes_cookies:

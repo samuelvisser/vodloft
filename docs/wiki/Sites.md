@@ -45,7 +45,7 @@ Paste a link on the **Add media** page. VODLoft finds the site it comes from and
 - A share link, such as `on.soundcloud.com/…` or `youtu.be/…`, works like the full link it stands for.
 
 yt-dlp may sometimes have broken, incomplete or no support for sites. VODLoft can therefore also use it's own implementation for fetching and downloading
-from a site. Today that is dailywire.com and npo.nl. If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
+from a site. Today that is dailywire.com. If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
 service to use to fetch from this site. **Which Source to ask first** under **Settings → Sites** changes the default for that site. A collection keeps fetching the way it was added.
 
 ## Searching

@@ -349,7 +349,7 @@ For videos that need a signed-in viewer, give the site a cookies file under [[Se
 #### Your own yt-dlp options
 
 Optional, and most people leave it empty. Extra yt-dlp options for every download from YouTube and the other sites
-VODLoft downloads with yt-dlp (not The Daily Wire or NPO Start, which VODLoft fetches its own way). Write them the way yt-dlp's own option files have
+VODLoft downloads with yt-dlp (not The Daily Wire, which VODLoft fetches its own way). Write them the way yt-dlp's own option files have
 them: one or more options per line, and lines starting with `#` are notes. Each line is checked with yt-dlp's own
 parser as you type, and gets one of these results:
 
@@ -397,7 +397,7 @@ To see what VODLoft really spends, look in the log under **Logs**: once a new Pa
 
 ### Sites VODLoft can fetch in more than one way
 
-Links to npo.nl can be looked up with VODLoft's own NPO Start support and with yt-dlp. The **Which Source to ask first**
+Links to dailywire.com can be looked up with VODLoft's own Daily Wire support and with yt-dlp. The **Which Source to ask first**
 card lists each such site and the way VODLoft tries first; pick another to change it. On the Add media page,
 **Look up with** tries another way for one link. The card only shows while such a site is added.
 
