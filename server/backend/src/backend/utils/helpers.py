@@ -28,6 +28,11 @@ def generate_stream_profile_token() -> str:
     return secrets.token_urlsafe(24)
 
 
+def generate_stream_profile_password() -> str:
+    """An unguessable password an app signs in to a stream profile with, alongside its user name."""
+    return secrets.token_urlsafe(18)
+
+
 
 def name_in_text(name: str) -> str:
     """A name as it reads inside a sentence: in quotes when it starts with "for", such as "for KING & COUNTRY", which

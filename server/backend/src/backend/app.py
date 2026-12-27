@@ -334,6 +334,7 @@ def create_app() -> FastAPI:
         feeds_router,
         iptv_router,
         webdav_router,
+        xtream_router,
         custom_metadata_router,
         logs_router,
         user_router,
@@ -358,6 +359,8 @@ def create_app() -> FastAPI:
     app.include_router(feeds_router)
     app.include_router(iptv_router)
     app.include_router(webdav_router)
+    # IPTV apps look for an Xtream Codes server's addresses at the root.
+    app.include_router(xtream_router)
     app.include_router(health_check_router)
     app.include_router(health_router, prefix=CURRENT_API_PREFIX)
     app.include_router(attention_router, prefix=CURRENT_API_PREFIX)

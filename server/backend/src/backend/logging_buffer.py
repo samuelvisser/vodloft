@@ -43,9 +43,18 @@ def is_logs_endpoint_access(record: logging.LogRecord) -> bool:
 _STREAM_TOKEN = re.compile(r"^(/feeds/[^/?]+/|/iptv/|/webdav/)(?!off-air\.ts(?:[/?]|$))[^/?]+")
 
 
+# The login an Xtream Codes app puts in its addresses: /live/<user>/<password>/..., /timeshift/<user>/<password>/...
+# and ?username=...&password=...
+_XTREAM_PATH_LOGIN = re.compile(r"^(/(?:live|timeshift)/)[^/?]+/[^/?]+")
+_QUERY_LOGIN = re.compile(r"([?&](?:username|password)=)[^&]*")
+
+
 def without_stream_tokens(path: str) -> str:
-    """The request path with the secret token of a feed, IPTV channel or WebDAV share left out."""
-    return _STREAM_TOKEN.sub(r"\1<token>", path)
+    """The request path with the secret token of a feed, IPTV channel or WebDAV share, and an Xtream Codes app's
+    login, left out."""
+    path = _STREAM_TOKEN.sub(r"\1<token>", path)
+    path = _XTREAM_PATH_LOGIN.sub(r"\1<username>/<password>", path)
+    return _QUERY_LOGIN.sub(r"\1<hidden>", path)
 
 
 class _StreamTokenFilter(logging.Filter):

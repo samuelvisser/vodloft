@@ -10,7 +10,11 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 
 # Paths the backend answers itself. A page of the UI is never one of these, so a missing one is a 404.
-BACKEND_PREFIXES = ("api/", "feeds/", "iptv/", "webdav/")
+BACKEND_PREFIXES = (
+    "api/", "feeds/", "iptv/", "webdav/",
+    # The Xtream Codes server IPTV apps sign in to.
+    "player_api.php", "get.php", "xmltv.php", "live/", "timeshift/", "streaming/",
+)
 
 # Vite gives every built asset a content hash in its name, so a changed asset always has another URL.
 _IMMUTABLE = "public, max-age=31536000, immutable"

@@ -9,18 +9,14 @@ import {apiJson, publicAddress} from '../../lib/api'
 import {IptvBetweenLiveEpisodesReg} from '../../types/stream_profile'
 import StreamAddressField from './StreamAddressField'
 import StreamDeliveryFields from './StreamDeliveryFields'
-
-/** The addresses of a saved channel's own playlists and guide. */
-export type IptvAddresses = {
-    playlistPath: string
-    guidePath: string
-    episodesPath: string
-}
+import StreamSignInFields from './StreamSignInFields'
+import type {IptvStreamProfileRead} from '../../types/schemas/iptv_stream_profile'
 
 type Props = {
     form: UseFormReturn<any>
     isCreating?: boolean
-    addresses?: IptvAddresses
+    /** The saved channel, for its own playlists and guide, or its sign-in. */
+    saved?: IptvStreamProfileRead
     onRegenerateToken?: () => void | Promise<void>
     regeneratingToken?: boolean
     /** Names the collection's Sites, for the channel group the channel goes in by default. */
@@ -33,7 +29,7 @@ type Props = {
 export default function IptvStreamProfileForm({
     form,
     isCreating,
-    addresses,
+    saved,
     onRegenerateToken,
     regeneratingToken,
     siteName = 'its site',
@@ -188,13 +184,51 @@ export default function IptvStreamProfileForm({
                 </div>
             </div>
 
-            {!isCreating && addresses && (
+            <StreamSignInFields
+                form={form}
+                idPrefix="iptv"
+                app="TV app"
+                saved={saved}
+                help={(
+                    <ReadMore summary={<span>Your TV app signs in to VODLoft as to an Xtream Codes server.</span>}>
+                        <p>
+                            Apps such as TiviMate and IPTV Smarters ask for the server&apos;s address, a user name and a
+                            password, and find the channels and their guide themselves. The playlist and guide
+                            addresses below then stop working; for apps that only take a playlist, use the playlist
+                            URL with sign-in.
+                        </p>
+                    </ReadMore>
+                )}
+            />
+
+            {!isCreating && saved?.requireSignIn && (
+                <>
+                    <StreamAddressField
+                        id="iptv-server-url"
+                        label="Server URL"
+                        what="server URL"
+                        value={publicAddress('/').replace(/\/$/, '')}
+                        help="Enter this as the Xtream Codes server in your TV app, with the user name and password above."
+                    />
+                    <StreamAddressField
+                        id="iptv-sign-in-playlist-url"
+                        label="Playlist URL with sign-in"
+                        what="playlist URL with sign-in"
+                        value={publicAddress(`/get.php?${new URLSearchParams({
+                            username: saved.signInUsername, password: saved.signInPassword, type: 'm3u_plus',
+                        })}`)}
+                        help="For apps that only take an M3U playlist. It holds the user name and password, so keep it to yourself."
+                    />
+                </>
+            )}
+
+            {!isCreating && saved && !saved.requireSignIn && (
                 <>
                     <StreamAddressField
                         id="iptv-playlist-url"
                         label="Playlist URL"
                         what="playlist URL"
-                        value={publicAddress(addresses.playlistPath)}
+                        value={publicAddress(saved.playlistPath)}
                         onRegenerate={onRegenerateToken}
                         regenerating={regeneratingToken}
                         help={(
@@ -214,7 +248,7 @@ export default function IptvStreamProfileForm({
                         id="iptv-guide-url"
                         label="Guide URL"
                         what="guide URL"
-                        value={publicAddress(addresses.guidePath)}
+                        value={publicAddress(saved.guidePath)}
                         help="The XMLTV programme guide. Most apps find it in the playlist; add it yourself where an app asks for an EPG address."
                     />
                     {listEpisodes && (
@@ -222,7 +256,7 @@ export default function IptvStreamProfileForm({
                             id="iptv-episodes-url"
                             label="Episode playlist URL"
                             what="episode playlist URL"
-                            value={publicAddress(addresses.episodesPath)}
+                            value={publicAddress(saved.episodesPath)}
                             help="Open this playlist in VLC or another app to pick an episode yourself. It works once you save."
                         />
                     )}

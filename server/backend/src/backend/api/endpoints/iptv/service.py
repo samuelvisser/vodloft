@@ -32,7 +32,7 @@ def _picture(*candidates: Optional[str]) -> Optional[str]:
     return next((url for url in candidates if url and not is_own_thumbnail(url)), None)
 
 
-def _logo(channel: Channel, base_url: str) -> Optional[str]:
+def channel_logo(channel: Channel, base_url: str) -> Optional[str]:
     """The channel's logo: the collection's picture as the Library shows it. The picture the user gave a custom
     collection is served at the channel's own address, as a TV app can't sign in."""
     collection = channel.collection
@@ -63,7 +63,7 @@ def render_playlist(channels: list[Channel], *, base_url: str, guide_url: str) -
         lines += _entry(-1, {
             "tvg-id": channel.id,
             "tvg-name": name,
-            "tvg-logo": _logo(channel, base_url),
+            "tvg-logo": channel_logo(channel, base_url),
             "tvg-chno": str(channel.number),
             "group-title": channel_group(channel),
             "catchup": "default",
@@ -155,7 +155,7 @@ def render_guide(s: Session, channels: list[Channel], now: datetime, *, base_url
         element = SubElement(tv, "channel", {"id": channel.id})
         _sub_text(element, "display-name", channel_name(channel))
         _sub_text(element, "display-name", str(channel.number))
-        logo = _logo(channel, base_url)
+        logo = channel_logo(channel, base_url)
         if logo:
             SubElement(element, "icon", {"src": logo})
     for channel in channels:

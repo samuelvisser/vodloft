@@ -123,6 +123,9 @@ def test_stream_profile_view_uses_relationship_aliases():
         feed_url="https://example.test/feed",
         title=None,
         max_items=200,
+        require_sign_in=False,
+        sign_in_username="vodloft",
+        sign_in_password="password",
     )
 
     view = StreamProfileAPIReadView.model_validate(SimpleNamespace(profile=profile, covered_collections=1))

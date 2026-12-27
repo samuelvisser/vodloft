@@ -10,7 +10,10 @@ def _location_block(config: str, path: str) -> str:
     return config[start:end]
 
 
-_PUBLIC_PATHS = ("/feeds/", "/iptv/", "/webdav/")
+_PUBLIC_PATHS = (
+    "/feeds/", "/iptv/", "/webdav/",
+    r"~ ^/(player_api\.php|get\.php|xmltv\.php|live/|timeshift/|streaming/timeshift\.php)",
+)
 
 
 def test_public_feed_routes_are_proxied_to_backend():

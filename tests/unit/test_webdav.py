@@ -282,6 +282,39 @@ def test_a_user_token_opens_all_their_shows_and_names_that_clash_are_numbered(db
     assert find(db_session, shows, ["Show", "Missing"]) is None
 
 
+def test_a_share_signs_in_with_its_user_name_and_password_and_only_opens_by_address_when_allowed(db_session):
+    from backend.db.models import Settings
+    from backend.db.models.user import User
+    from backend.services.errors import NotFoundError
+    from backend.services.webdav import shows_for_sign_in, shows_for_token
+
+    owner = User(username="Owner", password_hash="x", stream_token="owner-token")
+    db_session.add(owner)
+    db_session.flush()
+    signed = _share(
+        db_session, _collection(db_session, "signed"), owner_user_id=owner.id,
+        require_sign_in=True, sign_in_username="tv", sign_in_password="tv-password",
+    )
+    by_address = _share(db_session, _collection(db_session, "open"), owner_user_id=owner.id)
+
+    assert shows_for_sign_in(db_session, " TV ", "tv-password") == [signed]
+    assert shows_for_sign_in(db_session, "vodloft", by_address.profile.sign_in_password) == [by_address]
+    assert shows_for_sign_in(db_session, "owner", "owner-token") == [signed, by_address]
+    assert shows_for_token(db_session, "open-token") == [by_address]
+    for username, password in (("someone", "tv-password"), ("tv", "signed-token"), ("tv", "owner-token")):
+        with pytest.raises(NotFoundError):
+            shows_for_sign_in(db_session, username, password)
+    with pytest.raises(NotFoundError):
+        shows_for_token(db_session, "signed-token")
+
+    # An install without user accounts signs in to its own share as "vodloft".
+    db_session.add(Settings(stream_token="install-token", user_accounts_enabled=False))
+    db_session.flush()
+    assert shows_for_sign_in(db_session, "vodloft", "install-token") == [signed, by_address]
+    with pytest.raises(NotFoundError):
+        shows_for_sign_in(db_session, "owner", "install-token")
+
+
 def test_propfind_lists_a_folder_and_what_it_holds(db_session, tmp_path):
     from backend.api.endpoints.webdav.service import render_propfind
     from backend.services.webdav import show_folder
@@ -312,6 +345,10 @@ def test_the_share_answers_webdav_reads_with_byte_ranges_and_refuses_changes(db_
     collection = _collection(db_session)
     _download(db_session, _episode(db_session, collection, 1, at=datetime(2026, 3, 1, tzinfo=timezone.utc)), tmp_path)
     _share(db_session, collection)
+    _share(
+        db_session, _collection(db_session, "other"), title="Other",
+        require_sign_in=True, sign_in_username="tv", sign_in_password="tv-password",
+    )
 
     @contextmanager
     def session():
@@ -334,4 +371,17 @@ def test_the_share_answers_webdav_reads_with_byte_ranges_and_refuses_changes(db_
         nfo = client.get("/webdav/show-token/The%20Show/tvshow.nfo")
         assert nfo.status_code == 200 and b"<tvshow>" in nfo.content
         assert client.put(file_url, content=b"x").status_code == 405
-        assert client.request("PROPFIND", "/webdav/unknown/").status_code == 404
+        unknown = client.request("PROPFIND", "/webdav/unknown/")
+        assert unknown.status_code == 401 and unknown.headers["WWW-Authenticate"].startswith("Basic")
+        assert client.request("PROPFIND", "/webdav/").status_code == 401
+        assert client.options("/webdav/").status_code == 200
+
+        # A share that signs in answers at /webdav/ with its user name and password, never by its address.
+        assert client.request("PROPFIND", "/webdav/other-token/").status_code == 401
+        signed_in = client.request("PROPFIND", "/webdav/", headers={"Depth": "1"}, auth=("tv", "tv-password"))
+        assert signed_in.status_code == 207
+        assert "<D:href>/webdav/Other/</D:href>" in signed_in.text
+        assert client.request("PROPFIND", "/webdav/", auth=("tv", "wrong")).status_code == 401
+        assert client.request("PROPFIND", "/webdav/Other/", auth=("tv", "tv-password")).status_code == 207
+        # A secret address opens its share whatever a player signs in with.
+        assert client.request("PROPFIND", "/webdav/show-token/", auth=("x", "y")).status_code == 207

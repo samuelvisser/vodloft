@@ -30,7 +30,7 @@ from backend.services.stream_filters import filters_offer_episode
 from backend.services.stream_profile_scope import episode_clause, profile_collections, profile_title, single_collection
 from backend.services.stream_profile_sites import episode_settings
 from backend.services.stream_episodes import get_stream_profile_by_token
-from backend.services.stream_tokens import profiles_for_token
+from backend.services.stream_tokens import profiles_for_sign_in, profiles_for_token
 from backend.types.stream_profile_types import StreamProfileType
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.stream_profile_types import IptvBetweenLiveEpisodes
@@ -84,10 +84,20 @@ def profile_channels(profile: IptvStreamProfile) -> list[Channel]:
     ]
 
 
+def _channels(profiles: list[IptvStreamProfile]) -> list[Channel]:
+    return sorted((channel for profile in profiles for channel in profile_channels(profile)), key=lambda c: c.number)
+
+
 def channels_for_token(s: Session, token: str) -> list[Channel]:
     """The channels of the enabled profiles a playlist or guide address opens, in channel number order."""
-    profiles = profiles_for_token(s, token, IptvStreamProfile, IptvStreamProfile.channel_number, what="Playlist")
-    return sorted((channel for profile in profiles for channel in profile_channels(profile)), key=lambda c: c.number)
+    return _channels(profiles_for_token(s, token, IptvStreamProfile, IptvStreamProfile.channel_number, what="Playlist"))
+
+
+def channels_for_sign_in(s: Session, username: str, password: str) -> list[Channel]:
+    """The channels of the enabled profiles a user name and password open, in channel number order."""
+    return _channels(profiles_for_sign_in(
+        s, username, password, IptvStreamProfile, IptvStreamProfile.channel_number, what="Playlist",
+    ))
 
 
 def channel_of(s: Session, token: str, collection_slug: str) -> Channel:

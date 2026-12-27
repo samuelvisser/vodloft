@@ -257,6 +257,7 @@ export default function StreamProfileForm({
         : mode === 'webdav'
             ? `${WebdavSeasonFoldersReg.getLabelLoose(watch('seasonFolders') ?? '')} · up to ${watch('maxItems') || 'all'} episodes`
             : `Up to ${watch('maxItems') || 'all'} episodes`
+    const signInSummary = mode !== 'base' && watch('requireSignIn') ? ` · signs in as ${watch('signInUsername') || '…'}` : ''
 
     return (
         <>
@@ -388,16 +389,16 @@ export default function StreamProfileForm({
                 description={mode === 'iptv'
                     ? 'Where the channels go in your TV app, and their addresses'
                     : mode === 'webdav' ? 'How the shows are laid out, and the share\'s address' : 'How long the feed is, and its address'}
-                summary={typeSummary}
+                summary={typeSummary + signInSummary}
                 fields={['maxItems', 'feedUrl', 'channelNumber', 'channelGroup', 'betweenLiveEpisodes', 'catchUpDays', 'listEpisodes',
-                    'seasonFolders', 'metadataFiles', 'episodeExtras']}
+                    'seasonFolders', 'metadataFiles', 'episodeExtras', 'requireSignIn', 'signInUsername']}
                 defaultOpen={!isCreating}
             >
                 {mode === 'iptv' && (
                     <IptvStreamProfileForm
                         form={form}
                         isCreating={isCreating}
-                        addresses={saved?.type === 'iptv' ? saved : undefined}
+                        saved={saved?.type === 'iptv' ? saved : undefined}
                         onRegenerateToken={onRegenerateToken}
                         regeneratingToken={regeneratingToken}
                         siteName={several || !one ? 'the Site of each collection' : siteNames || 'its site'}
@@ -408,7 +409,7 @@ export default function StreamProfileForm({
                     <WebdavStreamProfileForm
                         form={form}
                         isCreating={isCreating}
-                        sharePath={saved?.type === 'webdav' ? saved.sharePath : undefined}
+                        saved={saved?.type === 'webdav' ? saved : undefined}
                         onRegenerateToken={onRegenerateToken}
                         regeneratingToken={regeneratingToken}
                     />
@@ -417,6 +418,7 @@ export default function StreamProfileForm({
                     <RssStreamProfileForm
                         form={form}
                         isCreating={isCreating}
+                        saved={saved?.type === 'rss' ? saved : undefined}
                         onRegenerateToken={onRegenerateToken}
                         regeneratingToken={regeneratingToken}
                     />

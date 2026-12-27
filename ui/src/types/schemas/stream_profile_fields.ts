@@ -25,6 +25,14 @@ export const StreamProfileFieldsSchema = z.object({
     /** The Site of the site scope. */
     siteKey: z.string().nullable().default(null),
     filters: z.array(EpisodeFilterSchema).max(50).default([]),
+    /** Apps open the profile with its user name and password, not by its address alone. */
+    requireSignIn: z.boolean().default(false),
+    signInUsername: z.string().trim()
+        .min(1, 'Enter a user name')
+        .max(64, 'Keep the user name to 64 characters')
+        // HTTP sign-in puts a colon between the user name and the password.
+        .refine((value) => !value.includes(':'), 'A user name cannot hold a colon')
+        .default('vodloft'),
 })
 
 /** Each scope has what it needs, and only a profile of one collection filters on its seasons. Kept apart from the
@@ -60,6 +68,9 @@ export const StreamProfileFieldsReadSchema = z.looseObject({
     sites: z.array(StreamSiteSettingsReadSchema),
     filters: z.array(EpisodeFilterSchema),
     maxItems: z.number(),
+    requireSignIn: z.boolean(),
+    signInUsername: z.string(),
+    signInPassword: z.string(),
     effectiveTitle: z.string(),
     createdAt: ApiDateTimeSchema,
     updatedAt: ApiDateTimeSchema,

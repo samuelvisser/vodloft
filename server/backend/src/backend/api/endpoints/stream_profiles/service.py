@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, with_polymorphic
 from fastapi import HTTPException
 
-from backend.api.models.stream_profile import StreamAccessRead, StreamProfileAPIRead
+from backend.api.models.stream_profile import StreamAccessRead, StreamProfileAPIRead, StreamProfileSignInRead
 from backend.db.model_mapping import create_database_fields, update_database_fields
 from backend.api.endpoints.sources.service import site_options_read
 from backend.api.models.source import EpisodeTagAPIRead, SiteAPIRead
@@ -32,7 +32,7 @@ from backend.services.stream_profile_scope import covers_collection, profile_sit
 from backend.services.stream_profile_sites import (
     cannot_stream_note, new_site_settings, profile_site_settings, set_profile_sites, settings_layout, site_choices,
 )
-from backend.utils.helpers import generate_stream_profile_token
+from backend.utils.helpers import generate_stream_profile_password, generate_stream_profile_token
 from backend.services.stream_episodes import keeps_live_episode_handoff
 from sources import Source, UnknownSourceError, all_sources, get_source, source_site
 
@@ -87,6 +87,14 @@ def regenerate_stream_access(s: Session, access: Access) -> StreamAccessRead:
     holder.stream_token = generate_stream_profile_token()
     s.flush()
     return StreamAccessRead.model_validate(holder)
+
+
+def regenerate_sign_in_password(s: Session, access: Access, stream_profile_id: int) -> StreamProfileSignInRead:
+    """Give the profile a new password, so apps signed in with the previous one stop opening it."""
+    item = owned_profile(s, access, StreamProfileBase, stream_profile_id)
+    item.sign_in_password = generate_stream_profile_password()
+    s.flush()
+    return StreamProfileSignInRead.model_validate(item)
 
 
 def owned_profile(s: Session, access: Access, model: type[Profile], stream_profile_id: int) -> Profile:

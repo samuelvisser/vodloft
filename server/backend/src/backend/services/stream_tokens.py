@@ -2,6 +2,7 @@
 install's, which open one profile or all of a user's profiles of a type at once."""
 from __future__ import annotations
 
+import secrets
 from typing import Optional, TypeVar
 
 from sqlalchemy import select
@@ -21,8 +22,8 @@ def profiles_for_token(s: Session, token: str, model: type[Profile], *order_by, 
     """The enabled profiles of this type that an address with this token opens, in ``order_by`` order.
 
     The token is a profile's own, a user's stream token (their own profiles) or, in an install without
-    user accounts, the install's stream token (every profile). ``what`` names the address in its
-    NotFoundError.
+    user accounts, the install's stream token (every profile). A profile that requires signing in does not
+    open by its own token. ``what`` names the address in its NotFoundError.
     """
     query = (
         s.query(model)
@@ -32,7 +33,7 @@ def profiles_for_token(s: Session, token: str, model: type[Profile], *order_by, 
     )
     own = query.filter(model.token == token).one_or_none()
     if own is not None:
-        if not owner_may_stream(s, own):
+        if own.require_sign_in or not owner_may_stream(s, own):
             raise NotFoundError(what)
         return [own]
 
@@ -46,6 +47,52 @@ def profiles_for_token(s: Session, token: str, model: type[Profile], *order_by, 
     if install is not None and not install.user_accounts_enabled:
         return [profile for profile in query.all() if owner_may_stream(s, profile)]
     raise NotFoundError(what)
+
+
+# The user name that signs in, with the install's stream token, while it has no user accounts.
+INSTALL_USERNAME = "vodloft"
+
+
+def same_username(given: str, expected: str) -> bool:
+    """Whether an app signs in with this user name: case and surrounding spaces do not count."""
+    return secrets.compare_digest(given.strip().casefold().encode(), expected.strip().casefold().encode())
+
+
+def profile_signs_in(profile: StreamProfileBase, username: str, password: str) -> bool:
+    """Whether this user name and password are the profile's own."""
+    return secrets.compare_digest(password.encode(), profile.sign_in_password.encode()) and same_username(
+        username, profile.sign_in_username,
+    )
+
+
+def profiles_for_sign_in(
+        s: Session, username: str, password: str, model: type[Profile], *order_by, what: str,
+) -> list[Profile]:
+    """The enabled profiles of this type that a user name and password open, in ``order_by`` order.
+
+    They are a profile's own; a user's name with their stream token (their own profiles); or, in an install
+    without user accounts, ``INSTALL_USERNAME`` with the install's stream token (every profile).
+    """
+    own = (
+        s.query(model).options(joinedload(model.collection))
+        .filter(model.enable_profile.is_(True), model.sign_in_password == password)
+        .one_or_none()
+    )
+    if own is not None:
+        if not profile_signs_in(own, username, password) or not owner_may_stream(s, own):
+            raise NotFoundError(what)
+        return [own]
+    user = s.scalars(select(User).where(User.stream_token == password)).one_or_none()
+    install = s.scalars(select(Settings).where(Settings.stream_token == password)).first()
+    if user is not None:
+        expected = user.username
+    elif install is not None:
+        expected = INSTALL_USERNAME
+    else:
+        raise NotFoundError(what)
+    if not same_username(username, expected):
+        raise NotFoundError(what)
+    return profiles_for_token(s, password, model, *order_by, what=what)
 
 
 def stream_token_holder(s: Session, user_id: Optional[int]) -> User | Settings:
