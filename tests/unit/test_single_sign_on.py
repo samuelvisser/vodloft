@@ -12,11 +12,65 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from fastapi.testclient import TestClient
 
-from tests.unit.test_user_accounts import app, client, database, pw, sign_in, turn_accounts_on  # noqa: F401
+from pathlib import Path
+
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from config.security.passwords import derive_admin_password_client_value
 
 ISSUER = "https://id.example.test/application/o/vodloft/"
 CLIENT_ID = "vodloft"
 CLIENT_SECRET = "client-secret"
+
+
+def pw(password: str) -> str:
+    """What the browser sends for a password."""
+    return derive_admin_password_client_value(password)
+
+
+@pytest.fixture
+def database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    from backend.db import core
+    from backend.db.core import Base
+    import backend.db.models  # noqa: F401  (registers every table)
+    from backend.db.models import Settings
+
+    path = tmp_path / "vodloft-sso.db"
+    engine = create_engine(f"sqlite:///{path.as_posix()}", connect_args={"check_same_thread": False})
+    factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+    monkeypatch.setattr(core, "_engine", engine)
+    monkeypatch.setattr(core, "_SessionLocal", factory)
+    monkeypatch.setattr(core, "_db_path", path)
+    Base.metadata.create_all(engine)
+    with factory() as session:
+        session.add(Settings(onboarding_completed=True))
+        session.commit()
+    yield factory
+    engine.dispose()
+
+
+@pytest.fixture
+def app(database):
+    from backend.app import create_app
+
+    return create_app()
+
+
+def client(app) -> TestClient:
+    # No ``with``: the app's lifespan would start the scheduler.
+    return TestClient(app)
+
+
+def sign_in(c: TestClient, password: str, username: str):
+    return c.post("/api/v1/auth/login", json={"username": username, "passwordHash": pw(password)})
+
+
+def turn_accounts_on(c: TestClient, username: str = "samuel", password: str = "admin-password"):
+    return c.put("/api/v1/users/settings", json={
+        "enabled": True,
+        "firstAdministrator": {"username": username, "passwordHash": pw(password)},
+    })
 
 
 @dataclass
