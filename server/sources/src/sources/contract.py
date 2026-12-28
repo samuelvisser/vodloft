@@ -1308,9 +1308,10 @@ class Site:
     link_seasons: bool = False
     """A collection made from a creator's channel can make the channel's lists, such as its playlists, its seasons:
     link seasons, through its Source's ``is_creator_page``, ``season_lists`` and ``list_items``."""
-    pictures_expire: bool = False
-    """The Site's links to its videos' pictures stop working after a while, such as Patreon's signed ones, so VODLoft
-    keeps a copy of each picture itself."""
+    copy_pictures: bool = False
+    """The Site's links to its videos' pictures don't work in VODLoft for long, or at all: they stop working after a
+    while, such as Patreon's and TikTok's signed ones, or the Site only lets its own pages show them, such as
+    Instagram and Facebook. VODLoft keeps a copy of each picture itself."""
     show_numbers: bool = False
     """The Site numbers a show's episodes across all its seasons, such as The Daily Wire's 2460, so a Numbered
     collection takes the Site's number as its own rather than counting its episodes."""

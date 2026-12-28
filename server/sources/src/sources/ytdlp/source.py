@@ -502,11 +502,13 @@ class YtDlpSource(Source):
         return self._implementation(url).creator_tiers(url)
 
     def own_picture(self, url: str, image_url: str | None, *, locked: bool = False) -> bytes | None:
-        if image_url and sites.site_for(url).pictures_expire:
-            return thumbnails.as_jpeg(image_url)
-        if locked or not thumbnails.still_missing(image_url):
+        if image_url and sites.site_for(url).copy_pictures:
+            # A link that stopped working before it was copied leaves the video without a picture.
+            if (copy := thumbnails.as_jpeg(image_url)) is not None:
+                return copy
+        elif not thumbnails.still_missing(image_url):
             return None
-        return thumbnails.first_frame(url)
+        return None if locked else thumbnails.first_frame(url)
 
     def video_formats(self, url: str) -> VideoFormats:
         info = self.info(url)

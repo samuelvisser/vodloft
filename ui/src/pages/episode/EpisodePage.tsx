@@ -47,6 +47,7 @@ import {nameInText} from '../../lib/nameInText'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
 import {placeholderImage} from '../../lib/placeholderImage'
 import {toImageUrl} from '../../components/Episode/EpisodeCard'
+import CoverPicture from '../../components/common/CoverPicture'
 
 
 const OPERATION_STARTING_MESSAGE = 'This task is starting...'
@@ -280,8 +281,8 @@ export default function EpisodePage() {
         ?? (!hasDownloadState ? downloadsError : null)
 
     // A picture VODLoft made itself (thumbnails/<name>.jpg) is a path on the API, not an address of its own.
-    const coverUrl: string = toImageUrl(episode.thumbnailLandscapePath || episode.backgroundImagePath || episode.thumbnailPortraitPath)
-        || placeholderImage(`${words.episode.Singular} #${episode.index}`, 960, 540)
+    const coverUrl = toImageUrl(episode.thumbnailLandscapePath || episode.backgroundImagePath || episode.thumbnailPortraitPath)
+    const coverPlaceholder = placeholderImage(`${words.episode.Singular} #${episode.index}`, 960, 540)
 
     // When the episode was first downloaded, by any profile that still has its file.
     const firstDownloadedAt = (downloads ?? []).reduce<Date | null>((first, download) => {
@@ -383,7 +384,11 @@ export default function EpisodePage() {
                 </div>
 
                 <div className="episode-cover">
-                    <img src={coverUrl} alt={`${words.episode.Singular} cover`}/>
+                    <CoverPicture
+                        src={coverUrl}
+                        alt={`${words.episode.Singular} cover`}
+                        fallback={<img src={coverPlaceholder} alt={`${words.episode.Singular} cover`}/>}
+                    />
                     {(episode.duration > 0 || isUpcoming) && (
                         <span className="thumb-corner thumb-corner-large">
                             <DurationPill seconds={episode.duration} upcoming={isUpcoming} large/>

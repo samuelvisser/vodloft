@@ -30,6 +30,8 @@ class Facebook(OtherSites):
     domains = ("facebook.com", "fb.watch")
     pitch = "Pages and their videos"
     icon = "fab:facebook"
+    # Facebook's pictures only show on Facebook itself, and their links expire.
+    copy_pictures = True
 
 
 class Reddit(OtherSites):
