@@ -1,0 +1,17 @@
+.clamped-description { position: relative; }
+/* Cut by height rather than line-clamp, whose own "…" would stand beside the one before Read more. */
+.clamped-description-text {
+    margin: 0;
+    max-height: calc(var(--clamp-lines) * 1lh);
+    overflow: hidden;
+    white-space: pre-line;
+    /* Long URLs in a description would otherwise widen the page on a phone. */
+    overflow-wrap: anywhere;
+}
+.clamped-description-text.is-open { max-height: none; }
+.clamped-description-toggle { padding: 0; border: 0; background: none; color: inherit; font: inherit; line-height: inherit; cursor: pointer; }
+/* Over the end of the last line shown, fading the text under it into the page. */
+.clamped-description.is-cut .clamped-description-toggle {
+    position: absolute; right: 0; bottom: 0; padding-left: 1.75em; background: linear-gradient(to right, transparent, var(--bg) 1.25em);
+}
+.clamped-description-text.is-open + .clamped-description-toggle { margin-top: 4px; }
