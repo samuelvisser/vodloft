@@ -888,9 +888,11 @@ def test_collection_to_add_says_whether_its_link_is_one_list(listed, session):
     details = lookup_show_details(_Access(), listed, "https://listed.example/playlist/PL1")
 
     # A Site without creators has no channels: its collections are lists, which the Add Collection wizard numbers in
-    # the list's order.
+    # the list's order only when the Site's contract tells one.
     assert details.kind == "list"
     assert details.model_dump(by_alias=True)["kind"] == "list"
+    # Its Site's contract tells no order of its lists, so the wizard suggests identifying it by date.
+    assert details.model_dump(by_alias=True, mode="json")["listOrder"] == "none"
 
 
 def test_a_rescan_that_lists_a_removed_video_again_brings_it_back(listed, session):
