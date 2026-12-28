@@ -775,3 +775,26 @@ def test_every_quick_download_setting_is_sent_under_its_editable_path():
 
     assert {f"quickDownload.{key}" for key in sent} <= set(UI_SETTING_PATHS)
     assert sent["allowM4a"] is True
+
+
+def test_quick_title_names_untitled_videos_from_their_description_only_when_set(monkeypatch):
+    from backend.services import quick_downloads
+    from config import get_settings
+
+    caption = "Morning swim in the sea #summer"
+    reel = "https://www.instagram.com/reel/abc/"
+    monkeypatch.setattr(get_settings().quick_download, "titles_from_description", False)
+    assert quick_downloads.quick_title("ytdlp", reel, "Video by someone", caption) == "Video by someone"
+    monkeypatch.setattr(get_settings().quick_download, "titles_from_description", True)
+    assert quick_downloads.quick_title("ytdlp", reel, "Video by someone", caption) == "Morning swim in the sea"
+    # Too little description keeps the Site's title; so does a Site whose videos have real titles.
+    assert quick_downloads.quick_title("ytdlp", reel, "Video by someone", "#summer") == "Video by someone"
+    assert quick_downloads.quick_title("ytdlp", "https://www.youtube.com/watch?v=abc", "Real title", caption) == "Real title"
+    # On Facebook only a stand-in title is replaced.
+    assert quick_downloads.quick_title("ytdlp", "https://www.facebook.com/reel/1", "Facebook", caption) == "Morning swim in the sea"
+    assert quick_downloads.quick_title("ytdlp", "https://www.facebook.com/watch?v=1", "A real title", caption) == "A real title"
+
+
+def test_options_say_what_the_download_is_called(api):
+    body = api.client.post("/api/v1/quick-downloads/options", json={"url": "https://tube.example/v/abc"}).json()
+    assert body["title"] == body["link"]["preview"]["title"] == "Clip: abc?"

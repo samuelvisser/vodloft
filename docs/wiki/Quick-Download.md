@@ -28,6 +28,10 @@ The chips on each row choose the format: **MP4** or **MKV** for video, **M4A** o
 
 Format and codec choices are offered for links that list their formats, such as YouTube links and those of most other sites. A few sites, such as The Daily Wire, offer each quality their stream has instead, with a size measured from a few segments, as MP4 video, or M4A audio. A link whose stream has one quality downloads as Best MP4 video or M4A audio.
 
+## Titles
+
+The file is named after the video's title. Some sites give their videos no title of their own: Instagram calls every post "Video by" its account, and Facebook calls a reel just "Facebook". A Quick Download keeps the site's title by default. Turn on **Settings › Quick download › Name them from their description** to give such a video the title VODLoft gives it in your library instead, made from its description as [[Sites]] explains. This section only shows once you added such a site.
+
 Tick **Use these as my defaults next time** to keep your choices for the next link. The defaults are also under **Settings › Quick download**.
 
 ## Where the file waits
@@ -75,6 +79,7 @@ VODLoft checks the rules itself when a quick download starts, so a choice the ru
 | `quickDownload.defaultMp3Bitrate` | `VL_QUICK_DOWNLOAD__DEFAULT_MP3_BITRATE` | `192` | 320, 192 or 128 kbps. |
 | `quickDownload.embedMetadata` | `VL_QUICK_DOWNLOAD__EMBED_METADATA` | `true` | Embed title, description, author and date. |
 | `quickDownload.embedArtwork` | `VL_QUICK_DOWNLOAD__EMBED_ARTWORK` | `true` | Embed cover art. |
+| `quickDownload.titlesFromDescription` | `VL_QUICK_DOWNLOAD__TITLES_FROM_DESCRIPTION` | `false` | Name a video without a title of its own, such as an Instagram reel, from its description. |
 | `quickDownload.keepDownloadedMinutes` | `VL_QUICK_DOWNLOAD__KEEP_DOWNLOADED_MINUTES` | `10` | Minutes a file stays after it was downloaded. 0 deletes it at the last byte. |
 | `quickDownload.keepUnclaimedHours` | `VL_QUICK_DOWNLOAD__KEEP_UNCLAIMED_HOURS` | `24` | Hours a ready file waits for someone to download it. |
 | `quickDownload.keepFreeGigabytes` | `VL_QUICK_DOWNLOAD__KEEP_FREE_GIGABYTES` | `5` | Space to keep free in the temporary folder. |

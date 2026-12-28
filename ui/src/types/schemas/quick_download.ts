@@ -46,6 +46,8 @@ export type QuickAudioOption = z.infer<typeof QuickAudioOptionSchema>
 
 export const QuickDownloadOptionsSchema = z.object({
     link: ResolvedLinkReadSchema,
+    /** What the download is called: the link's title, or one made from the description of a video without a title of its own. */
+    title: z.string(),
     refused: z.string().nullable().optional(),
     formatChoices: z.boolean(),
     /** Video comes in more than one quality: always with format choices, otherwise when the link's stream lists them. */

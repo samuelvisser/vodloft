@@ -61,11 +61,18 @@ const Mp3BitrateReg = createSelectRegistry('QuickDownloadMp3Bitrate', {
     '128': {label: '128 kbps'},
 })
 
+/** Site names as a sentence lists them: "Instagram, TikTok and X". */
+function namesList(names: string[]): string {
+    return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names.join('')
+}
+
 export default function QuickDownloadSettingsTab({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
     const quick = draft.quickDownload
     // Only the Sites added to VODLoft get a switch of their own; any other Site follows "Other sites".
     const {data: siteChoices = []} = useSiteChoices()
     const sites = siteChoices.filter((site) => site.added)
+    // Only Sites that give videos no title of their own make the title choice matter, such as Instagram.
+    const untitledSites = sites.filter((site) => site.untitledVideos).map((site) => site.name)
     const shownKeys = sites.map((site) => site.key)
     const set = <K extends keyof QuickDownloadSettings>(key: K, value: QuickDownloadSettings[K]) => updateDraft((next) => {
         next.quickDownload[key] = value
@@ -108,6 +115,19 @@ export default function QuickDownloadSettingsTab({draft, updateDraft, environmen
                              environmentVariable={environmentVariableFor('quickDownload.embedArtwork')}
                              onChange={(value) => set('embedArtwork', value)}/>
             </SettingsSection>
+
+            {untitledSites.length > 0 && (
+                <SettingsSection
+                    title="Titles"
+                    description={`Videos on ${namesList(untitledSites)} can come without a title of their own, such as “Video by <account>”.`}
+                >
+                    <ToggleField id="settings-quick-titles-from-description" label="Name them from their description"
+                                 checked={quick.titlesFromDescription}
+                                 environmentVariable={environmentVariableFor('quickDownload.titlesFromDescription')}
+                                 onChange={(value) => set('titlesFromDescription', value)}
+                                 help="The same title VODLoft gives such a video in the library. Off keeps the site's own title."/>
+                </SettingsSection>
+            )}
 
             <SettingsSection
                 title="Housekeeping"

@@ -672,6 +672,11 @@ class QuickDownloadSettings(SubmodelBase):
     default_mp3_bitrate: int = Field(default=192, description="MP3 bitrate in kbps: 320, 192 or 128")
     embed_metadata: bool = Field(default=True, description="Embed title, description, author and date in quick download files")
     embed_artwork: bool = Field(default=True, description="Embed cover art in quick download files")
+    titles_from_description: bool = Field(
+        default=False,
+        description="Name a video without a title of its own, such as an Instagram reel, from its description, as VODLoft "
+        "names it in the library; off keeps the Site's title, such as \"Video by <account>\"",
+    )
     keep_downloaded_minutes: int = Field(
         default=10,
         ge=0,
