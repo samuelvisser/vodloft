@@ -263,30 +263,102 @@ def test_playback_hands_the_page_to_ytdlp_with_its_sites_cookies_file(ytdlp_dir)
 
 
 REDDIT_POST = "https://www.reddit.com/r/homeassistant/comments/1abcdef/a_post/"
+REDDIT_INFO = {"_type": "video", "id": "1abcdef", "extractor_key": "Reddit", "webpage_url": REDDIT_POST, "title": "A post"}
+BLOCKED = "[Reddit] 1abcdef: Your IP address is unable to access the Reddit API"
 
 
-def test_reddit_is_reached_as_a_browser_on_every_run(lookups, ytdlp_dir):
-    """Reddit turns away requests that don't look like a browser's, signed in or not."""
-    from sources.ytdlp_options import call_options
+@pytest.fixture
+def blocking(monkeypatch, pages):
+    """yt-dlp lookups that a Site answers only when yt-dlp impersonates a browser, for the links in ``blocked``."""
+    calls: list[tuple[str, ...]] = []
+    blocked: set[str] = set()
 
-    answers, calls = lookups
-    answers[REDDIT_POST] = {
-        "_type": "video", "id": "1abcdef", "extractor_key": "Reddit", "webpage_url": REDDIT_POST, "title": "A post",
-    }
-    answers["https://youtu.be/dQw4w9WgXcQ"] = YOUTUBE_VIDEO
+    def run_json(*args, **_kwargs):
+        calls.append(args)
+        url = args[-1]
+        if url in blocked and "--impersonate" not in args:
+            raise runner.YtDlpError(BLOCKED)
+        if url == REDDIT_POST:
+            return REDDIT_INFO
+        if url.startswith("https://youtu"):
+            return YOUTUBE_VIDEO
+        raise runner.YtDlpError("[generic] Unsupported URL")
+
+    monkeypatch.setattr(runner, "run_json", run_json)
+    return blocked, calls
+
+
+def test_a_site_that_turns_ytdlp_away_is_tried_again_as_a_browser_and_remembered(blocking, ytdlp_dir):
+    from progress_plan import PlanTracker
+
+    blocked, calls = blocking
+    blocked.add(REDDIT_POST)
+    plan = PlanTracker()
+
+    link = YtDlpSource().resolve(REDDIT_POST, plan)
+    assert link.title == "A post"
+    assert "--impersonate" not in calls[0]
+    assert calls[1][:2] == ("--impersonate", "chrome")
+    # The retry is a step of its own, so the wait has its reason.
+    retry = next(stage for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser")
+    assert (retry.label, retry.state) == ("Reddit turned yt-dlp away: trying again as a browser", "completed")
+
+    # From then on the Site is reached as a browser at once, also by downloads, and other Sites as they are.
+    calls.clear()
     source = YtDlpSource()
-
     source.resolve(REDDIT_POST)
-    assert calls[-1][:2] == ("--impersonate", "chrome")
+    assert len(calls) == 1 and calls[0][:2] == ("--impersonate", "chrome")
     command = source.video_playback(slug="x", url=REDDIT_POST).command
     assert command[command.index("--impersonate") + 1] == "chrome"
-    # Other sites are reached as yt-dlp reaches them.
-    source.resolve("https://youtu.be/dQw4w9WgXcQ")
-    assert "--impersonate" not in calls[-1]
     assert "--impersonate" not in source.video_playback(slug="x", url="https://www.youtube.com/watch?v=x").command
-    # The user's own way of reaching sites wins.
+
+
+def test_another_ytdlp_tries_the_site_its_own_way_again(blocking, ytdlp_dir):
+    blocked, calls = blocking
+    blocked.add(REDDIT_POST)
+    YtDlpSource().resolve(REDDIT_POST)
+
+    # An update of yt-dlp that gets past the block itself.
+    ytdlp_dir.mkdir(parents=True, exist_ok=True)
+    runner.updated_program_path().write_text("a newer yt-dlp")
+    blocked.clear()
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert len(calls) == 1 and "--impersonate" not in calls[0]
+
+
+def test_only_a_blocked_run_is_tried_again_and_a_failed_retry_keeps_its_error(lookups, ytdlp_dir, monkeypatch):
+    answers, calls = lookups
+    source = YtDlpSource()
+    # A link yt-dlp does not know is not a block.
+    assert source.resolve("https://example.com/nothing-here") is None
+    assert not any("--impersonate" in call for call in calls)
+
+    tried: list[tuple[str, ...]] = []
+
+    def refused(*args, **_kwargs):
+        tried.append(args)
+        raise runner.YtDlpError(BLOCKED if "--impersonate" not in args else "something else")
+
+    monkeypatch.setattr(runner, "run_json", refused)
+    with pytest.raises(runner.YtDlpError, match="unable to access the Reddit API"):
+        YtDlpSource().resolve(REDDIT_POST)
+    assert [("--impersonate" in args) for args in tried] == [False, True]
+    # Nothing was learnt: the next lookup starts its own way again.
+    tried.clear()
+    with pytest.raises(runner.YtDlpError):
+        YtDlpSource().resolve(REDDIT_POST)
+    assert "--impersonate" not in tried[0]
+
+
+def test_the_users_own_impersonation_wins(blocking, ytdlp_dir):
+    from sources.ytdlp_options import call_options
+
+    blocked, calls = blocking
+    blocked.add(REDDIT_POST)
+    YtDlpSource().resolve(REDDIT_POST)
     with call_options(("--impersonate", "safari")):
-        command = source.video_playback(slug="x", url=REDDIT_POST).command
+        command = YtDlpSource().video_playback(slug="x", url=REDDIT_POST).command
     assert command.count("--impersonate") == 1
     assert command[command.index("--impersonate") + 1] == "safari"
 
