@@ -175,6 +175,21 @@ def test_a_twitch_channels_collection_takes_the_channels_name_and_picture(monkey
     assert implementation.complete_collection(playlist, playlist.url) == playlist
 
 
+def test_a_twitch_channel_whose_page_names_nothing_is_named_by_its_login(monkeypatch):
+    from sources import CollectionDetails
+
+    implementation = _implementation("https://www.twitch.tv/spamfish")
+    monkeypatch.setattr(implementation, "page_facts", lambda root: (None, None))
+    details = CollectionDetails(
+        slug="spamfish", url="https://www.twitch.tv/spamfish/videos", title="spamfish - All Videos sorted by Date",
+        author_name="spamfish - All Videos sorted by Date",
+    )
+
+    completed = implementation.complete_collection(details, details.url)
+
+    assert (completed.title, completed.author_name) == ("spamfish", "spamfish")
+
+
 def test_twitchs_own_page_names_no_channel(monkeypatch):
     from sources.ytdlp.site_implementations import twitch
 
