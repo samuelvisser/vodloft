@@ -2102,6 +2102,15 @@ a.icon-btn { display: inline-block; text-decoration: none; }
   background: rgba(15, 23, 42, .8);
   color: #fff;
 }
+.episode-card .cover .episode-card-site {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  max-width: calc(100% - 16px);
+  border-color: transparent;
+  background: rgba(15, 23, 42, .8);
+  color: #fff;
+}
 .library-tile-copy { display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px 14px 14px; }
 .library-tile-title {
   display: -webkit-box;
