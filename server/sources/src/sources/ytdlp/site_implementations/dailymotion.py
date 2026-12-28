@@ -58,7 +58,8 @@ class DailymotionImplementation(OtherSitesImplementation):
         )
 
     def search(self, query: str) -> SearchResults:
-        """The best matching channels, then videos. Dailymotion only searches playlists for a signed-in user."""
+        """The best matching channels, then videos. No playlists: Dailymotion's API refuses to search them without a
+        signed-in user."""
         channels, videos = site_search.at_once(
             lambda: site_search.ask(self.site.name, f"{_API}/users", params={
                 "search": query, "sort": "relevance", "limit": _CHANNELS, "fields": _CHANNEL_FIELDS,
