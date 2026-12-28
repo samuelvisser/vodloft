@@ -127,6 +127,19 @@ class QuickDownloadRequest:
     """The user who asked may use members-only media with the account signed in under Sources."""
     owner: str | None = None
     """Id of the user who asked, who alone may see and fetch the file; None without user accounts."""
+    limit: int | None = None
+    """For a collection: how many of its videos, the first ones its Site lists; None is all of them."""
+    in_list_order: bool = False
+    """For a collection: it is one list, such as a playlist, so its files are numbered in the list's order."""
+
+    @property
+    def label(self) -> str:
+        """The choice as the lists show it, with how many of a collection's videos."""
+        if self.kind is not LinkKind.COLLECTION:
+            return self.choice.label
+        if self.limit is None:
+            return f"{self.choice.label} · All"
+        return f"{self.choice.label} · {'First' if self.in_list_order else 'Newest'} {self.limit}"
 
     def task_input(self) -> dict[str, Any]:
         return {**asdict(self), "kind": self.kind.value}
@@ -151,8 +164,8 @@ def check_quick_downloadable(
         raise QuickDownloadRefused(
             found.description if found else f"{source.name} only gives this video with an access VODLoft does not have"
         )
-    if kind is LinkKind.COLLECTION:
-        raise QuickDownloadRefused("Quick download takes one video, episode or movie, not a whole collection such as a channel")
+    if kind is LinkKind.COLLECTION and not source.has(Feature.EPISODE_LISTS):
+        raise QuickDownloadRefused(f"{source.name} cannot list a collection's videos, so quick download takes one video, episode or movie, not a whole collection")
     if kind is LinkKind.CREATOR:
         raise QuickDownloadRefused("Quick download takes one video, episode or movie, not everything a creator has")
 
@@ -182,6 +195,10 @@ class QuickRules:
     """In seconds."""
     sites: SiteRules = SiteRules()
     lock_to_defaults: bool = False
+    collections: bool = True
+    """Whole collections, such as a channel or a playlist, may be quick downloaded."""
+    max_collection_items: int | None = None
+    """The most videos of one collection a quick download may take."""
 
     @classmethod
     def from_settings(cls) -> QuickRules:
@@ -199,6 +216,8 @@ class QuickRules:
             max_duration=quick.max_duration_minutes * 60 or None,
             sites=SiteRules.of(sites, quick.other_sites),
             lock_to_defaults=quick.lock_to_defaults,
+            collections=quick.allow_collections,
+            max_collection_items=quick.max_collection_videos or None,
         )
 
 
@@ -253,6 +272,16 @@ def check_quick_rules(
     if rules.max_duration and duration and duration > rules.max_duration:
         raise QuickDownloadRefused(
             f"This video is {round(duration / 60)} minutes long, longer than the {round(rules.max_duration / 60)} minutes the rules in Settings allow"
+        )
+
+
+def check_collection_rules(rules: QuickRules, limit: int | None) -> None:
+    """Refuse a whole collection, or more of its videos, than the rules allow."""
+    if not rules.collections:
+        raise QuickDownloadRefused("Quick download of whole collections is turned off in Settings")
+    if rules.max_collection_items and (limit is None or limit > rules.max_collection_items):
+        raise QuickDownloadRefused(
+            f"The rules in Settings allow at most {rules.max_collection_items} videos of a collection at a time"
         )
 
 
@@ -648,13 +677,16 @@ def estimate_choice(options: QuickOptions, choice: QuickChoice) -> ChoiceEstimat
     return ChoiceEstimate(match.size_bytes if match else None, codecs)
 
 
-def ready_manifest(request: QuickDownloadRequest, path: Path, size_bytes: int, *, now: datetime | None = None) -> QuickManifest:
-    """What the folder holds once the file is ready, and how long it waits for someone to fetch it."""
+def ready_manifest(
+    request: QuickDownloadRequest, path: Path, size_bytes: int, *, now: datetime | None = None, format: str | None = None,
+) -> QuickManifest:
+    """What the folder holds once the file is ready, and how long it waits for someone to fetch it. ``format`` says
+    what the file is when the choice alone does not, such as a ZIP of a collection's videos."""
     now = now or datetime.now(timezone.utc)
     source = get_source(request.source_key)
     return QuickManifest(
         id=request.id, title=request.title, file_name=path.name, size_bytes=size_bytes,
-        format=request.choice.label, created_at=now,
+        format=format or request.choice.label, created_at=now,
         expires_at=now + timedelta(hours=get_settings().quick_download.keep_unclaimed_hours),
         owner=request.owner,
         details={"source_key": source.id, "source_name": source.name, "url": request.url, "kind": request.choice.kind},

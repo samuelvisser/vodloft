@@ -183,6 +183,8 @@ export const QuickDownloadSettingsSchema = z.object({
     blockedSites: z.string(),
     otherSites: z.boolean(),
     lockToDefaults: z.boolean(),
+    allowCollections: z.boolean(),
+    maxCollectionVideos: z.number(),
 })
 export type QuickDownloadSettings = z.infer<typeof QuickDownloadSettingsSchema>
 
@@ -392,6 +394,7 @@ export const SettingsFormSchema = SettingsValuesSchema.extend({
         historyRetentionDays: requiredNumber().int().min(1, 'Must be at least 1 day.'),
         maxFileGigabytes: requiredNumber().min(0, 'Must be 0 GB or greater.'),
         maxDurationMinutes: requiredNumber().int().min(0, 'Must be 0 minutes or greater.'),
+        maxCollectionVideos: requiredNumber().int().min(0, 'Must be 0 or greater.'),
     }),
 })
 
@@ -526,6 +529,8 @@ export const SETTINGS_FIELD_PATHS = [
     'quickDownload.blockedSites',
     'quickDownload.otherSites',
     'quickDownload.lockToDefaults',
+    'quickDownload.allowCollections',
+    'quickDownload.maxCollectionVideos',
 ] as const
 
 export const SettingsFieldPathSchema = z.enum(SETTINGS_FIELD_PATHS)

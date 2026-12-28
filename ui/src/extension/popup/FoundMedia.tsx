@@ -92,7 +92,18 @@ function Row({media, address, settings}: {media: Found; address: string; setting
                     )}
                 </span>
             </div>
-            {open && (error ? <p className="form-error-card" role="alert">{error}</p> : (
+            {open && (error ? <p className="form-error-card" role="alert">{error}</p> : options?.collection ? (
+                // A whole collection comes as a ZIP, with a choice of how many of its videos, on VODLoft's own page.
+                <p className="quick-muted">
+                    This is a whole collection.{' '}
+                    <button type="button" className="quick-link-button" onClick={() => {
+                        void ext.tabs.create({url: `${address}/quick-download?url=${encodeURIComponent(media.url)}`})
+                        window.close()
+                    }}>
+                        Download it on Quick download in VODLoft
+                    </button>
+                </p>
+            ) : (
                 <QuickDownloadForm url={media.url} sourceKey={null} title={title} imageUrl={null} options={options}
                                    settings={settings} waiting={null} onQueued={() => setOpen(false)}/>
             ))}

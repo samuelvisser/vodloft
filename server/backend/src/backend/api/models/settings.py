@@ -154,6 +154,8 @@ SettingFieldPath = Literal[
     "quickDownload.blockedSites",
     "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
+    "quickDownload.allowCollections",
+    "quickDownload.maxCollectionVideos",
 ]
 
 UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
@@ -269,6 +271,8 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "quickDownload.blockedSites",
     "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
+    "quickDownload.allowCollections",
+    "quickDownload.maxCollectionVideos",
 )
 
 
@@ -516,6 +520,8 @@ class QuickDownloadSettingsValue(QuickDownloadPreferencesValue):
     blocked_sites: str
     other_sites: bool
     lock_to_defaults: bool
+    allow_collections: bool
+    max_collection_videos: int = Field(ge=0)
 
 
 class QuickDownloadSettingsForUser(QuickDownloadSettingsValue):

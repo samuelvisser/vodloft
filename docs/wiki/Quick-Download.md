@@ -2,7 +2,7 @@
 
 **Quick download** gets you one file from a link, without adding anything to your library. Paste a link, pick what you want, and your browser downloads the file. VODLoft deletes its own copy shortly after.
 
-Use it for a single video you want to keep on a laptop or phone, or for the audio of a talk. For a collection you want to follow, add it on **Add media** instead (see [[Collections-and-Library]]).
+Use it for a single video you want to keep on a laptop or phone, or for the audio of a talk. A channel or playlist link gets you its videos in one ZIP file (see [Whole channels and playlists](#whole-channels-and-playlists)). For a collection you want to follow, add it on **Add media** instead (see [[Collections-and-Library]]).
 
 ## Downloading a file
 
@@ -17,6 +17,18 @@ A link that is protected by DRM, or that needs a membership VODLoft is not signe
 **From the page you are on**: [[VODLoft's browser extension|Browser-Extension]] offers the same choices in your
 browser's toolbar, and saves the file into your browser's downloads when it is ready. It even keeps a download while
 VODLoft is down, and sends it once VODLoft is back.
+
+## Whole channels and playlists
+
+Paste the link of a channel, a playlist or an album, and Quick download gets its videos for you in one ZIP file.
+
+1. After **Look up**, choose how many under **Download**: all of them, or the newest 5, 10, 25, 50 or 100 of a channel. For a playlist or an album it is the first ones in its order, and it starts on all of them. The page shows a few of its videos, so you can check it is the right one.
+2. Pick a quality and format as for one video. Each video is downloaded in it; a video without that quality gets the closest lower one. Sizes are not known yet, because the videos are only looked up once the download starts.
+3. Press **Download**. Under **In progress** you see which video it is on, such as "3 of 10 videos".
+
+In the ZIP, each file is named after its video. Files from a playlist or an album start with their place in it, such as `03 - Title.mp4`, so they sort in its order. A video that can't be downloaded, such as one that is not out yet, is live right now, is protected by DRM, or fails, is left out, and the others still come. The **History** says which ones were left out and why.
+
+Listing a big channel can take a while before the first video starts.
 
 ## Formats and codecs
 
@@ -60,6 +72,8 @@ The **History** list shows finished quick downloads: what was downloaded, from w
 | Codec | Only video in this codec, for links that list their codecs. A video without it does not start. |
 | Largest file | Checked before starting when the site reports a size, and again while the file downloads. |
 | Longest video | Checked when the site reports how long a video is. |
+| Allow whole collections | Whether a channel or playlist link may be downloaded as one ZIP file. Each video follows the other rules, and the ZIP as a whole is held to the largest file. |
+| Most videos from one collection | The most videos a ZIP may hold. The page then offers no more than that. |
 | Allow MP4, MKV, M4A, MP3 | A format that is not allowed shows a lock. |
 | Allow YouTube, Allow The Daily Wire, … | One switch per site you added to VODLoft. Quick download from a site that is turned off does not start. |
 | Allow other sites | Links to sites that have no switch of their own above, including sites you add later until you set their own switch. |
@@ -94,3 +108,5 @@ VODLoft checks the rules itself when a quick download starts, so a choice the ru
 | `quickDownload.blockedSites` | `VL_QUICK_DOWNLOAD__BLOCKED_SITES` | empty | Rule: comma-separated keys of the sites that are switched off. |
 | `quickDownload.otherSites` | `VL_QUICK_DOWNLOAD__OTHER_SITES` | `true` | Rule: whether sites in neither list may be used. |
 | `quickDownload.lockToDefaults` | `VL_QUICK_DOWNLOAD__LOCK_TO_DEFAULTS` | `false` | Rule: only the defaults can be downloaded. |
+| `quickDownload.allowCollections` | `VL_QUICK_DOWNLOAD__ALLOW_COLLECTIONS` | `true` | Rule: whether a whole channel or playlist may be downloaded as one ZIP file. |
+| `quickDownload.maxCollectionVideos` | `VL_QUICK_DOWNLOAD__MAX_COLLECTION_VIDEOS` | `0` | Rule: the most videos of one collection; 0 is no limit. |

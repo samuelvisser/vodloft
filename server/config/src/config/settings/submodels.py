@@ -722,6 +722,13 @@ class QuickDownloadSettings(SubmodelBase):
         description="Rule: quick download may use the Sites in neither list, such as one added later",
     )
     lock_to_defaults: bool = Field(default=False, description="Rule: every quick download uses the defaults")
+    allow_collections: bool = Field(
+        default=True,
+        description="Rule: a whole collection, such as a channel or a playlist, may be quick downloaded as one ZIP file",
+    )
+    max_collection_videos: int = Field(
+        default=0, ge=0, description="Rule: the most videos of one collection a quick download may take; 0 is no limit",
+    )
 
     @field_validator("default_mp3_bitrate")
     @classmethod
