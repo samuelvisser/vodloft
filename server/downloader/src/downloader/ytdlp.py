@@ -699,7 +699,7 @@ def download_ytdlp(
     site_chapters: tuple[Chapter, ...] | None = None
     video: VideoStream | None = None
     try:
-        output, marked, warnings = _run(argv, progress=progress, should_cancel=should_cancel)
+        output, marked, warnings = _run(argv, progress=progress, should_cancel=should_cancel, kept=_FILE)
         for line in marked:
             if line.startswith(_FILE):
                 produced = line.removeprefix(_FILE).strip()
@@ -837,7 +837,7 @@ def download_ytdlp_hls_bundle(
         "--", url,
     ]
     try:
-        _output, marked, _warnings = _run(argv, progress=progress, should_cancel=should_cancel)
+        _output, marked, _warnings = _run(argv, progress=progress, should_cancel=should_cancel, kept=_TRACK)
         tracks: dict[str, BundleTrack] = {}
         audio: BundleTrack | None = None
         segments: tuple[SponsorSegment, ...] | None = None
@@ -910,9 +910,15 @@ def _withheld_formats(warnings: list[str]) -> bool:
 
 def _run(
         argv: list[str], *, progress: Optional[ProgressCallback], should_cancel: Optional[CancelCheck],
+        kept: str | None = None,
 ) -> tuple[list[str], list[str], list[str]]:
     """Run yt-dlp, report its progress, and return its last lines of output, the lines VODLoft's
-    own ``--print`` options wrote and every warning, in order. Raises for a failure or when canceled."""
+    own ``--print`` options wrote and every warning, in order. Raises for a failure or when canceled.
+
+    ``kept`` is the mark yt-dlp prints once it kept a file. With ``--ignore-errors``, which a download asks for
+    subtitles, yt-dlp goes on after a subtitle it could not fetch, such as an empty one ("Did not get any data
+    blocks" for some of Dailymotion's), but still ends with an error. A run that printed ``kept`` got its media,
+    so that error does not fail it: the caller checks what it kept, and the subtitle is left out."""
     lines: queue.Queue[str | None] = queue.Queue()
     output: list[str] = []
     marked: list[str] = []
@@ -968,7 +974,9 @@ def _run(
                 output.append(line)
                 del output[:-50]
         if process.wait() != 0:
-            raise _error(output)
+            if kept is None or not any(line.startswith(kept) for line in marked):
+                raise _error(output)
+            logger.info("yt-dlp kept the media but ended with an error: %s", error_message(output))
         return output, marked, warnings
     finally:
         if process.poll() is None:
