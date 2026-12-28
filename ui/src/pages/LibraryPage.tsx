@@ -313,23 +313,25 @@ export default function LibraryPage() {
         ? requestedType
         : presentTypes[0] ?? 'collections'
 
-    // What Select all takes: the creators, collections or movies the filters show.
+    // What Select all takes: the creators, collections, movies or videos the filters show.
     const matchingKeys = useMemo(() => (
         activeType === 'collections' ? [
             ...filteredCreators.map((creator) => bulkKey('creator', creator.id)),
             ...filteredCollections.map((collection) => bulkKey('collection', collection.id)),
-        ] : activeType === 'movies' ? filteredMovies.map((movie) => bulkKey('movie', movie.id)) : []
-    ), [activeType, filteredCreators, filteredCollections, filteredMovies])
+        ] : activeType === 'movies' ? filteredMovies.map((movie) => bulkKey('movie', movie.id))
+            : filteredVideos.map((video) => bulkKey('video', video.id))
+    ), [activeType, filteredCreators, filteredCollections, filteredMovies, filteredVideos])
     const selection = useSelection<BulkKey>(bulkActive, setBulkActive, matchingKeys)
-    const bulkKind = activeType === 'collections' || activeType === 'movies' ? activeType : null
     const canBulkEdit = can('library', 'manage') && (
-        (activeType === 'collections' && hasCollections) || (activeType === 'movies' && hasMovies))
-    const bulkItems = useMemo(() => new Map<BulkKey, {title: string, slug: string, collectionCount?: number}>(activeType === 'movies'
-        ? (movies ?? []).map((movie) => [bulkKey('movie', movie.id), movie])
-        : [
-            ...(creators ?? []).map((creator) => [bulkKey('creator', creator.id), creator] as const),
-            ...(collections ?? []).map((collection) => [bulkKey('collection', collection.id), collection] as const),
-        ]), [activeType, movies, creators, collections])
+        (activeType === 'collections' && hasCollections) || (activeType === 'movies' && hasMovies)
+        || (activeType === 'videos' && hasVideos))
+    const bulkItems = useMemo(() => new Map<BulkKey, {title: string, slug?: string, collectionCount?: number}>(
+        activeType === 'movies' ? (movies ?? []).map((movie) => [bulkKey('movie', movie.id), movie])
+            : activeType === 'videos' ? (videos ?? []).map((video) => [bulkKey('video', video.id), video])
+                : [
+                    ...(creators ?? []).map((creator) => [bulkKey('creator', creator.id), creator] as const),
+                    ...(collections ?? []).map((collection) => [bulkKey('collection', collection.id), collection] as const),
+                ]), [activeType, movies, videos, creators, collections])
 
     const chooseType = (type: MediaType) => {
         // What is chosen belongs to one tab.
@@ -547,9 +549,12 @@ export default function LibraryPage() {
                         {filteredVideos.map((video) => {
                             const image = toImageUrl(video.thumbnailLandscapePath || video.backgroundImagePath)
                             const download = latestVideoDownload(downloads, video.id)
-                            return (
-                                <Link className="episode-card" to={`/video/${video.id}`} key={video.id} aria-label={video.title}>
+                            const key = bulkKey('video', video.id)
+                            const chosen = selection.selected.has(key)
+                            const content = (
+                                <>
                                     <span className="cover" style={image ? {backgroundImage: `url(${image})`} : undefined}>
+                                        {selection.active && <BulkTileCheck title={video.title} chosen={chosen} onToggle={() => selection.toggle(key)}/>}
                                         {download && download.presentation.status !== 'not_downloaded' && (
                                             <span className="status-group" role="list" aria-label="Download status">
                                                 <DownloadStatusBadge download={download}/>
@@ -562,7 +567,18 @@ export default function LibraryPage() {
                                         )}
                                     </span>
                                     <span className="episode-title" title={video.title}>{video.title}</span>
-                                </Link>
+                                </>
+                            )
+                            // While bulk edit is on, the card chooses the video instead of opening it.
+                            return selection.active ? (
+                                <div
+                                    className={`episode-card bulk-tile${chosen ? ' is-selected' : ''}`} key={video.id}
+                                    onClick={() => selection.toggle(key)}
+                                >
+                                    {content}
+                                </div>
+                            ) : (
+                                <Link className="episode-card" to={`/video/${video.id}`} key={video.id} aria-label={video.title}>{content}</Link>
                             )
                         })}
                     </div>
@@ -570,7 +586,7 @@ export default function LibraryPage() {
                     <NoMatches search={searchWords.length > 0} what="videos"/>
                 )
             ) : null}
-            {bulkKind && <LibraryBulkEdit kind={bulkKind} selection={selection} items={bulkItems} creatorNoun={creatorsNoun}/>}
+            <LibraryBulkEdit kind={activeType} selection={selection} items={bulkItems} creatorNoun={creatorsNoun}/>
         </section>
     )
 }

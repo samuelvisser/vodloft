@@ -1,6 +1,7 @@
 from fastapi import APIRouter, status
 
 from backend.api.models.media_download import MediaDownloadAPICreate
+from backend.api.models.profile_bulk import BulkResultRead, BulkSelectionIn
 from backend.api.models.operations import MediaDownloadOperationAccepted
 from backend.api.models.video import VideoAPICreate, VideoAPIRead
 from backend.app import db_session
@@ -13,6 +14,7 @@ from task_manager.tasks.media_download_operations import (
 )
 
 from ..media_downloads.service import create_video_download
+from .bulk import delete_videos
 from .service import (
     delete_video,
     fetch_video_details,
@@ -44,6 +46,12 @@ def video_create(body: VideoAPICreate, access: Access = signed_in()):
     keep_own_pictures([video_id])
     with db_session() as s:
         return VideoAPIRead.model_validate(get_video_record(s, video_id))
+
+
+@router.post("/bulk/delete", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=BulkResultRead)
+def videos_bulk_delete(body: BulkSelectionIn):
+    """Delete the chosen videos, as deleting each on its page does."""
+    return run_write_transaction(lambda s: delete_videos(s, body))
 
 
 @router.get("/{video_id}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=VideoAPIRead)
