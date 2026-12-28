@@ -387,7 +387,8 @@ class YtDlpSource(Source):
                 embedded = embedded_link(url)
             if embedded is None:
                 return None
-            url, implementation = embedded, self._implementation(embedded)
+            implementation = self._implementation(embedded)
+            url = implementation.played_on(embedded, url)
             with plan.step("ytdlp_embedded_info", f"Reading the video at {implementation.site.name} with yt-dlp"):
                 info = self.info(url)
         site = _site(info, implementation.site)
