@@ -439,7 +439,13 @@ FAKE_YTDLP = textwrap.dedent('''
         if "throttled" in url:
             print("WARNING: [youtube] x: n challenge solving failed: Some formats may be missing.")
         print("[vodloft-video] 640 360 avc1.42001E")
+    if "empty-subtitle" in url:
+        # yt-dlp goes on after a subtitle it could not fetch (--ignore-errors), but still ends with an error.
+        print("[info] Writing video subtitles to: " + str(work / "media.en-auto.srt"))
+        print("ERROR: Did not get any data blocks")
     print("[vodloft-file] " + str(work / "media.mp4"))
+    if "empty-subtitle" in url:
+        sys.exit(1)
 ''')
 
 
@@ -627,6 +633,16 @@ def test_subtitle_options_ask_yt_dlp_for_the_listed_languages():
     assert "--write-auto-subs" in listed
     # Always fetches auto-generated subtitles in a run of their own.
     assert "--write-auto-subs" not in ytdlp_subtitle_options(YtdlpSubtitles(languages=("en",), auto_generated="always"))
+
+
+def test_a_subtitle_ytdlp_could_not_fetch_does_not_fail_the_download(fake_ytdlp, tmp_path):
+    from downloader.ytdlp import download_ytdlp
+
+    keep = tmp_path / "keep"
+    keep.mkdir()
+    result = download_ytdlp("https://x/empty-subtitle", str(tmp_path / "out.mp4"), command=fake_ytdlp, subtitles_dir=keep)
+    assert result.bytes_downloaded == 120
+    assert result.subtitles == ()
 
 
 def test_ytdlp_without_a_subtitle_folder_asks_for_no_subtitles(fake_ytdlp, tmp_path):
