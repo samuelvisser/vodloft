@@ -9,7 +9,6 @@ import requests
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime, timezone
-from typing import TypeVar
 from urllib.parse import parse_qs, urlsplit
 
 from downloader.ytdlp import is_drm_message, is_unsupported_url_message
@@ -25,7 +24,7 @@ from ..contract import (
 )
 from .. import pacing, site_accounts, site_api_keys, ytdlp_runner as runner
 from ..ytdlp_options import runs_shown_in
-from . import impersonation, sites, thumbnails
+from . import sites, thumbnails
 from .embedded import embedded_link
 from .shared_lookups import SharedLookups
 from .site_contracts import CONTRACTS
@@ -35,7 +34,6 @@ from .site_implementations.other_sites import access_of, counting
 logger = logging.getLogger(__name__)
 
 GENERIC_SITE = "Other sites · best effort"
-_T = TypeVar("_T")
 # Pause between per-video lookups while listing a collection, so a large channel
 # does not look like a scraper to the site.
 _LISTING_PAUSE_SECONDS = 1.0
@@ -195,15 +193,7 @@ def _sponsorblock_segments(video_id: str, categories: Sequence[str]) -> tuple[Sp
     return tuple(sorted(segments, key=lambda segment: (segment.start, segment.end)))
 
 
-def _reach(url: str) -> tuple[str, ...]:
-    """What yt-dlp is told for a run on the link's Site: to reach it as a browser where VODLoft learnt it must."""
-    return impersonation.reach(sites.site_for(url).key) if "://" in url else ()
-
-
-def _reached(url: str, run: Callable[[tuple[str, ...]], _T]) -> _T:
-    """``run`` for the link, with what yt-dlp is told on its Site, and made again as a browser when the Site turned
-    yt-dlp away (``impersonation.reached``)."""
-    return impersonation.reached(sites.site_for(url), run) if "://" in url else run(())
+_reach, _reached = sites.reach, sites.reached
 
 
 def _lookup(*args: str) -> dict:

@@ -11,21 +11,25 @@ Telling the extractor needs no network request, only VODLoft's own copy of yt-dl
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from functools import cache
 from pathlib import Path
+from typing import TypeVar
 
 from ..contract import GENERIC_PREFIX, DownloadOptions, Site, domain_site, link_host, on_domain
 from ..cookies import site_cookies
 from ..registry import named_site_for
-from . import accounts
+from .. import ytdlp_runner as runner
+from . import accounts, impersonation
 from .site_contracts import CONTRACTS, MEMBERS_KEY, PREMIUM_KEY, OtherSites
 from .site_contracts.other_sites import SITE_FIELDS
 from .site_contracts.soundcloud import ALBUM_LIST, PLAYLIST_LIST
 
 __all__ = [
-    "ALBUM_LIST", "MEMBERS_KEY", "PLAYLIST_LIST", "PREMIUM_KEY", "api_key_sites", "cookies_for", "download_options", "extractor_for", "no_page_of_its_site", "search_sites", "site_for", "site_of",
+    "ALBUM_LIST", "MEMBERS_KEY", "PLAYLIST_LIST", "PREMIUM_KEY", "api_key_sites", "cookies_for", "reach", "reached", "run_json", "download_options", "extractor_for", "no_page_of_its_site", "search_sites", "site_for", "site_of",
 ]
 
+_T = TypeVar("_T")
 _PREFIX = "yt_dlp.extractor."
 _extractors: list | None = None
 _lock = threading.Lock()
@@ -96,6 +100,23 @@ def cookies_for(url: str, use: bool = True) -> Path | None:
     if not use or not site.takes_cookies:
         return None
     return accounts.cookies_file(site, site_cookies(site.key))
+
+
+def reach(url: str) -> tuple[str, ...]:
+    """What yt-dlp is told for a run on the link's Site: to pose as a browser where VODLoft learnt it must
+    (``impersonation``). A search or a bare id has no Site, and gets nothing."""
+    return impersonation.reach(site_for(url).key) if "://" in url else ()
+
+
+def reached(url: str, run: Callable[[tuple[str, ...]], _T]) -> _T:
+    """``run`` for the link, with what yt-dlp is told on its Site, and made again as a browser when the Site turned
+    yt-dlp away (``impersonation.reached``)."""
+    return impersonation.reached(site_for(url), run) if "://" in url else run(())
+
+
+def run_json(*args: str, link: str | None = None, **kwargs) -> dict:
+    """``runner.run_json`` for a link, the last argument or ``link``, as its Site must be reached (``reached``)."""
+    return reached(link or args[-1], lambda options: runner.run_json(*options, *args, **kwargs))
 
 
 @cache

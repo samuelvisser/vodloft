@@ -338,20 +338,87 @@ def test_a_site_that_later_turns_its_learnt_browser_away_is_tried_the_other_ways
     assert [_posing(call) for call in calls] == [None]
 
 
-def test_a_site_that_turns_every_way_away_keeps_the_first_error_and_what_was_learnt(blocking, ytdlp_dir):
+def test_a_site_that_turns_every_way_away_is_said_to_block_vodloft_and_keeps_what_was_learnt(blocking, ytdlp_dir):
     letting, calls = blocking
     letting[REDDIT_POST] = {"firefox"}
     YtDlpSource().resolve(REDDIT_POST)
 
     letting[REDDIT_POST] = set()
     calls.clear()
-    with pytest.raises(runner.YtDlpError, match="unable to access the Reddit API"):
+    with pytest.raises(runner.YtDlpError, match="^Reddit is blocking VODLoft: .* try again later"):
         YtDlpSource().resolve(REDDIT_POST)
     assert [_posing(call) for call in calls] == ["firefox", None, "chrome"]
     letting[REDDIT_POST] = {"firefox"}
     calls.clear()
     YtDlpSource().resolve(REDDIT_POST)
     assert [_posing(call) for call in calls] == ["firefox"]
+
+
+BANDCAMP_ALBUM = "https://anthonyrother.bandcamp.com/album/suicide-error"
+CLIENT_CHALLENGE = (
+    "[Bandcamp:album] suicide-error: Got client challenge webpage response with chrome-152:windows-10; please report "
+    "this issue on https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template."
+)
+
+
+def test_a_bandcamp_album_behind_a_client_challenge_is_read_as_firefox(monkeypatch, pages, ytdlp_dir):
+    """Bandcamp's challenge page lets yt-dlp through as Firefox only; yt-dlp itself retries as Chrome."""
+    from progress_plan import PlanTracker
+
+    calls: list[tuple[str, ...]] = []
+    album = {
+        "_type": "playlist", "id": "suicide-error", "extractor_key": "BandcampAlbum", "title": "SUICIDE ERROR",
+        "uploader": "Anthony Rother", "webpage_url": BANDCAMP_ALBUM,
+        "entries": [{"id": "1", "url": "https://anthonyrother.bandcamp.com/track/one", "title": "One"}],
+    }
+
+    def run_json(*args, **_kwargs):
+        calls.append(args)
+        if _posing(args) != "firefox":
+            raise runner.YtDlpError(CLIENT_CHALLENGE)
+        return album
+
+    monkeypatch.setattr(runner, "run_json", run_json)
+    plan = PlanTracker()
+    link = YtDlpSource().resolve(BANDCAMP_ALBUM, plan)
+    assert (link.kind, link.title) == (LinkKind.COLLECTION, "SUICIDE ERROR")
+    assert [_posing(call) for call in calls[:3]] == [None, "chrome", "firefox"]
+    assert [stage.label for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser"] == [
+        "Bandcamp turned yt-dlp away: trying again as Chrome",
+        "Bandcamp turned yt-dlp away as Chrome: trying again as Firefox",
+    ]
+    # Its downloads go as Firefox too.
+    command = YtDlpSource().video_playback(slug="x", url="https://anthonyrother.bandcamp.com/track/one").command
+    assert command[command.index("--impersonate") + 1] == "firefox"
+
+
+def test_a_block_that_asks_for_an_account_keeps_ytdlps_words(monkeypatch, pages, ytdlp_dir):
+    """Signing in may get past it, so the error still says how."""
+    signed_out = "[Reddit] 1abcdef: Account authentication is required. Use --cookies-from-browser or --cookies"
+    monkeypatch.setattr(runner, "run_json", lambda *args, **kwargs: (_ for _ in ()).throw(runner.YtDlpError(signed_out)))
+    with pytest.raises(runner.YtDlpError, match="Account authentication is required"):
+        YtDlpSource().resolve(REDDIT_POST)
+
+
+@pytest.mark.parametrize(("message", "is_block"), [
+    ("[Bandcamp:album] suicide-error: Got client challenge webpage response with chrome-152:windows-10; please report "
+     "this issue on https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template.", True),
+    ("[facebook] 123: Got client challenge response", True),
+    ("[generic] page: Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with --impersonate", True),
+    ("[RumbleEmbed] v6abc: Unable to download webpage: HTTP Error 403: Forbidden", True),
+    ("[TikTok] 7: Your IP address is blocked from accessing this post", True),
+    ("[yandexmusic] 1: YandexMusic asks you to solve a CAPTCHA", True),
+    (BLOCKED, True),
+    # Not a block: the video, a country, a rate limit, or an id that happens to hold 403.
+    ("[youtube] x403y: Video unavailable", False),
+    ("[ARD] 1: This video is geo-blocked", False),
+    ("[vimeo] 1: You are being rate-limited, try again later", False),
+    ("[youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies", False),
+])
+def test_what_counts_as_a_site_turning_ytdlp_away(message, is_block):
+    from sources.ytdlp import impersonation
+
+    assert impersonation.blocked(message) is is_block
 
 
 def test_another_ytdlp_tries_the_site_its_own_way_again(blocking, ytdlp_dir):
