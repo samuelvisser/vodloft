@@ -222,6 +222,13 @@ def _lookup(*args: str) -> dict:
     return {**info, "_has_drm": True}
 
 
+def _named_id(info: dict) -> str | None:
+    """The id yt-dlp gives a list it tells no title of, where the id is a name, such as a Rumble channel's
+    StevenCrowder; a number names nothing."""
+    found = str(info.get("id") or "")
+    return found if found and not found.isdigit() else None
+
+
 def _thumbnail(info: dict, implementation: OtherSitesImplementation) -> str | None:
     # A playlist's own picture may be listed in sizes the Site never made; one without any it serves gets the still of
     # its first video.
@@ -593,7 +600,7 @@ class YtDlpSource(Source):
         return CollectionDetails(
             slug=str(info.get("id") or url),
             url=info.get("webpage_url") or url,
-            title=(channel if is_channel else info.get("title")) or channel or url,
+            title=(channel if is_channel else info.get("title")) or channel or _named_id(info) or url,
             description=info.get("description") or None,
             image_url=_thumbnail(info, implementation),
             author_name=channel,
