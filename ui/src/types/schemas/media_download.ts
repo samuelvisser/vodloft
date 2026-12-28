@@ -83,6 +83,7 @@ export const MediaDownloadViewReadSchema = MediaDownloadReadSchema.extend({
     latestTaskStatus: z.string().nullable(),
     latestTaskError: z.string().nullable(),
     latestTaskIsRedownload: z.boolean().nullable(),
+    signIn: z.object({siteKey: z.string(), siteName: z.string()}).nullable().optional(),
     latestTaskStartedAt: ApiDateTimeSchema.nullable(),
     latestTaskFinishedAt: ApiDateTimeSchema.nullable(),
 })

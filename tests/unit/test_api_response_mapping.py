@@ -224,3 +224,21 @@ def test_task_models_follow_relationship_aliases():
     assert item.wait_state.reason == "request_queue"
     assert item.wait_state.message == "Waiting for a turn to make a request"
     assert item.inputs == {"refresh": True}
+
+
+def test_a_download_its_site_refused_for_lack_of_a_sign_in_names_the_site():
+    from backend.api.endpoints.media_downloads.service import _MediaDownloadViewSource
+    from backend.api.models.media_download import SignInNeededAPIRead
+    from task_manager.scheduler.types import TaskStatus
+
+    def view(status, result):
+        run = SimpleNamespace(status=status, result=result)
+        return _MediaDownloadViewSource(download=SimpleNamespace(), media=None, latest_run=run, queue_position=None)
+
+    needed = {"site_key": "reddit", "site_name": "Reddit", "message": "Reddit only shows this video to someone who is signed in"}
+    found = view(TaskStatus.FAILED, {"summary": needed["message"], "data": {"sign_in": needed}}).sign_in
+    assert SignInNeededAPIRead.model_validate(found).model_dump(by_alias=True) == {"siteKey": "reddit", "siteName": "Reddit"}
+    # Any other failure, or an attempt that did not fail, names no Site.
+    assert view(TaskStatus.FAILED, {"summary": "HTTP Error 404", "data": {}}).sign_in is None
+    assert view(TaskStatus.FAILED, None).sign_in is None
+    assert view(TaskStatus.SUCCEEDED, {"summary": "ok", "data": {"sign_in": needed}}).sign_in is None
