@@ -184,7 +184,7 @@ def _add(s: Session, form: ExampleCollection, videos: list[VideoDetails]) -> tup
             index=position, episode_identifier=identifier, site_number=video.site_number,
             slug=video.slug, source_slug=video.slug,
             publish_status=EpisodePublishStatus.PUBLISHED_FINAL.value, sharing_url=video.url,
-            published_date=video.published_at, title=site.episode_title(video.title, video.description), description=video.description,
+            published_date=video.published_at, title=site.media_title(video.title, video.description), description=video.description,
             duration=video.duration or 0.0, author_name=video.author_name, thumbnail_landscape_path=video.image_url,
             drm_protected=video.drm_protected, access=video.access,
         )

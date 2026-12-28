@@ -732,6 +732,14 @@ class SiteChoiceAPIRead(ResponseBase):
         """The Site's name in at most two letters, such as YT, shown beside a globe where it has no icon."""
         return site_of(self.key).initials
 
+    @computed_field
+    @property
+    def untitled_videos(self) -> bool:
+        """The Site gives its videos, or some of them, no title of their own, such as Instagram's "Video by <account>",
+        so VODLoft names them from their description."""
+        site = site_of(self.key)
+        return site.titles_from_description or site.stand_in_titles is not None
+
 
 class SiteAPIRead(ResponseBase):
     """The website a collection or video is on, such as YouTube, whichever Source fetches it."""

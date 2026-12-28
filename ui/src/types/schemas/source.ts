@@ -449,6 +449,8 @@ export const SiteChoiceReadSchema = z.object({
     picked: z.boolean(),
     icon: z.string().nullable(),
     initials: z.string(),
+    /** The Site gives its videos, or some of them, no title of their own, so VODLoft names them from their description. */
+    untitledVideos: z.boolean(),
 })
 export type SiteChoiceRead = z.infer<typeof SiteChoiceReadSchema>
 

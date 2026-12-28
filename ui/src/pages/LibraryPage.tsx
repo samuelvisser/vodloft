@@ -5,6 +5,8 @@ import {Link, useSearchParams} from 'react-router-dom'
 import {faIcon} from '../icons/faIcon'
 
 import {toImageUrl} from '../components/Episode/EpisodeCard'
+import {useShownImage} from '../lib/useShownImage'
+import type {VideoRead} from '../types/schemas/video'
 import MediaTypeTabs, {MediaType} from '../components/MediaTypeTabs/MediaTypeTabs'
 import SiteBadge from '../components/Site/SiteBadge'
 import CollectionTile, {TileStats} from '../components/CollectionTile/CollectionTile'
@@ -143,6 +145,37 @@ function NoMatches({search, what}: {search: boolean, what: string}) {
 function LibraryTypeLoading({what, error}: {what: string, error: Error | null}) {
     if (error) return <div className="form-error-card" role="alert">{error.message}</div>
     return <p>Loading {what}…</p>
+}
+
+/** A video on the Library's Videos tab. */
+function VideoCard({video, download, choosing, chosen, onToggle}: {
+    video: VideoRead, download?: MediaDownloadViewRead, choosing: boolean, chosen: boolean, onToggle: () => void,
+}) {
+    const image = useShownImage(toImageUrl(video.thumbnailLandscapePath || video.backgroundImagePath))
+    const content = (
+        <>
+            <span className="cover" style={image ? {backgroundImage: `url(${image})`} : undefined}>
+                {choosing && <BulkTileCheck title={video.title} chosen={chosen} onToggle={onToggle}/>}
+                {download && download.presentation.status !== 'not_downloaded' && (
+                    <span className="status-group" role="list" aria-label="Download status">
+                        <DownloadStatusBadge download={download}/>
+                    </span>
+                )}
+                {video.drmProtected ? <DrmBadge onCover/> : video.access && !video.accessGranted && <AccessBadge label={video.accessLabel} description={video.accessDescription} onCover/>}
+                {!image && <FontAwesomeIcon icon={faIcon('fass', 'film')}/>}
+                {video.duration > 0 && (
+                    <span className="thumb-corner"><DurationPill seconds={video.duration}/></span>
+                )}
+            </span>
+            <span className="episode-title" title={video.title}>{video.title}</span>
+        </>
+    )
+    // While bulk edit is on, the card chooses the video instead of opening it.
+    return choosing ? (
+        <div className={`episode-card bulk-tile${chosen ? ' is-selected' : ''}`} onClick={onToggle}>{content}</div>
+    ) : (
+        <Link className="episode-card" to={`/video/${video.id}`} aria-label={video.title}>{content}</Link>
+    )
 }
 
 export default function LibraryPage() {
@@ -547,38 +580,11 @@ export default function LibraryPage() {
                 filteredVideos.length > 0 ? (
                     <div className="episodes-grid" role="group" aria-label="Videos">
                         {filteredVideos.map((video) => {
-                            const image = toImageUrl(video.thumbnailLandscapePath || video.backgroundImagePath)
-                            const download = latestVideoDownload(downloads, video.id)
                             const key = bulkKey('video', video.id)
-                            const chosen = selection.selected.has(key)
-                            const content = (
-                                <>
-                                    <span className="cover" style={image ? {backgroundImage: `url(${image})`} : undefined}>
-                                        {selection.active && <BulkTileCheck title={video.title} chosen={chosen} onToggle={() => selection.toggle(key)}/>}
-                                        {download && download.presentation.status !== 'not_downloaded' && (
-                                            <span className="status-group" role="list" aria-label="Download status">
-                                                <DownloadStatusBadge download={download}/>
-                                            </span>
-                                        )}
-                                        {video.drmProtected ? <DrmBadge onCover/> : video.access && !video.accessGranted && <AccessBadge label={video.accessLabel} description={video.accessDescription} onCover/>}
-                                        {!image && <FontAwesomeIcon icon={faIcon('fass', 'film')}/>}
-                                        {video.duration > 0 && (
-                                            <span className="thumb-corner"><DurationPill seconds={video.duration}/></span>
-                                        )}
-                                    </span>
-                                    <span className="episode-title" title={video.title}>{video.title}</span>
-                                </>
-                            )
-                            // While bulk edit is on, the card chooses the video instead of opening it.
-                            return selection.active ? (
-                                <div
-                                    className={`episode-card bulk-tile${chosen ? ' is-selected' : ''}`} key={video.id}
-                                    onClick={() => selection.toggle(key)}
-                                >
-                                    {content}
-                                </div>
-                            ) : (
-                                <Link className="episode-card" to={`/video/${video.id}`} key={video.id} aria-label={video.title}>{content}</Link>
+                            return (
+                                <VideoCard key={video.id} video={video} download={latestVideoDownload(downloads, video.id)}
+                                           choosing={selection.active} chosen={selection.selected.has(key)}
+                                           onToggle={() => selection.toggle(key)}/>
                             )
                         })}
                     </div>

@@ -21,6 +21,7 @@ import {sendQueueMessage} from '../queue'
 export function choicesWithoutVodloft(): QuickDownloadOptions {
     return {
         link: undefined as never,
+        title: '',
         refused: null,
         formatChoices: true,
         qualityChoices: true,

@@ -62,6 +62,9 @@ class QuickDownloadOptionsAPIRead(ResponseBase):
     model_config = response_model_config(nested_source="options")
 
     link: ResolvedLinkAPIRead
+    title: str
+    """What the download is called: the link's title, or for a video without a title of its own, the one VODLoft
+    makes from its description when the settings say so."""
     refused: Optional[str] = None
     format_choices: bool = False
     """The Source offers qualities, containers and codecs, not only Best MP4 and M4A."""
