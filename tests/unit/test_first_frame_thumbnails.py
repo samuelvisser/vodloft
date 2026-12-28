@@ -57,19 +57,22 @@ def test_the_thumbnail_folder_is_next_to_the_config_file(tmp_path, monkeypatch):
     assert settings.thumbnail_root == tmp_path / "config" / "thumbnails"
 
 
-@pytest.mark.parametrize("status, missing", [(404, True), (200, False)])
-def test_a_youtube_still_is_missing_when_youtube_answers_404(monkeypatch, status, missing):
+@pytest.mark.parametrize("status, missing", [(404, True), (410, True), (200, False), (403, False), (405, False)])
+@pytest.mark.parametrize("picture", [
+    "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+    "https://pbs.twimg.com/amplify_video_thumb/1790637589910654976/img/jyhLQQZkq-lJJ9fN.jpg?name=orig",
+])
+def test_a_picture_is_missing_when_its_site_does_not_serve_it(monkeypatch, picture, status, missing):
     head = _Head(status)
     monkeypatch.setattr(thumbnails, "_head", head)
-    assert thumbnails.still_missing("https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg") is missing
-    assert head.urls == ["https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"]
+    assert thumbnails.still_missing(picture) is missing
+    assert head.urls == [picture]
 
 
-def test_no_picture_is_missing_and_other_pictures_are_taken_as_they_are(monkeypatch):
+def test_no_picture_is_missing_and_a_picture_of_vodloft_is_not_asked_about(monkeypatch):
     head = _Head(404)
     monkeypatch.setattr(thumbnails, "_head", head)
     assert thumbnails.still_missing(None) is True
-    assert thumbnails.still_missing("https://example.com/picture.jpg") is False
     assert thumbnails.still_missing("thumbnails/abc.jpg") is False
     assert head.urls == []
 
@@ -217,6 +220,28 @@ def test_a_picture_whose_link_expires_is_kept(monkeypatch):
     assert YtDlpSource().own_picture("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://i.ytimg.com/vi/x/hq.jpg") is None
 
 
+@pytest.mark.parametrize("url", [
+    "https://www.instagram.com/reel/C6fZy9yPp6H/", "https://www.facebook.com/watch/?v=1",
+    "https://www.tiktok.com/@someone/video/1",
+])
+def test_a_picture_only_its_site_shows_is_kept(monkeypatch, url):
+    # Instagram and Facebook only let their own pages show their pictures, and TikTok's links expire.
+    from sources.ytdlp import YtDlpSource
+
+    monkeypatch.setattr(thumbnails, "as_jpeg", lambda picture: b"kept")
+    assert YtDlpSource().own_picture(url, "https://cdn.example/a.jpg?oe=1") == b"kept"
+
+
+def test_a_picture_that_cant_be_kept_any_more_gives_way_to_a_frame(monkeypatch):
+    from sources.ytdlp import YtDlpSource
+
+    monkeypatch.setattr(thumbnails, "as_jpeg", lambda picture: None)
+    monkeypatch.setattr(thumbnails, "first_frame", lambda url: b"frame")
+    url = "https://www.instagram.com/reel/C6fZy9yPp6H/"
+    assert YtDlpSource().own_picture(url, "https://cdn.example/a.jpg?oe=1") == b"frame"
+    assert YtDlpSource().own_picture(url, "https://cdn.example/a.jpg?oe=1", locked=True) is None
+
+
 def test_a_picture_is_read_over_the_web_only(monkeypatch):
     monkeypatch.setattr(thumbnails.shutil, "which", lambda name: f"/usr/bin/{name}")
     calls = []
@@ -233,3 +258,29 @@ def test_a_picture_is_read_over_the_web_only(monkeypatch):
     [command] = calls
     assert command[command.index("-protocol_whitelist") + 1] == "http,https,tcp,tls"
     assert command.index("-protocol_whitelist") < command.index("-i")
+
+
+def test_the_broken_pictures_migration_asks_about_every_picture_but_youtubes_stills(session):  # noqa: F811
+    from importlib import import_module
+
+    from backend.db.models import Video
+
+    migration = import_module("backend.db.background_migrations.versions.fae52d0e0c2d_frames_for_broken_pictures")
+    pictures = {
+        "x": "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg?name=orig",
+        "youtube": "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg",
+        "youtube-webp": "https://i.ytimg.com/vi_webp/dQw4w9WgXcQ/maxresdefault.webp",
+        "own": "thumbnails/abc.jpg",
+        "none": None,
+    }
+    videos = {
+        slug: Video(
+            uuid=f"uuid-{slug}", type="video", source_key="ytdlp", slug=slug, title=slug, duration=0,
+            sharing_url=f"https://example.com/{slug}", thumbnail_landscape_path=picture,
+        )
+        for slug, picture in pictures.items()
+    }
+    session.add_all(videos.values())
+    session.commit()
+
+    assert migration._item_ids() == [videos["x"].id]
