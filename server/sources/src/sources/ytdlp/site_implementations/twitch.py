@@ -116,13 +116,15 @@ class TwitchImplementation(OtherSitesImplementation):
 
     def complete_collection(self, details: CollectionDetails, url: str) -> CollectionDetails:
         """yt-dlp names a channel's videos "spamfish - All Videos sorted by Date", with the still of its newest video;
-        the collection is the channel's, so it takes the channel's own name and picture from its page."""
+        the collection is the channel's, so it takes the channel's own name and picture from its page, and at the
+        least the channel's login when the page names nothing."""
         if not self.is_creator_page(url):
             return details
         root = self.creator_root(url)
         name, avatar = self.page_facts(root)
+        name = name or root.rsplit("/", 1)[-1]
         return replace(
-            details, title=name or details.title, author_name=name or details.author_name, author_url=root,
+            details, title=name, author_name=name, author_url=root,
             image_url=avatar or details.image_url, author_image_url=avatar or details.author_image_url,
         )
 
