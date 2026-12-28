@@ -222,10 +222,11 @@ def test_a_picture_whose_link_expires_is_kept(monkeypatch):
 
 @pytest.mark.parametrize("url", [
     "https://www.instagram.com/reel/C6fZy9yPp6H/", "https://www.facebook.com/watch/?v=1",
-    "https://www.tiktok.com/@someone/video/1",
+    "https://www.tiktok.com/@someone/video/1", "https://x.com/BenShapiroShow/status/2055365412368359520",
 ])
 def test_a_picture_only_its_site_shows_is_kept(monkeypatch, url):
-    # Instagram and Facebook only let their own pages show their pictures, and TikTok's links expire.
+    # Instagram and Facebook only let their own pages show their pictures, TikTok's links expire, and Firefox blocks
+    # X's as a tracker's.
     from sources.ytdlp import YtDlpSource
 
     monkeypatch.setattr(thumbnails, "as_jpeg", lambda picture: b"kept")
@@ -279,6 +280,31 @@ def test_the_broken_pictures_migration_asks_about_every_picture_but_youtubes_sti
             sharing_url=f"https://example.com/{slug}", thumbnail_landscape_path=picture,
         )
         for slug, picture in pictures.items()
+    }
+    session.add_all(videos.values())
+    session.commit()
+
+    assert migration._item_ids() == [videos["x"].id]
+
+
+def test_the_copy_migration_takes_the_pictures_of_sites_that_copy_them(session):  # noqa: F811
+    from importlib import import_module
+
+    from backend.db.models import Site, Video
+
+    migration = import_module("backend.db.background_migrations.versions.b826553105af_copy_site_pictures")
+    for key in ("twitter", "youtube"):
+        session.add(Site(key=key, name=key))
+    videos = {
+        slug: Video(
+            uuid=f"uuid-{slug}", type="video", source_key="ytdlp", slug=slug, title=slug, duration=0,
+            sharing_url=f"https://example.com/{slug}", site_key=site, thumbnail_landscape_path=picture,
+        )
+        for slug, site, picture in (
+            ("x", "twitter", "https://pbs.twimg.com/amplify_video_thumb/1/img/a.jpg?name=orig"),
+            ("x-kept", "twitter", "thumbnails/abc.jpg"),
+            ("youtube", "youtube", "https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg"),
+        )
     }
     session.add_all(videos.values())
     session.commit()
