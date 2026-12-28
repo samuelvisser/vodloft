@@ -49,9 +49,9 @@ def test_sites_without_titles_of_their_own_name_episodes_from_the_description():
         "instagram", "tiktok", "twitter",
     }
     tiktok = site_of("tiktok")
-    assert tiktok.episode_title("Video by someone", "My dog learned a new trick #dog") == "My dog learned a new trick"
-    assert tiktok.episode_title("Video by someone", "#dog") == "Video by someone"
-    assert site_of("youtube").episode_title("The real title", "Something else entirely") == "The real title"
+    assert tiktok.media_title("Video by someone", "My dog learned a new trick #dog") == "My dog learned a new trick"
+    assert tiktok.media_title("Video by someone", "#dog") == "Video by someone"
+    assert site_of("youtube").media_title("The real title", "Something else entirely") == "The real title"
 
 
 _CAPTIONS = Site("captions", "Captions", ("listed.example",), titles_from_description=True)
@@ -100,14 +100,25 @@ def test_a_collection_names_its_episodes_from_the_description_and_keeps_it_on_re
         assert _episode(session, collection.id).title == "Evening swim in the sea"
 
 
-def test_a_single_video_keeps_the_sites_title(factory, captioned):  # noqa: F811
+def test_a_single_video_is_named_from_its_description(factory, captioned):  # noqa: F811
     from backend.db.models import Video
+    from backend.services.videos import index_video
     from task_manager.tasks.helpers.refreshed_metadata import apply_refreshed_details
 
-    video = Video(uuid="v", type="video", source_key="captioned", slug="v1", title="Old", sharing_url="https://listed.example/v1")
+    with factory() as session:
+        video, _ = index_video(session, "captioned", VideoDetails(
+            slug="v1", url="https://listed.example/v1", title="Video by someone", description="Socialism could never.",
+        ))
+        assert video.title == "Socialism could never."
 
-    apply_refreshed_details(video, VideoDetails(
-        slug="v1", url="u", title="Video by someone", description="Morning swim in the sea #summer",
-    ))
+        # A refresh without a description keeps the title made from it; a new description names it anew.
+        apply_refreshed_details(video, VideoDetails(slug="v1", url="u", title="Video by someone"))
+        assert video.title == "Socialism could never."
+        apply_refreshed_details(video, VideoDetails(
+            slug="v1", url="u", title="Video by someone", description="Morning swim in the sea #summer",
+        ))
+        assert video.title == "Morning swim in the sea"
 
-    assert video.title == "Video by someone"
+        # Too little description keeps the Site's title.
+        apply_refreshed_details(video, VideoDetails(slug="v1", url="u", title="Video by someone", description="#dog"))
+        assert video.title == "Video by someone"

@@ -1359,9 +1359,8 @@ class Site:
     go, so it does not ask on Home whether to keep its downloads, and says what deleting a download then means."""
     titles_from_description: bool = False
     """The Site gives its videos no title of their own, such as Instagram's "Video by <account>", but tells what
-    they are about in their description. The episodes of a collection on it are named from their description
-    (``title_from_description``), or keep the Site's title where it has too little; a single video always keeps
-    the Site's title."""
+    they are about in their description. Its videos, a collection's episodes and single videos alike, are named
+    from their description (``title_from_description``), or keep the Site's title where it has too little."""
     pitch: str | None = None
     """What VODLoft adds from the Site, in a few words, such as YouTube's "Channels, playlists, Shorts and live
     streams". Shown where the user picks the Sites they use, such as in onboarding."""
@@ -1396,8 +1395,8 @@ class Site:
         if self.mixed_loose_season is None:
             object.__setattr__(self, "mixed_loose_season", "Singles" if self.audio_only else "Videos")
 
-    def episode_title(self, title: str, description: str | None) -> str:
-        """What a collection's episode is called: the Site's title for its video, or on a Site with
+    def media_title(self, title: str, description: str | None) -> str:
+        """What an episode or single video is called: the Site's title for its video, or on a Site with
         ``titles_from_description``, a title made from the video's description where it has enough for one."""
         if self.titles_from_description:
             return title_from_description(description) or title

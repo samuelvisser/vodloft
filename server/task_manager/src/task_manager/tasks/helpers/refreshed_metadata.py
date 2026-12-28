@@ -16,7 +16,7 @@ from backend.db.models import Episode, Video
 from backend.services.media_access import lock_refused, set_access
 from backend.services.download_chapters import same_site_chapters, site_chapters
 from backend.services.download_metadata import thumbnail_source
-from backend.services.sites import episode_site
+from backend.services.sites import episode_site, video_site
 from backend.services.thumbnails import is_own_thumbnail
 from backend.services.upgrade_check import check_refreshed_changes_now
 from backend.services.episode_numbering import Numbering
@@ -54,7 +54,7 @@ def apply_refreshed_details(
     """Take the title, description, uploader, length, picture and chapters the Source has now. Returns what
     changed, empty when nothing did. With ``update_files``, what changed goes into the item's downloaded files too, by a task of its own once
     this commits; otherwise the caller writes them, or leaves them as they are.
-    An episode on a Site that names episodes from their description takes the title made from it.
+    An episode or single video on a Site that names its videos from their description takes the title made from it.
 
     A field the Source left out is kept. So is a lock: a refresh that says nothing about access does not prove
     anyone may download the item, so it only stores the access the Source says the item needs now. The item
@@ -62,9 +62,9 @@ def apply_refreshed_details(
     """
     item.metadata_refreshed_at = now or datetime.now(timezone.utc)
     title = details.title
-    if isinstance(item, Episode) and (site := episode_site(item)).titles_from_description:
+    if (site := episode_site(item) if isinstance(item, Episode) else video_site(item)).titles_from_description:
         # Named from its description: a refresh without one, such as a listing's, keeps the title.
-        title = site.episode_title(details.title, details.description) if details.description is not None else None
+        title = site.media_title(details.title, details.description) if details.description is not None else None
     changes = {
         "title": title, "description": details.description, "author_name": details.author_name,
         # A length of zero means the Source did not say.
