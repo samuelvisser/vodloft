@@ -146,3 +146,26 @@ def test_a_facebook_refresh_without_a_description_keeps_the_title_made_from_it()
                   sharing_url="https://www.facebook.com/reel/1234567890")
     apply_refreshed_details(video, VideoDetails(slug="v1", url="u", title="Facebook"), update_files=False)
     assert video.title == "له دایک بوونی حەزرەتی مەسیح"
+
+
+def test_the_background_migration_names_videos_already_added_from_their_caption(factory):  # noqa: F811
+    import importlib
+
+    from backend.db.models import Video
+
+    migration = importlib.import_module("backend.db.background_migrations.versions.9ab6a0694ba9_titles_from_captions")
+    videos = {
+        "instagram": ("Video by prageru", "Socialism could never."),
+        "facebook": ("Facebook Live", "روژي دايكبوني عيسا مه سيح"),
+        "youtube": ("The real title", "Something else entirely"),
+    }
+    with factory() as session:
+        for key, (title, description) in videos.items():
+            session.add(Video(uuid=key, type="video", source_key="ytdlp", slug=key, title=title, description=description,
+                              sharing_url=f"https://{key}.com/v/{key}", site_key=key))
+        migration._rename(session)
+        assert {video.site_key: video.title for video in session.scalars(select(Video))} == {
+            "instagram": "Socialism could never.",
+            "facebook": "روژي دايكبوني عيسا مه سيح",
+            "youtube": "The real title",
+        }
