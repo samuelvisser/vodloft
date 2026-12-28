@@ -27,7 +27,8 @@ from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.sites import collection_kind, preferred_sources, site_record
 from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
 from config.settings.site_settings import SiteSettingGroup
-from backend.services.source_requests import asking_source
+from backend.services.sign_in_needed import SignInNeededError
+from backend.services.source_requests import SourceRequestError, asking_source
 from config.network import is_no_internet_error
 from progress_plan import PlanTracker, StageSpec
 from backend.services.users import settings_row
