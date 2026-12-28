@@ -14,6 +14,7 @@ from .odysee import OdyseeImplementation
 from .other_sites import OtherSitesImplementation, YtDlp
 from .patreon import PatreonImplementation
 from .peertube import PeerTubeImplementation
+from .rumble import RumbleImplementation
 from .tiktok import TikTokImplementation
 from .twitch import TwitchImplementation
 from .youtube import YouTubeImplementation
@@ -22,6 +23,7 @@ IMPLEMENTATIONS: dict[str, type[OtherSitesImplementation]] = {implementation.key
     YouTubeImplementation, TwitchImplementation, TikTokImplementation, SoundCloudImplementation, BandcampImplementation,
     NebulaImplementation, CuriosityStreamImplementation, DropoutImplementation, NiconicoImplementation,
     DailymotionImplementation, KickImplementation, OdyseeImplementation, PeerTubeImplementation, PatreonImplementation,
+    RumbleImplementation,
 )}
 
 # The extractors whose video ids are slugs as they are (``own_slugs``).
