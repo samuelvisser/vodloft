@@ -775,3 +775,238 @@ def test_every_quick_download_setting_is_sent_under_its_editable_path():
 
     assert {f"quickDownload.{key}" for key in sent} <= set(UI_SETTING_PATHS)
     assert sent["allowM4a"] is True
+
+
+# --- Whole collections -------------------------------------------------------
+
+
+class ShowSource(ClipSource):
+    """A Source that lists its channels and playlists, newest first, and looks each video up as it lists it."""
+
+    id = "shows"
+    name = "Shows"
+    domains = ("shows.example",)
+    features = frozenset({Feature.VIDEOS, Feature.EPISODE_LISTS})
+
+    def __init__(self):
+        self.listed: list[str] = []
+
+    def resolve(self, url, plan=None):
+        slug = url.rstrip("/").rsplit("/", 1)[-1]
+        kind = LinkKind.COLLECTION if slug.startswith(("channel", "playlist")) else LinkKind.VIDEO
+        return ResolvedLink(kind=kind, slug=slug, url=url, title=f"Show {slug}", author_name="A Channel")
+
+    def is_list(self, url):
+        return "playlist" in url
+
+    def _videos(self):
+        from sources import EpisodePublishStatus
+
+        return [
+            VideoDetails(slug="upcoming", url="https://shows.example/v/upcoming", title="Soon",
+                         publish_status=EpisodePublishStatus.SCHEDULED),
+            VideoDetails(slug="one", url="https://shows.example/v/one", title="Same title"),
+            VideoDetails(slug="drm", url="https://shows.example/v/drm", title="Locked", drm_protected=True),
+            VideoDetails(slug="two", url="https://shows.example/v/two", title="Same title"),
+            VideoDetails(slug="three", url="https://shows.example/v/three", title="Third"),
+        ]
+
+    def list_episodes(self, url, *, known, feeds=None, membership=None, listed=None, looking_up=None):
+        for video in self._videos():
+            self.listed.append(video.slug)
+            yield video
+
+    def newest_episodes(self, url):
+        return [video for video in self._videos() if video.slug != "upcoming"]
+
+
+@pytest.fixture
+def show_source(quick_sources, monkeypatch):
+    from backend.services import example_episodes
+
+    monkeypatch.setattr(example_episodes, "_cache", type(example_episodes._cache)())
+    return registry.register(ShowSource())
+
+
+def _collection_request(url="https://shows.example/channel-1", limit=None, in_list_order=False, **choice):
+    from backend.services.quick_downloads import QuickChoice, QuickDownloadRequest
+    from downloader.storage.quick import new_quick_download_id
+
+    return QuickDownloadRequest(
+        id=new_quick_download_id(), source_key="shows", kind=LinkKind.COLLECTION, slug="channel-1", url=url,
+        title="A Channel: all of it", choice=QuickChoice(**choice), limit=limit, in_list_order=in_list_order,
+    )
+
+
+def _fake_transfers(monkeypatch):
+    from downloader import coordinator
+    from downloader.models import DownloadResult
+    from task_manager.tasks.workers.quick_download import collection, service
+
+    _probe(monkeypatch)
+    monkeypatch.setattr(service, "mark_quick_download_started", lambda: None)
+    monkeypatch.setattr(collection, "mark_quick_download_started", lambda: None)
+
+    def transfer(url, path, **_kwargs):
+        Path(path).write_bytes(url.encode())
+        return DownloadResult(path, len(url))
+
+    monkeypatch.setattr(coordinator, "download_hls", transfer)
+    monkeypatch.setattr(coordinator, "remux_to_mp4", lambda src, dst, **_k: Path(dst).write_bytes(Path(src).read_bytes()))
+    monkeypatch.setattr(coordinator, "embed_media", lambda *_a, **_k: None)
+    monkeypatch.setattr("downloader.sidecars.SidecarDownloads.get", lambda self, _id: None)
+
+
+def test_a_collection_downloads_its_videos_into_one_zip(show_source, temporary_root, monkeypatch):
+    import zipfile
+
+    from downloader.storage.quick import list_quick_folders
+    from task_manager.tasks.workers.quick_download import service
+
+    _fake_transfers(monkeypatch)
+    request = _collection_request(embed_artwork=False)
+
+    result = service.run_quick_download(request.task_input())
+
+    assert result.outcome == "succeeded", result.summary
+    [ready] = list_quick_folders(temporary_root)
+    assert ready.manifest.file_name == "A Channel： all of it.zip"
+    assert ready.manifest.format == "Video · Best MP4 · ZIP of 3 videos"
+    with zipfile.ZipFile(ready.file) as archive:
+        names = archive.namelist()
+        assert names == ["Same title.mp4", "Same title (2).mp4", "Third.mp4"]
+        assert all(info.compress_type == zipfile.ZIP_STORED for info in archive.infolist())
+        assert archive.read("Third.mp4") == b"https://cdn.clips.example/three.m3u8"
+    # Only the ZIP and its manifest are left in the folder.
+    assert sorted(path.name for path in ready.path.iterdir()) == ["A Channel： all of it.zip", "manifest.json"]
+    assert [item["reason"] for item in result.data["left_out"]] == ["Not published yet, or live right now", "Protected by DRM"]
+    assert "Left out 2 videos" in result.summary
+
+
+def test_a_number_of_a_list_takes_its_first_videos_numbered_and_lists_no_further(show_source, temporary_root, monkeypatch):
+    import zipfile
+
+    from downloader.storage.quick import list_quick_folders
+    from task_manager.tasks.workers.quick_download import service
+
+    _fake_transfers(monkeypatch)
+    request = _collection_request(url="https://shows.example/playlist-1", limit=2, in_list_order=True, embed_artwork=False)
+
+    result = service.run_quick_download(request.task_input())
+
+    [ready] = list_quick_folders(temporary_root)
+    with zipfile.ZipFile(ready.file) as archive:
+        assert archive.namelist() == ["01 - Same title.mp4", "02 - Same title.mp4"]
+    assert show_source.listed == ["upcoming", "one", "drm", "two"]
+    assert result.data["files"] == 2
+
+
+def test_a_video_that_fails_is_left_out_and_a_collection_without_any_fails(show_source, temporary_root, monkeypatch):
+    from downloader import MediaUnavailableError
+    from downloader.storage.quick import list_quick_folders
+    from backend.services import quick_downloads
+    from task_manager.tasks.workers.quick_download import service
+
+    _fake_transfers(monkeypatch)
+    real = quick_downloads.resolve_download_source
+
+    def resolve(url, **kwargs):
+        if "two" in url:
+            raise MediaUnavailableError("Gone from the Site")
+        return real(url, **kwargs)
+
+    monkeypatch.setattr(quick_downloads, "resolve_download_source", resolve)
+    result = service.run_quick_download(_collection_request(embed_artwork=False).task_input())
+    assert result.outcome == "succeeded" and result.data["files"] == 2
+    assert {"title": "Same title", "reason": "Gone from the Site"} in result.data["left_out"]
+
+    monkeypatch.setattr(quick_downloads, "resolve_download_source", lambda *_a, **_k: (_ for _ in ()).throw(MediaUnavailableError("Gone")))
+    failed = service.run_quick_download(_collection_request(embed_artwork=False).task_input())
+    assert failed.outcome == "failed" and "no video could be downloaded" in failed.summary
+    assert len(list_quick_folders(temporary_root)) == 1
+
+
+def test_a_zip_never_grows_past_the_size_rule(show_source, temporary_root, monkeypatch):
+    import zipfile
+
+    from config import get_settings
+    from downloader.storage.quick import list_quick_folders
+    from task_manager.tasks.workers.quick_download import service
+
+    _fake_transfers(monkeypatch)
+    # Room for one stored video of 35 bytes and its ZIP entry, not two.
+    monkeypatch.setattr(get_settings().quick_download, "max_file_gigabytes", 150 / 1024 ** 3)
+    result = service.run_quick_download(_collection_request(embed_artwork=False).task_input())
+
+    [ready] = list_quick_folders(temporary_root)
+    with zipfile.ZipFile(ready.file) as archive:
+        assert len(archive.namelist()) == 1
+    assert "larger than the" in result.data["left_out"][-1]["reason"]
+
+
+def test_collection_options_offer_every_quality_and_examples(api, show_source):
+    response = api.client.post("/api/v1/quick-downloads/options", json={"url": "https://shows.example/channel-1"})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["refused"] is None and body["qualityChoices"] is True and body["formatChoices"] is False
+    assert [video["quality"] for video in body["videos"]] == [None, 2160, 1440, 1080, 720, 480]
+    assert all(video["sizeBytes"] is None for video in body["videos"])
+    collection = body["collection"]
+    assert collection["mediaNames"] == {"singular": "video", "plural": "videos", "a": "a video"}
+    assert collection["inListOrder"] is False and collection["maxItems"] is None
+    assert [example["title"] for example in collection["examples"]] == ["Same title", "Locked", "Same title", "Third"]
+    playlist = api.client.post("/api/v1/quick-downloads/options", json={"url": "https://shows.example/playlist-1"}).json()
+    assert playlist["collection"]["inListOrder"] is True
+
+
+def test_starting_a_collection_follows_its_rules(api, show_source, monkeypatch):
+    channel = "https://shows.example/channel-1"
+    response = api.client.post("/api/v1/quick-downloads", json={"url": channel, "limit": 10})
+    assert response.status_code == 202, response.text
+    [entry] = api.client.get("/api/v1/quick-downloads").json()["active"]
+    assert entry["operation"]["context"]["choice"] == "Video · Best MP4 · Newest 10"
+    [history] = api.client.get("/api/v1/quick-downloads/history").json()
+    assert history["format"] == "Video · Best MP4 · Newest 10"
+
+    _rules(monkeypatch, max_collection_videos=5)
+    assert "at most 5 videos" in api.client.post("/api/v1/quick-downloads", json={"url": channel}).json()["detail"]
+    assert "at most 5 videos" in api.client.post("/api/v1/quick-downloads", json={"url": channel, "limit": 6}).json()["detail"]
+    assert api.client.post("/api/v1/quick-downloads", json={"url": channel, "limit": 5}).status_code == 202
+    options = api.client.post("/api/v1/quick-downloads/options", json={"url": channel}).json()
+    assert options["collection"]["maxItems"] == 5
+
+    _rules(monkeypatch, allow_collections=False)
+    assert "turned off" in api.client.post("/api/v1/quick-downloads", json={"url": channel, "limit": 5}).json()["detail"]
+    refused = api.client.post("/api/v1/quick-downloads/options", json={"url": channel}).json()
+    assert "turned off" in refused["refused"] and refused["collection"] is None
+
+
+def test_a_collection_keeps_its_download_slot_until_its_last_video():
+    from dataclasses import replace
+
+    from downloader.lifecycle import DownloadTracker
+    from sources import Names
+    from task_manager.tasks.workers.quick_download.collection import _CollectionProgress
+
+    reports = []
+
+    class Sink:
+        def set(self, percent, message=None, meta=None):
+            reports.append((percent, message, meta))
+
+    progress = _CollectionProgress(Sink(), Names("video", "videos"), 2)
+    progress.plan.start("list")
+    progress.plan.complete("list")
+    progress.plan.start("videos")
+
+    def finished_transfer(position):
+        progress.video(position, 2, f"Video {position}")
+        snapshot = replace(DownloadTracker().snapshot(), primary_transfer_complete=True)
+        progress.download_sink(position, 2)(snapshot)
+        return reports[-1]
+
+    _percent, message, meta = finished_transfer(1)
+    assert message == "Downloading the videos" and meta["collection"]["label"] == "1 of 2 videos: Video 1"
+    assert meta["download"]["primary_transfer_complete"] is False
+    _percent, _message, meta = finished_transfer(2)
+    assert meta["download"]["primary_transfer_complete"] is True

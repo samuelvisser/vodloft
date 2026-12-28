@@ -32,6 +32,19 @@
 .quick-preview-copy { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
 .quick-preview-copy strong { overflow-wrap: anywhere; }
 
+/* A collection's link: how many of its videos, and a few of its newest */
+.quick-collection { display: flex; flex-direction: column; gap: 8px; }
+.quick-collection-count { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.quick-collection-count > label { font-weight: 600; }
+.quick-collection-count > :last-child { flex: 0 1 260px; min-width: 200px; }
+.quick-collection-note { margin: 0; font-size: 0.875rem; }
+.quick-collection-examples { display: flex; flex-direction: column; gap: 4px; }
+.quick-collection-examples ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.quick-collection-examples li { font-size: 0.875rem; display: flex; gap: 8px; align-items: baseline; justify-content: space-between; min-width: 0; }
+.quick-collection-example-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.quick-collection-examples li small { flex: none; }
+.quick-list-part { overflow-wrap: anywhere; }
+
 /* Option list */
 .quick-options {
     display: flex;

@@ -16,3 +16,5 @@ LOOK_UP_VIDEO = 5.0
 """Looking up one new video a listing found: a lookup of a second or more."""
 DEFAULT = 1.0
 """Work whose size is not known in advance."""
+DOWNLOAD_VIDEO = 60.0
+"""Downloading one video of a collection's quick download: far longer than looking it up."""

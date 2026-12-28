@@ -151,6 +151,14 @@ export default function QuickDownloadSettingsTab({draft, updateDraft, environmen
                              value={quick.maxDurationMinutes} {...field('maxDurationMinutes')}
                              onChange={(value) => set('maxDurationMinutes', value)}
                              help="Checked when the Source reports how long a video is. 0 is no limit."/>
+                <ToggleField id="settings-quick-allow-collections" label="Allow whole collections" checked={quick.allowCollections}
+                             environmentVariable={environmentVariableFor('quickDownload.allowCollections')}
+                             onChange={(value) => set('allowCollections', value)}
+                             help="A channel or playlist link downloads its videos into one ZIP file. Each video follows the rules above, and the ZIP is held to the largest file."/>
+                <NumberField id="settings-quick-max-collection" label="Most videos from one collection" unit="videos"
+                             value={quick.maxCollectionVideos} {...field('maxCollectionVideos')}
+                             onChange={(value) => set('maxCollectionVideos', value)}
+                             help="0 is no limit."/>
                 <ToggleField id="settings-quick-allow-mp4" label="Allow MP4 video" checked={quick.allowMp4}
                              onChange={(value) => set('allowMp4', value)}/>
                 <ToggleField id="settings-quick-allow-mkv" label="Allow MKV video" checked={quick.allowMkv}

@@ -22,8 +22,10 @@ from backend.api.models.quick_download import (
     QuickDownloadPreviewAPIRead,
     QuickDownloadsAPIRead,
 )
+from backend.services.quick_collections import QuickCollection, collection_options, quick_collection
 from backend.services.quick_downloads import (
     QuickChoice,
+    check_collection_rules,
     QuickDownloadRefused,
     QuickDownloadRequest,
     QuickRules,
@@ -97,18 +99,23 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
             )
         raise
     check_quick_choice(source, choice)
-    request = _request(access, link, quick_id, choice)
-    estimate = None
-    duration = None
-    if rules.max_bytes or rules.max_duration or (rules.fixed_codec and source.has(Feature.FORMAT_CHOICES)):
-        with asking_source(f"{source.name} could not list the formats of this video"):
-            options = quick_options(source, link.url, request)
-        estimate = estimate_choice(options, choice)
-        duration = options.duration
-    check_quick_rules(
-        source, link.url, choice, rules, size_bytes=estimate.size_bytes if estimate else None, duration=duration,
-        codecs=estimate.codecs if estimate else None,
-    )
+    request = _request(access, link, quick_id, choice, limit=body.limit)
+    if kind is LinkKind.COLLECTION:
+        # Its videos are only looked up as it downloads: each one is checked against the rules then.
+        check_collection_rules(rules, body.limit)
+        check_quick_rules(source, link.url, choice, rules)
+    else:
+        estimate = None
+        duration = None
+        if rules.max_bytes or rules.max_duration or (rules.fixed_codec and source.has(Feature.FORMAT_CHOICES)):
+            with asking_source(f"{source.name} could not list the formats of this video"):
+                options = quick_options(source, link.url, request)
+            estimate = estimate_choice(options, choice)
+            duration = options.duration
+        check_quick_rules(
+            source, link.url, choice, rules, size_bytes=estimate.size_bytes if estimate else None, duration=duration,
+            codecs=estimate.codecs if estimate else None,
+        )
 
     def queue(s: Session) -> dict:
         operation = create_quick_download_operation(s, request)
@@ -119,7 +126,10 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
     return run_write_transaction(queue)
 
 
-def _request(access: Access, link: ResolvedLinkAPIRead, quick_id: str, choice: QuickChoice) -> QuickDownloadRequest:
+def _request(
+    access: Access, link: ResolvedLinkAPIRead, quick_id: str, choice: QuickChoice, *, limit: int | None = None,
+) -> QuickDownloadRequest:
+    collection = link.kind == LinkKind.COLLECTION.value
     return QuickDownloadRequest(
         id=quick_id,
         source_key=link.source.id,
@@ -133,6 +143,9 @@ def _request(access: Access, link: ResolvedLinkAPIRead, quick_id: str, choice: Q
         choice=choice,
         members_only=access.members_only,
         owner=owner_of(access),
+        limit=limit if collection else None,
+        # A playlist or an album keeps its order; a channel's first videos are its newest.
+        in_list_order=collection and get_source(link.source.id).is_list(link.url),
     )
 
 
@@ -141,6 +154,7 @@ class _OptionsSource:
     link: ResolvedLinkAPIRead
     refused: str | None = None
     options: QuickOptions | None = None
+    collection: QuickCollection | None = None
 
 
 def quick_download_preview(s: Session, access: Access, body: QuickDownloadOptionsAPIRequest) -> QuickDownloadPreviewAPIRead | None:
@@ -183,6 +197,16 @@ def quick_download_options(s: Session, access: Access, body: QuickDownloadOption
         )
     except QuickDownloadRefused as exc:
         return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, refused=str(exc)))
+    if link.kind == LinkKind.COLLECTION.value:
+        rules = QuickRules.from_settings()
+        try:
+            check_collection_rules(rules, rules.max_collection_items)
+        except QuickDownloadRefused as exc:
+            return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, refused=str(exc)))
+        collection = quick_collection(source, link.url, in_list_order=source.is_list(link.url), rules=rules)
+        return QuickDownloadOptionsAPIRead.model_validate(
+            _OptionsSource(link, options=collection_options(source), collection=collection),
+        )
     with asking_source(f"{source.name} could not list the formats of this video"):
         options = quick_options(source, link.url, _request(access, link, "", QuickChoice()))
     return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, options=options))

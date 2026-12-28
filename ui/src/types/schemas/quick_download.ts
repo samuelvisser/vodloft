@@ -1,7 +1,7 @@
 import {z} from 'zod'
 import {ApiDateTimeSchema} from './datetime'
 import {TaskOperationReadSchema} from './operation'
-import {ResolvedLinkReadSchema} from './source'
+import {NamesSchema, ResolvedLinkReadSchema} from './source'
 
 export const QUICK_QUALITIES = [2160, 1440, 1080, 720, 480] as const
 export const QUICK_CODECS = ['h264', 'h265', 'vp9', 'av1'] as const
@@ -44,6 +44,22 @@ export const QuickAudioOptionSchema = z.object({
 })
 export type QuickAudioOption = z.infer<typeof QuickAudioOptionSchema>
 
+/** A collection's link: its videos download into one ZIP file. */
+export const QuickCollectionSchema = z.object({
+    /** What the collection's Site calls one of its videos. */
+    mediaNames: NamesSchema,
+    /** One list, such as a playlist: a number of its videos is the first in its order, not the newest. */
+    inListOrder: z.boolean(),
+    /** The most videos of one collection the rules in Settings allow. */
+    maxItems: z.number().nullable().optional(),
+    examples: z.array(z.object({
+        title: z.string(),
+        publishedAt: ApiDateTimeSchema.nullable().optional(),
+        duration: z.number().nullable().optional(),
+    })).default([]),
+})
+export type QuickCollection = z.infer<typeof QuickCollectionSchema>
+
 export const QuickDownloadOptionsSchema = z.object({
     link: ResolvedLinkReadSchema,
     refused: z.string().nullable().optional(),
@@ -54,6 +70,7 @@ export const QuickDownloadOptionsSchema = z.object({
     videos: z.array(QuickVideoOptionSchema),
     audio: z.array(QuickAudioOptionSchema),
     duration: z.number().nullable().optional(),
+    collection: QuickCollectionSchema.nullable().optional(),
 })
 export type QuickDownloadOptions = z.infer<typeof QuickDownloadOptionsSchema>
 
