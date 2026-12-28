@@ -134,6 +134,20 @@ def test_a_twitch_channels_collection_lists_its_videos_and_clips():
     assert implementation.listing_urls(videos, frozenset({"videos?filter=all"})) == [videos]
 
 
+@pytest.mark.parametrize(("url", "listed"), [
+    ("https://kick.com/xQc", "https://kick.com/xqc/videos"),
+    ("https://www.kick.com/xqc?ref=home", "https://kick.com/xqc/videos"),
+    ("https://kick.com/xqc/videos", "https://kick.com/xqc/videos"),
+    ("https://kick.com/xqc/videos/01a0251f-ef48-702d-9289-d66922da0e84", None),
+    ("https://kick.com/xqc/clips", None),
+    ("https://kick.com/mxddy?clip=clip_01GYXVB5Y8PWAPWCWMSBCFB05X", None),
+    ("https://kick.com/categories/just-chatting", None),
+])
+def test_a_kick_channels_own_page_is_a_collection_of_its_videos(url, listed):
+    # Its own page is only the live stream, which yt-dlp reads while it runs and can't download.
+    assert _implementation(url).collection_link(url) == (listed or url)
+
+
 def test_a_twitch_clip_gets_the_clip_tag():
     implementation = _implementation("https://www.twitch.tv/spamfish")
     assert implementation.episode_tag({"extractor_key": "TwitchClips"}, "https://clips.twitch.tv/SomeClip") == "clip"
