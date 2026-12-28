@@ -17,6 +17,8 @@ tr.bulk-row.is-selected > td { background: rgba(59, 130, 246, .12); }
 .bulk-tile { cursor: pointer; user-select: none; }
 .library-tile.is-selected { border-color: #3b82f6; background: rgba(59, 130, 246, .10); box-shadow: 0 0 0 1px #3b82f6; }
 .movie-poster-card.is-selected .movie-poster-art { box-shadow: 0 0 0 3px #3b82f6; }
+.episode-card.bulk-tile { min-width: 0; }
+.episode-card.is-selected .cover { box-shadow: 0 0 0 3px #3b82f6; }
 
 .mobile-data-card.bulk-card { display: grid; grid-template-columns: auto minmax(0, 1fr); }
 .mobile-data-card.bulk-card .mobile-data-chevron { display: none; }

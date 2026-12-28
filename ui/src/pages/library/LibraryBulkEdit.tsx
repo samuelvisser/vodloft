@@ -106,8 +106,8 @@ const SEASONS_REVIEW: Omit<BulkReview, 'render'> = {
     saveLabel: 'Save and move',
 }
 
-type Kind = 'creator' | 'collection' | 'movie'
-/** What the Library's bulk edit chooses: a creator, a collection or a movie, each by its id. */
+type Kind = 'creator' | 'collection' | 'movie' | 'video'
+/** What the Library's bulk edit chooses: a creator, a collection, a movie or a video, each by its id. */
 export type BulkKey = `${Kind}:${number}`
 
 export function bulkKey(kind: Kind, id: number): BulkKey {
@@ -119,20 +119,20 @@ function idsOf(keys: readonly BulkKey[], kind: Kind): number[] {
     return keys.filter((key) => key.startsWith(`${kind}:`)).map((key) => Number(key.slice(kind.length + 1)))
 }
 
-const ENDPOINTS: Record<Kind, string> = {creator: 'creators', collection: 'collections', movie: 'movies'}
+const ENDPOINTS: Record<Kind, string> = {creator: 'creators', collection: 'collections', movie: 'movies', video: 'videos'}
 
 type Noun = {singular: string, plural: string}
 
 type LibraryBulkEditProps = {
-    kind: 'collections' | 'movies'
+    kind: 'collections' | 'movies' | 'videos'
     selection: BulkSelection<BulkKey>
-    /** The names and slugs of everything the tab can choose, by key. */
-    items: ReadonlyMap<BulkKey, {title: string, slug: string, collectionCount?: number}>
+    /** The names of everything the tab can choose, by key, with the slugs of those that have one. */
+    items: ReadonlyMap<BulkKey, {title: string, slug?: string, collectionCount?: number}>
     /** What the library's creators are called, such as hosts. */
     creatorNoun: Noun
 }
 
-/** The bar of actions for the Library's chosen creators, collections or movies, and the dialogs it opens. */
+/** The bar of actions for the Library's chosen creators, collections, movies or videos, and the dialogs it opens. */
 export default function LibraryBulkEdit({kind, selection, items, creatorNoun}: LibraryBulkEditProps) {
     const queryClient = useQueryClient()
     const [dialog, setDialog] = useState<'change' | 'delete' | null>(null)
@@ -164,6 +164,7 @@ export default function LibraryBulkEdit({kind, selection, items, creatorNoun}: L
         if (kinds.size > 1) return ['item', 'items']
         if (kinds.has('creator')) return [creatorNoun.singular, creatorNoun.plural]
         if (kinds.has('movie')) return [resourceNoun('movie').singular, resourceNoun('movie').plural]
+        if (kinds.has('video')) return [resourceNoun('video').singular, resourceNoun('video').plural]
         return collectionNoun
     }
 
@@ -175,7 +176,7 @@ export default function LibraryBulkEdit({kind, selection, items, creatorNoun}: L
         queryClient.invalidateQueries({queryKey: ['creator']}),
         queryClient.invalidateQueries({queryKey: ['libraryCounts']}),
     ] : [
-        queryClient.invalidateQueries({queryKey: ['movies']}),
+        queryClient.invalidateQueries({queryKey: [kind]}),
         queryClient.invalidateQueries({queryKey: ['libraryCounts']}),
         queryClient.invalidateQueries({queryKey: ['mediaDownloads']}),
         queryClient.invalidateQueries({queryKey: ['mediaDownloadsView']}),
@@ -225,7 +226,7 @@ export default function LibraryBulkEdit({kind, selection, items, creatorNoun}: L
     const removeAll = async (): Promise<BulkResult> => {
         let done = 0
         const skipped: BulkResult['skipped'] = []
-        for (const kindOf of ['creator', 'collection', 'movie'] as const) {
+        for (const kindOf of ['creator', 'collection', 'movie', 'video'] as const) {
             const ids = idsOf(keys, kindOf)
             if (!ids.length) continue
             const result = kindOf === 'creator' ? await deleteCreators(ids) : await bulkDelete(ENDPOINTS[kindOf], ids)
@@ -241,18 +242,20 @@ export default function LibraryBulkEdit({kind, selection, items, creatorNoun}: L
     const creatorCollections = idsOf(keys, 'creator').reduce((sum, id) => sum + (items.get(bulkKey('creator', id))?.collectionCount ?? 0), 0)
     const deleteNote = kind === 'movies'
         ? 'This removes the movies, their indexed extras and their download history from VODLoft. Downloaded files already on disk are not removed.'
-        : [
+        : kind === 'videos'
+            ? 'This removes the videos and their download history from VODLoft. Downloaded files already on disk are not removed.'
+            : [
             idsOf(keys, 'collection').length > 0 && 'Deleting a collection removes everything VODLoft indexed of it, with its profiles.',
             'Downloaded files already on disk are not removed.',
-        ].filter(Boolean).join(' ')
+            ].filter(Boolean).join(' ')
     const partly = (count: number) => !none && count < chosen.length && (
         <span className="bulk-action-count">{count.toLocaleString()}</span>
     )
     return (
         <>
             <BulkBar
-                count={chosen.length} prompt={kind === 'movies' ? 'Choose movies to delete' : 'Choose what to change'} hidden={selection.hidden}
-                onClear={selection.clear} onStop={selection.stop} short={kind === 'movies'}
+                count={chosen.length} prompt={kind === 'collections' ? 'Choose what to change' : `Choose ${kind} to delete`} hidden={selection.hidden}
+                onClear={selection.clear} onStop={selection.stop} short={kind !== 'collections'}
             >
                 {kind === 'collections' && (
                     <>
