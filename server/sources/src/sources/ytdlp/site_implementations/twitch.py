@@ -182,7 +182,7 @@ class TwitchImplementation(OtherSitesImplementation):
         """The collections a channel lists, newest first."""
         try:
             # A page Twitch refuses part way still leaves the collections of the pages before it.
-            listing = runner.run_json(
+            listing = sites.run_json(
                 "--flat-playlist", "--ignore-errors", f"{root}/videos?filter=collections", cookies=sites.cookies_for(root),
                 partial=True,
             )

@@ -82,7 +82,7 @@ class ArtistImplementation(OtherSitesImplementation):
         raise NotImplementedError
 
     def look_up(self, url: str, cookies) -> dict:
-        return runner.run_json("--flat-playlist", url, cookies=cookies)
+        return sites.run_json("--flat-playlist", url, cookies=cookies)
 
     def list_key(self, root: str, cookies) -> Callable[[str], str]:
         """Which of the Site's types of list each album link is."""
@@ -194,12 +194,12 @@ class BandcampImplementation(ArtistImplementation):
         return self._music_links(root, sites.cookies_for(root))
 
     def _music_links(self, root: str, cookies) -> list[str]:
-        listing = runner.run_json("--flat-playlist", "--ignore-errors", f"{root}/music", cookies=cookies)
+        listing = sites.run_json("--flat-playlist", "--ignore-errors", f"{root}/music", cookies=cookies)
         return [str(entry["url"]) for entry in listing.get("entries") or [] if isinstance(entry, dict) and entry.get("url")]
 
     def look_up(self, url: str, cookies) -> dict:
         # Bandcamp names an album's cover and release date only on its first track.
-        return runner.run_json("--playlist-items", "1", "--ignore-errors", url, cookies=cookies)
+        return sites.run_json("--playlist-items", "1", "--ignore-errors", url, cookies=cookies)
 
     def list_key(self, root: str, cookies) -> Callable[[str], str]:
         return lambda link: "album"
@@ -223,7 +223,7 @@ class BandcampImplementation(ArtistImplementation):
         # A track on no album is listed by its link alone, so it is looked up for its id.
         for link in (link for link in links if "/track/" in link):
             try:
-                info = runner.run_json("--no-playlist", link, cookies=cookies)
+                info = sites.run_json("--no-playlist", link, cookies=cookies)
             except runner.YtDlpError as exc:
                 logger.info("Leaving out %s: %s", link, exc)
                 continue
@@ -308,7 +308,7 @@ class SoundCloudImplementation(ArtistImplementation):
         return (html.unescape(found.group(1)) if found else None), _visual(response.text)
 
     def release_links(self, root: str) -> list[str]:
-        listing = runner.run_json("--flat-playlist", "--ignore-errors", f"{root}/sets", cookies=sites.cookies_for(root))
+        listing = sites.run_json("--flat-playlist", "--ignore-errors", f"{root}/sets", cookies=sites.cookies_for(root))
         return [str(entry["url"]) for entry in listing.get("entries") or [] if isinstance(entry, dict) and entry.get("url")]
 
     def list_key(self, root: str, cookies) -> Callable[[str], str]:
@@ -326,7 +326,7 @@ class SoundCloudImplementation(ArtistImplementation):
         """The links of an account's albums, which its sets list among its playlists. Artists have them, podcasts
         don't."""
         try:
-            listing = runner.run_json("--flat-playlist", f"{root}/albums", cookies=cookies)
+            listing = sites.run_json("--flat-playlist", f"{root}/albums", cookies=cookies)
         except runner.YtDlpError as exc:
             logger.debug("%s has no albums: %s", root, exc)
             return set()
@@ -334,7 +334,7 @@ class SoundCloudImplementation(ArtistImplementation):
 
     def tracks(self, root: str, newest_albums: int | None) -> list[dict]:
         """Every track on the account's Tracks."""
-        listing = runner.run_json("--flat-playlist", f"{root}/tracks", cookies=sites.cookies_for(root))
+        listing = sites.run_json("--flat-playlist", f"{root}/tracks", cookies=sites.cookies_for(root))
         return [entry for entry in listing.get("entries") or [] if isinstance(entry, dict) and entry.get("id")]
 
 
@@ -356,7 +356,7 @@ def _parts(url: str) -> list[str]:
 
 def _album_tracks(url: str, cookies) -> list[dict]:
     try:
-        listing = runner.run_json("--flat-playlist", url, cookies=cookies)
+        listing = sites.run_json("--flat-playlist", url, cookies=cookies)
     except runner.YtDlpError as exc:
         logger.info("Leaving out %s: %s", url, exc)
         return []

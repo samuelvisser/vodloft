@@ -17,7 +17,9 @@ from __future__ import annotations
 import contextlib
 import itertools
 import json
+import logging
 import os
+import re
 import threading
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError, version as package_version
@@ -31,11 +33,20 @@ BROWSERS = {"chrome": "Chrome", "firefox": "Firefox"}
 """The browsers yt-dlp may pose as, in the order they are tried, by yt-dlp's name for them; the curl_cffi VODLoft
 installs with yt-dlp makes their requests."""
 _IMPERSONATE = "--impersonate"
-# What yt-dlp says when a site refused it as a bot rather than for the video itself, in lower case. Reddit says its
-# API can't be reached (signed in) or asks for an account (not signed in); other sites answer 403 or Cloudflare's page.
-_BLOCKED = (
-    "403", "forbidden", "cloudflare", "anti-bot", "unable to access", "blocked", "account authentication is required",
+# What yt-dlp says when a site turned it away as a bot rather than refused the video, as yt-dlp's extractors word it:
+# an HTTP 403, a challenge page a browser would pass (Bandcamp's and Facebook's "client challenge", Cloudflare's
+# anti-bot challenge, a CAPTCHA), an address blocked as a bot's (TikTok, Bilibili's "blocked by server"), and Reddit's
+# words for its block, signed in ("unable to access the Reddit API") or not ("account authentication is required").
+# A rate limit is no block: asking again sooner only makes it last. Nor is a video blocked in a country.
+_BLOCKED = re.compile(
+    r"\b403\b|forbidden|client challenge|challenge (?:web)?page|anti-?bot|bot protection|captcha|"
+    r"ip address is blocked|blocked by server|unable to access the reddit api|account authentication is required",
 )
+# What comes before yt-dlp's own words in its error: "ERROR: [extractor] <video id>: ", whose id may hold "403".
+_ERROR_PREFIX = re.compile(r"^\s*(?:ERROR:\s*)?(?:\[[^\]]*\]\s*)?(?:[^\s:]+:\s+)?")
+# yt-dlp's hint that cookies sign in, which it adds to every error that asks for an account.
+_SIGN_IN_HINT = "--cookies"
+logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _retries = itertools.count(1)
 _T = TypeVar("_T")
@@ -100,17 +111,28 @@ def reach(site_key: str) -> tuple[str, ...]:
     return () if _own_choice() else _options(_learnt().get(site_key))
 
 
+class SiteBlocked(runner.YtDlpError):
+    """The Site turned yt-dlp away as a bot whichever way it came: as it is, and as every browser it can pose as."""
+
+    def __init__(self, site: Site, error: runner.YtDlpError) -> None:
+        super().__init__(
+            f"{site.name} is blocking VODLoft: it turned yt-dlp away as it is, as Chrome and as Firefox. Sites often "
+            "lift such a block after a while, so try again later."
+        )
+        self.error = error
+
+
 def blocked(message: str) -> bool:
     """Whether yt-dlp's error says the site turned it away rather than refused the video."""
-    text = message.lower()
-    return any(sign in text for sign in _BLOCKED)
+    return any(_BLOCKED.search(_ERROR_PREFIX.sub("", line, count=1).lower()) for line in message.splitlines())
 
 
 def reached(site: Site, run: Callable[[tuple[str, ...]], _T]) -> _T:
     """``run`` as the Site was learnt to need (``reach``). While the Site refuses a run as blocked, it is made again
     the other ways (yt-dlp's own, as Chrome, as Firefox), each a step of its own in the plan the run is shown in
     (``runs_shown_in``), so the wait has its reason. The way that works is how the Site is reached from now on; when
-    none does, the first run's error stands and what was learnt stays."""
+    none does, what was learnt stays, and the Site is said to block VODLoft (``SiteBlocked``); unless yt-dlp's first
+    error asks for an account, which stands, since signing in may get past it."""
     if _own_choice():
         return run(())
     learnt = _learnt().get(site.key)
@@ -125,12 +147,15 @@ def reached(site: Site, run: Callable[[tuple[str, ...]], _T]) -> _T:
             if error is None:
                 error = exc
             if not blocked(str(exc)):
-                break
+                raise error from None
             refused = way
             continue
         _learn(site.key, way)
         return result
     assert error is not None
+    if _SIGN_IN_HINT not in str(error):
+        logger.info("%s turned yt-dlp away every way it came: %s", site.name, error)
+        raise SiteBlocked(site, error) from error
     raise error
 
 
