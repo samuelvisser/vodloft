@@ -127,6 +127,9 @@ def test_a_single_video_is_named_from_its_description(factory, captioned):  # no
 @pytest.mark.parametrize(("title", "named"), [
     ("Facebook", "له دایک بوونی حەزرەتی مەسیح"),
     ("Facebook video #1234567890", "له دایک بوونی حەزرەتی مەسیح"),
+    ("Facebook Live", "له دایک بوونی حەزرەتی مەسیح"),
+    ("Facebook Watch", "له دایک بوونی حەزرەتی مەسیح"),
+    ("video by Kandao", "له دایک بوونی حەزرەتی مەسیح"),
     ("119 reactions · 1.4K shares | Asif Nawab Butt on Reels", "له دایک بوونی حەزرەتی مەسیح"),
     # A real title stays.
     ("Fnatic vs. EG - Group A - Opening Match", "Fnatic vs. EG - Group A - Opening Match"),
