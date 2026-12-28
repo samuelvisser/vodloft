@@ -14,6 +14,7 @@ from .errors import (
     FileTooLargeError,
     AccessRequiredError,
     FfmpegNotFoundError,
+    MediaLiveError,
     MediaUnavailableError,
     ThrottledError,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "DownloadResult",
     "DownloadError",
     "MediaUnavailableError",
+    "MediaLiveError",
     "EncryptedMediaError",
     "UnplayableFormatsError",
     "FileTooLargeError",

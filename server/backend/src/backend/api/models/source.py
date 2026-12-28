@@ -620,6 +620,8 @@ class ResolvedLinkAPIRead(ResponseBase):
     """The key of the Site the link is on, which access to it follows."""
     site_name: str
     drm_protected: bool = False
+    live: bool = False
+    """The video is a stream that is live right now, so it can only be downloaded once the stream has ended."""
     access: Optional[str] = None
     """The key of the access the video needs."""
     access_label: Optional[str] = None

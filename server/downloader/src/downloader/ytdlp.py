@@ -22,7 +22,7 @@ from typing import Optional
 
 from .hls_bundle import BundleTrack, write_hls_bundle
 from .errors import (
-    DownloadCanceled, DownloadError, EncryptedMediaError, FileTooLargeError, MediaUnavailableError, ThrottledError, UnplayableFormatsError,
+    DownloadCanceled, DownloadError, EncryptedMediaError, FileTooLargeError, MediaLiveError, MediaUnavailableError, ThrottledError, UnplayableFormatsError,
 )
 from .models import (
     CancelCheck, Chapter, CutChapter, DownloadProgress, DownloadResult, ProgressCallback, SponsorSegment, VideoStream, WrittenSubtitle,
@@ -41,7 +41,12 @@ _TRACK = "[vodloft-track]"
 _CHAPTERS = "[vodloft-chapters]"
 _KEPT_CHAPTERS = "[vodloft-kept-chapters]"
 _PICKED = "[vodloft-picked]"
+_LIVE = "[vodloft-live]"
 _MARKS = (_FILE, _SPONSORBLOCK, _VIDEO, _TRACK, _CHAPTERS, _KEPT_CHAPTERS, _PICKED)
+# Printed right before yt-dlp starts on a video (or, when it only looks, once it picked a format): where the video is
+# in its life. A stream that is live right now stops the run there, instead of being recorded from this moment on.
+_LIVE_PRINT = ("--print", f"before_dl:{_LIVE} %(live_status)s")
+_LIVE_MESSAGE = "This video is live right now. It can be downloaded once the stream has ended"
 _CODECS = (("avc", "h264"), ("h264", "h264"), ("hev", "h265"), ("hvc", "h265"), ("h265", "h265"), ("vp09", "vp9"), ("vp9", "vp9"), ("av01", "av1"), ("av1", "av1"))
 _SUBTITLE_FORMAT = ("--sub-format", "srt/vtt/best")
 # An HLS bundle keeps its subtitles as WebVTT, so it takes a site's own WebVTT first.
@@ -687,6 +692,7 @@ def download_ytdlp(
         *(("--print", f"after_move:{_SPONSORBLOCK} %(sponsorblock_chapters)j") if sponsorblock.enabled else ()),
         # The chapters as published, before any is cut out.
         "--print", f"before_dl:{_CHAPTERS} %(chapters)j",
+        *_LIVE_PRINT,
         "--print", f"after_move:{_VIDEO} %(width)s %(height)s %(vcodec)s",
         "-P", str(work), "-o", "media.%(ext)s",
         *(ytdlp_subtitle_options(subtitles) if subtitles_dir is not None else ()),
@@ -772,6 +778,7 @@ def ytdlp_picked_format(
         argv = [
             *_with_own_cookies(command, Path(work)), "--simulate", "--no-playlist", "--no-progress",
             "--print", f"video:{_PICKED} %(.{{width,height,vcodec,filesize,filesize_approx,requested_formats}})j",
+            "--print", f"video:{_LIVE} %(live_status)s",
             "--", url,
         ]
         _output, marked, _warnings = _run(argv, progress=None, should_cancel=should_cancel)
@@ -832,6 +839,7 @@ def download_ytdlp_hls_bundle(
         *(("--print", f"after_move:{_SPONSORBLOCK} %(sponsorblock_chapters)j") if sponsorblock.enabled else ()),
         *(("--print", f"after_move:{_KEPT_CHAPTERS} %(chapters)j") if chapters.written(sponsorblock) else ()),
         "--print", f"before_dl:{_CHAPTERS} %(chapters)j",
+        *_LIVE_PRINT,
         "-P", str(work), "-o", "track-%(format_id)s.%(ext)s", "-o", "subtitle:media.%(ext)s",
         *(ytdlp_subtitle_options(subtitles, webvtt=True) if subtitles_dir is not None else ()),
         "--", url,
@@ -960,6 +968,9 @@ def _run(
                         bytes_downloaded=finished + current,
                         total_bytes=finished + current_total if current_total else None,
                     ))
+            elif line.startswith(_LIVE):
+                if line.removeprefix(_LIVE).strip() == "is_live":
+                    raise MediaLiveError(_LIVE_MESSAGE)
             elif line.startswith(_MARKS):
                 marked.append(line)
             else:

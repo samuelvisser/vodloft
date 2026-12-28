@@ -409,6 +409,7 @@ class YtDlpSource(Source):
             author_name=info.get("uploader") or info.get("channel"),
             site=site,
             drm_protected=_drm_protected(info),
+            live=info.get("live_status") == "is_live",
             access=access_of(info),
         )
 
