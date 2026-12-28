@@ -127,15 +127,17 @@ def blocked(message: str) -> bool:
     return any(_BLOCKED.search(_ERROR_PREFIX.sub("", line, count=1).lower()) for line in message.splitlines())
 
 
-def reached(site: Site, run: Callable[[tuple[str, ...]], _T]) -> _T:
+def reached(site: Site, run: Callable[[tuple[str, ...]], _T], learnt_as: str | None = None) -> _T:
     """``run`` as the Site was learnt to need (``reach``). While the Site refuses a run as blocked, it is made again
     the other ways (yt-dlp's own, as Chrome, as Firefox), each a step of its own in the plan the run is shown in
     (``runs_shown_in``), so the wait has its reason. The way that works is how the Site is reached from now on; when
     none does, what was learnt stays, and the Site is said to block VODLoft (``SiteBlocked``); unless yt-dlp's first
-    error asks for an account, which stands, since signing in may get past it."""
+    error asks for an account, which stands, since signing in may get past it. A run that is no yt-dlp run, such as
+    a request for the Site's page, learns its way apart from yt-dlp's, as what it is (``learnt_as``)."""
     if _own_choice():
         return run(())
-    learnt = _learnt().get(site.key)
+    key = f"{site.key}:{learnt_as}" if learnt_as else site.key
+    learnt = _learnt().get(key)
     ways = [learnt, *(way for way in (None, *BROWSERS) if way != learnt)]
     error: runner.YtDlpError | None = None
     refused: str | None = None
@@ -150,7 +152,7 @@ def reached(site: Site, run: Callable[[tuple[str, ...]], _T]) -> _T:
                 raise error from None
             refused = way
             continue
-        _learn(site.key, way)
+        _learn(key, way)
         return result
     assert error is not None
     if _SIGN_IN_HINT not in str(error):
