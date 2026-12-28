@@ -193,6 +193,24 @@ def test_a_dailymotion_channel_is_a_channel_and_its_playlists_lists_in_their_own
     assert not numbered_in_list_order(Collection(sharing_url=channel, source_key="ytdlp", kind=CollectionKind.LIST.value))
 
 
+@pytest.mark.parametrize(("url", "playlist"), [
+    ("https://videos.example.com/playlist/123", True),
+    ("https://videos.example.com/w/video-playlists/abc", True),
+    ("https://videos.example.com/user_Playlists/abc", True),
+    ("https://videos.example.com/c/myplaylists", False),
+    ("https://videos.example.com/c/best-playlist-ever", False),
+    ("https://videos.example.com/video/1?playlist=2", False),
+    ("https://videos.example.com/channel/abc", False),
+])
+def test_a_link_on_a_site_without_support_of_its_own_is_a_playlist_by_the_word_in_its_path(url, playlist):
+    from backend.services.sites import collection_kind
+    from backend.types.link_season_types import CollectionKind
+
+    assert _implementation(url).is_list(url) is playlist
+    # A Site without creators has lists only, whatever the link.
+    assert collection_kind(url, "ytdlp") is CollectionKind.LIST
+
+
 def test_a_twitch_clip_gets_the_clip_tag():
     implementation = _implementation("https://www.twitch.tv/spamfish")
     assert implementation.episode_tag({"extractor_key": "TwitchClips"}, "https://clips.twitch.tv/SomeClip") == "clip"

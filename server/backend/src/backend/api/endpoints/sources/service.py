@@ -131,6 +131,7 @@ def lookup_show_details(access: Access, source: Source, url: str) -> CollectionD
         audio_only=site.audio_only,
         show_numbers=site.show_numbers,
         list_order=site.list_order,
+        playlist=source.is_list(details.url),
         membership_level=(details.membership_level or FREE_LEVEL) if levels else FREE_LEVEL,
         membership_levels=levels,
         kind=collection_kind(details.url, source.id),

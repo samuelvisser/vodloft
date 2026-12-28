@@ -20,6 +20,10 @@ test("a playlist on a Site whose contract gives its lists an order, such as YouT
     assert.equal(listedCollectionDefaults(details({kind: 'list', listOrder: 'oldest_first'})).episodeIdentifier, 'numbered')
 })
 
+test("a playlist on a Site that tells nothing of its lists, known by the word playlist in its link, is numbered", () => {
+    assert.equal(listedCollectionDefaults(details({kind: 'list', playlist: true})).episodeIdentifier, 'numbered')
+})
+
 test("a list on a Site whose contract tells no order, such as any site without a contract, is identified by date", () => {
     assert.equal(listedCollectionDefaults(details({kind: 'list'})).episodeIdentifier, 'date_based')
     // A list newest first is a feed, such as a Rumble channel, rather than a playlist.
