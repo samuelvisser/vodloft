@@ -137,8 +137,12 @@ def made_from_list(collection: Collection) -> bool:
 
 def numbered_in_list_order(collection: Collection) -> bool:
     """Whether the collection numbers and shows its videos in the order they were added, which is its list's order:
-    a collection made from one list on a Site that lists in an order VODLoft trusts."""
-    return made_from_list(collection) and collection_site(collection).list_order is not ListOrder.NONE
+    a collection made from one list on a Site that lists in an order VODLoft trusts. A channel's page, such as a
+    Dailymotion channel's, is no such list, also when it was added as one before VODLoft told it apart."""
+    return (
+        made_from_list(collection) and collection_site(collection).list_order is not ListOrder.NONE
+        and not get_source(collection.source_key).is_creator_page(collection.sharing_url)
+    )
 
 
 def list_in_one_season(collection: Collection) -> bool:

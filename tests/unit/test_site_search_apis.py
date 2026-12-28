@@ -98,6 +98,30 @@ def test_a_kick_channel_kick_does_not_describe_keeps_what_yt_dlp_said(monkeypatc
     assert implementation.complete_collection(yt_dlp_said, "https://kick.com/xqc/videos") == yt_dlp_said
 
 
+def test_a_dailymotion_channel_and_playlist_are_named_and_pictured_as_on_dailymotion(answers):
+    answers["https://api.dailymotion.com/user/france24"] = {
+        "screenname": "FRANCE 24", "description": "Info", "avatar_360_url": "https://s2.dmcdn.net/u/a/360x360",
+    }
+    answers["https://api.dailymotion.com/playlist/x3z6bo"] = {
+        "name": "Hommage", "description": "Pop", "thumbnail_360_url": "https://s2.dmcdn.net/v/b/x360",
+        "owner.screenname": "FRANCE 24",
+    }
+    implementation = YtDlpSource()._implementation("https://www.dailymotion.com/france24")
+
+    def completed(url, slug):
+        return implementation.complete_collection(CollectionDetails(slug=slug, url=url, title=slug), url)
+
+    channel = completed("https://www.dailymotion.com/france24", "france24")
+    assert (channel.title, channel.author_name, channel.image_url, channel.description) == (
+        "FRANCE 24", "FRANCE 24", "https://s2.dmcdn.net/u/a/360x360", "Info",
+    )
+    playlist = completed("https://www.dailymotion.com/playlist/x3z6bo", "x3z6bo")
+    assert (playlist.title, playlist.author_name, playlist.image_url) == ("Hommage", "FRANCE 24", "https://s2.dmcdn.net/v/b/x360")
+    # A video's link is no collection, and asks Dailymotion nothing.
+    video = CollectionDetails(slug="x8", url="https://www.dailymotion.com/video/x8", title="x8")
+    assert implementation.complete_collection(video, video.url) == video
+
+
 def test_nebula_finds_channels_then_videos(answers):
     answers["https://content.api.nebula.app/video_channels/search/"] = {"results": [
         {"slug": "wendover", "title": "Wendover", "genre_category_title": "Culture",

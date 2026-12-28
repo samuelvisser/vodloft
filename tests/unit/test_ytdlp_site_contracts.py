@@ -234,6 +234,21 @@ def test_a_kick_channels_videos_are_listed_by_their_own_links(monkeypatch):
     assert implementation.listing("https://kick.com/xqc/clips") is None
 
 
+def test_a_dailymotion_channel_is_a_channel_and_its_playlists_lists_in_their_own_order():
+    from backend.db.models import Collection
+    from backend.services.link_seasons import numbered_in_list_order
+    from backend.services.sites import collection_kind
+    from backend.types.link_season_types import CollectionKind
+
+    channel, playlist = "https://www.dailymotion.com/france24", "https://www.dailymotion.com/playlist/x3z6bo"
+    assert collection_kind(channel, "ytdlp") is CollectionKind.CHANNEL
+    assert collection_kind(playlist, "ytdlp") is CollectionKind.LIST
+    assert site_of("dailymotion").list_order is ListOrder.OLDEST_FIRST
+    # A playlist is numbered in its own order; a channel added as a list before VODLoft told them apart is not.
+    assert numbered_in_list_order(Collection(sharing_url=playlist, source_key="ytdlp", kind=CollectionKind.LIST.value))
+    assert not numbered_in_list_order(Collection(sharing_url=channel, source_key="ytdlp", kind=CollectionKind.LIST.value))
+
+
 def test_a_twitch_clip_gets_the_clip_tag():
     implementation = _implementation("https://www.twitch.tv/spamfish")
     assert implementation.episode_tag({"extractor_key": "TwitchClips"}, "https://clips.twitch.tv/SomeClip") == "clip"
