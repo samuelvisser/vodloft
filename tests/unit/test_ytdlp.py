@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from yt_dlp.utils import smuggle_url, unsmuggle_url
 
 from backend.api.errors import source_request_error_handler
 from backend.services.source_requests import SourceRequestError
@@ -190,16 +191,27 @@ VIMEO_LIGHTBOX = """<html><head>
 def test_a_page_that_plays_one_video_from_another_site_is_that_video(lookups, pages):
     answers, _ = lookups
     pages["https://films.example/film/a-film/"] = VIMEO_LIGHTBOX
-    answers["https://player.vimeo.com/video/76979871"] = {
-        "id": "76979871", "extractor_key": "Vimeo", "webpage_url": "https://player.vimeo.com/video/76979871", "title": "A film",
-    }
+    # Vimeo refuses a player kept to the pages that embed it unless it is asked from such a page: yt-dlp is told the
+    # page in the link, which stays the video's link.
+    player = smuggle_url("https://player.vimeo.com/video/76979871", {"referer": "https://films.example/film/a-film/"})
+    answers[player] = {"id": "76979871", "extractor_key": "Vimeo", "webpage_url": player, "title": "A film"}
     source = YtDlpSource()
 
     link = source.resolve("https://films.example/film/a-film/")
     # Its player's link, without the player's options; the page's links and profiles elsewhere are not its player.
-    assert (link.kind, link.slug, link.site, link.url) == (
-        LinkKind.VIDEO, "vimeo-76979871", "Vimeo", "https://player.vimeo.com/video/76979871",
-    )
+    assert (link.kind, link.slug, link.site, link.url) == (LinkKind.VIDEO, "vimeo-76979871", "Vimeo", player)
+    assert unsmuggle_url(link.url) == ("https://player.vimeo.com/video/76979871", {"referer": "https://films.example/film/a-film/"})
+
+
+def test_a_page_that_plays_a_video_from_another_site_hands_its_player_link_on_as_it_is(lookups, pages):
+    answers, _ = lookups
+    pages["https://news.example/story/"] = '<div data-video="https://www.dailymotion.com/embed/video/x8abc12"></div>'
+    answers["https://www.dailymotion.com/embed/video/x8abc12"] = {
+        "id": "x8abc12", "extractor_key": "Dailymotion", "webpage_url": "https://www.dailymotion.com/video/x8abc12", "title": "A clip",
+    }
+
+    link = YtDlpSource().resolve("https://news.example/story/")
+    assert (link.slug, link.url) == ("dailymotion-x8abc12", "https://www.dailymotion.com/video/x8abc12")
 
 
 def test_a_page_that_plays_several_videos_is_none_of_them(lookups, pages):

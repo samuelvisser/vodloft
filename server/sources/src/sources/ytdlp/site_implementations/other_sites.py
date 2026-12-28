@@ -140,6 +140,10 @@ class OtherSitesImplementation:
         """What a lookup of the link is kept by: the link, or one link for all the links of one video."""
         return url
 
+    def played_on(self, link: str, page: str) -> str:
+        """The link of a player that the page at ``page`` plays, as yt-dlp is to read it: the link itself."""
+        return link
+
     def info_pictures(self, info: dict) -> list[str]:
         """The pictures yt-dlp names for a video or playlist, the one it prefers first."""
         named = [t["url"] for t in reversed(info.get("thumbnails") or []) if isinstance(t, dict) and t.get("url")]
