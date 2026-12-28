@@ -1361,6 +1361,10 @@ class Site:
     """The Site gives its videos no title of their own, such as Instagram's "Video by <account>", but tells what
     they are about in their description. Its videos, a collection's episodes and single videos alike, are named
     from their description (``title_from_description``), or keep the Site's title where it has too little."""
+    stand_in_titles: re.Pattern[str] | None = None
+    """The titles the Site gives a video that has no title of their own, such as Facebook's "Facebook" for a reel,
+    on a Site whose other videos have real titles. A video with such a title is named from its description like on a
+    Site with ``titles_from_description``; a video with a real title keeps it."""
     pitch: str | None = None
     """What VODLoft adds from the Site, in a few words, such as YouTube's "Channels, playlists, Shorts and live
     streams". Shown where the user picks the Sites they use, such as in onboarding."""
@@ -1395,10 +1399,16 @@ class Site:
         if self.mixed_loose_season is None:
             object.__setattr__(self, "mixed_loose_season", "Singles" if self.audio_only else "Videos")
 
+    def names_from_description(self, title: str) -> bool:
+        """Whether a video the Site titles so is named from its description: every video on a Site with
+        ``titles_from_description``, and one with a title that only stands in for one (``stand_in_titles``)."""
+        return self.titles_from_description or bool(self.stand_in_titles and self.stand_in_titles.fullmatch(title))
+
     def media_title(self, title: str, description: str | None) -> str:
-        """What an episode or single video is called: the Site's title for its video, or on a Site with
-        ``titles_from_description``, a title made from the video's description where it has enough for one."""
-        if self.titles_from_description:
+        """What an episode or single video is called: the Site's title for its video, or where the Site names it
+        from its description (``names_from_description``), a title made from the description where it has enough
+        for one."""
+        if self.names_from_description(title):
             return title_from_description(description) or title
         return title
 

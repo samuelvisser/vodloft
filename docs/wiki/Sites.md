@@ -34,7 +34,7 @@ YouTube and most other sites are fetched with [yt-dlp](https://github.com/yt-dlp
 
 Sites change often, and yt-dlp has to keep up. VODLoft updates yt-dlp once a week, and **Update now** on the yt-dlp card under **Settings → Sites** does it straight away. That is the first thing to try when a site stops working. See [[Settings#yt-dlp]].
 
-Some sites give their videos no real title. Instagram calls every post "Video by" its account, and TikTok and X use the start of the caption, hashtags and all. VODLoft names each of their videos, in a collection or added on its own, after the first line of its description instead. The name stops before the first hashtag, mention or link, and runs from 10 to 60 characters, ending on a whole word. When the description has too little for that, the video keeps the site's own title. A Quick Download keeps the site's title.
+Some sites give their videos no real title. Instagram calls every post "Video by" its account, and TikTok and X use the start of the caption, hashtags and all. VODLoft names each of their videos, in a collection or added on its own, after the first line of its description instead. The name stops before the first hashtag, mention or link, and runs from 10 to 60 characters, ending on a whole word. When the description has too little for that, the video keeps the site's own title. Facebook gives most of its videos real titles, so only a video it has no title for, such as a reel it just calls "Facebook", is named after its description. A Quick Download keeps the site's title.
 
 ## Adding media by link
 

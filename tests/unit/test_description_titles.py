@@ -122,3 +122,24 @@ def test_a_single_video_is_named_from_its_description(factory, captioned):  # no
         # Too little description keeps the Site's title.
         apply_refreshed_details(video, VideoDetails(slug="v1", url="u", title="Video by someone", description="#dog"))
         assert video.title == "Video by someone"
+
+
+@pytest.mark.parametrize(("title", "named"), [
+    ("Facebook", "له دایک بوونی حەزرەتی مەسیح"),
+    ("Facebook video #1234567890", "له دایک بوونی حەزرەتی مەسیح"),
+    ("119 reactions · 1.4K shares | Asif Nawab Butt on Reels", "له دایک بوونی حەزرەتی مەسیح"),
+    # A real title stays.
+    ("Fnatic vs. EG - Group A - Opening Match", "Fnatic vs. EG - Group A - Opening Match"),
+])
+def test_facebook_names_only_videos_without_a_title_of_their_own_from_the_description(title, named):
+    assert site_of("facebook").media_title(title, "له دایک بوونی حەزرەتی مەسیح") == named
+
+
+def test_a_facebook_refresh_without_a_description_keeps_the_title_made_from_it():
+    from backend.db.models import Video
+    from task_manager.tasks.helpers.refreshed_metadata import apply_refreshed_details
+
+    video = Video(uuid="v", type="video", source_key="ytdlp", slug="v1", title="له دایک بوونی حەزرەتی مەسیح",
+                  sharing_url="https://www.facebook.com/reel/1234567890")
+    apply_refreshed_details(video, VideoDetails(slug="v1", url="u", title="Facebook"), update_files=False)
+    assert video.title == "له دایک بوونی حەزرەتی مەسیح"

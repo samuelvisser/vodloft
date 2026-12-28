@@ -62,7 +62,7 @@ def apply_refreshed_details(
     """
     item.metadata_refreshed_at = now or datetime.now(timezone.utc)
     title = details.title
-    if (site := episode_site(item) if isinstance(item, Episode) else video_site(item)).titles_from_description:
+    if (site := episode_site(item) if isinstance(item, Episode) else video_site(item)).names_from_description(title):
         # Named from its description: a refresh without one, such as a listing's, keeps the title.
         title = site.media_title(details.title, details.description) if details.description is not None else None
     changes = {
