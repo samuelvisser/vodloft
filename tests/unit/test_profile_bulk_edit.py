@@ -279,3 +279,30 @@ def test_bulk_endpoints_take_camel_case_and_return_what_happened(session) -> Non
     response = client.post("/download-profiles/bulk/delete", json={"ids": ids})
     assert response.json() == {"done": 2, "skipped": []}
     assert len(client.get("/download-profiles/as-view/ids").json()["ids"]) == 2
+
+
+def test_library_bulk_delete_removes_the_chosen_videos(session) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.endpoints.videos.router import router as videos
+    from backend.db.models import Video
+
+    add_sites(session, "youtube")
+    clips = [
+        Video(uuid=f"clip-{index}", type="video", source_key="ytdlp", slug=f"clip-{index}", title=f"Clip {index}",
+              duration=0, sharing_url=f"https://www.youtube.com/watch?v=clip{index}", site_key="youtube")
+        for index in range(3)
+    ]
+    session.add_all(clips)
+    session.commit()
+    use_database(session.get_bind())
+    app = FastAPI()
+    app.include_router(videos)
+    client = TestClient(app)
+
+    # An id that is already gone is left out of what was done.
+    response = client.post("/videos/bulk/delete", json={"ids": [clips[0].id, clips[2].id, 999]})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"done": 2, "skipped": []}
+    assert [video["title"] for video in client.get("/videos").json()] == ["Clip 1"]
