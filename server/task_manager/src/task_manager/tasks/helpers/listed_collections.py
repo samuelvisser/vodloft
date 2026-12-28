@@ -433,7 +433,7 @@ def _new_episode(
         sharing_url=details.url,
         site_key=site_record(s, site).key if own_site else collection.site_key,
         published_date=details.published_at,
-        title=site.episode_title(details.title, details.description) if chapter is None else chapter.title,
+        title=site.media_title(details.title, details.description) if chapter is None else chapter.title,
         description=details.description,
         duration=(details.duration or 0.0) if chapter is None else chapter.end - chapter.start,
         author_name=details.author_name,

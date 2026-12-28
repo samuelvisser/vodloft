@@ -15,6 +15,8 @@ class Instagram(OtherSites):
     titles_from_description = True
     # yt-dlp downloads single posts and reels; it can't list an account's posts, so Instagram has no creators.
     # Instagram has no subtitles, and keeps its videos at 1080p at most.
+    # Instagram's pictures only show on Instagram itself, and their links expire.
+    copy_pictures = True
     downloads = replace(OtherSites.downloads, video_heights=(360, 480, 720, 1080), subtitles=False)
     upgrade_checks = UpgradeChecks((UpgradeImprovement.RESOLUTION, UpgradeImprovement.CODEC, UpgradeImprovement.LENGTH))
     cookies_help = (
