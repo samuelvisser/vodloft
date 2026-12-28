@@ -1362,6 +1362,11 @@ class Site:
     they are about in their description. The episodes of a collection on it are named from their description
     (``title_from_description``), or keep the Site's title where it has too little; a single video always keeps
     the Site's title."""
+    links_note: str | None = None
+    """What VODLoft can and cannot add from the Site, for a Site its Sources only read some links of, such as X's
+    single posts but not its accounts. Add media says it when a link to the Site finds nothing, in place of asking
+    the user to check that the link is complete, and before the Source's own words when looking the link up
+    fails."""
     pitch: str | None = None
     """What VODLoft adds from the Site, in a few words, such as YouTube's "Channels, playlists, Shorts and live
     streams". Shown where the user picks the Sites they use, such as in onboarding."""
