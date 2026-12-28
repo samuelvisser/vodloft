@@ -41,7 +41,7 @@ export default function CreatorHeader({title, label, handle, avatarUrl, bannerUr
                 <p className="creator-facts">
                     {[capitalized(label), ...[handle, ...facts].filter(Boolean).map((fact) => fact!.replace(/ /g, '\u00a0'))].join('\u00a0· ')}
                 </p>
-                {description && <ClampedDescription className="creator-description" text={description} lines={2}/>}
+                {description && <ClampedDescription className="creator-description" text={description} lines={3}/>}
                 {stats}
             </div>
         </header>
