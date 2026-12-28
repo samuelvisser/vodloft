@@ -7,6 +7,7 @@ from .artists import BandcampImplementation, SoundCloudImplementation
 from .curiositystream import CuriosityStreamImplementation
 from .dailymotion import DailymotionImplementation
 from .dropout import DropoutImplementation
+from .facebook import FacebookImplementation
 from .kick import KickImplementation
 from .nebula import NebulaImplementation
 from .niconico import NiconicoImplementation
@@ -22,6 +23,7 @@ IMPLEMENTATIONS: dict[str, type[OtherSitesImplementation]] = {implementation.key
     YouTubeImplementation, TwitchImplementation, TikTokImplementation, SoundCloudImplementation, BandcampImplementation,
     NebulaImplementation, CuriosityStreamImplementation, DropoutImplementation, NiconicoImplementation,
     DailymotionImplementation, KickImplementation, OdyseeImplementation, PeerTubeImplementation, PatreonImplementation,
+    FacebookImplementation,
 )}
 
 # The extractors whose video ids are slugs as they are (``own_slugs``).

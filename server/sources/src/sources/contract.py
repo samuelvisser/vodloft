@@ -1345,6 +1345,9 @@ class Site:
     share_hosts: tuple[str, ...] = ()
     """The hosts of the short links the Site's apps share, such as SoundCloud's on.soundcloud.com, which redirect to
     the Site's own pages. Their links are the Site's, and VODLoft follows them to the page they stand for."""
+    share_paths: tuple[str, ...] = ()
+    """The paths of the share links the Site gives on its own domains, such as Facebook's ``/share/``, which redirect
+    to the page they stand for, like the links on ``share_hosts``."""
     searchable: bool = False
     """VODLoft can find the Site's collections and videos by name, through a Source with ``Feature.SEARCH``."""
     costly_search: bool = False
