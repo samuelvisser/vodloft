@@ -7,7 +7,7 @@ Each such video now gets the title its stored description gives it, by the same 
 downloaded files are updated as after a metadata refresh.
 
 Revision ID: 9ab6a0694ba9
-Revises: fae52d0e0c2d
+Revises: b826553105af
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from backend.db.models import Episode, Video
 from sources import registry
 
 revision = "9ab6a0694ba9"
-down_revision = "fae52d0e0c2d"
+down_revision = "b826553105af"
 title = "Name videos without a title of their own from their caption"
 
 logger = logging.getLogger(__name__)
