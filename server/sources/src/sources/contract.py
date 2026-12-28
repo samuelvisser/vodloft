@@ -1310,8 +1310,9 @@ class Site:
     link seasons, through its Source's ``is_creator_page``, ``season_lists`` and ``list_items``."""
     copy_pictures: bool = False
     """The Site's links to its videos' pictures don't work in VODLoft for long, or at all: they stop working after a
-    while, such as Patreon's and TikTok's signed ones, or the Site only lets its own pages show them, such as
-    Instagram and Facebook. VODLoft keeps a copy of each picture itself."""
+    while, such as Patreon's and TikTok's signed ones, the Site only lets its own pages show them, such as Instagram
+    and Facebook, or browsers block them on other sites as a tracker's, such as Firefox does X's. VODLoft keeps a copy
+    of each picture itself."""
     show_numbers: bool = False
     """The Site numbers a show's episodes across all its seasons, such as The Daily Wire's 2460, so a Numbered
     collection takes the Site's number as its own rather than counting its episodes."""
