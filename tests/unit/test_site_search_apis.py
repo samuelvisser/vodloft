@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from sources import LinkKind
+from sources import CollectionDetails, LinkKind
 from sources import ytdlp_runner as runner
 from sources.ytdlp import YtDlpSource, site_search
 from sources.ytdlp.sites import site_of
@@ -70,6 +70,32 @@ def test_kick_finds_channels_by_their_videos(answers):
     # The channel's own page is its live stream, which yt-dlp only reads while it is live.
     assert channel.url == "https://kick.com/xqc/videos"
     assert (channel.title, channel.facts) == ("xQc", ("Live now", "1.9M followers"))
+
+
+def test_a_kick_channel_is_named_and_pictured_as_on_kick(answers):
+    answers["https://kick.com/api/v2/channels/xqc"] = {"slug": "xqc", "user": {
+        "username": "xQc", "bio": "THE JUICER", "profile_pic": "https://files.kick.com/xqc.webp",
+    }}
+    implementation = YtDlpSource()._implementation("https://kick.com/xqc/videos")
+    yt_dlp_said = CollectionDetails(slug="xqc", url="https://kick.com/xqc/videos", title="xQc - Videos sorted by Date")
+
+    details = implementation.complete_collection(yt_dlp_said, "https://kick.com/xqc/videos")
+    assert (details.title, details.author_name, details.image_url, details.description) == (
+        "xQc", "xQc", "https://files.kick.com/xqc.webp", "THE JUICER",
+    )
+    # A clips page is not the channel's collection, and asks Kick nothing.
+    assert implementation.complete_collection(yt_dlp_said, "https://kick.com/xqc/clips") == yt_dlp_said
+    assert [url for url, _, _ in answers["asked"]] == ["https://kick.com/api/v2/channels/xqc"]
+
+
+def test_a_kick_channel_kick_does_not_describe_keeps_what_yt_dlp_said(monkeypatch):
+    def refuse(site_name, url, **_):
+        raise runner.YtDlpError("Kick could not be searched: it answered 403")
+
+    monkeypatch.setattr(site_search, "ask", refuse)
+    yt_dlp_said = CollectionDetails(slug="xqc", url="https://kick.com/xqc/videos", title="xQc - Videos sorted by Date")
+    implementation = YtDlpSource()._implementation("https://kick.com/xqc/videos")
+    assert implementation.complete_collection(yt_dlp_said, "https://kick.com/xqc/videos") == yt_dlp_said
 
 
 def test_nebula_finds_channels_then_videos(answers):
