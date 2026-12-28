@@ -7,13 +7,14 @@ import logging
 import re
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
 
 import requests
 
 from progress_plan import PlanTracker, StageSpec
 
-from ...contract import LIST_TYPE, MAIN_TAG, ApiKeyRejected, CreatorDetails, DeviceCode, SearchNotice, SearchResults, SectionRef
+from ...contract import LIST_TYPE, MAIN_TAG, ApiKeyRejected, CollectionDetails, CreatorDetails, DeviceCode, SearchNotice, SearchResults, SectionRef
 from ...site_accounts import SignedIn
 from ... import site_api_keys
 from ... import ytdlp_runner as runner
@@ -94,7 +95,9 @@ class TwitchImplementation(OtherSitesImplementation):
         return (rest[0].lower() if rest else "") if len(rest) <= 1 else None
 
     def is_creator_page(self, url: str) -> bool:
-        """The channel's Videos page of all its videos, which a collection of the channel lists."""
+        """The channel's Videos page of all its videos, which a collection of the channel lists. Twitch shows all of
+        them without a filter, and yt-dlp reads the same videos with ``filter=all``; another filter, such as only past
+        broadcasts, is a page of its own."""
         return self._page(url) == "videos" and parse_qs(urlsplit(url).query).get("filter", ["all"])[0] == "all"
 
     def is_list(self, url: str) -> bool:
@@ -103,10 +106,25 @@ class TwitchImplementation(OtherSitesImplementation):
         return (urlsplit(url).hostname or "").lower() in _HOSTS and len(parts) == 2 and parts[0].lower() == "collections"
 
     def collection_link(self, url: str) -> str:
-        """The channel's own page shows its stream; the collection of the channel lists all its videos."""
-        if self._page(url) in _CHANNEL_PAGES - {"videos"}:
+        """The channel's own page shows its stream; the collection of the channel lists all its videos. Every link of
+        those, whatever its filter of all videos, order or spelling of the channel's name, is the one link of the
+        channel's Videos page, so that the same channel is never added twice."""
+        page = self._page(url)
+        if page in _CHANNEL_PAGES and (page != "videos" or self.is_creator_page(url)):
             return f"{self.creator_root(url)}/{self.feed_types[0].path}"
         return url
+
+    def complete_collection(self, details: CollectionDetails, url: str) -> CollectionDetails:
+        """yt-dlp names a channel's videos "spamfish - All Videos sorted by Date", with the still of its newest video;
+        the collection is the channel's, so it takes the channel's own name and picture from its page."""
+        if not self.is_creator_page(url):
+            return details
+        root = self.creator_root(url)
+        name, avatar = self.page_facts(root)
+        return replace(
+            details, title=name or details.title, author_name=name or details.author_name, author_url=root,
+            image_url=avatar or details.image_url, author_image_url=avatar or details.author_image_url,
+        )
 
     def episode_tag(self, info: dict, url: str) -> str:
         """A clip, as yt-dlp's extractor of clips says; every other video is a video."""
@@ -136,7 +154,8 @@ class TwitchImplementation(OtherSitesImplementation):
 
     def page_facts(self, root: str) -> tuple[str | None, str | None]:
         """The channel's name and picture, which only its page shows: "Name - Twitch", or "Name - Live on Twitch"
-        while it streams."""
+        while it streams. Twitch sometimes answers with its own page instead, titled "Twitch" with its logo, which
+        names nothing."""
         try:
             response = requests.get(root, headers={"User-Agent": _BROWSER}, timeout=_PAGE_TIMEOUT_SECONDS)
             response.raise_for_status()
@@ -146,7 +165,9 @@ class TwitchImplementation(OtherSitesImplementation):
         meta = {key: html.unescape(value) for key, value in _META.findall(response.text)}
         title = meta.get("title", "")
         name = title.rsplit(" - ", 1)[0].strip() if " - " in title else None
-        return name or None, meta.get("image") or None
+        if not name:
+            return None, None
+        return name, meta.get("image") or None
 
     def season_lists(self, url: str) -> list[SectionRef]:
         """The channel's collections, newest first."""
