@@ -269,14 +269,15 @@ BLOCKED = "[Reddit] 1abcdef: Your IP address is unable to access the Reddit API"
 
 @pytest.fixture
 def blocking(monkeypatch, pages):
-    """yt-dlp lookups that a Site answers only when yt-dlp impersonates a browser, for the links in ``blocked``."""
+    """yt-dlp lookups that a Site answers only when yt-dlp poses as one of the browsers in ``letting[link]``."""
     calls: list[tuple[str, ...]] = []
-    blocked: set[str] = set()
+    letting: dict[str, set[str]] = {}
 
     def run_json(*args, **_kwargs):
         calls.append(args)
         url = args[-1]
-        if url in blocked and "--impersonate" not in args:
+        posing = args[args.index("--impersonate") + 1] if "--impersonate" in args else None
+        if url in letting and posing not in letting[url]:
             raise runner.YtDlpError(BLOCKED)
         if url == REDDIT_POST:
             return REDDIT_INFO
@@ -285,23 +286,26 @@ def blocking(monkeypatch, pages):
         raise runner.YtDlpError("[generic] Unsupported URL")
 
     monkeypatch.setattr(runner, "run_json", run_json)
-    return blocked, calls
+    return letting, calls
+
+
+def _posing(call: tuple[str, ...]) -> str | None:
+    return call[call.index("--impersonate") + 1] if "--impersonate" in call else None
 
 
 def test_a_site_that_turns_ytdlp_away_is_tried_again_as_a_browser_and_remembered(blocking, ytdlp_dir):
     from progress_plan import PlanTracker
 
-    blocked, calls = blocking
-    blocked.add(REDDIT_POST)
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"chrome", "firefox"}
     plan = PlanTracker()
 
     link = YtDlpSource().resolve(REDDIT_POST, plan)
     assert link.title == "A post"
-    assert "--impersonate" not in calls[0]
-    assert calls[1][:2] == ("--impersonate", "chrome")
+    assert [_posing(call) for call in calls] == [None, "chrome"]
     # The retry is a step of its own, so the wait has its reason.
-    retry = next(stage for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser")
-    assert (retry.label, retry.state) == ("Reddit turned yt-dlp away: trying again as a browser", "completed")
+    retries = [(stage.label, stage.state) for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser"]
+    assert retries == [("Reddit turned yt-dlp away: trying again as Chrome", "completed")]
 
     # From then on the Site is reached as a browser at once, also by downloads, and other Sites as they are.
     calls.clear()
@@ -313,15 +317,73 @@ def test_a_site_that_turns_ytdlp_away_is_tried_again_as_a_browser_and_remembered
     assert "--impersonate" not in source.video_playback(slug="x", url="https://www.youtube.com/watch?v=x").command
 
 
+def test_a_site_that_turns_chrome_away_too_is_tried_as_firefox(blocking, ytdlp_dir):
+    from progress_plan import PlanTracker
+
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"firefox"}
+    plan = PlanTracker()
+    assert YtDlpSource().resolve(REDDIT_POST, plan).title == "A post"
+    assert [_posing(call) for call in calls] == [None, "chrome", "firefox"]
+    retries = [(stage.label, stage.state) for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser"]
+    assert retries == [
+        ("Reddit turned yt-dlp away: trying again as Chrome", "failed"),
+        ("Reddit turned yt-dlp away as Chrome: trying again as Firefox", "completed"),
+    ]
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["firefox"]
+
+
+def test_a_site_that_later_turns_its_learnt_browser_away_is_tried_the_other_ways(blocking, ytdlp_dir):
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"firefox"}
+    YtDlpSource().resolve(REDDIT_POST)
+
+    # Some days the Site lets only Chrome through.
+    letting[REDDIT_POST] = {"chrome"}
+    calls.clear()
+    assert YtDlpSource().resolve(REDDIT_POST).title == "A post"
+    assert [_posing(call) for call in calls] == ["firefox", None, "chrome"]
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["chrome"]
+
+    # And once it lets yt-dlp through as it is again, nothing is posed as any more.
+    letting[REDDIT_POST] = {None}
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["chrome", None]
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == [None]
+
+
+def test_a_site_that_turns_every_way_away_keeps_the_first_error_and_what_was_learnt(blocking, ytdlp_dir):
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"firefox"}
+    YtDlpSource().resolve(REDDIT_POST)
+
+    letting[REDDIT_POST] = set()
+    calls.clear()
+    with pytest.raises(runner.YtDlpError, match="unable to access the Reddit API"):
+        YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["firefox", None, "chrome"]
+    letting[REDDIT_POST] = {"firefox"}
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["firefox"]
+
+
 def test_another_ytdlp_tries_the_site_its_own_way_again(blocking, ytdlp_dir):
-    blocked, calls = blocking
-    blocked.add(REDDIT_POST)
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"chrome"}
     YtDlpSource().resolve(REDDIT_POST)
 
     # An update of yt-dlp that gets past the block itself.
     ytdlp_dir.mkdir(parents=True, exist_ok=True)
     runner.updated_program_path().write_text("a newer yt-dlp")
-    blocked.clear()
+    letting.clear()
     calls.clear()
     YtDlpSource().resolve(REDDIT_POST)
     assert len(calls) == 1 and "--impersonate" not in calls[0]
@@ -354,8 +416,8 @@ def test_only_a_blocked_run_is_tried_again_and_a_failed_retry_keeps_its_error(lo
 def test_the_users_own_impersonation_wins(blocking, ytdlp_dir):
     from sources.ytdlp_options import call_options
 
-    blocked, calls = blocking
-    blocked.add(REDDIT_POST)
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"chrome"}
     YtDlpSource().resolve(REDDIT_POST)
     with call_options(("--impersonate", "safari")):
         command = YtDlpSource().video_playback(slug="x", url=REDDIT_POST).command
