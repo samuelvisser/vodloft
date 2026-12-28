@@ -392,7 +392,8 @@ FAKE_YTDLP = textwrap.dedent('''
         sys.exit(0)
     if "/stream" in url:
         # A live stream: yt-dlp would record it from now until it ends, saying nothing more.
-        print("[vodloft-live] " + ("is_live" if "live" in url else "was_live"))
+        # yt-dlp flushes every line it prints.
+        print("[vodloft-live] " + ("is_live" if "live" in url else "was_live"), flush=True)
         if "live" in url:
             import time
             time.sleep(60)
