@@ -18,7 +18,7 @@ from progress_plan import PlanTracker, StageSpec
 from ...contract import (
     MAIN_TAG, ApiKeyRejected, ApiStatus, CollectionDetails, CreatorDetails, CreatorTier, DeviceCode, ItemRef, ItemRefresh,
     LinkKind, LinkPreview, LiveStream, MediaStream, MediaTracks, QuickCheckCollection, SearchResults, SectionRef, SectionRole, SignInRejected, Site,
-    SourceProblem, VideoDetails, link_host,
+    SourceProblem, VideoDetails,
 )
 from ...site_accounts import SignedIn
 import requests
@@ -113,9 +113,9 @@ class OtherSitesImplementation:
         return self.ytdlp.info(url)
 
     def full_link(self, url: str) -> str:
-        """The page a share link on one of the Site's ``share_hosts`` leads to, when that is the Site's own; any other
-        link as it is."""
-        if link_host(url) not in self.site.share_hosts:
+        """The page a share link of the Site (``share_hosts``, ``share_paths``) leads to, when that is one of the Site's
+        own pages with media; any other link as it is, such as a share link that leads to a sign-in page."""
+        if sites.share_link_site(url) != self.site.key:
             return url
         try:
             response = requests.head(url, headers={"User-Agent": _BROWSER}, timeout=_SHARE_TIMEOUT_SECONDS, allow_redirects=False)
@@ -123,7 +123,10 @@ class OtherSitesImplementation:
             logger.info("Could not follow the share link %s: %s", url, exc)
             return url
         target = urljoin(url, response.headers.get("Location") or "")
-        if not response.is_redirect or link_host(target) in self.site.share_hosts or sites.site_for(target).key != self.site.key:
+        if (
+            not response.is_redirect or sites.share_link_site(target) or sites.site_for(target).key != self.site.key
+            or sites.no_page_of_its_site(target)
+        ):
             return url
         return self.shared_page(target)
 

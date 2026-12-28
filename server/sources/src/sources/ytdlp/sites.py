@@ -13,6 +13,7 @@ from __future__ import annotations
 import threading
 from functools import cache
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from ..contract import GENERIC_PREFIX, DownloadOptions, Site, domain_site, link_host, on_domain
 from ..cookies import site_cookies
@@ -23,7 +24,7 @@ from .site_contracts.other_sites import SITE_FIELDS
 from .site_contracts.soundcloud import ALBUM_LIST, PLAYLIST_LIST
 
 __all__ = [
-    "ALBUM_LIST", "MEMBERS_KEY", "PLAYLIST_LIST", "PREMIUM_KEY", "api_key_sites", "cookies_for", "download_options", "extractor_for", "no_page_of_its_site", "search_sites", "site_for", "site_of",
+    "ALBUM_LIST", "MEMBERS_KEY", "PLAYLIST_LIST", "PREMIUM_KEY", "api_key_sites", "cookies_for", "download_options", "extractor_for", "no_page_of_its_site", "search_sites", "share_link_site", "site_for", "site_of",
 ]
 
 _PREFIX = "yt_dlp.extractor."
@@ -56,10 +57,21 @@ def extractor_for(url: str):
     return None if extractor is None or extractor.ie_key() == "Generic" else extractor
 
 
+def share_link_site(url: str) -> str | None:
+    """The key of the Site whose share link the link is, such as SoundCloud's on.soundcloud.com or Facebook's
+    facebook.com/share/; None for any other link."""
+    host, path = link_host(url), urlsplit(url).path
+    return next((
+        key for key, contract in CONTRACTS.items()
+        if host in getattr(contract, "share_hosts", ())
+        or (path.startswith(getattr(contract, "share_paths", ())) and any(on_domain(host, own) for own in contract.domains))
+    ), None)
+
+
 def site_for(url: str) -> Site:
     host = link_host(url)
-    if shared := next((key for key, contract in CONTRACTS.items() if host in getattr(contract, "share_hosts", ())), None):
-        # yt-dlp has no extractor of an app's share links; they are their Site's all the same.
+    if shared := share_link_site(url):
+        # yt-dlp has no extractor of share links; they are their Site's all the same.
         return site_of(shared, domain_site(url).name)
     extractor = extractor_for(url)
     domain = domain_site(url)
@@ -80,7 +92,7 @@ def no_page_of_its_site(url: str) -> bool:
     host = link_host(url)
     if not any(on_domain(host, own) for contract in CONTRACTS.values() for own in contract.domains):
         return False
-    if any(host in getattr(contract, "share_hosts", ()) for contract in CONTRACTS.values()):
+    if share_link_site(url):
         return False
     return extractor_for(url) is None
 

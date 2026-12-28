@@ -1346,6 +1346,9 @@ class Site:
     share_hosts: tuple[str, ...] = ()
     """The hosts of the short links the Site's apps share, such as SoundCloud's on.soundcloud.com, which redirect to
     the Site's own pages. Their links are the Site's, and VODLoft follows them to the page they stand for."""
+    share_paths: tuple[str, ...] = ()
+    """The paths of the share links the Site gives on its own domains, such as Facebook's ``/share/``, which redirect
+    to the page they stand for, like the links on ``share_hosts``."""
     searchable: bool = False
     """VODLoft can find the Site's collections and videos by name, through a Source with ``Feature.SEARCH``."""
     costly_search: bool = False
@@ -1360,9 +1363,12 @@ class Site:
     go, so it does not ask on Home whether to keep its downloads, and says what deleting a download then means."""
     titles_from_description: bool = False
     """The Site gives its videos no title of their own, such as Instagram's "Video by <account>", but tells what
-    they are about in their description. The episodes of a collection on it are named from their description
-    (``title_from_description``), or keep the Site's title where it has too little; a single video always keeps
-    the Site's title."""
+    they are about in their description. Its videos, a collection's episodes and single videos alike, are named
+    from their description (``title_from_description``), or keep the Site's title where it has too little."""
+    stand_in_titles: re.Pattern[str] | None = None
+    """The titles the Site gives a video that has no title of their own, such as Facebook's "Facebook" for a reel,
+    on a Site whose other videos have real titles. A video with such a title is named from its description like on a
+    Site with ``titles_from_description``; a video with a real title keeps it."""
     links_note: str | None = None
     """What VODLoft can and cannot add from the Site, for a Site its Sources only read some links of, such as X's
     single posts but not its accounts. Add media says it when a link to the Site finds nothing, in place of asking
@@ -1402,10 +1408,16 @@ class Site:
         if self.mixed_loose_season is None:
             object.__setattr__(self, "mixed_loose_season", "Singles" if self.audio_only else "Videos")
 
-    def episode_title(self, title: str, description: str | None) -> str:
-        """What a collection's episode is called: the Site's title for its video, or on a Site with
-        ``titles_from_description``, a title made from the video's description where it has enough for one."""
-        if self.titles_from_description:
+    def names_from_description(self, title: str) -> bool:
+        """Whether a video the Site titles so is named from its description: every video on a Site with
+        ``titles_from_description``, and one with a title that only stands in for one (``stand_in_titles``)."""
+        return self.titles_from_description or bool(self.stand_in_titles and self.stand_in_titles.fullmatch(title))
+
+    def media_title(self, title: str, description: str | None) -> str:
+        """What an episode or single video is called: the Site's title for its video, or where the Site names it
+        from its description (``names_from_description``), a title made from the description where it has enough
+        for one."""
+        if self.names_from_description(title):
             return title_from_description(description) or title
         return title
 
