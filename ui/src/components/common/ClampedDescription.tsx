@@ -10,8 +10,8 @@ type ClampedDescriptionProps = {
 }
 
 /**
- * A description cut at a number of lines, with Read more at the end of the last one when there is more, as on YouTube.
- * The text is cut by its height alone, so the only "…" is the one before Read more. Open, Show less follows the text.
+ * A description cut at a number of lines by CSS, which also draws the "…", with Read more under it when there is more.
+ * Open, Show less follows the text.
  */
 export default function ClampedDescription({text, lines, className}: ClampedDescriptionProps) {
     const ref = useRef<HTMLParagraphElement>(null)
@@ -28,14 +28,13 @@ export default function ClampedDescription({text, lines, className}: ClampedDesc
         return () => observer.disconnect()
     }, [text, open, lines])
     return (
-        <div className={['clamped-description', cut && !open ? 'is-cut' : '', className].filter(Boolean).join(' ')}>
+        <div className={['clamped-description', className].filter(Boolean).join(' ')}>
             <p ref={ref} className={`clamped-description-text${open ? ' is-open' : ''}`} style={{'--clamp-lines': lines} as CSSProperties}>
                 <LinkedText text={text}/>
             </p>
             {(cut || open) && (
-                <button type="button" className="clamped-description-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-                    {!open && <span aria-hidden="true">… </span>}
-                    <span className="read-more-toggle">{open ? 'Show less' : 'Read more'}</span>
+                <button type="button" className="read-more-toggle clamped-description-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
+                    {open ? 'Show less' : 'Read more'}
                 </button>
             )}
         </div>
