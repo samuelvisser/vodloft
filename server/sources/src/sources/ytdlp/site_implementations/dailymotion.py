@@ -1,22 +1,61 @@
-"""How VODLoft searches Dailymotion: through its public API, which needs no key."""
+"""How VODLoft reads Dailymotion: a channel's page as the channel's, a playlist as a list, both named and pictured as
+on Dailymotion, and searched through its public API, which needs no key."""
 from __future__ import annotations
 
+import logging
+from dataclasses import replace
 from datetime import datetime, timezone
 
-from ...contract import LinkKind, ResolvedLink, SearchResults
+from yt_dlp.extractor.dailymotion import DailymotionPlaylistIE, DailymotionUserIE
+
+from ...contract import CollectionDetails, LinkKind, ResolvedLink, SearchResults
+from ... import ytdlp_runner as runner
 from .. import site_search
 from ..search_facts import date, facts, length, plural
 from .other_sites import OtherSitesImplementation
+
+logger = logging.getLogger(__name__)
 
 _API = "https://api.dailymotion.com"
 _CHANNELS = 5
 _VIDEOS = 20
 _CHANNEL_FIELDS = "id,screenname,username,url,description,avatar_360_url,videos_total,followers_total"
 _VIDEO_FIELDS = "id,title,url,description,thumbnail_360_url,duration,created_time,views_total,owner.screenname"
+_USER_FIELDS = "screenname,description,avatar_360_url"
+_PLAYLIST_FIELDS = "name,description,thumbnail_360_url,owner.screenname"
 
 
 class DailymotionImplementation(OtherSitesImplementation):
     key = "dailymotion"
+
+    def is_creator_page(self, url: str) -> bool:
+        """A channel's page, of all its videos: the collection is the channel's, not a list."""
+        return DailymotionUserIE.suitable(url)
+
+    def is_list(self, url: str) -> bool:
+        """A playlist, which keeps an order of its own."""
+        return DailymotionPlaylistIE.suitable(url)
+
+    def complete_collection(self, details: CollectionDetails, url: str) -> CollectionDetails:
+        """yt-dlp names a channel and a playlist by their id alone, without a picture; Dailymotion's public API gives
+        their own name, description and picture, and who made the playlist."""
+        if self.is_list(url):
+            path, fields, name, picture = f"playlist/{DailymotionPlaylistIE._match_id(url)}", _PLAYLIST_FIELDS, "name", "thumbnail_360_url"
+        elif self.is_creator_page(url):
+            path, fields, name, picture = f"user/{DailymotionUserIE._match_id(url)}", _USER_FIELDS, "screenname", "avatar_360_url"
+        else:
+            return details
+        try:
+            found = site_search.ask(self.site.name, f"{_API}/{path}", params={"fields": fields})
+        except runner.YtDlpError as exc:
+            logger.info("Dailymotion did not describe %s: %s", url, exc)
+            return details
+        title = found.get(name) or None
+        return replace(
+            details, title=title or details.title, image_url=details.image_url or found.get(picture) or None,
+            description=details.description or site_search.text(found.get("description")),
+            author_name=found.get("owner.screenname") or title or details.author_name,
+        )
 
     def search(self, query: str) -> SearchResults:
         """The best matching channels, then videos. Dailymotion only searches playlists for a signed-in user."""
