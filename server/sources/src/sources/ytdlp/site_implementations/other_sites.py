@@ -103,6 +103,9 @@ class OtherSitesImplementation:
     listing_options: ClassVar[tuple[str, ...]] = ()
     """What yt-dlp is told when it lists a collection's videos, such as to work out a date the listing only says
     roughly."""
+    reach_options: ClassVar[tuple[str, ...]] = ()
+    """What yt-dlp is told on every run for the Site, its lookups, listings and downloads alike, such as to reach
+    it as a browser does where the Site turns yt-dlp's own requests away."""
 
     def __init__(self, site: Site, ytdlp: YtDlp) -> None:
         self.site = site

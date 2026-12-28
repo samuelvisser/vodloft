@@ -23,6 +23,7 @@ from ..contract import (
     link_host, on_domain,
 )
 from .. import pacing, site_accounts, site_api_keys, ytdlp_runner as runner
+from ..ytdlp_options import current_call_options
 from . import sites, thumbnails
 from .embedded import embedded_link
 from .shared_lookups import SharedLookups
@@ -192,17 +193,27 @@ def _sponsorblock_segments(video_id: str, categories: Sequence[str]) -> tuple[Sp
     return tuple(sorted(segments, key=lambda segment: (segment.start, segment.end)))
 
 
+def _reach(url: str) -> tuple[str, ...]:
+    """What yt-dlp is told on every run for the link's Site (``reach_options``). The user's own options for how
+    yt-dlp reaches sites win: a Site's option the user set themselves is left out."""
+    if "://" not in url:
+        return ()
+    options = IMPLEMENTATIONS.get(sites.site_for(url).key, OtherSitesImplementation).reach_options
+    own = set(current_call_options())
+    return () if any(option.startswith("-") and option in own for option in options) else options
+
+
 def _lookup(*args: str) -> dict:
     """Look up a link, the last argument, signed in on its Site. A video protected by DRM is looked up
     again for its details alone: with its protected formats, or without any where the Site gives none, such as a
     track on SoundCloud."""
-    cookies = sites.cookies_for(args[-1])
+    cookies, reach = sites.cookies_for(args[-1]), _reach(args[-1])
     try:
-        return runner.run_json(*args, cookies=cookies)
+        return runner.run_json(*reach, *args, cookies=cookies)
     except runner.YtDlpError as exc:
         if not is_drm_message(str(exc)):
             raise
-    info = runner.run_json("--allow-unplayable-formats", "--ignore-no-formats-error", *args, cookies=cookies)
+    info = runner.run_json(*reach, "--allow-unplayable-formats", "--ignore-no-formats-error", *args, cookies=cookies)
     return {**info, "_has_drm": True}
 
 
@@ -437,14 +448,14 @@ class YtDlpSource(Source):
         if (listing := self._implementation(url).listing(url, limit)) is not None:
             return listing
         items = ("--playlist-items", f"1:{limit}") if limit else ()
-        return runner.run_json("--flat-playlist", *options, *items, url, cookies=sites.cookies_for(url))
+        return runner.run_json(*_reach(url), "--flat-playlist", *options, *items, url, cookies=sites.cookies_for(url))
 
     def _listed_entries(self, url: str, *options: str, listed: Callable[[int], None] | None = None) -> list[dict]:
         """The entries of the page's whole flat listing, as ``_flat`` gives them, with ``listed`` hearing how many
         yt-dlp listed so far while it lists them."""
         if (listing := self._implementation(url).listing(url, None)) is not None:
             return _entries(listing)
-        return _identified(runner.run_listing(*options, url, cookies=sites.cookies_for(url), listed=listed))
+        return _identified(runner.run_listing(*_reach(url), *options, url, cookies=sites.cookies_for(url), listed=listed))
 
     def creator_of(self, url: str) -> str | None:
         """A channel's tab is the channel; an album belongs to its artist, and a playlist to the channel that made
@@ -510,7 +521,7 @@ class YtDlpSource(Source):
                 return copy
         elif not thumbnails.still_missing(image_url):
             return None
-        return None if locked else thumbnails.first_frame(url)
+        return None if locked else thumbnails.first_frame(url, _reach(url))
 
     def video_formats(self, url: str) -> VideoFormats:
         info = self.info(url)
@@ -617,7 +628,9 @@ class YtDlpSource(Source):
         finally:
             pacing.pause(_LISTING_PAUSE_SECONDS, "lookup_spacing")
         try:
-            info = runner.run_json("--no-playlist", "--ignore-no-formats-error", url, cookies=sites.cookies_for(url))
+            info = runner.run_json(
+                *_reach(url), "--no-playlist", "--ignore-no-formats-error", url, cookies=sites.cookies_for(url),
+            )
         except runner.YtDlpError:
             raise error from None
         finally:
@@ -669,7 +682,7 @@ class YtDlpSource(Source):
         again in one run that also takes videos without playable formats, of which only those protected by DRM
         (marked as ``_lookup`` marks them), upcoming ones and ones locked for members count, as a lookup on its own
         would take them. ``looked_up`` hears how many links the first run has looked up so far, as it goes."""
-        cookies = sites.cookies_for(urls[0])
+        cookies, reach = sites.cookies_for(urls[0]), _reach(urls[0])
         timeout = runner.LOOKUP_TIMEOUT_SECONDS + 15 * len(urls)
 
         def run(
@@ -677,7 +690,7 @@ class YtDlpSource(Source):
         ) -> tuple[dict[str, dict], dict[str, str]]:
             try:
                 infos, errors = runner.run_json_lines(
-                    *options, "--no-playlist", *links, cookies=cookies, timeout=timeout, looked_up=heard,
+                    *reach, *options, "--no-playlist", *links, cookies=cookies, timeout=timeout, looked_up=heard,
                 )
             except runner.YtDlpError as exc:
                 logger.info("Looking up %d videos one at a time: %s", len(links), exc)
@@ -1023,7 +1036,8 @@ class YtDlpSource(Source):
         return max(minutes, default=_QUICK_CHECK_MINUTES)
 
     def video_playback(self, *, slug: str, url: str, use_cookies: bool = True) -> Playback:
-        return Playback(url=url, kind=PlaybackKind.YTDLP, command=runner.command(cookies=sites.cookies_for(url, use_cookies), warnings=True))
+        command = runner.command(cookies=sites.cookies_for(url, use_cookies), warnings=True)
+        return Playback(url=url, kind=PlaybackKind.YTDLP, command=(*command, *_reach(url)))
 
     def media_stream(self, url: str, *, audio: bool, use_cookies: bool = True) -> MediaStream | None:
         implementation = self._implementation(url)
@@ -1046,7 +1060,7 @@ class YtDlpSource(Source):
     @staticmethod
     def _full_info(url: str, use_cookies: bool) -> dict:
         """A fresh lookup of the video with its formats, whose links run out."""
-        return runner.run_json("--no-playlist", url, cookies=sites.cookies_for(url, use_cookies))
+        return runner.run_json(*_reach(url), "--no-playlist", url, cookies=sites.cookies_for(url, use_cookies))
 
     def needs_cookies(self, error: str) -> bool:
         text = error.lower()
