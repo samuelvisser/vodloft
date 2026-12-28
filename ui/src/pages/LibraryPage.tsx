@@ -6,6 +6,7 @@ import {faIcon} from '../icons/faIcon'
 
 import {toImageUrl} from '../components/Episode/EpisodeCard'
 import {useShownImage} from '../lib/useShownImage'
+import FittedArt from '../components/common/FittedArt'
 import type {VideoRead} from '../types/schemas/video'
 import MediaTypeTabs, {MediaType} from '../components/MediaTypeTabs/MediaTypeTabs'
 import SourceBadge from '../components/Source/SourceBadge'
@@ -152,7 +153,8 @@ function VideoCard({video, download}: {video: VideoRead, download?: MediaDownloa
     const image = useShownImage(toImageUrl(video.thumbnailLandscapePath || video.backgroundImagePath))
     return (
         <Link className="episode-card" to={`/video/${video.id}`} aria-label={video.title}>
-            <span className="cover" style={image ? {backgroundImage: `url(${image})`} : undefined}>
+            <span className="cover">
+                {image && <FittedArt key={image} src={image} frame="wide"/>}
                 {download && download.presentation.status !== 'not_downloaded' && (
                     <span className="status-group" role="list" aria-label="Download status">
                         <DownloadStatusBadge download={download}/>
