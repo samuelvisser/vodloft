@@ -39,6 +39,7 @@ from backend.services.quick_downloads import (
     mark_delivered,
     QuickOptions,
     quick_options,
+    quick_title,
     ready_quick_download,
 )
 from backend.api.models.settings import QuickDownloadPreferencesValue, QuickDownloadSettingsForUser
@@ -93,7 +94,7 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
         if link.drm_protected or link.access_locked:
             # Remembered on its own, because the refusal rolls the request back.
             history.record_refused(
-                quick_id=quick_id, title=link.preview.title, source_key=source.id, source_name=source.name,
+                quick_id=quick_id, title=_title(link), source_key=source.id, source_name=source.name,
                 url=link.url, choice=choice, message="Protected by DRM" if link.drm_protected else str(exc),
                 owner=owner_of(access),
             )
@@ -126,6 +127,10 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
     return run_write_transaction(queue)
 
 
+def _title(link: ResolvedLinkAPIRead) -> str:
+    return quick_title(link.source.id, link.url, link.preview.title, link.preview.description)
+
+
 def _request(
     access: Access, link: ResolvedLinkAPIRead, quick_id: str, choice: QuickChoice, *, limit: int | None = None,
 ) -> QuickDownloadRequest:
@@ -136,7 +141,7 @@ def _request(
         kind=LinkKind(link.kind),
         slug=link.slug,
         url=link.url,
-        title=link.preview.title,
+        title=_title(link),
         description=link.preview.description,
         image_url=link.preview.image_url,
         author_name=link.preview.author_name,
@@ -152,6 +157,7 @@ def _request(
 @dataclass(frozen=True)
 class _OptionsSource:
     link: ResolvedLinkAPIRead
+    title: str
     refused: str | None = None
     options: QuickOptions | None = None
     collection: QuickCollection | None = None
@@ -191,25 +197,26 @@ def quick_download_options(s: Session, access: Access, body: QuickDownloadOption
     """Look up the link and what it can be downloaded as, or why it cannot be."""
     link = resolve_link(s, access, link_question(s, access, body.url, body.source_key))
     source = get_source(link.source.id)
+    title = _title(link)
     try:
         check_quick_downloadable(
             source, LinkKind(link.kind), drm_protected=link.drm_protected, access=link.access, url=link.url,
         )
     except QuickDownloadRefused as exc:
-        return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, refused=str(exc)))
+        return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, title, refused=str(exc)))
     if link.kind == LinkKind.COLLECTION.value:
         rules = QuickRules.from_settings()
         try:
             check_collection_rules(rules, rules.max_collection_items)
         except QuickDownloadRefused as exc:
-            return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, refused=str(exc)))
+            return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, title, refused=str(exc)))
         collection = quick_collection(source, link.url, in_list_order=source.is_list(link.url), rules=rules)
         return QuickDownloadOptionsAPIRead.model_validate(
-            _OptionsSource(link, options=collection_options(source), collection=collection),
+            _OptionsSource(link, title, options=collection_options(source), collection=collection),
         )
     with asking_source(f"{source.name} could not list the formats of this video"):
         options = quick_options(source, link.url, _request(access, link, "", QuickChoice()))
-    return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, options=options))
+    return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, title, options=options))
 
 
 def owner_of(access: Access) -> str | None:

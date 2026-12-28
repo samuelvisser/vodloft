@@ -17,7 +17,7 @@ from pathlib import Path
 from backend.services.example_episodes import newest_episodes
 from backend.services.quick_downloads import (
     AudioOption, CODEC_NAMES, CodecOption, MP3_BITRATES, QUALITY_STEPS, QuickDownloadRequest, QuickOptions, QuickRules,
-    VideoOption, quick_file_name,
+    VideoOption, quick_file_name, quick_title,
 )
 from backend.services.source_options import ytdlp_call_options
 from sources import EpisodePublishStatus, Feature, LinkKind, Names, Source, VideoDetails, site_for
@@ -104,7 +104,8 @@ def item_request(request: QuickDownloadRequest, source: Source, details: VideoDe
     return replace(
         request,
         kind=LinkKind.VIDEO if source.has(Feature.VIDEOS) else LinkKind.EPISODE,
-        slug=details.slug, url=details.url, title=details.title, description=details.description,
+        slug=details.slug, url=details.url,
+        title=quick_title(source.id, details.url, details.title, details.description), description=details.description,
         image_url=details.image_url, author_name=details.author_name or request.author_name,
         limit=None, in_list_order=False,
     )

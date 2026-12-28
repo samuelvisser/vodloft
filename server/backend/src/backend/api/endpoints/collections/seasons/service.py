@@ -1054,7 +1054,7 @@ def _downloads_after(
             own_site = holds_only_link_seasons(collection) or source_key != collection.source_key
             site = site_for(details.url, source_key) if own_site else collection_site(collection)
             after.append(NewVideo.of(
-                draft.id, collection, season, source_key, site.episode_title(details.title, details.description), details,
+                draft.id, collection, season, source_key, site.media_title(details.title, details.description), details,
             ))
         elif draft.id in stored:
             after.append(AsPlanned(stored[draft.id], season=season))

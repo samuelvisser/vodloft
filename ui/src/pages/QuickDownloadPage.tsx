@@ -223,7 +223,7 @@ export default function QuickDownloadPage() {
             }
             await refreshFrontendPuller(queryClient)
             await queryClient.invalidateQueries({queryKey: quickDownloadsQueryKey})
-            toast.success(`${options.link.preview.title} is on its way. It shows up under Ready to download.`)
+            toast.success(`${options.title} is on its way. It shows up under Ready to download.`)
             clear()
         } catch (exc) {
             setError(exc instanceof Error ? exc.message : String(exc))
@@ -315,7 +315,7 @@ export default function QuickDownloadPage() {
                             {image && <img src={image} alt="" loading="lazy" decoding="async"/>}
                             <div className="quick-preview-copy">
                                 <SourceBadge sourceKey={link.source.id}/>
-                                <strong>{link.preview.title}</strong>
+                                <strong>{options.title}</strong>
                                 <small className="quick-muted">
                                     {[link.site, link.preview.authorName, duration(options.duration)].filter(Boolean).join(' · ')}
                                 </small>

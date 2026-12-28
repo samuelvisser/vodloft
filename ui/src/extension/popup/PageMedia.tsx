@@ -164,7 +164,7 @@ export default function PageMedia({address, pageUrl, settings, onLost}: PageMedi
             <QuickDownloadForm
                 url={known.url}
                 sourceKey={known.source.id}
-                title={known.preview.title || firstLook?.title || known.url}
+                title={options?.title || known.preview.title || firstLook?.title || known.url}
                 imageUrl={link?.preview.imageUrl ?? firstLook?.imageUrl ?? null}
                 options={options}
                 settings={settings}

@@ -136,6 +136,7 @@ SettingFieldPath = Literal[
     "quickDownload.defaultMp3Bitrate",
     "quickDownload.embedMetadata",
     "quickDownload.embedArtwork",
+    "quickDownload.titlesFromDescription",
     "quickDownload.keepDownloadedMinutes",
     "quickDownload.keepUnclaimedHours",
     "quickDownload.keepFreeGigabytes",
@@ -252,6 +253,7 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "quickDownload.defaultMp3Bitrate",
     "quickDownload.embedMetadata",
     "quickDownload.embedArtwork",
+    "quickDownload.titlesFromDescription",
     "quickDownload.keepDownloadedMinutes",
     "quickDownload.keepUnclaimedHours",
     "quickDownload.keepFreeGigabytes",
@@ -499,6 +501,7 @@ class QuickDownloadPreferencesValue(_SettingsValueModel):
 
 
 class QuickDownloadSettingsValue(QuickDownloadPreferencesValue):
+    titles_from_description: bool
     keep_downloaded_minutes: int = Field(ge=0)
     keep_unclaimed_hours: int = Field(ge=1)
     keep_free_gigabytes: float = Field(ge=0)

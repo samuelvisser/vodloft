@@ -293,6 +293,15 @@ def _best_format(rules: QuickRules) -> str:
     return max(fitting, key=FORMAT_HEIGHTS.__getitem__) if fitting else min(FORMAT_HEIGHTS, key=FORMAT_HEIGHTS.__getitem__)
 
 
+def quick_title(source_id: str, url: str, title: str, description: str | None) -> str:
+    """What a quick download of the video at the link, fetched by the Source, is called: the Site's title, or with
+    ``titles_from_description`` on, the title VODLoft gives the video in the library where its Site gives it none of
+    its own, such as an Instagram reel's "Video by <account>" (``Site.media_title``)."""
+    if not get_settings().quick_download.titles_from_description:
+        return title
+    return site_for(url, source_id).media_title(title, description)
+
+
 def quick_file_name(title: str, extension: str) -> str:
     """The title as a file name, made safe by the same rules as library files."""
     mode = FilenameRestrictionMode(get_settings().download_settings.filename_restriction_mode)
