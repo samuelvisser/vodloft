@@ -6,10 +6,11 @@ import logging
 from dataclasses import replace
 
 from yt_dlp.extractor.kick import KickIE, KickVideosIE
+from yt_dlp.utils import unsmuggle_url
 
 from ...contract import CollectionDetails, LinkKind, ResolvedLink, SearchResults
 from ... import ytdlp_runner as runner
-from .. import site_search
+from .. import site_search, sites
 from ..search_facts import facts, plural
 from .other_sites import OtherSitesImplementation
 
@@ -29,6 +30,24 @@ class KickImplementation(OtherSitesImplementation):
         if KickIE.suitable(url):
             return f"https://kick.com/{KickIE._match_id(url).lower()}/videos"
         return url
+
+    def is_creator_page(self, url: str) -> bool:
+        """A channel's Videos page, of all its past streams, which a collection of the channel lists. Kick has no
+        playlists, so it is the channel's collection rather than a list."""
+        return KickVideosIE.suitable(url)
+
+    def listing(self, url: str, limit: int | None = None) -> dict | None:
+        """A channel's videos as yt-dlp lists them, each by its own link. yt-dlp hides in each link whether the video
+        is for subscribers only, and a video looked up by such a link has no title, date or picture, which yt-dlp
+        only adds to a video it finds in the listing itself."""
+        if not KickVideosIE.suitable(url):
+            return None
+        listing = runner.run_json("--flat-playlist", url, cookies=sites.cookies_for(url))
+        entries = [
+            {**entry, "url": unsmuggle_url(entry["url"])[0]}
+            for entry in listing.get("entries") or [] if isinstance(entry, dict) and isinstance(entry.get("url"), str)
+        ]
+        return {**listing, "entries": entries if limit is None else entries[:limit]}
 
     def complete_collection(self, details: CollectionDetails, url: str) -> CollectionDetails:
         """yt-dlp names a channel's videos "xQc - Videos sorted by Date", without a picture; the collection is the

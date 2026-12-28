@@ -77,12 +77,13 @@ def place_collection(s: Session, collection: Collection) -> None:
 
 def collection_kind(url: str | None, source_key: str) -> CollectionKind:
     """What a collection's link is: a channel, a creator's page of all their uploads or one of its feeds, or one
-    list. Every collection on a Site without creators is a list: it holds what its link lists, and takes no lists of a
-    channel. A collection without a link is a custom collection."""
+    list. On a Site without creators a collection is a list, which holds what its link lists and takes no lists of a
+    channel, unless its link is a channel's page of all its videos, such as a Kick channel's. A collection without a
+    link is a custom collection."""
     if url is None:
         return CollectionKind.CUSTOM
     source = get_source(source_key)
-    if not _site_of(url, source_key).creators or source.is_list(url):
+    if source.is_list(url) or not (_site_of(url, source_key).creators or source.is_creator_page(url)):
         return CollectionKind.LIST
     return CollectionKind.CHANNEL
 

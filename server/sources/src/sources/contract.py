@@ -1677,7 +1677,9 @@ class Source(ABC):
 
     def is_creator_page(self, url: str) -> bool:
         """Whether a collection's link is a creator's own page of all their uploads, such as a YouTube channel, whose
-        playlists can be its seasons, rather than one playlist. Told without asking the Site. Only Sources with a Site with ``link_seasons`` implement it."""
+        playlists can be its seasons, rather than one playlist. Told without asking the Site. Sources with a Site with
+        ``link_seasons`` implement it, and so do those with a Site without creators whose channels have a page of all
+        their videos, such as Kick's, which makes such a collection a channel's rather than a list."""
         return False
 
     def is_list(self, url: str) -> bool:
