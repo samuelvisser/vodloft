@@ -1103,3 +1103,35 @@ def test_only_ytdlps_own_words_say_a_video_has_drm(message, drm):
     from downloader.ytdlp import is_drm_message
 
     assert is_drm_message(message) is drm
+
+
+class _Answer:
+    def __init__(self, status: int, text: str) -> None:
+        self.status_code, self.text = status, text
+
+
+def test_a_sites_page_turned_away_is_asked_for_again_as_a_browser_and_learnt_apart_from_ytdlp(monkeypatch, ytdlp_dir):
+    """Bandcamp turns some servers away unless they come as Firefox, and shows them its challenge page instead."""
+    from sources.ytdlp import impersonation, site_pages
+
+    asked: list[str | None] = []
+    page = '<title>Music | Tycho</title><meta property="og:title" content="Tycho &amp; Friends">'
+
+    def plain(url, **kwargs):
+        asked.append(None)
+        return _Answer(403, "Forbidden")
+
+    def as_browser(url, impersonate, **kwargs):
+        asked.append(impersonate)
+        return _Answer(200, page if impersonate == "firefox" else "<html><title>Client Challenge</title></html>")
+
+    monkeypatch.setattr(site_pages.requests, "get", plain)
+    monkeypatch.setattr(site_pages.browser_requests, "get", as_browser)
+
+    assert site_pages.shared(site_pages.fetch("https://tycho.bandcamp.com/music")) == {"title": "Tycho & Friends"}
+    assert asked == [None, "chrome", "firefox"]
+    # The next page is asked for as Firefox at once, while yt-dlp's runs on the Site keep their own way.
+    asked.clear()
+    site_pages.fetch("https://tycho.bandcamp.com/music")
+    assert asked == ["firefox"]
+    assert impersonation.reach("bandcamp") == ()

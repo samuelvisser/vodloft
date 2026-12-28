@@ -2,7 +2,6 @@
 collections."""
 from __future__ import annotations
 
-import html
 import logging
 import re
 from collections.abc import Callable
@@ -10,7 +9,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from urllib.parse import parse_qs, urlsplit
 
-import requests
 
 from progress_plan import PlanTracker, StageSpec
 
@@ -18,7 +16,7 @@ from ...contract import LIST_TYPE, MAIN_TAG, ApiKeyRejected, CollectionDetails, 
 from ...site_accounts import SignedIn
 from ... import site_api_keys
 from ... import ytdlp_runner as runner
-from .. import sites, twitch_account, twitch_api
+from .. import site_pages, sites, twitch_account, twitch_api
 from ..site_contracts.twitch import CLIP_TAG
 from .other_sites import OtherSitesImplementation
 from sources.ytdlp_options import keep_call_options
@@ -35,9 +33,6 @@ _OWN_PAGES = frozenset({
 })
 # A channel's pages that stand for the channel itself.
 _CHANNEL_PAGES = frozenset({"", "videos", "about", "schedule", "home"})
-_PAGE_TIMEOUT_SECONDS = 15
-_BROWSER = "Mozilla/5.0"
-_META = re.compile(r'<meta[^>]+property="og:(title|image)"[^>]+content="([^"]*)"')
 
 
 def _parts(url: str) -> list[str]:
@@ -159,12 +154,10 @@ class TwitchImplementation(OtherSitesImplementation):
         while it streams. Twitch sometimes answers with its own page instead, titled "Twitch" with its logo, which
         names nothing."""
         try:
-            response = requests.get(root, headers={"User-Agent": _BROWSER}, timeout=_PAGE_TIMEOUT_SECONDS)
-            response.raise_for_status()
-        except requests.RequestException as exc:
+            meta = site_pages.shared(site_pages.fetch(root))
+        except runner.YtDlpError as exc:
             logger.info("No name or picture for %s: %s", root, exc)
             return None, None
-        meta = {key: html.unescape(value) for key, value in _META.findall(response.text)}
         title = meta.get("title", "")
         name = title.rsplit(" - ", 1)[0].strip() if " - " in title else None
         if not name:

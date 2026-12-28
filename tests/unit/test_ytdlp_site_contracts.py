@@ -191,16 +191,11 @@ def test_a_twitch_channel_whose_page_names_nothing_is_named_by_its_login(monkeyp
 
 
 def test_twitchs_own_page_names_no_channel(monkeypatch):
-    from sources.ytdlp.site_implementations import twitch
+    from sources.ytdlp import site_pages
 
-    class Page:
-        text = "<meta property='og:title' content='Twitch'><meta property=\"og:title\" content=\"Twitch\"/>" \
-               "<meta property=\"og:image\" content=\"https://static-cdn.jtvnw.net/twitch_logo3.jpg\"/>"
-
-        def raise_for_status(self):
-            pass
-
-    monkeypatch.setattr(twitch.requests, "get", lambda *args, **kwargs: Page())
+    page = "<meta property='og:title' content='Twitch'><meta property=\"og:title\" content=\"Twitch\"/>" \
+           "<meta property=\"og:image\" content=\"https://static-cdn.jtvnw.net/twitch_logo3.jpg\"/>"
+    monkeypatch.setattr(site_pages, "fetch", lambda url: page)
 
     assert _implementation("https://www.twitch.tv/spamfish").page_facts("https://www.twitch.tv/spamfish") == (None, None)
 
