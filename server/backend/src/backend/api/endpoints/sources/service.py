@@ -27,7 +27,7 @@ from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.sites import collection_kind, preferred_sources, site_record
 from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
 from config.settings.site_settings import SiteSettingGroup
-from backend.services.source_requests import asking_source
+from backend.services.source_requests import SourceRequestError, asking_source
 from config.network import is_no_internet_error
 from progress_plan import PlanTracker, StageSpec
 from backend.services.users import settings_row
@@ -350,16 +350,27 @@ def resolve_link(s: Session, access: Access, question: LinkQuestion, plan: PlanT
             return _to_read(s, source, link, question.allowed)
     if question.one_source:
         raise LinkNotRecognisedError(f"{question.asked[0].name} does not recognise this link")
-    raise LinkNotRecognisedError(
-        "VODLoft finds no video, channel or playlist at this link. Check that the link is complete."
-    )
+    note = _links_note(question.url, question.asked[0]) or "Check that the link is complete."
+    raise LinkNotRecognisedError(f"VODLoft finds no video, channel or playlist at this link. {note}")
+
+
+def _links_note(url: str, source: Source) -> str | None:
+    """What the link's Site lets VODLoft add, for a Site whose Sources only read some of its links, such as X's posts
+    but not its accounts."""
+    return source_site(url, source.id).links_note
 
 
 def _first_resolved(access: Access, question: LinkQuestion, plan: PlanTracker) -> tuple[Source, ResolvedLink] | None:
     """The first Source of the question that resolves the link, with what it found there, as the user may use it."""
     for source in question.asked:
-        with asking_source(f"{source.name} could not look up this link"), ytdlp_call_options(source):
-            link = source.resolve(question.url, plan)
+        try:
+            with asking_source(f"{source.name} could not look up this link"), ytdlp_call_options(source):
+                link = source.resolve(question.url, plan)
+        except SourceRequestError as exc:
+            # Such as yt-dlp's broken reader of Instagram accounts: say first what the Site lets VODLoft add.
+            if (note := _links_note(question.url, source)) is None:
+                raise
+            raise SourceRequestError(f"{note} {exc}") from exc
         if link is not None:
             access.check_link(source, link.url)
             return source, link
