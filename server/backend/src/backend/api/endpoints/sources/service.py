@@ -273,6 +273,7 @@ def _to_read(s: Session, source: Source, link: ResolvedLink, candidates: list[So
         site_key=on_site.key,
         site_name=on_site.name,
         drm_protected=link.drm_protected,
+        live=link.live,
         access=link.access,
         access_label=found.label if found is not None else None,
         access_description=found.description if found is not None else None,

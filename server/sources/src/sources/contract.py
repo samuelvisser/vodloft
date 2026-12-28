@@ -600,6 +600,8 @@ class ResolvedLink:
     """The site the link is on, for a Source that serves many sites."""
     drm_protected: bool = False
     """The video is protected by DRM, so it can be added but not downloaded."""
+    live: bool = False
+    """The video is a stream that is live right now, so it can only be downloaded once the stream has ended."""
     access: str | None = None
     """The key of the ``Access`` the Source only gives the video with, such as a paid subscription."""
     kind_label: str | None = None

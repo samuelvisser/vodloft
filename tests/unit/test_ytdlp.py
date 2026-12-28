@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import sys
 import textwrap
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -14,7 +15,7 @@ from yt_dlp.utils import smuggle_url, unsmuggle_url
 
 from backend.api.errors import source_request_error_handler
 from backend.services.source_requests import SourceRequestError
-from downloader.errors import DownloadError, EncryptedMediaError, FileTooLargeError, MediaUnavailableError
+from downloader.errors import DownloadError, EncryptedMediaError, FileTooLargeError, MediaLiveError, MediaUnavailableError
 from sources import Feature, LinkKind, PlaybackKind, ProgramStatus, Source, registry
 from sources import ytdlp_runner as runner
 from sources.ytdlp import GENERIC_SITE, YtDlpSource, embedded
@@ -75,6 +76,14 @@ def test_a_youtube_video_resolves_to_a_video_named_by_its_id(lookups):
     # Adding the video right after looking it up reuses the lookup.
     assert len(calls) == 1
     assert "--no-playlist" in calls[0]
+    assert link.live is False
+
+
+def test_a_stream_that_is_live_right_now_says_so(lookups):
+    answers, _calls = lookups
+    answers["https://youtu.be/dQw4w9WgXcQ"] = {**YOUTUBE_VIDEO, "live_status": "is_live", "is_live": True}
+
+    assert YtDlpSource().resolve("https://youtu.be/dQw4w9WgXcQ").live is True
 
 
 def test_a_youtube_video_is_one_lookup_by_any_of_its_links(lookups):
@@ -393,6 +402,13 @@ FAKE_YTDLP = textwrap.dedent('''
     if "huge" in url:
         print("[download] File is larger than max-filesize (5000 bytes > 100 bytes). Aborting.")
         sys.exit(0)
+    if "/stream" in url:
+        # A live stream: yt-dlp would record it from now until it ends, saying nothing more.
+        # yt-dlp flushes every line it prints.
+        print("[vodloft-live] " + ("is_live" if "live" in url else "was_live"), flush=True)
+        if "live" in url:
+            import time
+            time.sleep(60)
     work = pathlib.Path(args[args.index("-P") + 1])
     srt = "1\\n00:00:01,000 --> 00:00:02,000\\n{}\\n\\n"
     if "--skip-download" in args:
@@ -478,6 +494,18 @@ def test_ytdlp_errors_say_what_went_wrong(fake_ytdlp, tmp_path):
     with pytest.raises(FileTooLargeError, match="larger than the largest file allowed"):
         download_ytdlp("https://x/huge", str(tmp_path / "c.mp4"), command=fake_ytdlp)
     assert list(tmp_path.glob("*.mp4*")) == []
+
+
+def test_a_stream_that_is_still_live_is_not_recorded(fake_ytdlp, tmp_path):
+    from downloader.ytdlp import download_ytdlp
+
+    started = time.monotonic()
+    with pytest.raises(MediaLiveError, match="live right now"):
+        download_ytdlp("https://x/stream-live", str(tmp_path / "a.mp4"), command=fake_ytdlp)
+    assert time.monotonic() - started < 30
+    assert list(tmp_path.glob("*.mp4*")) == []
+    # A stream that has ended downloads like any video.
+    assert download_ytdlp("https://x/stream-ended", str(tmp_path / "b.mp4"), command=fake_ytdlp).bytes_downloaded == 120
 
 
 def test_a_throttled_360p_video_is_refused_but_a_video_that_only_has_360p_is_kept(fake_ytdlp, tmp_path):

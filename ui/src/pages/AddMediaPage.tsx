@@ -13,6 +13,7 @@ import {ResolvedLinkRead, SearchSiteRead, SourceFeature, SourceRead, kindNames, 
 import {capitalized} from '../types/creator'
 import {DrmNotice} from '../components/common/DrmProtected'
 import {AccessNotice} from '../components/common/AccessLocked'
+import Notice from '../components/common/Notice'
 import {ClearInputButton} from '../components/common/ClearInputButton'
 import {useAutoLookup} from '../lib/useAutoLookup'
 import AddEmptyCollectionDialog from '../components/AddEmptyCollection/AddEmptyCollectionDialog'
@@ -228,6 +229,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
 
     // Hand the link to the Quick download page: one video, episode or movie that can be downloaded.
     const quickDownloadable = !!known && known.kind !== 'collection' && known.kind !== 'creator' && !known.drmProtected && !known.accessLocked
+        && !link?.live
     const quickDownload = () => {
         if (!known) return
         navigate(`/quick-download?url=${encodeURIComponent(known.url)}&source=${encodeURIComponent(known.source.id)}`)
@@ -366,6 +368,11 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
                         )}
                         {link.drmProtected && <DrmNotice/>}
                         {!link.drmProtected && link.accessLocked && <AccessNotice item={link}/>}
+                        {link.live && (
+                            <Notice icon={faIcon('fass', 'tower-broadcast')}>
+                                Live right now. It can be downloaded once the stream has ended.
+                            </Notice>
+                        )}
                         {target ? (
                             actions
                         ) : link.kind === 'creator' ? (
