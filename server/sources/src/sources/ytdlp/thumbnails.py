@@ -1,4 +1,4 @@
-"""Video stills: YouTube's in their widest form, and a frame of the video when there is none.
+"""Video stills: YouTube's in their widest form, and a frame of the video when it has none, on any Site.
 
 yt-dlp often names a video's hqdefault or sddefault still. Those are 4:3 frames, so a 16:9 video gets
 black bars inside the picture. maxresdefault is the 16:9 still, but YouTube only makes it for videos
@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 _STILL = re.compile(
     r"^(?P<base>https?://i\d?\.ytimg\.com/vi(?P<webp>_webp)?/[\w-]{11}/)(?:hq|sd|mq)?default\.(?:jpg|webp)(?:\?.*)?$"
 )
-_ANY_STILL = re.compile(r"^https?://i\d?\.ytimg\.com/vi(?:_webp)?/[\w-]{11}/")
+# What a Site answers for a picture it does not have: YouTube for a still it never made (with a grey placeholder),
+# X for the picture of a video it no longer serves.
+_NOT_THERE = frozenset({404, 410})
 # ffmpeg opens a picture's address only over the web: a site's metadata names the picture, and ffmpeg would otherwise
 # also read a file on the server, or a playlist that names one.
 _WEB_ADDRESS = re.compile(r"^https?://", re.IGNORECASE)
@@ -48,7 +50,7 @@ _checks = ThreadPoolExecutor(16, thread_name_prefix="still-check")
 
 
 def _head(url: str):
-    """YouTube's answer to a HEAD request, over this thread's open connection to it."""
+    """A Site's answer to a HEAD request, over this thread's open connection."""
     session = getattr(_connections, "session", None)
     if session is None:
         session = _connections.session = requests.Session()
@@ -96,20 +98,18 @@ def first_served(urls: Sequence[str | None]) -> str | None:
 
 
 def still_missing(url: str | None) -> bool:
-    """Whether a video has no picture: none at all, or a YouTube still YouTube has not made.
-
-    YouTube answers such a still with a grey placeholder and HTTP 404. Pictures
-    on other sites are taken as they are.
+    """Whether a video has no picture: none at all, or a link to one its Site does not serve, such as a YouTube still
+    YouTube never made. A Site that can't be asked, or refuses a HEAD request, is taken to serve it.
     """
     if not url:
         return True
-    if _ANY_STILL.match(url) is None:
+    if not _WEB_ADDRESS.match(url):
         return False
     try:
         response = _head(url)
     except requests.RequestException:
         return False
-    return response.status_code == 404
+    return response.status_code in _NOT_THERE
 
 
 def as_jpeg(url: str) -> bytes | None:

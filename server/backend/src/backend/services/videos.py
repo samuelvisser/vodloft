@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from backend.db.models import Video
 from backend.services.media_access import apply_source_access
 from backend.services.metadata_refresh import new_item_metadata_is_final
-from backend.services.sites import place_video
+from backend.services.sites import place_video, video_site
 from backend.services.download_chapters import site_chapters
 from backend.services.thumbnails import is_own_thumbnail
 from backend.types.media_types import MediaType
@@ -26,7 +26,8 @@ def find_video(s: Session, source_key: str, slug: str) -> Optional[Video]:
 
 def apply_video_details(video: Video, details: VideoDetails) -> None:
     video.sharing_url = details.url
-    video.title = details.title
+    # On a Site whose videos have no title of their own, such as Instagram, the title comes from the description.
+    video.title = video_site(video).media_title(details.title, details.description)
     video.description = details.description
     video.duration = details.duration or 0.0
     video.author_name = details.author_name
