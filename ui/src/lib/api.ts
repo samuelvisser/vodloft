@@ -13,35 +13,57 @@ export function apiUrl(path = ''): string {
     return `${apiRoot()}/${API_VERSION}${path}`
 }
 
-/** A refused request, with the backend's explanation as its message. */
+/** The Site a refusal says to sign in on: a link that Site only shows to someone signed in there. */
+export type SignInNeeded = {siteKey: string, siteName: string}
+
+/** A refused request, with the backend's explanation as its message, and the Site to sign in on when that is why. */
 export class ApiError extends Error {
     readonly status: number
+    readonly signIn: SignInNeeded | null
 
-    constructor(message: string, status: number) {
+    constructor(message: string, status: number, signIn: SignInNeeded | null = null) {
         super(message)
         this.name = 'ApiError'
         this.status = status
+        this.signIn = signIn
+    }
+}
+
+/** The Site an answer of the backend says to sign in on, as ``signIn`` beside its explanation, or null. */
+export function signInNeeded(body: unknown): SignInNeeded | null {
+    const signIn = (body as {signIn?: Partial<SignInNeeded>} | null)?.signIn
+    return typeof signIn?.siteKey === 'string' && typeof signIn.siteName === 'string'
+        ? {siteKey: signIn.siteKey, siteName: signIn.siteName}
+        : null
+}
+
+function bodyDetail(body: any, status: number): string {
+    if (typeof body?.detail === 'string' && body.detail.trim()) return body.detail
+    // A refusal about one field, made for a form, read where no form shows it.
+    const messages = Array.isArray(body?.detail)
+        ? body.detail.map((item: {msg?: unknown}) => item?.msg).filter((msg: unknown) => typeof msg === 'string' && msg.trim())
+        : []
+    if (messages.length) return messages.join(' ')
+    return `HTTP ${status}`
+}
+
+async function responseBody(response: Response): Promise<unknown> {
+    try {
+        return await response.json()
+    } catch {
+        // Keep the status text when the body is not JSON.
+        return null
     }
 }
 
 /** The backend's explanation of a refused request, or its HTTP status when it gave none. */
 export async function errorDetail(response: Response): Promise<string> {
-    try {
-        const body = await response.json()
-        if (typeof body?.detail === 'string' && body.detail.trim()) return body.detail
-        // A refusal about one field, made for a form, read where no form shows it.
-        const messages = Array.isArray(body?.detail)
-            ? body.detail.map((item: {msg?: unknown}) => item?.msg).filter((msg: unknown) => typeof msg === 'string' && msg.trim())
-            : []
-        if (messages.length) return messages.join(' ')
-    } catch {
-        // Keep the status text when the body is not JSON.
-    }
-    return `HTTP ${response.status}`
+    return bodyDetail(await responseBody(response), response.status)
 }
 
 export async function responseError(response: Response): Promise<ApiError> {
-    return new ApiError(await errorDetail(response), response.status)
+    const body = await responseBody(response)
+    return new ApiError(bodyDetail(body, response.status), response.status, signInNeeded(body))
 }
 
 /** A request to the backend with the session cookie, sending ``json`` as the body when given. */

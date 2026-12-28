@@ -390,3 +390,51 @@ def test_a_quick_first_look_comes_before_the_link(client, monkeypatch):
     }
     assert next(index for index, line in enumerate(lines) if "preview" in line) < len(lines) - 1
     assert lines[-1]["link"]["preview"]["title"] == "Full title"
+
+
+def test_a_link_only_signed_in_users_may_see_says_where_to_sign_in(client, session, monkeypatch, site_cookies_directory):
+    from backend.db.models import Site as SiteRecord
+    from sources import cookies
+
+    def refused(url, plan=None):
+        raise RuntimeError("ERROR: [Stub] x: Account authentication is required. Use --cookies-from-browser or --cookies")
+
+    stub = registry.get_source("stub")
+    monkeypatch.setattr(stub, "resolve", refused)
+    monkeypatch.setattr(stub, "needs_cookies", lambda error: "--cookies" in error)
+    answer = _resolve(client, {"url": "https://stub.example/watch/x"})
+    assert answer == {
+        "error": "Stub only shows this to someone who is signed in, and VODLoft is not signed in on Stub.",
+        "signIn": {"siteKey": "stub", "siteName": "Stub"},
+    }
+    # The Site is added, so its sign-in shows under Settings › Sites, where the message links to.
+    assert session.get(SiteRecord, "stub") is not None
+
+    # With a sign-in the Site turned down, the message says the sign-in may have run out.
+    cookies.store_site_cookies("stub", ["stub.example\tTRUE\t/\tTRUE\t0\tsession\tabc"])
+    answer = _resolve(client, {"url": "https://stub.example/watch/x"})
+    assert answer["error"] == "Stub did not accept VODLoft's sign-in for this link. The sign-in may have run out."
+    assert answer["signIn"] == {"siteKey": "stub", "siteName": "Stub"}
+
+    # Any other failure stays as it was, without a Site to sign in on.
+    monkeypatch.setattr(stub, "needs_cookies", lambda error: False)
+    answer = _resolve(client, {"url": "https://stub.example/watch/x"})
+    assert "Stub Video could not look up this link" in answer["error"]
+    assert "signIn" not in answer
+
+
+def test_a_refused_sign_in_is_named_for_any_yt_dlp_site():
+    from sources.ytdlp.source import YtDlpSource
+
+    source = YtDlpSource.__new__(YtDlpSource)
+    # yt-dlp's own way of asking for a sign-in, which Reddit, Instagram and the rest share.
+    assert source.needs_cookies(
+        "ERROR: [Reddit] 1yvlc8x: Account authentication is required. Use --cookies-from-browser or --cookies for the"
+        " authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to"
+        " manually pass cookies"
+    )
+    assert source.needs_cookies(
+        "ERROR: [Nebula] x: This video is only available for registered users. Use --username and --password, "
+        "--netrc-cmd, or --netrc (nebula) to provide account credentials"
+    )
+    assert not source.needs_cookies("ERROR: [Reddit] x: Your IP address is unable to access the Reddit API")

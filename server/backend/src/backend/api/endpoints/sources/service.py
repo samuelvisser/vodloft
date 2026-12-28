@@ -27,6 +27,7 @@ from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.sites import collection_kind, preferred_sources, site_record
 from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
 from config.settings.site_settings import SiteSettingGroup
+from backend.services.sign_in_needed import sign_in_needed
 from backend.services.source_requests import SourceRequestError, asking_source
 from config.network import is_no_internet_error
 from progress_plan import PlanTracker, StageSpec
@@ -370,6 +371,9 @@ def _first_resolved(access: Access, question: LinkQuestion, plan: PlanTracker) -
             with asking_source(f"{source.name} could not look up this link"), ytdlp_call_options(source):
                 link = source.resolve(question.url, plan)
         except SourceRequestError as exc:
+            # A link only someone signed in may see says so, with the Site to sign in on.
+            if (needed := sign_in_needed(source, question.url, exc.__cause__ or exc)) is not None:
+                raise needed
             # Such as yt-dlp's broken reader of Instagram accounts: say first what the Site lets VODLoft add.
             if (note := _links_note(question.url, source)) is None:
                 raise

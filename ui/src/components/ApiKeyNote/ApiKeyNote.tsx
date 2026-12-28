@@ -8,7 +8,7 @@ import {can} from '../../lib/access'
 import {putOffApiKeyNotes, useApiKeyNotes, useSiteAuthentication} from '../../lib/queries'
 import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import {sourceComponents} from '../Source/sourceComponents'
-import {apiKeySettingsLink} from './ApiKeyIndexingNote'
+import {siteSettingsLink} from '../../lib/siteSettingsLink'
 import './ApiKeyNote.css'
 
 /** Asks for a free API key while collections or creators in the Library would be quicker with one, such as YouTube
@@ -48,7 +48,7 @@ export default function ApiKeyNote() {
                     {benefits ? ` ${benefits}` : ''}
                 </p>
                 <div className="api-key-note-actions">
-                    <Link className="btn btn-primary" to={site ? apiKeySettingsLink(site.key) : '/settings?tab=sources'}>Add a key</Link>
+                    <Link className="btn btn-primary" to={site ? siteSettingsLink(site.key) : '/settings?tab=sources'}>Add a key</Link>
                     <button type="button" className="btn" disabled={busy} onClick={() => void putOff('later')}>Remind me later</button>
                     <button type="button" className="btn btn-link" disabled={busy} onClick={() => setConfirming(true)}>Don't show again</button>
                 </div>
