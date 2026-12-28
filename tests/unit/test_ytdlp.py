@@ -241,6 +241,35 @@ def test_playback_hands_the_page_to_ytdlp_with_its_sites_cookies_file(ytdlp_dir)
     ).command
 
 
+REDDIT_POST = "https://www.reddit.com/r/homeassistant/comments/1abcdef/a_post/"
+
+
+def test_reddit_is_reached_as_a_browser_on_every_run(lookups, ytdlp_dir):
+    """Reddit turns away requests that don't look like a browser's, signed in or not."""
+    from sources.ytdlp_options import call_options
+
+    answers, calls = lookups
+    answers[REDDIT_POST] = {
+        "_type": "video", "id": "1abcdef", "extractor_key": "Reddit", "webpage_url": REDDIT_POST, "title": "A post",
+    }
+    answers["https://youtu.be/dQw4w9WgXcQ"] = YOUTUBE_VIDEO
+    source = YtDlpSource()
+
+    source.resolve(REDDIT_POST)
+    assert calls[-1][:2] == ("--impersonate", "chrome")
+    command = source.video_playback(slug="x", url=REDDIT_POST).command
+    assert command[command.index("--impersonate") + 1] == "chrome"
+    # Other sites are reached as yt-dlp reaches them.
+    source.resolve("https://youtu.be/dQw4w9WgXcQ")
+    assert "--impersonate" not in calls[-1]
+    assert "--impersonate" not in source.video_playback(slug="x", url="https://www.youtube.com/watch?v=x").command
+    # The user's own way of reaching sites wins.
+    with call_options(("--impersonate", "safari")):
+        command = source.video_playback(slug="x", url=REDDIT_POST).command
+    assert command.count("--impersonate") == 1
+    assert command[command.index("--impersonate") + 1] == "safari"
+
+
 class _Release:
     """The two files yt-dlp publishes with a release: its program and their checksums."""
 

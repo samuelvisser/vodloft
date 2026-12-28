@@ -136,12 +136,13 @@ def as_jpeg(url: str) -> bytes | None:
     return result.stdout
 
 
-def first_frame(url: str) -> bytes | None:
+def first_frame(url: str, reach: tuple[str, ...] = ()) -> bytes | None:
     """A JPEG of the start of a video, like the still YouTube makes itself.
 
     YouTube refuses a stream URL that ffmpeg opens on its own, so yt-dlp
     downloads only the first seconds. ffmpeg keeps the frame that best
     represents them, so a fade in from black does not become the picture.
+    ``reach`` is what yt-dlp is told on every run for the video's Site.
     """
     ffmpeg = get_settings().download_settings.ffmpeg_path
     ffmpeg_program = shutil.which(ffmpeg)
@@ -154,7 +155,7 @@ def first_frame(url: str) -> bytes | None:
             with runner.signed_in_with(cookies_for(url)) as cookies:
                 result = subprocess.run(
                     [
-                        *runner.command(cookies=cookies), "--no-playlist", "--no-progress",
+                        *runner.command(cookies=cookies), *reach, "--no-playlist", "--no-progress",
                         "--ffmpeg-location", ffmpeg_program,
                         "-f", _FRAME_FORMAT, "--download-sections", f"*0-{_FRAME_SECONDS}",
                         "--merge-output-format", "mp4", "-o", str(clip), "--", url,
