@@ -152,17 +152,21 @@ def test_the_background_migration_names_videos_already_added_from_their_caption(
     import importlib
 
     from backend.db.models import Video
+    from backend.services.sites import place_video
 
     migration = importlib.import_module("backend.db.background_migrations.versions.9ab6a0694ba9_titles_from_captions")
     videos = {
-        "instagram": ("Video by prageru", "Socialism could never."),
-        "facebook": ("Facebook Live", "روژي دايكبوني عيسا مه سيح"),
-        "youtube": ("The real title", "Something else entirely"),
+        "https://www.instagram.com/reel/Dhfj1jju65a/": ("Video by prageru", "Socialism could never."),
+        "https://www.facebook.com/watch/?v=1234567890": ("Facebook Live", "روژي دايكبوني عيسا مه سيح"),
+        "https://www.youtube.com/watch?v=dQw4w9WgXcQ": ("The real title", "Something else entirely"),
     }
     with factory() as session:
-        for key, (title, description) in videos.items():
-            session.add(Video(uuid=key, type="video", source_key="ytdlp", slug=key, title=title, description=description,
-                              sharing_url=f"https://{key}.com/v/{key}", site_key=key))
+        for number, (url, (title, description)) in enumerate(videos.items()):
+            video = Video(uuid=str(number), type="video", source_key="ytdlp", slug=str(number), title=title,
+                          description=description, sharing_url=url)
+            place_video(session, video)
+            session.add(video)
+        session.flush()
         migration._rename(session)
         assert {video.site_key: video.title for video in session.scalars(select(Video))} == {
             "instagram": "Socialism could never.",
