@@ -9,7 +9,10 @@ class Facebook(OtherSites):
     domains = ("facebook.com", "fb.watch")
     pitch = "Pages and their videos"
     icon = "fab:facebook"
-    # A video without a title of its own, such as a reel, gets the page's title from yt-dlp: "Facebook",
-    # "<account> on Reels" (after its reactions and shares) or "Facebook video #<id>". What it is about is in its
-    # caption. Videos with a real title keep it.
-    stand_in_titles = re.compile(r"Facebook|Facebook video #\d+|(?:.* \| )?.+ on Reels")
+    # A video without a title of its own, such as a reel or a past live video, gets a stand-in from yt-dlp: the
+    # page's title ("Facebook", "Facebook Live", "Facebook Watch", "<account> on Reels" after its reactions and
+    # shares), "video by <account>" or "Facebook video #<id>". What it is about is in its caption. Videos with a
+    # real title keep it.
+    stand_in_titles = re.compile(
+        r"(?:.* \| )?(?:Facebook(?: Live| Watch| Reels| video #\d+)?|video by .+|.+ on Reels)", re.IGNORECASE,
+    )
