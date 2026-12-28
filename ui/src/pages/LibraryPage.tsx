@@ -6,7 +6,7 @@ import {faIcon} from '../icons/faIcon'
 
 import {toImageUrl} from '../components/Episode/EpisodeCard'
 import MediaTypeTabs, {MediaType} from '../components/MediaTypeTabs/MediaTypeTabs'
-import SourceBadge from '../components/Source/SourceBadge'
+import SiteBadge from '../components/Site/SiteBadge'
 import CollectionTile, {TileStats} from '../components/CollectionTile/CollectionTile'
 import {DrmBadge} from '../components/common/DrmProtected'
 import {AccessBadge} from '../components/common/AccessLocked'
@@ -15,7 +15,7 @@ import DownloadStatusBadge from '../components/DownloadProgress/DownloadStatusBa
 import CollectionSort, {type LibrarySortable, compareCollections} from '../components/CollectionSort/CollectionSort'
 import {useCollectionSortOrder} from '../components/CollectionSort/useCollectionSortOrder'
 import {
-    useCreators, useLibraryCounts, useLibraryDownloads, useMovies, useCollectionsView, useVideos,
+    useCreators, useLibraryCounts, useLibraryDownloads, useMovies, useCollectionsView, useVideos, useLibrarySites,
 } from '../lib/queries'
 import {MediaDownloadViewRead} from '../types/schemas/media_download'
 import {CollectionTypeReg} from '../types/collection'
@@ -163,14 +163,8 @@ export default function LibraryPage() {
     const {data: libraryCounts, error: libraryCountsError} = useLibraryCounts()
     const {order: collectionSort, known: collectionSortKnown, choose: chooseCollectionSort} = useCollectionSortOrder('library')
     // Every Site the library has media from, by name.
-    const siteOptions = useMemo(() => {
-        const names = new Map<string, string>()
-        for (const item of [...(collections ?? []), ...(movies ?? []), ...(videos ?? [])]) {
-            if (item.site) names.set(item.site.key, item.site.name)
-        }
-        return [...names].map(([value, label]) => ({value, label}))
-            .sort((a, b) => a.label.localeCompare(b.label, undefined, {sensitivity: 'base'}))
-    }, [collections, movies, videos])
+    const librarySites = useLibrarySites()
+    const siteOptions = useMemo(() => librarySites.map(({key, name}) => ({value: key, label: name})), [librarySites])
     // A remembered Site can disappear from the library: only apply the Sites still present.
     const activeSiteFilter = useMemo(
         () => siteOptions.length < 2 ? [] : applicableChipFilter(siteFilter, siteOptions.map((option) => option.value)),
@@ -471,7 +465,7 @@ export default function LibraryPage() {
                             const content = (
                                 <>
                                     <CreatorTileArt banner={banner} avatar={avatar} initials={creator.title.slice(0, 2).toUpperCase()}>
-                                        {creator.accounts.length === 1 && <SourceBadge sourceKey={creator.accounts[0].sourceKey} className="library-tile-source"/>}
+                                        {creator.accounts.length === 1 && <SiteBadge site={creator.accounts[0].site} className="library-tile-source"/>}
                                         {selection.active && <BulkTileCheck title={creator.title} chosen={chosen} onToggle={() => selection.toggle(key)}/>}
                                     </CreatorTileArt>
                                     <span className="library-tile-copy">
@@ -528,7 +522,7 @@ export default function LibraryPage() {
                                     </span>
                                     <span className="movie-poster-title">{movie.title}</span>
                                     {movie.authorName && <span className="movie-poster-meta">{movie.authorName}</span>}
-                                    <SourceBadge sourceKey={movie.sourceKey}/>
+                                    <SiteBadge site={movie.site}/>
                                 </>
                             )
                             // While bulk edit is on, the card chooses the movie instead of opening it.
@@ -563,6 +557,7 @@ export default function LibraryPage() {
                                         )}
                                         {video.drmProtected ? <DrmBadge onCover/> : video.access && !video.accessGranted && <AccessBadge label={video.accessLabel} description={video.accessDescription} onCover/>}
                                         {!image && <FontAwesomeIcon icon={faIcon('fass', 'film')}/>}
+                                        <SiteBadge site={video.site} className="episode-card-site"/>
                                         {video.duration > 0 && (
                                             <span className="thumb-corner"><DurationPill seconds={video.duration}/></span>
                                         )}
