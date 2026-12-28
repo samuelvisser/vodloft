@@ -156,6 +156,7 @@ export function DownloadRow({
                             ? ` ${download.presentation.secondary}.`
                             : '')}
                         steps={download.presentation.steps}
+                        signIn={download.presentation.signIn}
                     />
                     {download.presentation.active && download.presentation.canCancel && (
                         <button

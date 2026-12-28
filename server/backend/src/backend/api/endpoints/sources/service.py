@@ -27,8 +27,7 @@ from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.sites import collection_kind, preferred_sources, site_record
 from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
 from config.settings.site_settings import SiteSettingGroup
-from backend.services.sign_in_needed import sign_in_needed
-from backend.services.source_requests import SourceRequestError, asking_source
+from backend.services.source_requests import asking_source
 from config.network import is_no_internet_error
 from progress_plan import PlanTracker, StageSpec
 from backend.services.users import settings_row
@@ -101,7 +100,7 @@ def source_with(source_id: str, feature: Feature) -> Source:
 def lookup_show_details(access: Access, source: Source, url: str) -> CollectionDetailsAPIRead:
     """Look up a collection to add, shaped like the fields of a new collection."""
     access.check_link(source, url)
-    with asking_source(f"{source.name} could not look up this collection"), ytdlp_call_options(source):
+    with asking_source(f"{source.name} could not look up this collection", link=(source, url)), ytdlp_call_options(source):
         details = source.collection_details(url)
     try:
         music = source.music_reason(url, details)
@@ -368,12 +367,11 @@ def _first_resolved(access: Access, question: LinkQuestion, plan: PlanTracker) -
     """The first Source of the question that resolves the link, with what it found there, as the user may use it."""
     for source in question.asked:
         try:
-            with asking_source(f"{source.name} could not look up this link"), ytdlp_call_options(source):
+            with asking_source(f"{source.name} could not look up this link", link=(source, question.url)), ytdlp_call_options(source):
                 link = source.resolve(question.url, plan)
+        except SignInNeededError:
+            raise
         except SourceRequestError as exc:
-            # A link only someone signed in may see says so, with the Site to sign in on.
-            if (needed := sign_in_needed(source, question.url, exc.__cause__ or exc)) is not None:
-                raise needed
             # Such as yt-dlp's broken reader of Instagram accounts: say first what the Site lets VODLoft add.
             if (note := _links_note(question.url, source)) is None:
                 raise

@@ -101,7 +101,7 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
     estimate = None
     duration = None
     if rules.max_bytes or rules.max_duration or (rules.fixed_codec and source.has(Feature.FORMAT_CHOICES)):
-        with asking_source(f"{source.name} could not list the formats of this video"):
+        with asking_source(f"{source.name} could not list the formats of this video", link=(source, link.url)):
             options = quick_options(source, link.url, request)
         estimate = estimate_choice(options, choice)
         duration = options.duration
@@ -183,7 +183,7 @@ def quick_download_options(s: Session, access: Access, body: QuickDownloadOption
         )
     except QuickDownloadRefused as exc:
         return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, refused=str(exc)))
-    with asking_source(f"{source.name} could not list the formats of this video"):
+    with asking_source(f"{source.name} could not list the formats of this video", link=(source, link.url)):
         options = quick_options(source, link.url, _request(access, link, "", QuickChoice()))
     return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, options=options))
 

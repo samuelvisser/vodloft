@@ -404,7 +404,7 @@ def test_a_link_only_signed_in_users_may_see_says_where_to_sign_in(client, sessi
     monkeypatch.setattr(stub, "needs_cookies", lambda error: "--cookies" in error)
     answer = _resolve(client, {"url": "https://stub.example/watch/x"})
     assert answer == {
-        "error": "Stub only shows this to someone who is signed in, and VODLoft is not signed in on Stub.",
+        "error": "Stub only shows this link to someone who is signed in, and VODLoft is not signed in on Stub.",
         "signIn": {"siteKey": "stub", "siteName": "Stub"},
     }
     # The Site is added, so its sign-in shows under Settings › Sites, where the message links to.

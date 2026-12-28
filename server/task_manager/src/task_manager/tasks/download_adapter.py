@@ -25,6 +25,7 @@ from backend.services.unplayable_formats import downloads_unplayable_formats, tr
 from backend.services.media_access import lock_refused, media_access, media_site_key, site_access
 from backend.services.sites import episode_site
 from backend.services.season_moves import follow_new_place
+from backend.services.sign_in_needed import SignInNeeded, download_sign_in
 from backend.services.throttle_guard import record_throttled
 from backend.services.upgrade_check import schedule_first_upgrade_check
 from backend.services.notifications.emitters import episode_downloaded
@@ -143,17 +144,23 @@ def _mark_unplayable(session: Session, media_download_id: int) -> bool:
     return True
 
 
-def _refused_access(media_download_id: int, exc: Exception) -> str | None:
-    """The key of the access the Source refused the download for lack of, or None for any other failure.
+def _refused_access(media_download_id: int, exc: Exception) -> tuple[str | None, bool]:
+    """The key of the access the Source refused the download for lack of, or None for any other failure, and whether
+    the Collection just started using the cookies file.
 
     A failure that only asks for signing in is not refused access while the Collection just started
     using the cookies file, because the retry downloads with it.
     """
     if isinstance(exc, AccessRequiredError) and exc.access is not None:
-        return exc.access
+        return exc.access, False
     error = str(exc)
     if run_write_transaction(lambda w: note_failed_download(w, media_download_id, error)):
-        return None
+        return None, True
+    return _refused_key(media_download_id, error), False
+
+
+def _refused_key(media_download_id: int, error: str) -> str | None:
+    """The key of the access the download's Source tells from the error that it lacked, or None."""
     session = get_session()
     try:
         download = session.get(MediaDownloadBase, media_download_id)
@@ -166,6 +173,20 @@ def _refused_access(media_download_id: int, exc: Exception) -> str | None:
         return get_source(source_key).refused_access(error)
     except UnknownSourceError:
         return None
+
+
+def _sign_in_needed(media_download_id: int, exc: Exception) -> SignInNeeded | None:
+    """The Site to sign in on when the download failed because its Site wants someone signed in, or None."""
+    session = get_session()
+    try:
+        download = session.get(MediaDownloadBase, media_download_id)
+        media = download.media if download is not None else None
+        if media is None:
+            return None
+        return download_sign_in(media.source_key, media_site_key(media), str(exc))
+    finally:
+        session.rollback()
+        session.close()
 
 
 def _tell_source_refused(media_download_id: int, access: str) -> None:
@@ -469,10 +490,11 @@ def run_download(
             ))
             return TaskResult(summary=f"{title}: only {height}p was offered, so it is tried again later", outcome="failed")
         refused = None
+        signing_in = False
         if not canceled and not isinstance(exc, EncryptedMediaError):
             try:
                 # A Collection with automatic cookies uses the cookies file from the retry on.
-                refused = _refused_access(media_download_id, exc)
+                refused, signing_in = _refused_access(media_download_id, exc)
             except Exception:
                 logger.exception("Could not tell whether download %s was refused for lack of access", media_download_id)
             if refused:
@@ -528,6 +550,10 @@ def run_download(
         if isinstance(exc, MediaLiveError):
             # Retrying cannot help until the stream has ended; the failed download says why.
             return TaskResult(summary=str(exc), outcome="failed")
+        needed = None if canceled or refused or signing_in else _sign_in_needed(media_download_id, exc)
+        if needed is not None:
+            # Retrying cannot help until someone signs in on the Site: the download says so, with the Site.
+            return TaskResult(summary=needed.message, data={"sign_in": asdict(needed)}, outcome="failed")
         raise
     finally:
         if execution is not None:

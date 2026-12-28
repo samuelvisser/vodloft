@@ -63,6 +63,19 @@ function formatCheckDate(value: Date | string): string {
 }
 
 /** Media the Source keeps for members or subscribers: VODLoft does not retry it, and it is not an error. */
+/** The Site a failed download's operation says to sign in on, as the download task left it in its result. */
+function operationSignIn(operation?: TaskOperationRead): {siteKey: string, siteName: string} | null {
+    const signIn = operation?.result?.data?.sign_in as {site_key?: unknown, site_name?: unknown} | undefined
+    return typeof signIn?.site_key === 'string' && typeof signIn.site_name === 'string'
+        ? {siteKey: signIn.site_key, siteName: signIn.site_name}
+        : null
+}
+
+/** A failed download: why, with the Site to sign in on when the Site wanted someone signed in. */
+function failed(error: string, signIn: {siteKey: string, siteName: string} | null): DownloadPresentation {
+    return {...terminal('error', 'Failed', error, 'error'), signIn}
+}
+
 function lockedPresentation(download: MediaDownloadDomainViewRead): DownloadPresentation {
     const check = download.accessCheckAt
         ? ` VODLoft checks again on ${formatCheckDate(download.accessCheckAt)}.`
@@ -121,7 +134,7 @@ function presentActiveDownload(operation: TaskOperationRead, execution?: Downloa
 function presentSettledDownload(download?: MediaDownloadDomainViewRead, operation?: TaskOperationRead): DownloadPresentation {
     if (operation?.status === 'SUCCEEDED') return terminal(operation.context?.is_redownload ? 'redownloaded' : 'downloaded', 'Downloaded', 'All required outputs were published successfully.', 'success')
     if (download?.accessLocked && download.artifactStatus !== 'available' && !operation?.status?.match(/SUCCEEDED|CANCELED/)) return lockedPresentation(download)
-    if (operation?.status === 'FAILED' || operation?.status === 'PARTIAL') return terminal('error', 'Failed', operation.error || operation.message || 'Download failed.', 'error')
+    if (operation?.status === 'FAILED' || operation?.status === 'PARTIAL') return failed(operation.error || operation.message || 'Download failed.', operationSignIn(operation))
     if (operation?.status === 'CANCELED') return terminal('canceled', 'Canceled', 'The download was canceled.', 'canceled')
     // The live operation list holds a limited number of operations. After a
     // bulk action queues thousands of downloads, the newest queued ones are
@@ -131,7 +144,7 @@ function presentSettledDownload(download?: MediaDownloadDomainViewRead, operatio
     if (download?.artifactStatus === 'missing') return terminal('missing', 'Missing', 'The downloaded file could not be found.', 'error')
     if (download?.artifactStatus === 'corrupted') return terminal('corrupted', 'Corrupted', download.artifactError || 'The downloaded file failed verification.', 'error')
     if (download?.latestTaskStatus === 'RUNNING') return {status: 'preparing', ...workingPresentation('Preparing', 'Waiting for the current execution snapshot.')}
-    if (download?.latestTaskStatus === 'FAILED') return terminal('error', 'Failed', download.latestTaskError || 'Download failed.', 'error')
+    if (download?.latestTaskStatus === 'FAILED') return failed(download.latestTaskError || 'Download failed.', download.signIn ?? null)
     if (download?.automaticRetrySuppressed || download?.latestTaskStatus === 'CANCELED') return terminal('canceled', 'Canceled', 'No automatic replacement is queued.', 'canceled')
     return terminal('not_downloaded', 'Not downloaded', 'No download is currently queued.')
 }
