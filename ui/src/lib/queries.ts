@@ -433,6 +433,21 @@ export function useVideos() {
     })
 }
 
+/** Every Site the Library has collections, movies or videos from, by name. */
+export function useLibrarySites() {
+    const {data: collections} = useCollectionsView()
+    const {data: movies} = useMovies()
+    const {data: videos} = useVideos()
+    return useMemo(() => {
+        const names = new Map<string, string>()
+        for (const item of [...(collections ?? []), ...(movies ?? []), ...(videos ?? [])]) {
+            if (item.site) names.set(item.site.key, item.site.name)
+        }
+        return [...names].map(([key, name]) => ({key, name}))
+            .sort((a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}))
+    }, [collections, movies, videos])
+}
+
 export function useVideo(id?: number) {
     return useQuery<VideoRead, Error, VideoRead, readonly ['video', number | undefined]>({
         queryKey: ['video', id] as const,
