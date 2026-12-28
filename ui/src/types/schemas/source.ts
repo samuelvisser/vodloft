@@ -481,6 +481,8 @@ export const CollectionDetailsReadSchema = z.object({
     listType: z.string().nullable().default(null),
     /** The collection's Site numbers its episodes itself, such as The Daily Wire, so it is best numbered by them. */
     showNumbers: z.boolean().default(false),
+    /** In what order the collection's Site lists a collection of one list, as its contract says: in an order of its own, such as a YouTube playlist, or in none VODLoft trusts. */
+    listOrder: z.enum(['newest_first', 'oldest_first', 'none']).default('none'),
     /** The membership level to list the collection with unless the user picks another. */
     membershipLevel: z.string(),
     /** The levels the user can pick from, at a Source with membership levels; empty at the others. */

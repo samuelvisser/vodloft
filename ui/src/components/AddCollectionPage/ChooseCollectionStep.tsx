@@ -238,7 +238,7 @@ export default function ChooseCollectionStep({value, onChange, onSubmit: onSubmi
                     {listed.data && (seasonsFromSource
                         ? <p>{resolved.data?.source.name} has its own seasons, which VODLoft keeps, and a Seasonal collection keeps its {typeWords.episode.singular} numbers too.</p>
                         : listed.data.seasonsPlans[watch("type") ?? ""] && <p>{listed.data.seasonsPlans[watch("type") ?? ""]}</p>)}
-                    {!listed.data && <p>VODLoft suggests one from the collection itself. If you're unsure, select "Numbered".</p>}
+                    {!listed.data && <p>VODLoft suggests one from the collection itself. If you're unsure, select "Date-based".</p>}
                 </ReadMore>
             </div>
         </div>

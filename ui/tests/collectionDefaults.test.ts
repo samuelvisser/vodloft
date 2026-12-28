@@ -16,6 +16,12 @@ test("a channel, such as a Kick channel's videos, is identified by date", () => 
     assert.deepEqual(listedCollectionDefaults(details({})), {type: 'series', episodeIdentifier: 'date_based'})
 })
 
-test("a playlist is numbered in the playlist's order", () => {
-    assert.equal(listedCollectionDefaults(details({kind: 'list'})).episodeIdentifier, 'numbered')
+test("a playlist on a Site whose contract gives its lists an order, such as YouTube's, is numbered in that order", () => {
+    assert.equal(listedCollectionDefaults(details({kind: 'list', listOrder: 'oldest_first'})).episodeIdentifier, 'numbered')
+})
+
+test("a list on a Site whose contract tells no order, such as any site without a contract, is identified by date", () => {
+    assert.equal(listedCollectionDefaults(details({kind: 'list'})).episodeIdentifier, 'date_based')
+    // A list newest first is a feed, such as a Rumble channel, rather than a playlist.
+    assert.equal(listedCollectionDefaults(details({kind: 'list', listOrder: 'newest_first'})).episodeIdentifier, 'date_based')
 })
