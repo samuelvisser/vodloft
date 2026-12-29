@@ -34,11 +34,13 @@ dev = [
     "pytest>=9.2.0,<10",
     "pytest-socket>=0.8.1,<1",
     "httpx2>=2.16.2,<3",
+    "pytest-xdist>=3.8,<4",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests/unit"]
-addopts = ["--strict-markers", "--disable-socket", "--allow-unix-socket"]
+# Every core runs tests (pytest-xdist); pass -n0 to run them in one process, such as under a debugger.
+addopts = ["--strict-markers", "--disable-socket", "--allow-unix-socket", "-n", "auto"]
 # A query that names a table it does not join reads every row of it for every other row.
 filterwarnings = [
     "error:SELECT statement has a cartesian product:sqlalchemy.exc.SAWarning",

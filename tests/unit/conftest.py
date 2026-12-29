@@ -18,6 +18,8 @@ POSTGRESQL_TEST_URL = os.environ.get("VL_TEST_POSTGRESQL_URL") or None
 _sqlite_create_engine = sqlalchemy.create_engine
 _test_schema_numbers = itertools.count(1)
 _test_schemas: list[tuple[str, object]] = []
+# Parallel test processes share the database: each ends only the connections it opened itself.
+_APPLICATION_NAME = f"vodloft-test-{os.getpid()}"
 
 
 def _postgresql_engine_for_memory_sqlite(url, *args, **kwargs):
@@ -35,10 +37,19 @@ def _postgresql_engine_for_memory_sqlite(url, *args, **kwargs):
     with admin.connect() as connection:
         connection.exec_driver_sql(f'CREATE SCHEMA "{schema}"')
     engine = _sqlite_create_engine(
-        POSTGRESQL_TEST_URL, connect_args={"options": f"-csearch_path={schema}"},
+        POSTGRESQL_TEST_URL, connect_args={"options": f"-csearch_path={schema}", "application_name": _APPLICATION_NAME},
     )
     _test_schemas.append((schema, admin))
     return engine
+
+
+@sqlalchemy.event.listens_for(sqlalchemy.engine.Engine, "connect")
+def _no_disk_syncs_for_test_databases(dbapi_connection, _record):
+    """A test's SQLite file never has to survive a power cut, so it never waits for the disk to confirm a commit."""
+    if type(dbapi_connection).__module__ == "sqlite3":
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA synchronous=OFF")
+        cursor.close()
 
 
 if POSTGRESQL_TEST_URL:
@@ -75,14 +86,24 @@ def drop_postgresql_test_schemas():
         with admin.connect() as connection:
             connection.exec_driver_sql(
                 "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                f"WHERE pid <> pg_backend_pid() AND query_start IS NOT NULL AND datname = current_database() "
-                f"AND state = 'idle in transaction'"
+                "WHERE pid <> pg_backend_pid() AND query_start IS NOT NULL AND datname = current_database() "
+                "AND state = 'idle in transaction' AND application_name = %(name)s",
+                {"name": _APPLICATION_NAME},
             )
             connection.exec_driver_sql(f'DROP SCHEMA "{schema}" CASCADE')
         admin.dispose()
 
 
 create_engine = sqlalchemy.create_engine
+
+
+@pytest.fixture(autouse=True, scope="session")
+def every_task_registered():
+    """Register every task before a test swaps in an empty registry: a worker first imported while that one is in
+    place would register only there, and be missing from the real registry for every test after it."""
+    from task_manager.tasks import load_all_tasks
+
+    load_all_tasks()
 
 
 @pytest.fixture(autouse=True)

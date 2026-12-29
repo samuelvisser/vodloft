@@ -228,6 +228,9 @@ uv sync --group dev
 uv run pytest
 ```
 
+The tests run on every core at once (pytest-xdist). Pass `-n0` to run them in
+one process, for example to stop at a breakpoint.
+
 Network sockets are disabled during this suite. Requests in `tests/rest` are
 manual integration aids and require an access token supplied through a private
 JetBrains HTTP Client environment file.

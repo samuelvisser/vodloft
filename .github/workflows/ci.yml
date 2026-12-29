@@ -53,7 +53,16 @@ jobs:
         # By its address: pytest-socket refuses the name lookup psycopg makes for a host name.
         run: |
           address=$(getent hosts postgres | cut -d' ' -f1)
-          echo "VL_TEST_POSTGRESQL_URL=postgresql+psycopg://postgres:test@$address:5432/vodloft_test" >> "$GITHUB_ENV"
+          url="postgresql+psycopg://postgres:test@$address:5432/vodloft_test"
+          echo "VL_TEST_POSTGRESQL_URL=$url" >> "$GITHUB_ENV"
+          # A test database never has to survive a crash: every test makes and drops a schema, so skip waiting for the disk.
+          uv run python -c "
+          import sqlalchemy
+          with sqlalchemy.create_engine('$url', isolation_level='AUTOCOMMIT').connect() as connection:
+              for setting in ('fsync', 'synchronous_commit', 'full_page_writes'):
+                  connection.exec_driver_sql(f'ALTER SYSTEM SET {setting} = off')
+              connection.exec_driver_sql('SELECT pg_reload_conf()')
+          "
 
       - name: Run the tests
         # Without VL_TEST_POSTGRESQL_URL they run on SQLite.

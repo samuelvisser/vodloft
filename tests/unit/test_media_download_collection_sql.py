@@ -9,6 +9,7 @@ import warnings
 
 import pytest
 from sqlalchemy.dialects import postgresql, sqlite
+from sqlalchemy.exc import SAWarning
 from sqlalchemy.sql import compiler
 
 import backend.db.models  # noqa: F401  (registers every mapper)
@@ -28,7 +29,8 @@ def _statements():
 
 def _compile_without_cartesian_products(statement, dialect) -> str:
     with warnings.catch_warnings():
-        warnings.simplefilter("error")
+        # Only SQLAlchemy's own: a connection another test left open may be collected meanwhile.
+        warnings.simplefilter("error", SAWarning)
         return str(statement.compile(dialect=dialect, linting=_LINTING))
 
 

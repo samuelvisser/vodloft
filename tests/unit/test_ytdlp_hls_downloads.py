@@ -29,8 +29,8 @@ FAKE_YTDLP = textwrap.dedent('''
             format_id, width, real = formats[height]
             path = work / f"track-{format_id}.mp4"
             if not path.exists():
-                subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size={width}x{real}:rate=25",
-                                "-t", "14", "-c:v", "libx264", "-g", "50", "-an", str(path)], check=True)
+                subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", f"testsrc=size={width}x{real}:rate=5",
+                                "-t", "14", "-c:v", "libx264", "-preset", "ultrafast", "-g", "10", "-an", str(path)], check=True)
             values = dict(format_id=format_id, width=width, height=real, vcodec="avc1.4d401f", acodec="none")
         else:
             path = work / "track-140.m4a"
@@ -154,8 +154,8 @@ def test_a_track_with_chapters_keeps_only_its_picture_in_the_hls_parts(tmp_path)
     from downloader.ffmpeg import segment_as_hls
 
     video = tmp_path / "video.mp4"
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=25", "-t", "14",
-                    "-c:v", "libx264", "-g", "50", str(video)], check=True)
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x240:rate=5", "-t", "14",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-g", "10", str(video)], check=True)
     chapters = tmp_path / "chapters.txt"
     chapters.write_text(";FFMETADATA1\n[CHAPTER]\nTIMEBASE=1/1000\nSTART=0\nEND=7000\ntitle=Sponsor\n"
                         "[CHAPTER]\nTIMEBASE=1/1000\nSTART=7000\nEND=14000\ntitle=Video\n")

@@ -42,4 +42,4 @@ def test_each_link_yt_dlp_looks_up_is_heard_as_it_goes(fake_ytdlp):
 
 def test_a_run_that_takes_too_long_is_stopped(fake_ytdlp):
     with pytest.raises(runner.YtDlpError):
-        runner.run_json_lines("https://example.com/1", "https://example.com/slow", timeout=2)
+        runner.run_json_lines("https://example.com/1", "https://example.com/slow", timeout=1)

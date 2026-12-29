@@ -51,20 +51,16 @@ def test_show_variables_become_collection_variables_and_nothing_else_changes():
     ) == "/downloads/{{ collection_title }}/{{ meta_collection_x | default('show_title') }} show_title {{ season_name }}.ext"
 
 
-@pytest.mark.parametrize("release", ["c8d4e2f1a7b9", "d8b4a1f6c203", "f2a6c93d8b14", "a4e7c19b2d53"])
-def test_an_older_release_is_upgraded_on_the_copy_and_reads_the_same(tmp_path, release):
-    folder, downloads = tmp_path / "config", tmp_path / "downloads"
-    folder.mkdir()
-    # The fixture writes rows of the newest schema, so build it at the newest release and compare the
-    # plan of an empty older database: what matters is that every release reads without errors.
-    database = folder / "wireloft.db"
+def test_the_oldest_release_is_upgraded_on_the_copy_and_reads(tmp_path):
+    """The later releases are steps of the same upgrade. The fixture writes rows of the newest schema, so this only
+    checks that an empty database of the oldest release reads without errors."""
     from importer.wireloft.migrations import create
 
-    create(database, target=release)
+    database = tmp_path / "wireloft.db"
+    create(database, target=RELEASES[0].revision)
     plan = wireloft.IMPORTER.read(ImportLocation(database=database))
-    assert plan.version.endswith(f"from {next(item.label for item in RELEASES if item.revision == release)}")
+    assert plan.version.endswith(f"from {RELEASES[0].label}")
     assert plan.records == ()
-    _ = downloads
 
 
 def test_the_plan_keeps_daily_wire_ids_numbers_and_tokens(tmp_path):
