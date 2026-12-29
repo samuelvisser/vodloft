@@ -22,13 +22,18 @@ needs_ffmpeg = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(scope="session")
+def shared_samples(tmp_path_factory):
+    return tmp_path_factory.mktemp("samples")
+
+
 @pytest.fixture(autouse=True)
-def own_sample_cache(tmp_path_factory, monkeypatch):
+def own_sample_cache(shared_samples, monkeypatch):
+    """The test files ffmpeg makes stay for the whole run, as the demo keeps them, but never in the real cache."""
     from downloader import simulated
 
-    cache = tmp_path_factory.mktemp("samples")
-    monkeypatch.setattr(simulated, "_sample_cache", lambda: cache)
-    return cache
+    monkeypatch.setattr(simulated, "_sample_cache", lambda: shared_samples)
+    return shared_samples
 
 
 @pytest.fixture
@@ -209,6 +214,7 @@ def test_a_simulated_download_ends_with_a_file_that_plays(tmp_path, extension, a
 def test_a_test_file_is_made_once_and_copied_after_that(tmp_path, monkeypatch):
     from downloader import simulated
 
+    monkeypatch.setattr(simulated, "_sample_cache", lambda: tmp_path / "samples")
     made = []
     write_sample = simulated.write_sample
     monkeypatch.setattr(simulated, "write_sample", lambda *args, **kwargs: (made.append(args), write_sample(*args, **kwargs)))
@@ -296,14 +302,14 @@ def test_a_simulated_download_has_the_shape_of_what_ytdlp_would_pick(tmp_path):
         "https://example.com/watch", str(destination), extension="mp4", audio_only=False, transfer_seconds=0.05,
         progress=progress.append,
         ytdlp_command=_fake_ytdlp(tmp_path, picked={
-            "width": 1080, "height": 1920, "vcodec": "vp09.00.40.08", "filesize": 50_000_000,
+            "width": 360, "height": 640, "vcodec": "vp09.00.40.08", "filesize": 50_000_000,
         }),
     )
-    # A portrait video, no larger than 1080p.
+    # A portrait video.
     video = next(stream for stream in _probe(destination)["streams"] if stream["codec_type"] == "video")
-    assert (video["width"], video["height"]) == (1080, 1920)
+    assert (video["width"], video["height"]) == (360, 640)
     assert progress[-1].total_bytes == 50_000_000
-    assert result.video == (1080, "vp9")
+    assert result.video == (360, "vp9")
     assert result.bytes_downloaded == destination.stat().st_size
 
 

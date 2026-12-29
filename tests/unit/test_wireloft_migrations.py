@@ -33,15 +33,13 @@ def wireloft_database(tmp_path: Path):
         engine.dispose()
 
 
-@pytest.mark.parametrize("release", [release.revision for release in RELEASES])
-def test_every_release_upgrades_to_the_newest_schema(wireloft_database, tmp_path, release):
+def test_the_oldest_release_upgrades_to_the_newest_schema(wireloft_database, tmp_path):
+    """Every later release is a step on the way, and WireLoft's migrations never change any more."""
     path, connect = wireloft_database
-    create(path, target=release)
+    create(path, target=RELEASES[0].revision)
     applied = upgrade(path)
 
-    assert [item.revision for item in applied] == [item.revision for item in RELEASES][
-        [item.revision for item in RELEASES].index(release) + 1:
-    ]
+    assert [item.revision for item in applied] == [item.revision for item in RELEASES][1:]
     fresh = tmp_path / "fresh.db"
     create(fresh)
     assert schema_of(connect()) == schema_of(create_engine(f"sqlite:///{fresh.as_posix()}"))

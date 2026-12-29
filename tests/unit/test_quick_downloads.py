@@ -557,7 +557,15 @@ def test_links_that_cannot_be_quick_downloaded_are_refused(api, url, message):
     assert response.status_code == 422 and message in response.json()["detail"]
 
 
-def test_options_list_formats_or_say_why_not(api):
+def test_options_list_formats_or_say_why_not(api, monkeypatch):
+    from backend.services import quick_downloads
+    from downloader import DownloadError
+
+    def unreachable(url):
+        raise DownloadError(f"Request failed for {url}")
+
+    # The stream of a link without format choices is not there to look at.
+    monkeypatch.setattr(quick_downloads, "probe", unreachable)
     response = api.client.post("/api/v1/quick-downloads/options", json={"url": "https://tube.example/v/abc"})
     assert response.status_code == 200, response.text
     body = response.json()

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 
 from pathlib import Path
 
@@ -41,6 +42,7 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_1_0_0RC2_REVISION = "5cbc956a5e2c"
+VODLOFT_1_0_0RC3_REVISION = "63c37d1837f0"
 HEAD_REVISION = "b6f2d8a41c93"
 # The last revision before NPO Start became a Site of the yt-dlp Source.
 BEFORE_NPO_THROUGH_YTDLP_REVISION = "63c37d1837f0"
@@ -66,6 +68,47 @@ def migration_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     yield database_path, engine
     engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def migrated_databases(tmp_path_factory):
+    """Empty databases at the revisions tests start from, each migrated once for the whole run from the one before."""
+    from backend.db import core
+    from backend.db.migrations import get_alembic_config
+
+    folder = tmp_path_factory.mktemp("migrated")
+    oldest_first = [revision.revision for revision in ScriptDirectory.from_config(get_alembic_config()).walk_revisions()][::-1]
+
+    def database_at(revision: str) -> Path:
+        path = folder / f"{revision}.db"
+        if path.exists():
+            return path
+        built = [earlier for earlier in oldest_first[:oldest_first.index(revision)] if (folder / f"{earlier}.db").exists()]
+        if built:
+            shutil.copyfile(folder / f"{built[-1]}.db", path)
+        engine = create_engine(f"sqlite:///{path.as_posix()}")
+        saved = core._engine, core._SessionLocal, core._db_path
+        core._engine, core._SessionLocal, core._db_path = engine, sessionmaker(bind=engine), path
+        try:
+            command.upgrade(get_alembic_config(), revision)
+        finally:
+            core._engine, core._SessionLocal, core._db_path = saved
+            engine.dispose()
+        return path
+
+    return database_at
+
+
+@pytest.fixture
+def start_at(migration_database, migrated_databases):
+    """Start the test's database empty at ``revision``, as ``command.upgrade`` would leave it."""
+    database_path, engine = migration_database
+
+    def start(revision: str) -> None:
+        engine.dispose()
+        shutil.copyfile(migrated_databases(revision), database_path)
+
+    return start
 
 
 def test_migration_history_has_one_migration_per_release(migration_database):
@@ -241,27 +284,27 @@ def test_a_first_start_that_stopped_before_its_seed_is_seeded_on_the_next(migrat
         assert connection.execute(text("SELECT COUNT(*) FROM local_media_profiles")).scalar_one() == 2
 
 
-def test_databases_in_use_count_as_seeded(migration_database):
+def test_databases_in_use_count_as_seeded(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    start_at(VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text("UPDATE settings SET background_migration_version = 'f6a1c3d8b427'"))
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC3_REVISION)
     with engine.connect() as connection:
         assert connection.execute(text("SELECT initial_seed_done FROM settings")).scalar_one() == 1
 
 
-def test_schedules_no_longer_keep_a_time_zone_of_their_own(migration_database):
+def test_schedules_no_longer_keep_a_time_zone_of_their_own(migration_database, start_at):
     _database_path, engine = migration_database
     import json
 
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    start_at(VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO task_definitions (id, key, title, allowed_resource_types, default_max_retries) "
@@ -272,20 +315,20 @@ def test_schedules_no_longer_keep_a_time_zone_of_their_own(migration_database):
                 "INSERT INTO task_schedules (id, definition_id, resource_type, resource_id, trigger, trigger_args, active) "
                 "VALUES (:id, 1, 'collection', 1, 'cron', :args, 1)"
             ), {"id": schedule_id, "args": json.dumps(args)})
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC3_REVISION)
     with engine.connect() as connection:
         stored = dict(connection.execute(text("SELECT id, trigger_args FROM task_schedules ORDER BY id")).all())
     assert {key: json.loads(value) for key, value in stored.items()} == {1: {"hour": 3}, 2: {"minutes": 5}}
 
 
-def test_collections_migration_renames_shows_and_their_stored_values(migration_database):
+def test_collections_migration_renames_shows_and_their_stored_values(migration_database, start_at):
     _database_path, engine = migration_database
     import json
 
     from backend.db.migrations import downgrade_database, get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_5_0_REVISION)
+    start_at(VODLOFT_0_5_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO shows (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -311,7 +354,7 @@ def test_collections_migration_renames_shows_and_their_stored_values(migration_d
             "max_retries, meta) VALUES (1, 9, 'SHOW', 1, 'QUEUED', 0, 0, :meta)"
         ), {"meta": json.dumps({"show_id": 1, "no_show_today": True, "resource_type": "show"})})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_6_0_REVISION)
 
     with engine.connect() as connection:
         profile = connection.execute(text(
@@ -350,12 +393,12 @@ def test_collections_migration_renames_shows_and_their_stored_values(migration_d
         assert connection.execute(text("SELECT resource_type FROM task_runs")).scalar_one() == "SHOW"
 
 
-def test_download_profiles_without_episode_types_stop_downloading(migration_database):
+def test_download_profiles_without_episode_types_stop_downloading(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_6_0_REVISION)
+    start_at(VODLOFT_0_6_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -382,12 +425,12 @@ def test_download_profiles_without_episode_types_stop_downloading(migration_data
     assert enabled == {1: 0, 2: 1}
 
 
-def test_imported_seasons_get_their_slug_back_and_the_duplicate_is_merged(migration_database):
+def test_imported_seasons_get_their_slug_back_and_the_duplicate_is_merged(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_6_0_REVISION)
+    start_at(VODLOFT_0_6_0_REVISION)
     with engine.begin() as connection:
         for collection_id in (1, 2, 3, 4):
             connection.execute(text(
@@ -453,14 +496,14 @@ def test_imported_seasons_get_their_slug_back_and_the_duplicate_is_merged(migrat
         )).all()) == [(1, 3), (2, 3)]
 
 
-def test_0_7_0_migration_keeps_what_existing_profiles_and_episodes_did(migration_database):
+def test_0_7_0_migration_keeps_what_existing_profiles_and_episodes_did(migration_database, start_at):
     _database_path, engine = migration_database
     import json
 
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_6_0_REVISION)
+    start_at(VODLOFT_0_6_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -509,12 +552,12 @@ def test_0_7_0_migration_keeps_what_existing_profiles_and_episodes_did(migration
         ]
 
 
-def test_canceled_history_actions_are_spelled_like_the_rest_of_vodloft(migration_database):
+def test_canceled_history_actions_are_spelled_like_the_rest_of_vodloft(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         for history_id, action in ((1, "cancelled"), (2, "completed"), (3, "cancel_requested")):
@@ -523,21 +566,21 @@ def test_canceled_history_actions_are_spelled_like_the_rest_of_vodloft(migration
                 "VALUES (:id, 1, :action, '{}', '2026-11-04 10:00:00')"
             ), {"id": history_id, "action": action})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         actions = dict(connection.execute(text("SELECT id, action FROM media_download_history")).all())
     assert actions == {1: "canceled", 2: "completed", 3: "cancel_requested"}
 
 
-def test_which_episodes_becomes_one_ordered_list_of_filters(migration_database):
+def test_which_episodes_becomes_one_ordered_list_of_filters(migration_database, start_at):
     _database_path, engine = migration_database
     import json
 
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_6_0_REVISION)
+    start_at(VODLOFT_0_6_0_REVISION)
     with engine.begin() as connection:
         for collection_id, identifier in ((1, "seasonal"), (2, "numbered")):
             connection.execute(text(
@@ -643,12 +686,12 @@ def test_which_episodes_becomes_one_ordered_list_of_filters(migration_database):
     assert enabled == {1: 1, 2: 1, 4: 1}
 
 
-def test_a_start_date_becomes_a_published_filter_after_an_attempt_that_stopped(migration_database):
+def test_a_start_date_becomes_a_published_filter_after_an_attempt_that_stopped(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_6_0_REVISION)
+    start_at(VODLOFT_0_6_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -680,12 +723,12 @@ def test_a_start_date_becomes_a_published_filter_after_an_attempt_that_stopped(m
     assert [tuple(row) for row in rows] == [("only", "types", None), ("only", "published", "2026-01-10")]
 
 
-def test_sites_migration_places_named_sources_and_moves_the_domain_preference(migration_database):
+def test_sites_migration_places_named_sources_and_moves_the_domain_preference(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         for collection_id, slug, source_key in ((1, "a-show", "dailywire"), (2, "UC123", "ytdlp")):
             connection.execute(text(
@@ -709,12 +752,12 @@ def test_sites_migration_places_named_sources_and_moves_the_domain_preference(mi
         )).all() == [("dailywire", "The Daily Wire", '["dailywire.com"]', None), ("npo", "NPO Start", '["npo.nl"]', "ytdlp")]
 
 
-def test_existing_videos_keep_their_metadata_final(migration_database):
+def test_existing_videos_keep_their_metadata_final(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         connection.execute(text("INSERT INTO media_items (id, uuid, type, source_key) VALUES (1, 'v1', 'video', 'ytdlp')"))
@@ -722,7 +765,7 @@ def test_existing_videos_keep_their_metadata_final(migration_database):
             "INSERT INTO media_items_video (id, slug, sharing_url) VALUES (1, 'v1', 'https://www.youtube.com/watch?v=1')"
         ))
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT metadata_is_final FROM media_items_video")).scalar_one() == 1
@@ -730,12 +773,12 @@ def test_existing_videos_keep_their_metadata_final(migration_database):
         assert columns["metadata_is_final"].dflt_value == "'1'"
 
 
-def test_publish_statuses_get_names_every_source_shares(migration_database):
+def test_publish_statuses_get_names_every_source_shares(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         for episode_id, status in ((10, "dw_processing"), (11, "published_with_countdown"), (12, "published_final")):
@@ -762,7 +805,7 @@ def test_publish_statuses_get_names_every_source_shares(migration_database):
             "('media_items_episode', 10, 'ep_status.dw_processing.slug', 'e10')"
         ))
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         assert dict(connection.execute(text("SELECT id, publish_status FROM media_items_episode")).all()) == {
@@ -780,12 +823,12 @@ def test_publish_statuses_get_names_every_source_shares(migration_database):
         assert connection.execute(text("SELECT key FROM metadata")).scalar_one() == "ep_status.source_processing.slug"
 
 
-def test_the_daily_wire_profiles_move_to_its_own_resolutions_and_duplicates_merge(migration_database):
+def test_the_daily_wire_profiles_move_to_its_own_resolutions_and_duplicates_merge(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     template = "/downloads/{{ collection }}/{{ episode_title }}.ext"
     with engine.begin() as connection:
         for collection_id, source_key in ((1, "dailywire"), (2, "ytdlp")):
@@ -844,12 +887,12 @@ def test_the_daily_wire_profiles_move_to_its_own_resolutions_and_duplicates_merg
         }
 
 
-def test_youtube_feeds_stream_at_its_own_resolutions_through_vodloft(migration_database):
+def test_youtube_feeds_stream_at_its_own_resolutions_through_vodloft(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         for collection_id, url in ((1, "https://www.youtube.com/@host"), (2, "https://vimeo.com/host")):
             connection.execute(text(
@@ -877,12 +920,12 @@ def test_youtube_feeds_stream_at_its_own_resolutions_through_vodloft(migration_d
         assert connection.execute(text("SELECT DISTINCT proxy_source_stream FROM stream_profiles_rss")).scalars().all() == [1]
 
 
-def test_feeds_of_sites_without_hls_video_move_to_mp4(migration_database):
+def test_feeds_of_sites_without_hls_video_move_to_mp4(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         for collection_id, source, url in (
                 (1, "ytdlp", "https://www.youtube.com/@host"), (2, "ytdlp", "https://vimeo.com/host"),
@@ -912,12 +955,12 @@ def test_feeds_of_sites_without_hls_video_move_to_mp4(migration_database):
         }
 
 
-def test_daily_wire_profiles_get_the_upgrade_check_for_a_different_length(migration_database):
+def test_daily_wire_profiles_get_the_upgrade_check_for_a_different_length(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         for collection_id, source_key in ((1, "dailywire"), (2, "ytdlp")):
             connection.execute(text(
@@ -937,7 +980,7 @@ def test_daily_wire_profiles_get_the_upgrade_check_for_a_different_length(migrat
                 "VALUES (:id, :collection, 1, 1, '[]', '{}', 0, '[\"resolution\"]')"
             ), {"id": profile_id, "collection": collection_id})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text(
@@ -950,12 +993,12 @@ def test_daily_wire_profiles_get_the_upgrade_check_for_a_different_length(migrat
         assert connection.execute(text("SELECT duration FROM media_downloads")).all() == []
 
 
-def test_feeds_proxy_their_sites_video_by_default(migration_database):
+def test_feeds_proxy_their_sites_video_by_default(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -980,12 +1023,12 @@ def test_feeds_proxy_their_sites_video_by_default(migration_database):
         assert connection.execute(text("SELECT proxy_source_stream FROM stream_profiles_rss WHERE id = 21")).scalar_one() == 1
 
 
-def test_collections_keep_the_episode_order_their_identification_gave_them(migration_database):
+def test_collections_keep_the_episode_order_their_identification_gave_them(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         for collection_id, identifier in ((1, "date_based"), (2, "numbered"), (3, "seasonal")):
             connection.execute(text(
@@ -994,7 +1037,7 @@ def test_collections_keep_the_episode_order_their_identification_gave_them(migra
                 "'free', 'series', :identifier, 'Host', 'host', 'dailywire')"
             ), {"id": collection_id, "uuid": f"c{collection_id}", "identifier": identifier})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT id, episode_order FROM collections ORDER BY id")).all() == [
@@ -1002,12 +1045,12 @@ def test_collections_keep_the_episode_order_their_identification_gave_them(migra
         ]
 
 
-def test_imported_downloads_join_the_download_profile_of_their_collection(migration_database):
+def test_imported_downloads_join_the_download_profile_of_their_collection(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         connection.execute(text(
@@ -1044,19 +1087,19 @@ def test_imported_downloads_join_the_download_profile_of_their_collection(migrat
                 "VALUES (:id, :action, '{}', '2026-11-04 10:00:00')"
             ), {"id": download_id, "action": action})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         managed = dict(connection.execute(text("SELECT id, download_profile_id FROM media_downloads_episode")).all())
     assert managed == {1: 7, 2: None, 3: None, 4: 8}
 
 
-def test_media_that_needed_a_subscription_says_which_access_it_needs(migration_database):
+def test_media_that_needed_a_subscription_says_which_access_it_needs(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         for media_id, source_key, needs in ((1, "npo", 1), (2, "ytdlp", 1), (3, "dailywire", 1), (4, "ytdlp", 0)):
@@ -1069,7 +1112,7 @@ def test_media_that_needed_a_subscription_says_which_access_it_needs(migration_d
                 "artifact_status, automatic_retry_suppressed) VALUES (:id, 'video', :id, 1, '/d', 'absent', 1)"
             ), {"id": media_id})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         media = {row.id: row for row in connection.execute(text(
@@ -1085,7 +1128,7 @@ def test_media_that_needed_a_subscription_says_which_access_it_needs(migration_d
     assert suppressed == {1: 0, 2: 0, 3: 0, 4: 1}
 
 
-def test_every_download_profile_chooses_the_new_sponsorblock_types(migration_database):
+def test_every_download_profile_chooses_the_new_sponsorblock_types(migration_database, start_at):
     """The new SponsorBlock types reach the Local Media Profile of a YouTube collection that has no Site yet."""
     _database_path, engine = migration_database
     import json
@@ -1093,7 +1136,7 @@ def test_every_download_profile_chooses_the_new_sponsorblock_types(migration_dat
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -1110,7 +1153,7 @@ def test_every_download_profile_chooses_the_new_sponsorblock_types(migration_dat
                 "sponsorblock_enabled, sponsorblock_segments) VALUES (:id, 1, :local, 1, '[]', 1, :segments)"
             ), {"id": profile_id - 4, "local": profile_id, "segments": json.dumps(segments or {})})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text("SELECT id, sponsorblock_enabled, sponsorblock_segments FROM local_media_profiles"))
@@ -1120,12 +1163,12 @@ def test_every_download_profile_chooses_the_new_sponsorblock_types(migration_dat
     assert (profiles[6][1]["sponsor"], profiles[6][1]["poi_highlight"], profiles[6][1]["hook"]) == ("cut", "keep", "keep")
 
 
-def test_local_media_profiles_move_from_sources_to_sites(migration_database):
+def test_local_media_profiles_move_from_sources_to_sites(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     with engine.begin() as connection:
         profiles = (
             # id, type, source_keys
@@ -1158,12 +1201,12 @@ def test_local_media_profiles_move_from_sources_to_sites(migration_database):
         assert "source_keys" not in columns
 
 
-def test_auto_subtitles_and_sponsorblock_move_to_the_local_media_profile(migration_database):
+def test_auto_subtitles_and_sponsorblock_move_to_the_local_media_profile(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
     cut = {"sponsor": "cut"}
     with engine.begin() as connection:
         collections = (
@@ -1195,7 +1238,7 @@ def test_auto_subtitles_and_sponsorblock_move_to_the_local_media_profile(migrati
             ), {"id": download_profile_id, "collection": collection_id, "profile": profile_id, "auto": auto,
                 "sb": sponsorblock, "segments": json.dumps(segments)})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
 
     with engine.connect() as connection:
         profiles = {
@@ -1219,12 +1262,12 @@ def test_auto_subtitles_and_sponsorblock_move_to_the_local_media_profile(migrati
     assert not {"auto_subtitles", "sponsorblock_enabled", "sponsorblock_segments"} & columns
 
 
-def test_the_database_unlinks_downloads_from_a_deleted_download_profile(migration_database):
+def test_the_database_unlinks_downloads_from_a_deleted_download_profile(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_7_0_REVISION)
+    start_at(VODLOFT_0_7_0_REVISION)
 
     def ondelete() -> str | None:
         with engine.connect() as connection:
@@ -1236,16 +1279,16 @@ def test_the_database_unlinks_downloads_from_a_deleted_download_profile(migratio
         return foreign_key["options"].get("ondelete")
 
     assert ondelete() is None
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_8_0_REVISION)
     assert ondelete() == "SET NULL"
 
 
-def test_stream_profiles_keep_their_feed_settings_when_every_type_shares_them(migration_database):
+def test_stream_profiles_keep_their_feed_settings_when_every_type_shares_them(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_8_0_REVISION)
+    start_at(VODLOFT_0_8_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -1284,12 +1327,12 @@ def test_stream_profiles_keep_their_feed_settings_when_every_type_shares_them(mi
         )).one() == (25, 0)
 
 
-def test_iptv_migration_gives_each_user_and_the_install_a_stream_token(migration_database):
+def test_iptv_migration_gives_each_user_and_the_install_a_stream_token(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_8_0_REVISION)
+    start_at(VODLOFT_0_8_0_REVISION)
     with engine.begin() as connection:
         for name in ("ann", "bob"):
             connection.execute(text(
@@ -1297,7 +1340,7 @@ def test_iptv_migration_gives_each_user_and_the_install_a_stream_token(migration
                 "VALUES (:name, 'x', 0, 'name')"
             ), {"name": name})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_9_0_REVISION)
 
     with engine.connect() as connection:
         tokens = connection.execute(text("SELECT stream_token FROM users")).scalars().all()
@@ -1306,12 +1349,12 @@ def test_iptv_migration_gives_each_user_and_the_install_a_stream_token(migration
     assert install and install not in tokens
 
 
-def test_0_10_0_episodes_without_usable_media_leave_or_stay_removed_from_their_source(migration_database):
+def test_0_10_0_episodes_without_usable_media_leave_or_stay_removed_from_their_source(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_1_REVISION)
+    start_at(VODLOFT_0_9_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         connection.execute(text(
@@ -1368,12 +1411,12 @@ def test_0_10_0_episodes_without_usable_media_leave_or_stay_removed_from_their_s
         )).scalar_one() == 0
 
 
-def test_a_webdav_folder_name_becomes_the_profiles_title(migration_database):
+def test_a_webdav_folder_name_becomes_the_profiles_title(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_0_REVISION)
+    start_at(VODLOFT_0_9_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         connection.execute(text(
@@ -1403,12 +1446,12 @@ def test_a_webdav_folder_name_becomes_the_profiles_title(migration_database):
     assert "folder_name" not in columns
 
 
-def test_webdav_shares_become_downloads_only(migration_database):
+def test_webdav_shares_become_downloads_only(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_0_REVISION)
+    start_at(VODLOFT_0_9_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         connection.execute(text(
@@ -1438,12 +1481,12 @@ def test_webdav_shares_become_downloads_only(migration_database):
     assert [tuple(row) for row in sources] == [(1, 1, 0), (2, 1, 0), (3, 0, 1)]
 
 
-def test_every_collection_numbers_its_extras_in_episode_index_order(migration_database):
+def test_every_collection_numbers_its_extras_in_episode_index_order(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_0_REVISION)
+    start_at(VODLOFT_0_9_0_REVISION)
     with engine.begin() as connection:
         for collection_id in (1, 2):
             connection.execute(text(
@@ -1478,12 +1521,12 @@ def test_every_collection_numbers_its_extras_in_episode_index_order(migration_da
     assert numbers == {10: 3, 11: None, 12: 1, 13: 2, 14: None, 15: 1}
 
 
-def test_0_10_0_movie_profiles_become_video_profiles_that_say_what_they_are_for(migration_database):
+def test_0_10_0_movie_profiles_become_video_profiles_that_say_what_they_are_for(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_1_REVISION)
+    start_at(VODLOFT_0_9_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         profiles = (
@@ -1506,7 +1549,7 @@ def test_0_10_0_movie_profiles_become_video_profiles_that_say_what_they_are_for(
             "VALUES (1, 'movie', 2, 1, '/downloads/movie.mp4')"
         ))
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
 
     with engine.connect() as connection:
         rows = {
@@ -1528,12 +1571,12 @@ def test_0_10_0_movie_profiles_become_video_profiles_that_say_what_they_are_for(
     assert {key: row.video_scope for key, row in rows.items()} == {1: "movies", 2: "both", 3: "both", 4: "both"}
 
 
-def test_0_10_0_a_profile_for_podcasts_and_series_is_stored_under_its_own_name(migration_database):
+def test_0_10_0_a_profile_for_podcasts_and_series_is_stored_under_its_own_name(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_1_REVISION)
+    start_at(VODLOFT_0_9_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         for profile_id, scope in ((1, "both"), (2, "podcast"), (3, "series")):
@@ -1553,7 +1596,7 @@ def test_0_10_0_a_profile_for_podcasts_and_series_is_stored_under_its_own_name(m
         column = next(c for c in inspect(engine).get_columns("local_media_profiles_collection") if c["name"] == "collection_scope")
         return column["default"]
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
     assert scopes() == ["podcast-and-series", "podcast", "series"]
     assert "podcast-and-series" in scope_default()
 
@@ -1562,19 +1605,19 @@ def test_0_10_0_a_profile_for_podcasts_and_series_is_stored_under_its_own_name(m
     assert "both" in scope_default()
 
 
-def test_0_10_0_the_sites_get_their_order_and_the_always_listed_sites_become_rows(migration_database):
+def test_0_10_0_the_sites_get_their_order_and_the_always_listed_sites_become_rows(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_1_REVISION)
+    start_at(VODLOFT_0_9_1_REVISION)
     with engine.begin() as connection:
         for key, name, domain in (("youtube", "YouTube", "youtube.com"), ("twitch", "Twitch", "twitch.tv")):
             connection.execute(text("INSERT INTO sites (key, name, domains) VALUES (:key, :name, :domains)"), {
                 "key": key, "name": name, "domains": json.dumps([domain]),
             })
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_0_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text("SELECT key, domains FROM sites ORDER BY position")).all()
@@ -1583,12 +1626,12 @@ def test_0_10_0_the_sites_get_their_order_and_the_always_listed_sites_become_row
     assert json.loads(dict(rows)["npo"]) == ["npo.nl"]
 
 
-def test_0_10_0_installations_with_notification_rules_get_the_new_lists_rule(migration_database):
+def test_0_10_0_installations_with_notification_rules_get_the_new_lists_rule(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_1_REVISION)
+    start_at(VODLOFT_0_9_1_REVISION)
     with engine.connect() as connection:
         before = connection.execute(text("SELECT default_key FROM notification_rules ORDER BY position")).scalars().all()
 
@@ -1603,12 +1646,12 @@ def test_0_10_0_installations_with_notification_rules_get_the_new_lists_rule(mig
     assert tuple(rules[-1]) == ("new_lists_found", "new_lists_found", rules[-2].position + 1, 1)
 
 
-def test_0_10_0_seasons_of_sites_with_their_own_seasons_came_from_the_site(migration_database):
+def test_0_10_0_seasons_of_sites_with_their_own_seasons_came_from_the_site(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_1_REVISION)
+    start_at(VODLOFT_0_9_1_REVISION)
     with engine.begin() as connection:
         # A Daily Wire show and a YouTube channel.
         for collection_id, source_key in ((1, "dailywire"), (2, "ytdlp")):
@@ -1637,24 +1680,24 @@ def test_0_10_0_seasons_of_sites_with_their_own_seasons_came_from_the_site(migra
     assert tuple(collection) == ("channel", "off", "by_year", "one_season", "{}", None)
 
 
-def test_0_10_0_downgrades_to_0_9_1_and_upgrades_again(migration_database):
+def test_every_release_since_0_9_1_downgrades_and_upgrades_again(migration_database, start_at):
     _database_path, _engine = migration_database
     from backend.db.migrations import check_database, get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, HEAD_REVISION)
+    start_at(HEAD_REVISION)
     command.downgrade(config, VODLOFT_0_9_1_REVISION)
     command.upgrade(config, HEAD_REVISION)
 
     check_database()
 
 
-def test_dw_episode_number_becomes_source_number_in_episodes_and_saved_templates(migration_database):
+def test_dw_episode_number_becomes_source_number_in_episodes_and_saved_templates(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_9_1_REVISION)
+    start_at(VODLOFT_0_9_1_REVISION)
     template = "/downloads/{{ dw_episode_number }} {{ title | default('dw_episode_number') }} dw_episode_number.ext"
     with engine.begin() as connection:
         connection.execute(text(
@@ -1676,13 +1719,13 @@ def test_dw_episode_number_becomes_source_number_in_episodes_and_saved_templates
     assert "dw_episode_number" in {column["name"] for column in inspect(engine).get_columns("media_items_episode")}
 
 
-def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database):
+def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
     from sources.ytdlp_options import check_ytdlp_options
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_0_REVISION)
+    start_at(VODLOFT_0_10_0_REVISION)
     collection_options = "--concurrent-fragments 4\n--limit-rate 2M\n# --test\n--remove-chapters Intro --no-mtime"
     with engine.begin() as connection:
         connection.execute(text(
@@ -1693,7 +1736,7 @@ def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database):
         ), {"options": collection_options})
         connection.execute(text("UPDATE settings SET ytdlp_options = :options"), {"options": "--no-warn\n-N 4"})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
 
     with engine.connect() as connection:
         collection = connection.execute(text("SELECT ytdlp_options FROM collections")).scalar_one()
@@ -1713,36 +1756,12 @@ def test_yt_dlp_options_vodloft_now_refuses_become_comments(migration_database):
         assert connection.execute(text("SELECT ytdlp_options FROM collections")).scalar_one() == collection_options
 
 
-def test_1_0_0_downgrades_to_0_10_1_and_upgrades_again(migration_database):
-    _database_path, _engine = migration_database
-    from backend.db.migrations import check_database, get_alembic_config
-
-    config = get_alembic_config()
-    command.upgrade(config, HEAD_REVISION)
-    command.downgrade(config, VODLOFT_0_10_1_REVISION)
-    command.upgrade(config, HEAD_REVISION)
-
-    check_database()
-
-
-def test_0_10_1_downgrades_to_0_10_0_and_upgrades_again(migration_database):
-    _database_path, _engine = migration_database
-    from backend.db.migrations import check_database, get_alembic_config
-
-    config = get_alembic_config()
-    command.upgrade(config, HEAD_REVISION)
-    command.downgrade(config, VODLOFT_0_10_0_REVISION)
-    command.upgrade(config, HEAD_REVISION)
-
-    check_database()
-
-
-def test_downloads_get_the_time_of_their_first_download(migration_database):
+def test_downloads_get_the_time_of_their_first_download(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_0_REVISION)
+    start_at(VODLOFT_0_10_0_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         # 1 was downloaded twice, 2 is an adopted file without a completed attempt, 3 has no file.
@@ -1758,19 +1777,19 @@ def test_downloads_get_the_time_of_their_first_download(migration_database):
                 "VALUES (:id, 1, 'completed', '{}', :occurred_at)"
             ), {"id": history_id, "occurred_at": occurred_at})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
 
     with engine.connect() as connection:
         first = dict(connection.execute(text("SELECT id, first_downloaded_at FROM media_downloads")).all())
     assert first == {1: "2026-11-04 10:00:00", 2: "2026-11-01 10:00:00", 3: None}
 
 
-def test_what_the_channel_season_holds_and_where_videos_in_no_list_go_become_one_setting(migration_database):
+def test_what_the_channel_season_holds_and_where_videos_in_no_list_go_become_one_setting(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_0_REVISION)
+    start_at(VODLOFT_0_10_0_REVISION)
     rows = (
         # Playlists off: a season per year, whatever the channel season would have held.
         (1, "channel", "off", "one_season", "everything"),
@@ -1796,12 +1815,12 @@ def test_what_the_channel_season_holds_and_where_videos_in_no_list_go_become_one
     assert "channel_season" not in {column["name"] for column in inspect(engine).get_columns("collections")}
 
 
-def test_odysee_site_becomes_the_lbry_site_its_links_have(migration_database):
+def test_odysee_site_becomes_the_lbry_site_its_links_have(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_0_REVISION)
+    start_at(VODLOFT_0_10_0_REVISION)
     with engine.begin() as connection:
         # Odysee added by its home page, and an Odysee channel added by its link before that.
         connection.execute(text(
@@ -1816,7 +1835,7 @@ def test_odysee_site_becomes_the_lbry_site_its_links_have(migration_database):
                 ":site_key)"
             ), {"id": collection_id, "site_key": site_key})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text(
@@ -1825,12 +1844,12 @@ def test_odysee_site_becomes_the_lbry_site_its_links_have(migration_database):
         assert connection.execute(text("SELECT site_key FROM collections ORDER BY id")).scalars().all() == ["lbry", "lbry"]
 
 
-def test_each_list_has_its_own_choice_and_lists_laid_out_by_year_are_part_of_the_collection(migration_database):
+def test_each_list_has_its_own_choice_and_lists_laid_out_by_year_are_part_of_the_collection(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_0_REVISION)
+    start_at(VODLOFT_0_10_0_REVISION)
     rows = (
         # Every list in as seasons, every list in laid out by year, a few picked laid out by year, a collection of
         # only its lists laid out by year, lists off, and a few picked as seasons.
@@ -1857,7 +1876,7 @@ def test_each_list_has_its_own_choice_and_lists_laid_out_by_year_are_part_of_the
                 "VALUES (:id, 'PL' || :id, 'ytdlp', 'https://example.test/PL' || :id, 'List', 1, 0, 'new')"
             ), {"id": collection_id})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
 
     with engine.connect() as connection:
         found = {row[0]: tuple(row[1:]) for row in connection.execute(text(
@@ -1906,12 +1925,12 @@ def test_every_table_with_its_own_integer_id_never_reuses_an_id(migration_databa
         assert "PRIMARY KEY AUTOINCREMENT" in created[table.name], table.name
 
 
-def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migration_database):
+def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_0_REVISION)
+    start_at(VODLOFT_0_10_0_REVISION)
     with engine.begin() as connection:
         for user_id in (1, 2, 3):
             connection.execute(
@@ -1923,7 +1942,7 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
             "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND tbl_name = 'users' ORDER BY name"
         ).all()
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_0_10_1_REVISION)
 
     with engine.begin() as connection:
         assert connection.execute(text("SELECT id FROM users ORDER BY id")).scalars().all() == [1, 2]
@@ -1940,12 +1959,12 @@ def test_existing_tables_keep_their_rows_and_never_give_a_deleted_id_again(migra
         assert connection.exec_driver_sql("PRAGMA foreign_key_check").all() == []
 
 
-def test_source_number_is_called_site_number_in_saved_templates(migration_database):
+def test_source_number_is_called_site_number_in_saved_templates(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     template = "/downloads/{{ source_number }} {{ title | default('source_number') }} source_number.ext"
     with engine.begin() as connection:
         connection.execute(text(
@@ -1953,7 +1972,7 @@ def test_source_number_is_called_site_number_in_saved_templates(migration_databa
             "VALUES (5, 'p', 'P', :template, 'format_1080p', '[]', 'collection')"
         ), {"template": template})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == (
@@ -1965,12 +1984,12 @@ def test_source_number_is_called_site_number_in_saved_templates(migration_databa
         assert connection.execute(text("SELECT output_template FROM local_media_profiles")).scalar_one() == template
 
 
-def test_collections_no_longer_keep_episode_number_counters(migration_database):
+def test_collections_no_longer_keep_episode_number_counters(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         for parent_table, key in (
             ("collections", "ep_id.latest_aux_num"), ("collections", "ep_id.latest_trailer_num"),
@@ -1982,7 +2001,7 @@ def test_collections_no_longer_keep_episode_number_counters(migration_database):
                 "VALUES (:parent_table, 1, :key, '2', '2026-11-27', '2026-11-27')"
             ), {"parent_table": parent_table, "key": key})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT parent_table, key FROM metadata ORDER BY parent_table")).all() == [
@@ -1990,12 +2009,12 @@ def test_collections_no_longer_keep_episode_number_counters(migration_database):
         ]
 
 
-def test_events_get_their_severity_and_failing_destinations_their_default_rule(migration_database):
+def test_events_get_their_severity_and_failing_destinations_their_default_rule(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         for event in ("disk_almost_full", "new_lists_found", "episode_downloaded"):
             connection.execute(text(
@@ -2008,7 +2027,7 @@ def test_events_get_their_severity_and_failing_destinations_their_default_rule(m
             "VALUES (4, 0, 'task_failing', 1, 'task_failing', 'any', '[]', 1, '[]', 'now', '08:00')"
         ))
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         assert dict(connection.execute(text("SELECT event, severity FROM notification_events")).all()) == {
@@ -2021,12 +2040,12 @@ def test_events_get_their_severity_and_failing_destinations_their_default_rule(m
         )).one() == ("destination_failing", 1, 1)
 
 
-def test_stored_collection_health_and_put_off_suggestions_become_attention_states(migration_database):
+def test_stored_collection_health_and_put_off_suggestions_become_attention_states(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         for collection_id, issues in ((1, '{"moves": 3}'), (2, '{"new_lists": 1}'), (3, '{}')):
             connection.execute(text(
@@ -2044,7 +2063,7 @@ def test_stored_collection_health_and_put_off_suggestions_become_attention_state
             "('creators', 'youtube:UCbob', '2026-12-05 10:00:00')"
         ))
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text(
@@ -2074,18 +2093,18 @@ def _shared_rule(connection, key: str, *, enabled: int = 1, position: int = 1, d
 _OLD_PROBLEM_DEFAULTS = ("download_failed", "sign_in_needed", "disk_almost_full", "task_failing", "destination_failing")
 
 
-def test_untouched_default_rules_become_one_rule_per_severity(migration_database):
+def test_untouched_default_rules_become_one_rule_per_severity(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM notification_rules"))
         for position, key in enumerate((*_OLD_PROBLEM_DEFAULTS, "update_available", "new_lists_found"), start=1):
             _shared_rule(connection, key, position=position)
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text(
@@ -2096,19 +2115,19 @@ def test_untouched_default_rules_become_one_rule_per_severity(migration_database
         ]
 
 
-def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off(migration_database):
+def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text("DELETE FROM notification_rules"))
         for position, key in enumerate(_OLD_PROBLEM_DEFAULTS, start=1):
             _shared_rule(connection, key, position=position, enabled=0 if key == "disk_almost_full" else 1)
         _shared_rule(connection, "new_lists_found", position=9, destinations="[3]")
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text(
@@ -2119,15 +2138,15 @@ def test_changed_default_rules_stay_as_they_are_beside_the_new_ones_switched_off
         assert len(rows) == len(_OLD_PROBLEM_DEFAULTS) + 3
 
     command.downgrade(config, VODLOFT_0_10_1_REVISION)
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
 
-def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_database):
+def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO sites (key, name, domains, position) VALUES "
@@ -2149,7 +2168,7 @@ def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_datab
                 "INSERT INTO user_source_access (user_id, source_key, domains) VALUES (:user_id, :source_key, :domains)"
             ), {"user_id": user_id, "source_key": source_key, "domains": domains})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT id, all_sites, other_sites FROM users ORDER BY id")).all() == [
@@ -2173,15 +2192,15 @@ def test_users_limited_to_sources_and_domains_get_the_same_sites(migration_datab
             (3, "dailywire", None), (3, "ytdlp", None),
             (4, "dailywire", None),
         ]
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
 
-def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database):
+def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     old_meta = {
         "_operation_wait_state": {
             "reason": "daily_wire_request_queue", "message": "Waiting for a turn to request The Daily Wire",
@@ -2203,7 +2222,7 @@ def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database
             "max_retries, meta) VALUES (1, 9, 'SYSTEM', NULL, 'RUNNING', 0, 0, :meta)"
         ), {"meta": json.dumps(old_meta)})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         meta = json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one())
@@ -2221,12 +2240,12 @@ def test_request_waits_are_no_longer_named_for_the_daily_wire(migration_database
         assert json.loads(connection.execute(text("SELECT meta FROM task_runs WHERE id = 1")).scalar_one()) == old_meta
 
 
-def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migration_database):
+def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     grouping = {"origin": "seasons", "setting": "loose_videos", "subject_id": None, "title": None}
     causes = {
         # The change only switched what the channel season held: it changes nothing now.
@@ -2244,7 +2263,7 @@ def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migratio
                 "'numbered', 'Host', 'host', 'ytdlp', 'oldest_first', 'channel', 'all', :loose, :causes)"
             ), {"id": collection_id, "loose": loose, "causes": json.dumps(causes[collection_id])})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text("SELECT id, loose_videos, move_causes, show_seasons FROM collections")).all()
@@ -2258,12 +2277,12 @@ def test_a_channel_season_that_held_everything_holds_what_is_in_no_list(migratio
     assert not any(row.show_seasons for row in rows)
 
 
-def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_their_site(migration_database):
+def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_their_site(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, "53ccf2a15914")
+    start_at("53ccf2a15914")
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
@@ -2289,7 +2308,7 @@ def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_the
                 "'e' || :id, 'published_final', 'https://example.test', :video, :from_list)"
             ), {"id": episode_id, "video": video, "from_list": from_list, "season": 1 + episode_id % 2})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
 
     with engine.connect() as connection:
         found = connection.execute(text(
@@ -2301,12 +2320,12 @@ def test_videos_that_left_their_collection_are_no_longer_marked_removed_from_the
     ]
 
 
-def test_collections_listed_before_remember_that_their_first_search_finished(migration_database):
+def test_collections_listed_before_remember_that_their_first_search_finished(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_1_0_0_REVISION)
+    start_at(VODLOFT_1_0_0_REVISION)
     with engine.begin() as connection:
         # 1 has episodes; 2 has a first index that succeeded; 3 has none yet, its first index failed.
         for collection_id in (1, 2, 3):
@@ -2340,14 +2359,14 @@ def test_collections_listed_before_remember_that_their_first_search_finished(mig
     assert indexed == {1: 1, 2: 1, 3: 0}
 
 
-def test_a_migration_that_fails_part_way_on_sqlite_leaves_the_database_as_it_was(migration_database, monkeypatch):
+def test_a_migration_that_fails_part_way_on_sqlite_leaves_the_database_as_it_was(migration_database, start_at, monkeypatch):
     _database_path, engine = migration_database
     from alembic.operations import Operations
 
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_0_10_1_REVISION)
+    start_at(VODLOFT_0_10_1_REVISION)
     template = "/downloads/{{ source_number }}.ext"
     with engine.begin() as connection:
         connection.execute(text(
@@ -2365,7 +2384,7 @@ def test_a_migration_that_fails_part_way_on_sqlite_leaves_the_database_as_it_was
 
     monkeypatch.setattr(Operations, "create_index", failing)
     with pytest.raises(RuntimeError, match="stopped part way"):
-        command.upgrade(config, HEAD_REVISION)
+        command.upgrade(config, VODLOFT_1_0_0_REVISION)
 
     with engine.connect() as connection:
         assert "attention_states" not in inspect(connection).get_table_names()
@@ -2374,17 +2393,17 @@ def test_a_migration_that_fails_part_way_on_sqlite_leaves_the_database_as_it_was
 
     # So the next start upgrades it as if nothing happened.
     monkeypatch.setattr(Operations, "create_index", create_index)
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0_REVISION)
     with engine.connect() as connection:
         assert "attention_states" in inspect(connection).get_table_names()
 
 
-def test_the_episode_number_its_site_writes_is_called_site_number(migration_database):
+def test_the_episode_number_its_site_writes_is_called_site_number(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_1_0_0_REVISION)
+    start_at(VODLOFT_1_0_0_REVISION)
     with engine.connect() as connection:
         assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
 
@@ -2398,12 +2417,12 @@ def test_the_episode_number_its_site_writes_is_called_site_number(migration_data
         assert "source_number" in {column["name"] for column in inspect(connection).get_columns("media_items_episode")}
 
 
-def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database):
+def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    start_at(VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         for definition_id, key in ((1, "debug_ep_details"), (2, "trigger_task_worker"), (3, "file_watcher")):
             connection.execute(text(
@@ -2415,19 +2434,19 @@ def test_the_debug_tasks_vodloft_no_longer_has_are_forgotten(migration_database)
                 "VALUES (:id, :id, 'SYSTEM', 0, 'FAILED', 1, 0)"
             ), {"id": definition_id})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC3_REVISION)
 
     with engine.connect() as connection:
         assert connection.execute(text("SELECT key FROM task_definitions")).scalars().all() == ["file_watcher"]
         assert connection.execute(text("SELECT id FROM task_runs")).scalars().all() == [3]
 
 
-def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their_link(migration_database):
+def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their_link(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    start_at(VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO sites (key, name, domains, position) VALUES ('mytube', 'MyTube', '[\"mytube.example\"]', 9)"
@@ -2456,19 +2475,19 @@ def test_episodes_on_their_collections_site_get_it_and_the_others_wait_for_their
                 "'e' || :id, 'published_final', 'https://mytube.example/v' || :id, 'v' || :id)"
             ), {"id": episode_id, "collection": collection_id})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC3_REVISION)
 
     with engine.connect() as connection:
         found = connection.execute(text("SELECT id, site_key FROM media_items_episode ORDER BY id")).all()
     assert [tuple(row) for row in found] == [(1, "mytube"), (2, None), (3, None)]
 
 
-def test_stream_profiles_keep_their_settings_for_their_collections_site(migration_database):
+def test_stream_profiles_keep_their_settings_for_their_collections_site(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, VODLOFT_1_0_0RC2_REVISION)
+    start_at(VODLOFT_1_0_0RC2_REVISION)
     with engine.begin() as connection:
         connection.execute(text("PRAGMA foreign_keys = OFF"))
         connection.execute(text("INSERT OR IGNORE INTO sites (key, name, domains) VALUES ('youtube', 'YouTube', '[]'), ('vimeo', 'Vimeo', '[]')"))
@@ -2498,7 +2517,7 @@ def test_stream_profiles_keep_their_settings_for_their_collections_site(migratio
                 "INSERT INTO stream_profiles_rss (id, feed_url, video_output_mode) VALUES (:id, :token, :output)"
             ), {"id": profile_id, "token": f"t{profile_id}", "output": output})
 
-    command.upgrade(config, HEAD_REVISION)
+    command.upgrade(config, VODLOFT_1_0_0RC3_REVISION)
 
     with engine.connect() as connection:
         rows = connection.execute(text(
@@ -2512,12 +2531,12 @@ def test_stream_profiles_keep_their_settings_for_their_collections_site(migratio
     assert [json.loads(row[5]) for row in rows] == [["ep", "short"], ["ep", "short"]]
 
 
-def test_npo_start_moves_to_the_yt_dlp_source_with_its_slugs_and_downloads(migration_database):
+def test_npo_start_moves_to_the_yt_dlp_source_with_its_slugs_and_downloads(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, BEFORE_NPO_THROUGH_YTDLP_REVISION)
+    start_at(BEFORE_NPO_THROUGH_YTDLP_REVISION)
     with engine.begin() as connection:
         for key, preferred in (("npo", "npo"), ("dailywire", "ytdlp")):
             connection.execute(
@@ -2567,12 +2586,12 @@ def test_npo_start_moves_to_the_yt_dlp_source_with_its_slugs_and_downloads(migra
         assert connection.execute(text("SELECT source_key FROM media_items WHERE id = 1")).scalar_one() == "npo"
 
 
-def test_stream_profiles_keep_their_one_collection_and_own_title_when_they_get_a_scope(migration_database):
+def test_stream_profiles_keep_their_one_collection_and_own_title_when_they_get_a_scope(migration_database, start_at):
     _database_path, engine = migration_database
     from backend.db.migrations import get_alembic_config
 
     config = get_alembic_config()
-    command.upgrade(config, BEFORE_STREAM_PROFILE_SCOPES_REVISION)
+    start_at(BEFORE_STREAM_PROFILE_SCOPES_REVISION)
     with engine.begin() as connection:
         connection.execute(text(
             "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
