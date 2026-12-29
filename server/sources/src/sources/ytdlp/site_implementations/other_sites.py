@@ -262,6 +262,11 @@ class OtherSitesImplementation:
         """The creator, looked up by steps the implementation adds to ``plan`` and runs."""
         raise runner.YtDlpError(f"VODLoft can't add creators from {self.site.name}")
 
+    def creator_identity(self, ref: str, plan: PlanTracker) -> CreatorDetails:
+        """Who the creator is, for a collection that joins them; a Site that opens each of a creator's lists to list
+        them skips that here."""
+        return self.creator_details(ref, plan)
+
     def season_lists(self, url: str) -> list[SectionRef]:
         """The creator's lists that can be the seasons of a collection of theirs, newest first."""
         raise runner.YtDlpError(f"{self.site.name} has no lists VODLoft can make seasons of")

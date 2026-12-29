@@ -110,6 +110,44 @@ def test_a_bandcamp_artist_lists_albums_newest_first_and_tracks_on_their_own_as_
     assert counts[0] == (0, 3) and counts[-1] == (3, 3)
 
 
+def test_joining_a_bandcamp_artist_reads_their_page_without_opening_each_album(monkeypatch, pages):
+    asked = []
+
+    def bandcamp(*args, cookies=None):
+        asked.append(args[-1])
+        return _bandcamp(*args, cookies=cookies)
+
+    monkeypatch.setattr(runner, "run_json", bandcamp)
+    pages.answers["https://tycho.bandcamp.com/music"] = _BANDCAMP_PAGE
+    plan = PlanTracker()
+
+    details = _implementation("https://tycho.bandcamp.com").creator_identity("https://tycho.bandcamp.com", plan)
+
+    assert (details.ref, details.title, details.avatar_url, details.facts, details.sections) == (
+        "tycho", "Tycho & Friends", "https://f4.bcbits.com/img/0017155066_10.jpg", ("2 albums",), (),
+    )
+    # Only the list of their music: no album or track is looked up.
+    assert asked == ["https://tycho.bandcamp.com/music"]
+    assert [(stage.label, stage.state) for stage in plan.snapshot().stages] == [
+        ("Reading the artist's page", "completed"), ("Listing the albums", "completed"),
+    ]
+
+
+def test_joining_a_bandcamp_artist_whose_page_names_nothing_reads_only_their_newest_album(monkeypatch):
+    asked = []
+
+    def bandcamp(*args, cookies=None):
+        asked.append(args[-1])
+        return _bandcamp(*args, cookies=cookies)
+
+    monkeypatch.setattr(runner, "run_json", bandcamp)
+
+    details = _implementation("https://tycho.bandcamp.com").creator_identity("https://tycho.bandcamp.com", PlanTracker())
+
+    assert (details.title, details.avatar_url) == ("Tycho", "https://img/epoch.jpg")
+    assert asked == ["https://tycho.bandcamp.com/music", "https://tycho.bandcamp.com/album/epoch"]
+
+
 def test_a_soundcloud_artist_has_its_albums_and_a_feed_of_all_its_tracks(monkeypatch):
     def soundcloud(*args, cookies=None):
         url = args[-1]

@@ -363,6 +363,7 @@ WORDS: dict[str, ActionWords] = {
     ),
     "collection.renumber": ActionWords("Numbering again", _with_summary("has its moved episodes in place")),
     "collection.remove_left_episodes": ActionWords("Removing what left", _with_summary("let go of what left it")),
+    "collection.join_creator": ActionWords("Adding to a creator", _with_summary("is in its creator")),
     "collection.scan_existing_files": ActionWords(
         "Existing files scan", lambda op: f"Existing files for {_collection(op)} are ready to review",
     ),

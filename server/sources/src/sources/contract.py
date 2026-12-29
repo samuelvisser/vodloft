@@ -1679,6 +1679,12 @@ class Source(ABC):
         the playlists", and runs them, counting how many of how many where a step goes through a known number."""
         raise NotImplementedError(f"{self.name} has no creators")
 
+    def creator_identity(self, ref: str, plan: PlanTracker | None = None) -> CreatorDetails:
+        """Who a creator is, as ``creator_details`` finds them, for a collection that joins them: what the Library
+        keeps of a creator, which leaves out the sections of their page. A Site that opens each of a creator's lists
+        to list them, such as an artist's albums, skips that here, so its details may have no sections."""
+        return self.creator_details(ref, plan)
+
     def creator_of(self, url: str) -> str | None:
         """The creator a collection's link belongs to, as ``creator_details`` takes it, or None when the link is not
         one creator's. Slow: it may ask the Site. Only Sources with ``Feature.CREATORS`` implement it."""

@@ -16,7 +16,11 @@ from backend.api.models.collection_as_bundle import (
     CollectionLocalMediaProfileUseExisting,
     CollectionAPICreateBundle,
 )
-from backend.db.models import Season, Collection, CollectionLocalMediaProfile
+from backend.db.models import Season, Collection, CollectionLocalMediaProfile, Creator
+from backend.operations.collections import CollectionJoinCreatorOperation
+from backend.services.creators import check_has_link, check_joins, join_creator
+from task_manager.scheduler.operation_factory import create_operation
+from task_manager.scheduler.operations import queue_operation_target_dispatch
 from backend.db.models.download_profile import DownloadProfile
 from backend.db.models.stream_profile import RssStreamProfile
 from backend.services.stream_profile_sites import set_profile_sites
@@ -130,4 +134,23 @@ def create_collection_bundle(
         except (ExistingFilesError, AdoptionError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     index_new_collection(s, collection)
+    if payload.creator is not None:
+        join_new_collection_creator(s, collection, payload.creator.creator_slug, added_by_id=added_by_id)
     return CollectionAPIRead.model_validate(collection)
+
+
+def join_new_collection_creator(
+    s: Session, collection: Collection, creator_slug: str | None, *, added_by_id: int | None,
+) -> None:
+    """Group the new collection under the creator in the Library it was added to at once; the creator behind its link
+    is found by an operation, as asking the Site takes a while and the collection does not need its creator."""
+    if creator_slug is not None:
+        creator = s.scalar(select(Creator).where(Creator.slug == creator_slug))
+        if creator is None:
+            raise ServiceError("This creator is not in the Library", field="creator")
+        join_creator(s, collection, creator)
+        return
+    check_has_link(collection)
+    check_joins(collection)
+    operation = create_operation(s, CollectionJoinCreatorOperation(collection, added_by_id=added_by_id))
+    queue_operation_target_dispatch(s, operation.id, operation.targets[0].slot_key)
