@@ -474,6 +474,11 @@ class YtDlpSource(Source):
         with runs_shown_in(plan):
             return self._implementation(ref).creator_details(ref, plan)
 
+    def creator_identity(self, ref: str, plan: PlanTracker | None = None) -> CreatorDetails:
+        plan = plan or PlanTracker()
+        with runs_shown_in(plan):
+            return self._implementation(ref).creator_identity(ref, plan)
+
     def music_reason(self, url: str, details: CollectionDetails) -> str | None:
         """A link on a Site of music, such as Bandcamp, or a link its Site's implementation can tell is music, such as
         an album on YouTube Music."""

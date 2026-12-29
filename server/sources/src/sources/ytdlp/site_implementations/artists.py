@@ -119,22 +119,64 @@ class ArtistImplementation(OtherSitesImplementation):
             sections += self.feed_sections(root, listings)
         name = next(filter(None, (_artist_name(info) for info in found.values())), None)
         handle = self.handle(root)
-        # How many of each type of list the artist has, in the Site's words, such as "2 albums" and "1 playlist".
-        counts = Counter(section.type for section in sections if section.kind is SectionKind.LIST)
         # Listed in the Site's order of its list types, not in the order the lookups happened to finish.
-        facts = tuple(f"{counts[type_]} {type_.names.singular if counts[type_] == 1 else type_.names.plural}"
-                      for type_ in self.site.types_of(SectionKind.LIST) if counts[type_])
+        facts = self._facts(Counter(section.type for section in sections if section.kind is SectionKind.LIST))
         avatar, banner = pictures.result()
         # An artist without a picture of their own is pictured by their newest album or track.
         avatar = avatar or next((section.image_url for section in sections if section.image_url), None)
         return CreatorDetails(
             ref=handle, url=root, title=str(name or handle), avatar_url=avatar, banner_url=banner,
-            facts=facts or (f"0 {self.site.types_of(SectionKind.LIST)[0].names.plural}",),
-            sections=tuple(sections), **self.music(sections),
+            facts=facts, sections=tuple(sections), **self.music(sections),
         )
+
+    def creator_identity(self, root: str, plan: PlanTracker) -> CreatorDetails:
+        """Who the artist is, without opening each of their albums: their page's name and pictures, and how many of
+        each type of list it links to. Only an artist whose page names or pictures nothing has their newest album or
+        track looked up for it. The details have no sections."""
+        root = self.creator_root(root) or root
+        cookies = sites.cookies_for(root)
+        lists = self.site.section_list_names.plural
+        plan.add(
+            StageSpec(id="page", code="read_page", label=f"Reading the {self.site.creator_names.singular}'s page"),
+            StageSpec(id="list", code="list_lists", label=f"Listing the {lists}"),
+        )
+        with ThreadPoolExecutor(max_workers=2, **keep_call_options()) as pool:
+            artist = plan.follow("page", pool.submit(self.artist, root))
+            with plan.running("list"):
+                links = self.release_links(root)
+                key_of = self.list_key(root, cookies)
+            name, avatar, banner = artist.result()
+        if not (name and avatar) and links:
+            plan.add(StageSpec(id="newest", code="read_lists", label=f"Reading the newest of the {lists}"))
+            with plan.running("newest"):
+                try:
+                    info = self.look_up(links[0], cookies)
+                except runner.YtDlpError as exc:
+                    logger.info("No newest release of %s: %s", root, exc)
+                else:
+                    name = name or _artist_name(info)
+                    avatar = avatar or self._release(links[0], info, key_of(links[0]))[1].image_url
+        counts = Counter(key_of(link) for link in links)
+        handle = self.handle(root)
+        return CreatorDetails(
+            ref=handle, url=root, title=str(name or handle), avatar_url=avatar, banner_url=banner,
+            facts=self._facts({self.site.section_type(key): count for key, count in counts.items()}),
+            **self.music([]),
+        )
+
+    def _facts(self, counts: Mapping) -> tuple[str, ...]:
+        """How many of each type of list the artist has, in the Site's words, such as "2 albums" and "1 playlist",
+        in the Site's order of its list types."""
+        facts = tuple(f"{counts[type_]} {type_.names.singular if counts[type_] == 1 else type_.names.plural}"
+                      for type_ in self.site.types_of(SectionKind.LIST) if counts.get(type_))
+        return facts or (f"0 {self.site.types_of(SectionKind.LIST)[0].names.plural}",)
 
     def handle(self, root: str) -> str:
         raise NotImplementedError
+
+    def artist(self, root: str) -> tuple[str | None, str | None, str | None]:
+        """The artist's name, picture and banner, as far as their own page shows them."""
+        return None, *self.pictures(root)
 
     def pictures(self, root: str) -> tuple[str | None, str | None]:
         """The artist's picture and banner, where the Site shows ones that yt-dlp does not give."""
@@ -189,6 +231,9 @@ class BandcampImplementation(ArtistImplementation):
 
     def handle(self, root: str) -> str:
         return urlsplit(root).hostname.split(".", 1)[0]
+
+    def artist(self, root: str) -> tuple[str | None, str | None, str | None]:
+        return *self._artist(root), None
 
     def pictures(self, root: str) -> tuple[str | None, str | None]:
         return self._artist(root)[1], None
@@ -251,7 +296,8 @@ class BandcampImplementation(ArtistImplementation):
         return sites.run_json("--playlist-items", "1", "--ignore-errors", url, cookies=cookies)
 
     def list_key(self, root: str, cookies) -> Callable[[str], str]:
-        return lambda link: "album"
+        # The page of an artist's music links to their albums and to their tracks on none.
+        return lambda link: "single" if "/track/" in urlsplit(link).path else "album"
 
     def music(self, sections: list[SectionRef]) -> dict:
         # Bandcamp only has music.

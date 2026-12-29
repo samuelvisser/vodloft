@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
-from backend.api.endpoints.creators.service import collection_link, look_up_collection_creator
+from backend.api.endpoints.creators.service import collection_link
+from backend.services.creator_lookup import look_up_collection_creator
 from backend.api.models.collection_health import HealthCheckAPIRead, HealthCheckAPIUpdate, HealthChecksAPIRead
 from backend.app import db_session
 from backend.db.core import run_write_transaction
