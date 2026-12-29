@@ -8,10 +8,11 @@ its contract subclasses ``OtherSites``. Only the yt-dlp Source uses implementati
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor, Future
 from typing import ClassVar, Protocol
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from progress_plan import PlanTracker, StageSpec
 
@@ -33,6 +34,9 @@ logger = logging.getLogger(__name__)
 _SHARE_TIMEOUT_SECONDS = 15
 _BROWSER = "Mozilla/5.0"
 _OPEN_AVAILABILITIES = frozenset({"public", "unlisted"})
+# A part of a link's path that names a playlist, such as "playlist" or "video-playlists". Not a query, which often
+# names the playlist a single video is played from.
+_PLAYLIST_PART = re.compile(r"(?:^|[-_])playlists?$", re.IGNORECASE)
 _ACCESS_BY_AVAILABILITY = {"subscriber_only": sites.MEMBERS_KEY, "premium_only": sites.PREMIUM_KEY}
 
 
@@ -114,9 +118,9 @@ class OtherSitesImplementation:
         return self.ytdlp.info(url)
 
     def full_link(self, url: str) -> str:
-        """The page a share link on one of the Site's ``share_hosts`` leads to, when that is the Site's own; any other
-        link as it is."""
-        if link_host(url) not in self.site.share_hosts:
+        """The page a share link of the Site (``share_hosts``, ``share_paths``) leads to, when that is one of the Site's
+        own pages with media; any other link as it is, such as a share link that leads to a sign-in page."""
+        if sites.share_link_site(url) != self.site.key:
             return url
         try:
             response = requests.head(url, headers={"User-Agent": _BROWSER}, timeout=_SHARE_TIMEOUT_SECONDS, allow_redirects=False)
@@ -124,7 +128,10 @@ class OtherSitesImplementation:
             logger.info("Could not follow the share link %s: %s", url, exc)
             return url
         target = urljoin(url, response.headers.get("Location") or "")
-        if not response.is_redirect or link_host(target) in self.site.share_hosts or sites.site_for(target).key != self.site.key:
+        if (
+            not response.is_redirect or sites.share_link_site(target) or sites.site_for(target).key != self.site.key
+            or sites.no_page_of_its_site(target)
+        ):
             return url
         return self.shared_page(target)
 
@@ -140,6 +147,10 @@ class OtherSitesImplementation:
     def lookup_key(self, url: str) -> str:
         """What a lookup of the link is kept by: the link, or one link for all the links of one video."""
         return url
+
+    def played_on(self, link: str, page: str) -> str:
+        """The link of a player that the page at ``page`` plays, as yt-dlp is to read it: the link itself."""
+        return link
 
     def info_pictures(self, info: dict) -> list[str]:
         """The pictures yt-dlp names for a video or playlist, the one it prefers first."""
@@ -251,12 +262,19 @@ class OtherSitesImplementation:
         return False
 
     def is_list(self, url: str) -> bool:
-        """Whether the link is one of the Site's lists, rather than a creator's page or one of its feeds."""
-        return False
+        """Whether the link is one of the Site's lists, rather than a creator's page or one of its feeds. A Site that
+        tells its lists apart itself says so in its implementation; on every other Site, a link with a playlist in
+        its path, such as ``/playlist/123`` or ``/video-playlists/123``, is taken for one."""
+        return any(_PLAYLIST_PART.search(part) for part in urlsplit(url).path.split("/"))
 
     def creator_details(self, ref: str, plan: PlanTracker) -> CreatorDetails:
         """The creator, looked up by steps the implementation adds to ``plan`` and runs."""
         raise runner.YtDlpError(f"VODLoft can't add creators from {self.site.name}")
+
+    def creator_identity(self, ref: str, plan: PlanTracker) -> CreatorDetails:
+        """Who the creator is, for a collection that joins them; a Site that opens each of a creator's lists to list
+        them skips that here."""
+        return self.creator_details(ref, plan)
 
     def season_lists(self, url: str) -> list[SectionRef]:
         """The creator's lists that can be the seasons of a collection of theirs, newest first."""

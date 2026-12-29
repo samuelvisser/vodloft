@@ -18,6 +18,8 @@ def collection_create_as_bundle(body: CollectionAPICreateBundle, request: Reques
     access.check_link_at(body.collection.source_key, body.collection.sharing_url)
     if body.stream_profile is not None and not access.allows(Area.STREAM_PROFILES):
         raise HTTPException(status_code=403, detail="You may not create Stream Profiles.")
+    if body.creator is not None and not access.allows(Area.LIBRARY, Level.MANAGE):
+        raise HTTPException(status_code=403, detail="You may not add collections to creators.")
     def work(s):
         return create_collection_bundle(s, request, body, added_by_id=access.user_id)
 

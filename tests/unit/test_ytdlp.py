@@ -4,16 +4,18 @@ from __future__ import annotations
 import hashlib
 import sys
 import textwrap
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from yt_dlp.utils import smuggle_url, unsmuggle_url
 
 from backend.api.errors import source_request_error_handler
 from backend.services.source_requests import SourceRequestError
-from downloader.errors import DownloadError, EncryptedMediaError, FileTooLargeError, MediaUnavailableError
+from downloader.errors import DownloadError, EncryptedMediaError, FileTooLargeError, MediaLiveError, MediaUnavailableError
 from sources import Feature, LinkKind, PlaybackKind, ProgramStatus, Source, registry
 from sources import ytdlp_runner as runner
 from sources.ytdlp import GENERIC_SITE, YtDlpSource, embedded
@@ -74,6 +76,14 @@ def test_a_youtube_video_resolves_to_a_video_named_by_its_id(lookups):
     # Adding the video right after looking it up reuses the lookup.
     assert len(calls) == 1
     assert "--no-playlist" in calls[0]
+    assert link.live is False
+
+
+def test_a_stream_that_is_live_right_now_says_so(lookups):
+    answers, _calls = lookups
+    answers["https://youtu.be/dQw4w9WgXcQ"] = {**YOUTUBE_VIDEO, "live_status": "is_live", "is_live": True}
+
+    assert YtDlpSource().resolve("https://youtu.be/dQw4w9WgXcQ").live is True
 
 
 def test_a_youtube_video_is_one_lookup_by_any_of_its_links(lookups):
@@ -190,16 +200,27 @@ VIMEO_LIGHTBOX = """<html><head>
 def test_a_page_that_plays_one_video_from_another_site_is_that_video(lookups, pages):
     answers, _ = lookups
     pages["https://films.example/film/a-film/"] = VIMEO_LIGHTBOX
-    answers["https://player.vimeo.com/video/76979871"] = {
-        "id": "76979871", "extractor_key": "Vimeo", "webpage_url": "https://player.vimeo.com/video/76979871", "title": "A film",
-    }
+    # Vimeo refuses a player kept to the pages that embed it unless it is asked from such a page: yt-dlp is told the
+    # page in the link, which stays the video's link.
+    player = smuggle_url("https://player.vimeo.com/video/76979871", {"referer": "https://films.example/film/a-film/"})
+    answers[player] = {"id": "76979871", "extractor_key": "Vimeo", "webpage_url": player, "title": "A film"}
     source = YtDlpSource()
 
     link = source.resolve("https://films.example/film/a-film/")
     # Its player's link, without the player's options; the page's links and profiles elsewhere are not its player.
-    assert (link.kind, link.slug, link.site, link.url) == (
-        LinkKind.VIDEO, "vimeo-76979871", "Vimeo", "https://player.vimeo.com/video/76979871",
-    )
+    assert (link.kind, link.slug, link.site, link.url) == (LinkKind.VIDEO, "vimeo-76979871", "Vimeo", player)
+    assert unsmuggle_url(link.url) == ("https://player.vimeo.com/video/76979871", {"referer": "https://films.example/film/a-film/"})
+
+
+def test_a_page_that_plays_a_video_from_another_site_hands_its_player_link_on_as_it_is(lookups, pages):
+    answers, _ = lookups
+    pages["https://news.example/story/"] = '<div data-video="https://www.dailymotion.com/embed/video/x8abc12"></div>'
+    answers["https://www.dailymotion.com/embed/video/x8abc12"] = {
+        "id": "x8abc12", "extractor_key": "Dailymotion", "webpage_url": "https://www.dailymotion.com/video/x8abc12", "title": "A clip",
+    }
+
+    link = YtDlpSource().resolve("https://news.example/story/")
+    assert (link.slug, link.url) == ("dailymotion-x8abc12", "https://www.dailymotion.com/video/x8abc12")
 
 
 def test_a_page_that_plays_several_videos_is_none_of_them(lookups, pages):
@@ -239,6 +260,236 @@ def test_playback_hands_the_page_to_ytdlp_with_its_sites_cookies_file(ytdlp_dir)
     assert "--cookies" not in source.video_playback(
         slug="x", url="https://www.youtube.com/watch?v=x", use_cookies=False,
     ).command
+
+
+REDDIT_POST = "https://www.reddit.com/r/homeassistant/comments/1abcdef/a_post/"
+REDDIT_INFO = {"_type": "video", "id": "1abcdef", "extractor_key": "Reddit", "webpage_url": REDDIT_POST, "title": "A post"}
+BLOCKED = "[Reddit] 1abcdef: Your IP address is unable to access the Reddit API"
+
+
+@pytest.fixture
+def blocking(monkeypatch, pages):
+    """yt-dlp lookups that a Site answers only when yt-dlp poses as one of the browsers in ``letting[link]``."""
+    calls: list[tuple[str, ...]] = []
+    letting: dict[str, set[str]] = {}
+
+    def run_json(*args, **_kwargs):
+        calls.append(args)
+        url = args[-1]
+        posing = args[args.index("--impersonate") + 1] if "--impersonate" in args else None
+        if url in letting and posing not in letting[url]:
+            raise runner.YtDlpError(BLOCKED)
+        if url == REDDIT_POST:
+            return REDDIT_INFO
+        if url.startswith("https://youtu"):
+            return YOUTUBE_VIDEO
+        raise runner.YtDlpError("[generic] Unsupported URL")
+
+    monkeypatch.setattr(runner, "run_json", run_json)
+    return letting, calls
+
+
+def _posing(call: tuple[str, ...]) -> str | None:
+    return call[call.index("--impersonate") + 1] if "--impersonate" in call else None
+
+
+def test_a_site_that_turns_ytdlp_away_is_tried_again_as_a_browser_and_remembered(blocking, ytdlp_dir):
+    from progress_plan import PlanTracker
+
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"chrome", "firefox"}
+    plan = PlanTracker()
+
+    link = YtDlpSource().resolve(REDDIT_POST, plan)
+    assert link.title == "A post"
+    assert [_posing(call) for call in calls] == [None, "chrome"]
+    # The retry is a step of its own, so the wait has its reason.
+    retries = [(stage.label, stage.state) for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser"]
+    assert retries == [("Reddit turned yt-dlp away: trying again as Chrome", "completed")]
+
+    # From then on the Site is reached as a browser at once, also by downloads, and other Sites as they are.
+    calls.clear()
+    source = YtDlpSource()
+    source.resolve(REDDIT_POST)
+    assert len(calls) == 1 and calls[0][:2] == ("--impersonate", "chrome")
+    command = source.video_playback(slug="x", url=REDDIT_POST).command
+    assert command[command.index("--impersonate") + 1] == "chrome"
+    assert "--impersonate" not in source.video_playback(slug="x", url="https://www.youtube.com/watch?v=x").command
+
+
+def test_a_site_that_turns_chrome_away_too_is_tried_as_firefox(blocking, ytdlp_dir):
+    from progress_plan import PlanTracker
+
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"firefox"}
+    plan = PlanTracker()
+    assert YtDlpSource().resolve(REDDIT_POST, plan).title == "A post"
+    assert [_posing(call) for call in calls] == [None, "chrome", "firefox"]
+    retries = [(stage.label, stage.state) for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser"]
+    assert retries == [
+        ("Reddit turned yt-dlp away: trying again as Chrome", "failed"),
+        ("Reddit turned yt-dlp away as Chrome: trying again as Firefox", "completed"),
+    ]
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["firefox"]
+
+
+def test_a_site_that_later_turns_its_learnt_browser_away_is_tried_the_other_ways(blocking, ytdlp_dir):
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"firefox"}
+    YtDlpSource().resolve(REDDIT_POST)
+
+    # Some days the Site lets only Chrome through.
+    letting[REDDIT_POST] = {"chrome"}
+    calls.clear()
+    assert YtDlpSource().resolve(REDDIT_POST).title == "A post"
+    assert [_posing(call) for call in calls] == ["firefox", None, "chrome"]
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["chrome"]
+
+    # And once it lets yt-dlp through as it is again, nothing is posed as any more.
+    letting[REDDIT_POST] = {None}
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["chrome", None]
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == [None]
+
+
+def test_a_site_that_turns_every_way_away_is_said_to_block_vodloft_and_keeps_what_was_learnt(blocking, ytdlp_dir):
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"firefox"}
+    YtDlpSource().resolve(REDDIT_POST)
+
+    letting[REDDIT_POST] = set()
+    calls.clear()
+    with pytest.raises(runner.YtDlpError, match="^Reddit is blocking VODLoft: .* try again later"):
+        YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["firefox", None, "chrome"]
+    letting[REDDIT_POST] = {"firefox"}
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert [_posing(call) for call in calls] == ["firefox"]
+
+
+BANDCAMP_ALBUM = "https://anthonyrother.bandcamp.com/album/suicide-error"
+CLIENT_CHALLENGE = (
+    "[Bandcamp:album] suicide-error: Got client challenge webpage response with chrome-152:windows-10; please report "
+    "this issue on https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template."
+)
+
+
+def test_a_bandcamp_album_behind_a_client_challenge_is_read_as_firefox(monkeypatch, pages, ytdlp_dir):
+    """Bandcamp's challenge page lets yt-dlp through as Firefox only; yt-dlp itself retries as Chrome."""
+    from progress_plan import PlanTracker
+
+    calls: list[tuple[str, ...]] = []
+    album = {
+        "_type": "playlist", "id": "suicide-error", "extractor_key": "BandcampAlbum", "title": "SUICIDE ERROR",
+        "uploader": "Anthony Rother", "webpage_url": BANDCAMP_ALBUM,
+        "entries": [{"id": "1", "url": "https://anthonyrother.bandcamp.com/track/one", "title": "One"}],
+    }
+
+    def run_json(*args, **_kwargs):
+        calls.append(args)
+        if _posing(args) != "firefox":
+            raise runner.YtDlpError(CLIENT_CHALLENGE)
+        return album
+
+    monkeypatch.setattr(runner, "run_json", run_json)
+    plan = PlanTracker()
+    link = YtDlpSource().resolve(BANDCAMP_ALBUM, plan)
+    assert (link.kind, link.title) == (LinkKind.COLLECTION, "SUICIDE ERROR")
+    assert [_posing(call) for call in calls[:3]] == [None, "chrome", "firefox"]
+    assert [stage.label for stage in plan.snapshot().stages if stage.code == "ytdlp_as_browser"] == [
+        "Bandcamp turned yt-dlp away: trying again as Chrome",
+        "Bandcamp turned yt-dlp away as Chrome: trying again as Firefox",
+    ]
+    # Its downloads go as Firefox too.
+    command = YtDlpSource().video_playback(slug="x", url="https://anthonyrother.bandcamp.com/track/one").command
+    assert command[command.index("--impersonate") + 1] == "firefox"
+
+
+def test_a_block_that_asks_for_an_account_keeps_ytdlps_words(monkeypatch, pages, ytdlp_dir):
+    """Signing in may get past it, so the error still says how."""
+    signed_out = "[Reddit] 1abcdef: Account authentication is required. Use --cookies-from-browser or --cookies"
+    monkeypatch.setattr(runner, "run_json", lambda *args, **kwargs: (_ for _ in ()).throw(runner.YtDlpError(signed_out)))
+    with pytest.raises(runner.YtDlpError, match="Account authentication is required"):
+        YtDlpSource().resolve(REDDIT_POST)
+
+
+@pytest.mark.parametrize(("message", "is_block"), [
+    ("[Bandcamp:album] suicide-error: Got client challenge webpage response with chrome-152:windows-10; please report "
+     "this issue on https://github.com/yt-dlp/yt-dlp/issues?q= , filling out the appropriate issue template.", True),
+    ("[facebook] 123: Got client challenge response", True),
+    ("[generic] page: Got HTTP Error 403 caused by Cloudflare anti-bot challenge; try again with --impersonate", True),
+    ("[RumbleEmbed] v6abc: Unable to download webpage: HTTP Error 403: Forbidden", True),
+    ("[TikTok] 7: Your IP address is blocked from accessing this post", True),
+    ("[yandexmusic] 1: YandexMusic asks you to solve a CAPTCHA", True),
+    (BLOCKED, True),
+    # Not a block: the video, a country, a rate limit, or an id that happens to hold 403.
+    ("[youtube] x403y: Video unavailable", False),
+    ("[ARD] 1: This video is geo-blocked", False),
+    ("[vimeo] 1: You are being rate-limited, try again later", False),
+    ("[youtube] abc: Sign in to confirm you're not a bot. Use --cookies-from-browser or --cookies", False),
+])
+def test_what_counts_as_a_site_turning_ytdlp_away(message, is_block):
+    from sources.ytdlp import impersonation
+
+    assert impersonation.blocked(message) is is_block
+
+
+def test_another_ytdlp_tries_the_site_its_own_way_again(blocking, ytdlp_dir):
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"chrome"}
+    YtDlpSource().resolve(REDDIT_POST)
+
+    # An update of yt-dlp that gets past the block itself.
+    ytdlp_dir.mkdir(parents=True, exist_ok=True)
+    runner.updated_program_path().write_text("a newer yt-dlp")
+    letting.clear()
+    calls.clear()
+    YtDlpSource().resolve(REDDIT_POST)
+    assert len(calls) == 1 and "--impersonate" not in calls[0]
+
+
+def test_only_a_blocked_run_is_tried_again_and_a_failed_retry_keeps_its_error(lookups, ytdlp_dir, monkeypatch):
+    answers, calls = lookups
+    source = YtDlpSource()
+    # A link yt-dlp does not know is not a block.
+    assert source.resolve("https://example.com/nothing-here") is None
+    assert not any("--impersonate" in call for call in calls)
+
+    tried: list[tuple[str, ...]] = []
+
+    def refused(*args, **_kwargs):
+        tried.append(args)
+        raise runner.YtDlpError(BLOCKED if "--impersonate" not in args else "something else")
+
+    monkeypatch.setattr(runner, "run_json", refused)
+    with pytest.raises(runner.YtDlpError, match="unable to access the Reddit API"):
+        YtDlpSource().resolve(REDDIT_POST)
+    assert [("--impersonate" in args) for args in tried] == [False, True]
+    # Nothing was learnt: the next lookup starts its own way again.
+    tried.clear()
+    with pytest.raises(runner.YtDlpError):
+        YtDlpSource().resolve(REDDIT_POST)
+    assert "--impersonate" not in tried[0]
+
+
+def test_the_users_own_impersonation_wins(blocking, ytdlp_dir):
+    from sources.ytdlp_options import call_options
+
+    letting, calls = blocking
+    letting[REDDIT_POST] = {"chrome"}
+    YtDlpSource().resolve(REDDIT_POST)
+    with call_options(("--impersonate", "safari")):
+        command = YtDlpSource().video_playback(slug="x", url=REDDIT_POST).command
+    assert command.count("--impersonate") == 1
+    assert command[command.index("--impersonate") + 1] == "safari"
 
 
 class _Release:
@@ -381,6 +632,13 @@ FAKE_YTDLP = textwrap.dedent('''
     if "huge" in url:
         print("[download] File is larger than max-filesize (5000 bytes > 100 bytes). Aborting.")
         sys.exit(0)
+    if "/stream" in url:
+        # A live stream: yt-dlp would record it from now until it ends, saying nothing more.
+        # yt-dlp flushes every line it prints.
+        print("[vodloft-live] " + ("is_live" if "live" in url else "was_live"), flush=True)
+        if "live" in url:
+            import time
+            time.sleep(60)
     work = pathlib.Path(args[args.index("-P") + 1])
     srt = "1\\n00:00:01,000 --> 00:00:02,000\\n{}\\n\\n"
     if "--skip-download" in args:
@@ -427,7 +685,13 @@ FAKE_YTDLP = textwrap.dedent('''
         if "throttled" in url:
             print("WARNING: [youtube] x: n challenge solving failed: Some formats may be missing.")
         print("[vodloft-video] 640 360 avc1.42001E")
+    if "empty-subtitle" in url:
+        # yt-dlp goes on after a subtitle it could not fetch (--ignore-errors), but still ends with an error.
+        print("[info] Writing video subtitles to: " + str(work / "media.en-auto.srt"))
+        print("ERROR: Did not get any data blocks")
     print("[vodloft-file] " + str(work / "media.mp4"))
+    if "empty-subtitle" in url:
+        sys.exit(1)
 ''')
 
 
@@ -460,6 +724,18 @@ def test_ytdlp_errors_say_what_went_wrong(fake_ytdlp, tmp_path):
     with pytest.raises(FileTooLargeError, match="larger than the largest file allowed"):
         download_ytdlp("https://x/huge", str(tmp_path / "c.mp4"), command=fake_ytdlp)
     assert list(tmp_path.glob("*.mp4*")) == []
+
+
+def test_a_stream_that_is_still_live_is_not_recorded(fake_ytdlp, tmp_path):
+    from downloader.ytdlp import download_ytdlp
+
+    started = time.monotonic()
+    with pytest.raises(MediaLiveError, match="live right now"):
+        download_ytdlp("https://x/stream-live", str(tmp_path / "a.mp4"), command=fake_ytdlp)
+    assert time.monotonic() - started < 30
+    assert list(tmp_path.glob("*.mp4*")) == []
+    # A stream that has ended downloads like any video.
+    assert download_ytdlp("https://x/stream-ended", str(tmp_path / "b.mp4"), command=fake_ytdlp).bytes_downloaded == 120
 
 
 def test_a_throttled_360p_video_is_refused_but_a_video_that_only_has_360p_is_kept(fake_ytdlp, tmp_path):
@@ -615,6 +891,16 @@ def test_subtitle_options_ask_yt_dlp_for_the_listed_languages():
     assert "--write-auto-subs" in listed
     # Always fetches auto-generated subtitles in a run of their own.
     assert "--write-auto-subs" not in ytdlp_subtitle_options(YtdlpSubtitles(languages=("en",), auto_generated="always"))
+
+
+def test_a_subtitle_ytdlp_could_not_fetch_does_not_fail_the_download(fake_ytdlp, tmp_path):
+    from downloader.ytdlp import download_ytdlp
+
+    keep = tmp_path / "keep"
+    keep.mkdir()
+    result = download_ytdlp("https://x/empty-subtitle", str(tmp_path / "out.mp4"), command=fake_ytdlp, subtitles_dir=keep)
+    assert result.bytes_downloaded == 120
+    assert result.subtitles == ()
 
 
 def test_ytdlp_without_a_subtitle_folder_asks_for_no_subtitles(fake_ytdlp, tmp_path):
@@ -817,3 +1103,35 @@ def test_only_ytdlps_own_words_say_a_video_has_drm(message, drm):
     from downloader.ytdlp import is_drm_message
 
     assert is_drm_message(message) is drm
+
+
+class _Answer:
+    def __init__(self, status: int, text: str) -> None:
+        self.status_code, self.text = status, text
+
+
+def test_a_sites_page_turned_away_is_asked_for_again_as_a_browser_and_learnt_apart_from_ytdlp(monkeypatch, ytdlp_dir):
+    """Bandcamp turns some servers away unless they come as Firefox, and shows them its challenge page instead."""
+    from sources.ytdlp import impersonation, site_pages
+
+    asked: list[str | None] = []
+    page = '<title>Music | Tycho</title><meta property="og:title" content="Tycho &amp; Friends">'
+
+    def plain(url, **kwargs):
+        asked.append(None)
+        return _Answer(403, "Forbidden")
+
+    def as_browser(url, impersonate, **kwargs):
+        asked.append(impersonate)
+        return _Answer(200, page if impersonate == "firefox" else "<html><title>Client Challenge</title></html>")
+
+    monkeypatch.setattr(site_pages.requests, "get", plain)
+    monkeypatch.setattr(site_pages.browser_requests, "get", as_browser)
+
+    assert site_pages.shared(site_pages.fetch("https://tycho.bandcamp.com/music")) == {"title": "Tycho & Friends"}
+    assert asked == [None, "chrome", "firefox"]
+    # The next page is asked for as Firefox at once, while yt-dlp's runs on the Site keep their own way.
+    asked.clear()
+    site_pages.fetch("https://tycho.bandcamp.com/music")
+    assert asked == ["firefox"]
+    assert impersonation.reach("bandcamp") == ()

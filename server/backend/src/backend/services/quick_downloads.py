@@ -149,16 +149,21 @@ class QuickDownloadRequest:
         return cls(**{**data, "kind": LinkKind(data["kind"]), "choice": QuickChoice(**data.get("choice") or {})})
 
 
+LIVE_REFUSAL = "This video is live right now. It can be downloaded once the stream has ended"
+
+
 class QuickDownloadRefused(ValueError):
     """The link cannot be quick downloaded; the message says why."""
 
 
 def check_quick_downloadable(
-    source: Source, kind: LinkKind, *, drm_protected: bool, access: str | None, url: str,
+    source: Source, kind: LinkKind, *, drm_protected: bool, access: str | None, url: str, live: bool = False,
 ) -> None:
     """Refuse a link before anything starts, with the same rules the download enforces later."""
     if drm_protected:
         raise QuickDownloadRefused(f"{source.name} protects this video with DRM, so VODLoft cannot download it")
+    if live:
+        raise QuickDownloadRefused(LIVE_REFUSAL)
     if access is not None and source.has_access(access) is False:
         found = link_access(source.id, url, access)
         raise QuickDownloadRefused(

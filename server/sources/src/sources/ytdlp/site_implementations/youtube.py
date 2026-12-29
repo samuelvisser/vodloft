@@ -288,7 +288,7 @@ class YouTubeImplementation(OtherSitesImplementation):
         """The playlists a channel lists, newest first."""
         try:
             # A page YouTube refuses part way still leaves the playlists of the pages before it.
-            listing = runner.run_json(
+            listing = sites.run_json(
                 "--flat-playlist", "--ignore-errors", f"{root}/playlists", cookies=sites.cookies_for(root), partial=True,
             )
         except runner.YtDlpError as exc:

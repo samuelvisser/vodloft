@@ -240,6 +240,7 @@ export default function ActionMenu({
                                                     <ProgressExplanation
                                                         detail={presentation.detail}
                                                         steps={presentation.steps}
+                                                        signIn={presentation.signIn}
                                                         buttonClassName="action-menu-item-control"
                                                     />
                                                 )}

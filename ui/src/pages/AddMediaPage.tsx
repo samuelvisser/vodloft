@@ -13,7 +13,9 @@ import {ResolvedLinkRead, SearchSiteRead, SourceFeature, SourceRead, kindNames, 
 import {capitalized} from '../types/creator'
 import {DrmNotice} from '../components/common/DrmProtected'
 import {AccessNotice} from '../components/common/AccessLocked'
+import Notice from '../components/common/Notice'
 import {ClearInputButton} from '../components/common/ClearInputButton'
+import RequestError from '../components/common/RequestError'
 import {useAutoLookup} from '../lib/useAutoLookup'
 import AddEmptyCollectionDialog from '../components/AddEmptyCollection/AddEmptyCollectionDialog'
 import BrowserExtensionSteps from '../components/BrowserExtension/BrowserExtensionSteps'
@@ -49,7 +51,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
     const [addingVideo, setAddingVideo] = useState(false)
     const [url, setUrl] = useState(initialUrl ?? params.get('url') ?? '')
     const [link, setLink] = useState<ResolvedLinkRead | null>(null)
-    const [error, setError] = useState<string | null>(null)
+    const [error, setError] = useState<Error | null>(null)
     const [resolving, setResolving] = useState(false)
     // What the lookup is doing, step by step, while it runs.
     const [steps, setSteps] = useState<ProgressStep[]>([])
@@ -96,7 +98,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
                 if (resolved.candidates.length) setCandidates(resolved.candidates)
             }
         } catch (exc) {
-            if (!controller.signal.aborted) setError(exc instanceof Error ? exc.message : String(exc))
+            if (!controller.signal.aborted) setError(exc instanceof Error ? exc : new Error(String(exc)))
         } finally {
             if (!controller.signal.aborted) {
                 setResolving(false)
@@ -184,7 +186,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
             await queryClient.invalidateQueries({queryKey: ['videos']})
             showVideo(video.id)
         } catch (exc) {
-            setError(exc instanceof Error ? exc.message : String(exc))
+            setError(exc instanceof Error ? exc : new Error(String(exc)))
         } finally {
             setAddingVideo(false)
         }
@@ -229,6 +231,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
 
     // Hand the link to the Quick download page: one video, episode or movie that can be downloaded.
     const quickDownloadable = !!known && known.kind !== 'collection' && known.kind !== 'creator' && !known.drmProtected && !known.accessLocked
+        && !link?.live
     const quickDownload = () => {
         if (!known) return
         navigate(`/quick-download?url=${encodeURIComponent(known.url)}&source=${encodeURIComponent(known.source.id)}`)
@@ -324,7 +327,7 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
                 </div>
             )}
 
-            {error && <div className="form-error-card add-media-error" role="alert">{error}</div>}
+            {error && <RequestError error={error} className="add-media-error"/>}
 
             {resolving && (
                 <article className="add-media-preview add-media-preview--loading creator-skeleton" aria-label="Looking up the link" aria-busy="true">
@@ -367,6 +370,11 @@ export default function AddMediaPage({onboarding = false, onCollection, onMovie,
                         )}
                         {link.drmProtected && <DrmNotice/>}
                         {!link.drmProtected && link.accessLocked && <AccessNotice item={link}/>}
+                        {link.live && (
+                            <Notice icon={faIcon('fass', 'tower-broadcast')}>
+                                Live right now. It can be downloaded once the stream has ended.
+                            </Notice>
+                        )}
                         {target ? (
                             actions
                         ) : link.kind === 'creator' ? (

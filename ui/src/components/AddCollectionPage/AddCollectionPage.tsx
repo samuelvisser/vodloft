@@ -31,8 +31,6 @@ import {useCreators, useEpisodeTags, useLocalMediaProfiles, useSiteOptions} from
 import {EpisodeTagRead} from "../../types/schemas/source";
 import {CollectionExamplesContext, useCollectionExamplesQuery} from "../../lib/collectionExamples";
 import {apiUrl} from '../../lib/api'
-import {addCollectionToCreator, setCollectionCreator} from '../../lib/queries'
-import {toast} from '../../lib/toast'
 import {BEHIND_LINK} from '../Creator/creatorTargets'
 import {NO_CREATOR, type CreatorChoice} from './CreatorSwitch'
 
@@ -288,8 +286,8 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             }
         }
 
-        // The buttons stay disabled from here until the collection's page opens: saving, joining the creator and
-        // refreshing what the Library shows all belong to adding it. Only a failure lets the user try again.
+        // The buttons stay disabled from here until the collection's page opens: saving and refreshing what the
+        // Library shows both belong to adding it. Only a failure lets the user try again.
         if (finishingRef.current) return
         finishingRef.current = true
         setIsFinishing(true)
@@ -305,6 +303,9 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             ...(localMediaProfile ? {localMediaProfile} : {}),
             ...(downloadProfile ? {downloadProfile} : {}),
             ...(streamProfile ? {streamProfile} : {}),
+            // A creator in the Library takes the collection at once. The one behind its link is found in the
+            // background, as asking the Site can take minutes and the collection does not wait for its creator.
+            ...(creator.on ? {creator: creator.target === BEHIND_LINK ? {} : {creatorSlug: creator.target}} : {}),
             ...(downloadProfile && existingFiles.enabled ? {
                 existingFiles: {
                     folder: existingFiles.folder.trim(),
@@ -336,19 +337,8 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             return
         }
 
-        if (creator.on) {
-            // The collection is in the Library already; the creator only groups it, so a failure leaves it as it is.
-            setWizardMessage('Adding the collection to its creator...', 'INFO')
-            try {
-                if (creator.target === BEHIND_LINK) await setCollectionCreator(created.slug, true)
-                else await addCollectionToCreator(created.slug, creator.target)
-            } catch (exc) {
-                toast.error(`The collection was added, but not to the creator: ${exc instanceof Error ? exc.message : String(exc)}`)
-            }
-        }
-        // Refreshed only now that the collection has its creator: the collection's page starts from the cached
-        // Library list, so a list fetched before the creator joined would show the collection without it. The
-        // page opens straight away; what is not on screen refreshes behind it.
+        // The collection's page starts from the cached Library list, so the list is refreshed with the collection in
+        // it. The page opens straight away; what is not on screen refreshes behind it.
         for (const queryKey of [['localMediaProfiles'], ['downloadProfiles'], ['streamProfilesView'], ['collections'],
             ['collectionsView'], ['collection', created.slug], ['seasons'], ['creators'], ['creator']]) {
             void qc.invalidateQueries({queryKey})

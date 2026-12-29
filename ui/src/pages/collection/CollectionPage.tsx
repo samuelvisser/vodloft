@@ -926,6 +926,12 @@ export default function CollectionPage() {
           : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden && !searching) ? (
           // Nothing to show yet because the collection is still being listed for the first time.
           <div className="collection-season-empty" role="status">{nameInText(collection.title)} is still indexing. Please come back later.</div>
+        ) : !indexingOperation && firstEpisodePage?.collectionTotal === 0 ? (
+          // Listed, and nothing found: say so, as the Site may have changed in a way the Source can't read yet.
+          <div className="collection-season-empty" role="status">
+            No {words.episode.plural} were found for {nameInText(collection.title)}.
+            {openOnName ? ` If it has ${words.episode.plural} on ${openOnName}, ${sources.name(collection.sourceKey)} may not be able to read ${openOnName} at the moment.` : ''}
+          </div>
         ) : showingSeasons && !seasonViewLoading && seasons.length === 0 ? (
           <div className="collection-season-empty" role="status">No {words.season.plural} are available for {nameInText(collection.title)}.</div>
         ) : episodesViewLoading ? (

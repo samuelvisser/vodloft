@@ -18,6 +18,7 @@ _DELETE_DOWNLOADS_TASK_KEY = "delete_collection_downloads_worker"
 _SCAN_EXISTING_FILES_TASK_KEY = "scan_existing_files"
 _CHANGE_IDENTIFICATION_TASK_KEY = "change_collection_identification"
 _REMOVE_LEFT_EPISODES_TASK_KEY = "remove_left_episodes"
+_JOIN_CREATOR_TASK_KEY = "join_collection_creator"
 
 
 class _CollectionOperation(OperationDefinition[Collection]):
@@ -211,6 +212,21 @@ class CollectionRemoveLeftEpisodesOperation(_CollectionOperation):
 
     kind = "collection.remove_left_episodes"
     task = _REMOVE_LEFT_EPISODES_TASK_KEY
+
+
+class CollectionJoinCreatorOperation(_CollectionOperation):
+    """Group a collection that was just added under the creator behind its link, adding the creator when they are not
+    in the Library. Asking the Site who that is takes a while, so adding the collection never waits for it."""
+
+    kind = "collection.join_creator"
+    task = _JOIN_CREATOR_TASK_KEY
+
+    def __init__(self, collection: Collection, *, added_by_id: int | None = None, **kwargs) -> None:
+        super().__init__(collection, **kwargs)
+        self.added_by_id = added_by_id
+
+    def task_kwargs(self) -> dict[str, object]:
+        return {"added_by_id": self.added_by_id}
 
 
 class _CollectionDownloadMaintenanceOperation(_CollectionOperation):

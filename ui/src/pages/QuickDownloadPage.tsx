@@ -8,6 +8,7 @@ import {faIcon} from '../icons/faIcon'
 import {toImageUrl} from '../components/Episode/EpisodeCard'
 import SourceBadge from '../components/Source/SourceBadge'
 import {ClearInputButton} from '../components/common/ClearInputButton'
+import RequestError from '../components/common/RequestError'
 import {useAutoLookup} from '../lib/useAutoLookup'
 import {useOperations} from '../components/OperationNotifier/OperationNotifier'
 import QuickOptionList from '../components/QuickDownload/QuickOptionList'
@@ -78,7 +79,7 @@ export default function QuickDownloadPage() {
 
     const [url, setUrl] = useState(params.get('url') ?? '')
     const [options, setOptions] = useState<QuickDownloadOptions | null>(null)
-    const [error, setError] = useState<string | null>(null)
+    const [error, setError] = useState<Error | null>(null)
     const [resolving, setResolving] = useState(false)
     const [preview, setPreview] = useState<QuickDownloadPreview | null>(null)
     const [lookupStarted, setLookupStarted] = useState(0)
@@ -121,7 +122,7 @@ export default function QuickDownloadPage() {
             setChoice(fitted)
             setInitialChoice(fitted)
         } catch (exc) {
-            if (!controller.signal.aborted) setError(exc instanceof Error ? exc.message : String(exc))
+            if (!controller.signal.aborted) setError(exc instanceof Error ? exc : new Error(String(exc)))
         } finally {
             if (!controller.signal.aborted) {
                 setResolving(false)
@@ -226,7 +227,7 @@ export default function QuickDownloadPage() {
             toast.success(`${options.title} is on its way. It shows up under Ready to download.`)
             clear()
         } catch (exc) {
-            setError(exc instanceof Error ? exc.message : String(exc))
+            setError(exc instanceof Error ? exc : new Error(String(exc)))
         } finally {
             setStarting(false)
         }
@@ -305,7 +306,7 @@ export default function QuickDownloadPage() {
                     </div>
                 )}
 
-                {error && <div className="form-error-card" role="alert">{error}</div>}
+                {error && <RequestError error={error}/>}
 
                 {resolving && !options && <QuickLookupProgress preview={preview} started={lookupStarted}/>}
 

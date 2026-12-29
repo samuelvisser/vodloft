@@ -1,4 +1,5 @@
 import type {IconProp} from '@fortawesome/fontawesome-svg-core'
+import type {SignInNeeded} from '../lib/api'
 
 /** One step of what an action does, as its details list them. */
 export type ProgressStep = {
@@ -26,6 +27,8 @@ export type ProgressPresentation = {
     outcome?: 'success' | 'error' | 'canceled' | 'locked'
     /** The steps of the action's plan, when it has one. */
     steps?: ProgressStep[]
+    /** The Site to sign in on, when the action failed because the Site wants someone signed in. */
+    signIn?: SignInNeeded | null
 }
 
 export type DownloadPresentation = ProgressPresentation & {status: string}

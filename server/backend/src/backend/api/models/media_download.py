@@ -112,6 +112,13 @@ class MediaDownloadAPIRead(_MediaDownloadAPIBaseOut):
     updated_at: datetime
 
 
+class SignInNeededAPIRead(ResponseBase):
+    """A Site that wants someone signed in."""
+
+    site_key: str
+    site_name: str
+
+
 class MediaDownloadAPIReadView(SourcedResponse, RetentionResponse, MediaDownloadAPIRead):
     """Persistent artifact context plus the latest canonical TaskRun facts."""
 
@@ -163,6 +170,8 @@ class MediaDownloadAPIReadView(SourcedResponse, RetentionResponse, MediaDownload
         validation_alias=AliasPath("latest_run", "last_error"),
     )
     latest_task_is_redownload: Optional[bool] = None
+    sign_in: Optional[SignInNeededAPIRead] = None
+    """The Site to sign in on when the latest attempt failed because the Site wants someone signed in."""
     latest_task_started_at: Optional[datetime] = Field(
         default=None,
         validation_alias=AliasPath("latest_run", "started_at"),

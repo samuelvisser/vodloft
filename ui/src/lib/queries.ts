@@ -93,7 +93,7 @@ import {
     DailywireMovieRead,
     DailywireMovieReadSchema,
 } from "../types/schemas/dailywire_catalog";
-import {ApiError, apiJson, apiUrl, responseError} from './api'
+import {ApiError, apiJson, apiUrl, responseError, signInNeeded} from './api'
 import {z} from 'zod'
 import {profilePageSchema} from '../types/schemas/profile_page'
 import {LibraryCountsSchema, LibraryPreferencesSchema, type LibraryPreferences} from '../types/schemas/library'
@@ -985,7 +985,7 @@ async function readLookup(
             if (message.plan) onPlan(lookupSteps(PlanSchema.parse(message.plan)))
             else if (message.preview) onPreview?.(message.preview)
             else if (typeof message.site === 'string') onSite?.(message.site)
-            else if (typeof message.error === 'string') throw new ApiError(message.error, 502)
+            else if (typeof message.error === 'string') throw new ApiError(message.error, 502, signInNeeded(message))
             else return message
         }
         if (done) throw new ApiError('The lookup stopped before it was done', 502)
