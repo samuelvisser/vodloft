@@ -31,7 +31,7 @@ import {useCreators, useEpisodeTags, useLocalMediaProfiles, useSiteOptions} from
 import {EpisodeTagRead} from "../../types/schemas/source";
 import {CollectionExamplesContext, useCollectionExamplesQuery} from "../../lib/collectionExamples";
 import {apiUrl} from '../../lib/api'
-import {addCollectionToCreator, setCollectionCreator} from '../../lib/queries'
+import {addCollectionToCreator, lookUpCollectionCreator, setCollectionCreator} from '../../lib/queries'
 import {toast} from '../../lib/toast'
 import {BEHIND_LINK} from '../Creator/creatorTargets'
 import {NO_CREATOR, type CreatorChoice} from './CreatorSwitch'
@@ -340,8 +340,17 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             // The collection is in the Library already; the creator only groups it, so a failure leaves it as it is.
             setWizardMessage('Adding the collection to its creator...', 'INFO')
             try {
-                if (creator.target === BEHIND_LINK) await setCollectionCreator(created.slug, true)
-                else await addCollectionToCreator(created.slug, creator.target)
+                if (creator.target === BEHIND_LINK) {
+                    // Finding the creator asks the Site, which can take minutes: its steps stream in and show here,
+                    // and joining then uses what the lookup found instead of asking the Site again.
+                    const match = await lookUpCollectionCreator(created.slug, (steps) => {
+                        const current = steps.find((step) => step.state === 'running' || step.state === 'waiting')
+                        setWizardMessage(current
+                            ? `Adding the collection to its creator: ${current.label}${current.count ? ` (${current.count})` : ''}...`
+                            : 'Adding the collection to its creator...', 'INFO')
+                    })
+                    await setCollectionCreator(created.slug, true, match.lookupId)
+                } else await addCollectionToCreator(created.slug, creator.target)
             } catch (exc) {
                 toast.error(`The collection was added, but not to the creator: ${exc instanceof Error ? exc.message : String(exc)}`)
             }

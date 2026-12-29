@@ -1120,12 +1120,21 @@ export function useCollectionCreatorMatch(slug: string, enabled: boolean) {
         staleTime: 60_000,
         queryFn: async ({signal}) => {
             setSteps([])
-            const response = await fetch(collectionCreatorPath(slug, '/match'), {credentials: 'include', signal})
-            const result = await readLookup(response, {onPlan: setSteps})
-            return CollectionCreatorMatchSchema.parse(result.match)
+            return lookUpCollectionCreator(slug, setSteps, signal)
         },
     })
     return {...query, steps}
+}
+
+/** Look up the creator behind a channel collection's link, reporting each change of the lookup's steps. Asking the
+ * Site can take minutes, such as for an artist with many albums, so the answer streams in instead of one long wait
+ * that a proxy or the browser may give up on. */
+export async function lookUpCollectionCreator(
+    slug: string, onPlan: (steps: ProgressStep[]) => void, signal?: AbortSignal,
+): Promise<CollectionCreatorMatch> {
+    const response = await fetch(collectionCreatorPath(slug, '/match'), {credentials: 'include', signal})
+    const result = await readLookup(response, {onPlan})
+    return CollectionCreatorMatchSchema.parse(result.match)
 }
 
 /** Add the channel collection to the creator behind its link, adding the creator when they aren't in the Library,
