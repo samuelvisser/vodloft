@@ -8,6 +8,7 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import ActionMenu from '../../components/ActionMenu/ActionMenu'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
 import {toImageUrl} from '../../components/Episode/EpisodeCard'
+import CoverPicture from '../../components/common/CoverPicture'
 import SourceBadge from '../../components/Source/SourceBadge'
 import {VideoDownloadRow} from '../../components/Video/VideoDownloadRow'
 import {faIcon} from '../../icons/faIcon'
@@ -153,9 +154,11 @@ export default function VideoPage() {
                 </div>
 
                 <div className="episode-cover">
-                    {cover
-                        ? <img src={cover} alt="Video thumbnail"/>
-                        : <div className="video-cover-placeholder"><FontAwesomeIcon icon={faIcon('fass', 'film')}/></div>}
+                    <CoverPicture
+                        src={cover}
+                        alt="Video thumbnail"
+                        fallback={<div className="video-cover-placeholder"><FontAwesomeIcon icon={faIcon('fass', 'film')}/></div>}
+                    />
                     {video.duration > 0 && (
                         <span className="thumb-corner thumb-corner-large"><DurationPill seconds={video.duration} large/></span>
                     )}

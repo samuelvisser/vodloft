@@ -2,6 +2,7 @@ import {useRef, useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {faIcon} from '../../icons/faIcon'
+import CollectionArtPlaceholder from '../CollectionArtPlaceholder/CollectionArtPlaceholder'
 import {apiFetch, errorDetail} from '../../lib/api'
 import {toImageUrl} from '../Episode/EpisodeCard'
 import {CollectionReadSchema, type CollectionRead} from '../../types/schemas/collection'
@@ -54,7 +55,7 @@ export default function CollectionPictureField({collection}: {collection: Collec
                 <span className="collection-picture-preview">
                     {shown
                         ? <img src={shown} alt=""/>
-                        : <span className="collection-art-placeholder"><FontAwesomeIcon icon={faIcon('fass', 'podcast')}/></span>}
+                        : <CollectionArtPlaceholder type={collection.type}/>}
                 </span>
                 <div className="collection-picture-actions">
                     <input

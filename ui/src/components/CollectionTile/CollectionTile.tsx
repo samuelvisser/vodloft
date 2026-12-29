@@ -1,6 +1,7 @@
 import {Link} from 'react-router-dom'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {faIcon} from '../../icons/faIcon'
+import CollectionArtPlaceholder from '../CollectionArtPlaceholder/CollectionArtPlaceholder'
 import {toImageUrl} from '../Episode/EpisodeCard'
 import CollectionTileArt from '../CollectionTileArt/CollectionTileArt'
 import SourceBadge from '../Source/SourceBadge'
@@ -43,7 +44,7 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
             <span className="library-tile-art">
                 {image
                     ? <CollectionTileArt key={image} src={image}/>
-                    : <span className="collection-art-placeholder"><FontAwesomeIcon icon={faIcon('fass', 'podcast')}/></span>}
+                    : <CollectionArtPlaceholder type={collection.type}/>}
                 <SourceBadge sourceKey={collection.sourceKey} className="library-tile-source"/>
                 {moves > 0 && (
                     <span
