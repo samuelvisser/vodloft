@@ -13,6 +13,7 @@ import DurationPill from '../common/DurationPill'
 import EpisodeTypePill from './EpisodeTypePill'
 import type {CollectionWords} from '../../lib/collectionWords'
 import {useShownImage} from '../../lib/useShownImage'
+import FittedArt from '../common/FittedArt'
 import {placeholderImage} from '../../lib/placeholderImage'
 
 // Beyond this many downloads for one episode, collapse the rest into a "+N" pill
@@ -123,8 +124,8 @@ type Props = {
 export default function EpisodeCard({ep, collectionSlug, downloads, moved = false, collectionTitle, seasonName, words, unplayableAllowed = false}: Props) {
     // Episode thumbnails are landscape by default; if missing/empty, use a placeholder with the episode index.
     const landscapePath = (ep.thumbnailLandscapePath && ep.thumbnailLandscapePath.trim() !== '') ? ep.thumbnailLandscapePath : undefined
-    const imageUrl = useShownImage(toImageUrl(landscapePath)) ?? placeholderImage(`${words.episode.Singular} #${ep.index}`)
-    const style = imageUrl ? {backgroundImage: `url(${imageUrl})`} : undefined
+    const imageUrl = useShownImage(toImageUrl(landscapePath))
+    const style = imageUrl ? undefined : {backgroundImage: `url(${placeholderImage(`${words.episode.Singular} #${ep.index}`)})`}
     const isLive = String(ep.publishStatus).toLowerCase() === 'live'
     // An episode that has not started yet has no length, so its pill says it is upcoming instead.
     const isUpcoming = ep.publishStatus === 'scheduled' || ep.publishStatus === 'delayed'
@@ -162,6 +163,7 @@ export default function EpisodeCard({ep, collectionSlug, downloads, moved = fals
     return (
         <div className="episode-card" role="listitem" aria-label={ep.title} tabIndex={0} onKeyDown={onKeyDown}>
             <div className="cover" style={style} {...linkAreaHandlers(episodeHref, navigate)}>
+                {imageUrl && <FittedArt key={imageUrl} src={imageUrl} frame="wide"/>}
                 <DownloadStatusIcons downloads={downloads ?? []}/>
                 {ep.drmProtected ? <DrmBadge onCover unplayableAllowed={unplayableAllowed}/>
                     // Media the account may watch only shows its open lock on its own page.

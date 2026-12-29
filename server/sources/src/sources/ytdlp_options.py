@@ -23,6 +23,7 @@ import yt_dlp
 from yt_dlp.options import create_parser
 
 from config.demo import demo_mode
+from progress_plan import PlanTracker
 
 LineStatus = Literal["valid", "blocked", "has_setting", "invalid"]
 Setting = Literal[
@@ -291,9 +292,34 @@ def current_call_options() -> tuple[str, ...]:
     return _call_options.get()
 
 
+_run_plan: ContextVar[PlanTracker | None] = ContextVar("ytdlp_run_plan", default=None)
+
+
+@contextmanager
+def runs_shown_in(plan: PlanTracker) -> Iterator[None]:
+    """Show in this plan what yt-dlp runs started inside this block do besides the work they are for, such as trying a
+    Site again as a browser."""
+    token = _run_plan.set(plan)
+    try:
+        yield
+    finally:
+        _run_plan.reset(token)
+
+
+def current_run_plan() -> PlanTracker | None:
+    """The plan ``runs_shown_in`` shows yt-dlp runs started now in."""
+    return _run_plan.get()
+
+
+def _keep(options: tuple[str, ...], plan: PlanTracker | None) -> None:
+    _call_options.set(options)
+    _run_plan.set(plan)
+
+
 def keep_call_options() -> dict:
-    """``ThreadPoolExecutor`` arguments that give its threads the ``call_options`` of this thread.
+    """``ThreadPoolExecutor`` arguments that give its threads the ``call_options`` of this thread, and the plan its
+    yt-dlp runs are shown in (``runs_shown_in``).
 
     A thread starts without them, so yt-dlp started there would leave them out.
     """
-    return {"initializer": _call_options.set, "initargs": (current_call_options(),)}
+    return {"initializer": _keep, "initargs": (current_call_options(), current_run_plan())}

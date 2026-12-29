@@ -23,6 +23,7 @@ from ..contract import (
     link_host, on_domain,
 )
 from .. import pacing, site_accounts, site_api_keys, ytdlp_runner as runner
+from ..ytdlp_options import runs_shown_in
 from . import sites, thumbnails
 from .embedded import embedded_link
 from .shared_lookups import SharedLookups
@@ -192,18 +193,30 @@ def _sponsorblock_segments(video_id: str, categories: Sequence[str]) -> tuple[Sp
     return tuple(sorted(segments, key=lambda segment: (segment.start, segment.end)))
 
 
+_reach, _reached = sites.reach, sites.reached
+
+
 def _lookup(*args: str) -> dict:
     """Look up a link, the last argument, signed in on its Site. A video protected by DRM is looked up
     again for its details alone: with its protected formats, or without any where the Site gives none, such as a
     track on SoundCloud."""
-    cookies = sites.cookies_for(args[-1])
+    url, cookies = args[-1], sites.cookies_for(args[-1])
     try:
-        return runner.run_json(*args, cookies=cookies)
+        return _reached(url, lambda reach: runner.run_json(*reach, *args, cookies=cookies))
     except runner.YtDlpError as exc:
         if not is_drm_message(str(exc)):
             raise
-    info = runner.run_json("--allow-unplayable-formats", "--ignore-no-formats-error", *args, cookies=cookies)
+    info = _reached(url, lambda reach: runner.run_json(
+        *reach, "--allow-unplayable-formats", "--ignore-no-formats-error", *args, cookies=cookies,
+    ))
     return {**info, "_has_drm": True}
+
+
+def _named_id(info: dict) -> str | None:
+    """The id yt-dlp gives a list it tells no title of, where the id is a name, such as a Rumble channel's
+    StevenCrowder; a number names nothing."""
+    found = str(info.get("id") or "")
+    return found if found and not found.isdigit() else None
 
 
 def _thumbnail(info: dict, implementation: OtherSitesImplementation) -> str | None:
@@ -216,10 +229,14 @@ def _thumbnail(info: dict, implementation: OtherSitesImplementation) -> str | No
     return thumbnails.widest_still(served)
 
 
-# What yt-dlp says when a video needs someone signed in: a bot check, an age check, members-only videos.
+# What yt-dlp says when a video needs someone signed in: a bot check, an age check, members-only videos. Every
+# extractor that asks for a sign-in through yt-dlp's own way of asking adds its hint about cookies or an account
+# ("Use --cookies-from-browser or --cookies ...", "Use --username and --password ..."); the rest are the words of
+# extractors that ask in their own.
 _SIGN_IN_ERRORS = (
-    "--cookies", "sign in to confirm", "login required", "login_required", "members-only", "members only",
-    "join this channel", "registered users", "private video", "age-restricted",
+    "--cookies", "--username and --password", "sign in to confirm", "login required", "login_required",
+    "authentication is required", "members-only", "members only", "join this channel", "registered users",
+    "private video", "age-restricted",
 )
 # What yt-dlp says about a video that only the channel's members can watch.
 # Patreon's posts for patrons only are the creator's members' too.
@@ -362,6 +379,10 @@ class YtDlpSource(Source):
 
     def resolve(self, url: str, plan: PlanTracker | None = None) -> ResolvedLink | None:
         plan = plan or PlanTracker()
+        with runs_shown_in(plan):
+            return self._resolve(url, plan)
+
+    def _resolve(self, url: str, plan: PlanTracker) -> ResolvedLink | None:
         implementation = self._implementation(url)
         url = implementation.collection_link(implementation.full_link(url))
         if sites.no_page_of_its_site(url):
@@ -389,7 +410,8 @@ class YtDlpSource(Source):
                 embedded = embedded_link(url)
             if embedded is None:
                 return None
-            url, implementation = embedded, self._implementation(embedded)
+            implementation = self._implementation(embedded)
+            url = implementation.played_on(embedded, url)
             with plan.step("ytdlp_embedded_info", f"Reading the video at {implementation.site.name} with yt-dlp"):
                 info = self.info(url)
         site = _site(info, implementation.site)
@@ -411,6 +433,7 @@ class YtDlpSource(Source):
             author_name=info.get("uploader") or info.get("channel"),
             site=site,
             drm_protected=_drm_protected(info),
+            live=info.get("live_status") == "is_live",
             access=access_of(info),
         )
 
@@ -437,14 +460,20 @@ class YtDlpSource(Source):
         if (listing := self._implementation(url).listing(url, limit)) is not None:
             return listing
         items = ("--playlist-items", f"1:{limit}") if limit else ()
-        return runner.run_json("--flat-playlist", *options, *items, url, cookies=sites.cookies_for(url))
+        cookies = sites.cookies_for(url)
+        return _reached(url, lambda reach: runner.run_json(
+            *reach, "--flat-playlist", *options, *items, url, cookies=cookies,
+        ))
 
     def _listed_entries(self, url: str, *options: str, listed: Callable[[int], None] | None = None) -> list[dict]:
         """The entries of the page's whole flat listing, as ``_flat`` gives them, with ``listed`` hearing how many
         yt-dlp listed so far while it lists them."""
         if (listing := self._implementation(url).listing(url, None)) is not None:
             return _entries(listing)
-        return _identified(runner.run_listing(*options, url, cookies=sites.cookies_for(url), listed=listed))
+        cookies = sites.cookies_for(url)
+        return _identified(_reached(url, lambda reach: runner.run_listing(
+            *reach, *options, url, cookies=cookies, listed=listed,
+        )))
 
     def creator_of(self, url: str) -> str | None:
         """A channel's tab is the channel; an album belongs to its artist, and a playlist to the channel that made
@@ -456,7 +485,14 @@ class YtDlpSource(Source):
         """A creator and the sections of their page, as their Site's implementation finds them: a YouTube channel's
         tabs and playlists, or a Bandcamp or SoundCloud artist's albums, by the implementation's plan of steps.
         ``ref`` is the creator's link, or a YouTube channel's ID."""
-        return self._implementation(ref).creator_details(ref, plan or PlanTracker())
+        plan = plan or PlanTracker()
+        with runs_shown_in(plan):
+            return self._implementation(ref).creator_details(ref, plan)
+
+    def creator_identity(self, ref: str, plan: PlanTracker | None = None) -> CreatorDetails:
+        plan = plan or PlanTracker()
+        with runs_shown_in(plan):
+            return self._implementation(ref).creator_identity(ref, plan)
 
     def music_reason(self, url: str, details: CollectionDetails) -> str | None:
         """A link on a Site of music, such as Bandcamp, or a link its Site's implementation can tell is music, such as
@@ -512,7 +548,7 @@ class YtDlpSource(Source):
                 return copy
         elif not thumbnails.still_missing(image_url):
             return None
-        return None if locked else thumbnails.first_frame(url)
+        return None if locked else thumbnails.first_frame(url, _reach(url))
 
     def video_formats(self, url: str) -> VideoFormats:
         if (formats := self._implementation(url).formats(url)) is not None:
@@ -571,7 +607,7 @@ class YtDlpSource(Source):
         return CollectionDetails(
             slug=str(info.get("id") or url),
             url=info.get("webpage_url") or url,
-            title=(channel if is_channel else info.get("title")) or channel or url,
+            title=(channel if is_channel else info.get("title")) or channel or _named_id(info) or url,
             description=info.get("description") or None,
             image_url=_thumbnail(info, implementation),
             author_name=channel,
@@ -625,7 +661,10 @@ class YtDlpSource(Source):
         finally:
             pacing.pause(_LISTING_PAUSE_SECONDS, "lookup_spacing")
         try:
-            info = runner.run_json("--no-playlist", "--ignore-no-formats-error", url, cookies=sites.cookies_for(url))
+            cookies = sites.cookies_for(url)
+            info = _reached(url, lambda reach: runner.run_json(
+                *reach, "--no-playlist", "--ignore-no-formats-error", url, cookies=cookies,
+            ))
         except runner.YtDlpError:
             raise error from None
         finally:
@@ -680,7 +719,7 @@ class YtDlpSource(Source):
         again in one run that also takes videos without playable formats, of which only those protected by DRM
         (marked as ``_lookup`` marks them), upcoming ones and ones locked for members count, as a lookup on its own
         would take them. ``looked_up`` hears how many links the first run has looked up so far, as it goes."""
-        cookies = sites.cookies_for(urls[0])
+        cookies, reach = sites.cookies_for(urls[0]), _reach(urls[0])
         timeout = runner.LOOKUP_TIMEOUT_SECONDS + 15 * len(urls)
 
         def run(
@@ -688,7 +727,7 @@ class YtDlpSource(Source):
         ) -> tuple[dict[str, dict], dict[str, str]]:
             try:
                 infos, errors = runner.run_json_lines(
-                    *options, "--no-playlist", *links, cookies=cookies, timeout=timeout, looked_up=heard,
+                    *reach, *options, "--no-playlist", *links, cookies=cookies, timeout=timeout, looked_up=heard,
                 )
             except runner.YtDlpError as exc:
                 logger.info("Looking up %d videos one at a time: %s", len(links), exc)
@@ -1036,7 +1075,8 @@ class YtDlpSource(Source):
     def video_playback(self, *, slug: str, url: str, use_cookies: bool = True) -> Playback:
         if (playback := self._implementation(url).playback(url, use_cookies)) is not None:
             return playback
-        return Playback(url=url, kind=PlaybackKind.YTDLP, command=runner.command(cookies=sites.cookies_for(url, use_cookies), warnings=True))
+        command = runner.command(cookies=sites.cookies_for(url, use_cookies), warnings=True)
+        return Playback(url=url, kind=PlaybackKind.YTDLP, command=(*command, *_reach(url)))
 
     def media_stream(self, url: str, *, audio: bool, use_cookies: bool = True) -> MediaStream | None:
         implementation = self._implementation(url)
@@ -1059,7 +1099,8 @@ class YtDlpSource(Source):
     @staticmethod
     def _full_info(url: str, use_cookies: bool) -> dict:
         """A fresh lookup of the video with its formats, whose links run out."""
-        return runner.run_json("--no-playlist", url, cookies=sites.cookies_for(url, use_cookies))
+        cookies = sites.cookies_for(url, use_cookies)
+        return _reached(url, lambda reach: runner.run_json(*reach, "--no-playlist", url, cookies=cookies))
 
     def needs_cookies(self, error: str) -> bool:
         text = error.lower()

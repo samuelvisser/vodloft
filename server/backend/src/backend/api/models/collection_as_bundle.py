@@ -38,6 +38,12 @@ class RssStreamProfileCreateInBundle(RssStreamProfileAPICreate):
         return self
 
 
+class CollectionBundleCreator(RequestBase):
+    """The creator the new collection joins: one in the Library by ``creator_slug``, or without it the creator behind
+    the collection's link, whom VODLoft finds and adds in the background."""
+    creator_slug: Optional[str] = Field(default=None, max_length=255)
+
+
 class CollectionAPICreateBundle(RequestBase):
     collection: CollectionAPICreate
     seasons: list[SeasonAPIRequestDetached]
@@ -46,3 +52,5 @@ class CollectionAPICreateBundle(RequestBase):
     stream_profile: Optional[RssStreamProfileCreateInBundle] = None
     existing_files: Optional[ExistingFilesSetup] = None
     """Match the files in this folder once the episodes are indexed; the Download Profile waits for it."""
+    creator: Optional[CollectionBundleCreator] = None
+    """Group the collection under a creator; adding it never waits for the creator behind its link to be found."""

@@ -41,9 +41,10 @@ VODLOFT_0_10_0_REVISION = "4c7e19a2b6d0"
 VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_1_0_0RC2_REVISION = "5cbc956a5e2c"
+VODLOFT_1_0_0RC3_REVISION = "63c37d1837f0"
 HEAD_REVISION = "b6f2d8a41c93"
 # The last revision before NPO Start became a Site of the yt-dlp Source.
-BEFORE_NPO_THROUGH_YTDLP_REVISION = "63c37d1837f0"
+BEFORE_NPO_THROUGH_YTDLP_REVISION = "38825ebb4254"
 # The last revision before stream profiles got a scope.
 BEFORE_STREAM_PROFILE_SCOPES_REVISION = "9d3f6b2a71c4"
 
@@ -276,6 +277,62 @@ def test_schedules_no_longer_keep_a_time_zone_of_their_own(migration_database):
     with engine.connect() as connection:
         stored = dict(connection.execute(text("SELECT id, trigger_args FROM task_schedules ORDER BY id")).all())
     assert {key: json.loads(value) for key, value in stored.items()} == {1: {"hour": 3}, 2: {"minutes": 5}}
+
+
+def test_twitch_channel_collections_get_the_one_link_of_their_videos(migration_database):
+    _database_path, engine = migration_database
+    import json
+
+    from backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, VODLOFT_1_0_0RC3_REVISION)
+    collections = (
+        # (id, site_ref, link, feeds, feed seasons, move causes)
+        (1, "spamfish", "https://www.twitch.tv/spamfish/videos?filter=all", ["videos?filter=all"],
+         {"videos?filter=all": 7, "clips?filter=clips&range=all": None},
+         [{"origin": "seasons", "setting": "feeds", "was": None, "now": ["videos?filter=all"]}]),
+        (2, "MixedCase", "https://m.twitch.tv/MixedCase/videos?filter=all&sort=time", None, {}, []),
+        (3, "spamfish-archives", "https://www.twitch.tv/spamfish/videos?filter=archives", None, {}, []),
+        # The same channel, added twice through two of its links before VODLoft knew they were one.
+        (4, "Taken", "https://www.twitch.tv/Taken/videos?filter=all", None, {}, []),
+        (5, "taken", "https://www.twitch.tv/taken/videos", None, {}, []),
+    )
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO sites (key, name, domains, position) VALUES ('twitch', 'Twitch', '[]', 1)"))
+        for collection_id, ref, url, feeds, feed_seasons, causes in collections:
+            connection.execute(text(
+                "INSERT INTO collections (id, uuid, slug, title, sharing_url, membership_level, type, episode_identifier, "
+                "author_name, author_slug, source_key, episode_order, site_key, site_ref, feeds, feed_seasons, move_causes) VALUES "
+                "(:id, :uuid, :slug, 'A', :url, 'free', 'series', 'date', 'Author', 'author', 'ytdlp', 'newest_first', 'twitch', :ref, "
+                ":feeds, :feed_seasons, :causes)"
+            ), {
+                "id": collection_id, "uuid": f"uuid-{collection_id}", "slug": f"c-{collection_id}", "url": url, "ref": ref,
+                "feeds": None if feeds is None else json.dumps(feeds), "feed_seasons": json.dumps(feed_seasons),
+                "causes": json.dumps(causes),
+            })
+        connection.execute(text(
+            "INSERT INTO collection_lists (id, collection_id, ref, source_key, url, title) VALUES "
+            "(1, 3, 'spamfish', 'ytdlp', 'https://www.twitch.tv/SpamFish/videos?filter=all', 'Spamfish'), "
+            "(2, 3, 'abc', 'ytdlp', 'https://www.twitch.tv/collections/abc', 'Best of')"
+        ))
+
+    command.upgrade(config, HEAD_REVISION)
+
+    with engine.connect() as connection:
+        stored = {row.id: row for row in connection.execute(text(
+            "SELECT id, site_ref, sharing_url, feeds, feed_seasons, move_causes FROM collections"
+        ))}
+        lists = dict(connection.execute(text("SELECT id, url FROM collection_lists")).all())
+    assert stored[1].sharing_url == "https://www.twitch.tv/spamfish/videos"
+    assert json.loads(stored[1].feeds) == ["videos"]
+    assert json.loads(stored[1].feed_seasons) == {"videos": 7, "clips?filter=clips&range=all": None}
+    assert json.loads(stored[1].move_causes)[0]["now"] == ["videos"]
+    assert (stored[2].site_ref, stored[2].sharing_url) == ("mixedcase", "https://www.twitch.tv/mixedcase/videos")
+    # Only some of the channel's videos are a page of their own.
+    assert stored[3].sharing_url == "https://www.twitch.tv/spamfish/videos?filter=archives"
+    assert (stored[4].site_ref, stored[4].sharing_url) == ("Taken", "https://www.twitch.tv/Taken/videos?filter=all")
+    assert lists == {1: "https://www.twitch.tv/spamfish/videos", 2: "https://www.twitch.tv/collections/abc"}
 
 
 def test_collections_migration_renames_shows_and_their_stored_values(migration_database):

@@ -596,6 +596,8 @@ class ResolvedLink:
     """The site the link is on, for a Source that serves many sites."""
     drm_protected: bool = False
     """The video is protected by DRM, so it can be added but not downloaded."""
+    live: bool = False
+    """The video is a stream that is live right now, so it can only be downloaded once the stream has ended."""
     access: str | None = None
     """The key of the ``Access`` the Source only gives the video with, such as a paid subscription."""
     kind_label: str | None = None
@@ -1342,6 +1344,9 @@ class Site:
     share_hosts: tuple[str, ...] = ()
     """The hosts of the short links the Site's apps share, such as SoundCloud's on.soundcloud.com, which redirect to
     the Site's own pages. Their links are the Site's, and VODLoft follows them to the page they stand for."""
+    share_paths: tuple[str, ...] = ()
+    """The paths of the share links the Site gives on its own domains, such as Facebook's ``/share/``, which redirect
+    to the page they stand for, like the links on ``share_hosts``."""
     searchable: bool = False
     """VODLoft can find the Site's collections and videos by name, through a Source with ``Feature.SEARCH``."""
     costly_search: bool = False
@@ -1362,6 +1367,11 @@ class Site:
     """The titles the Site gives a video that has no title of their own, such as Facebook's "Facebook" for a reel,
     on a Site whose other videos have real titles. A video with such a title is named from its description like on a
     Site with ``titles_from_description``; a video with a real title keeps it."""
+    links_note: str | None = None
+    """What VODLoft can and cannot add from the Site, for a Site its Sources only read some links of, such as X's
+    single posts but not its accounts. Add media says it when a link to the Site finds nothing, in place of asking
+    the user to check that the link is complete, and before the Source's own words when looking the link up
+    fails."""
     pitch: str | None = None
     """What VODLoft adds from the Site, in a few words, such as YouTube's "Channels, playlists, Shorts and live
     streams". Shown where the user picks the Sites they use, such as in onboarding."""
@@ -1664,6 +1674,12 @@ class Source(ABC):
         the playlists", and runs them, counting how many of how many where a step goes through a known number."""
         raise NotImplementedError(f"{self.name} has no creators")
 
+    def creator_identity(self, ref: str, plan: PlanTracker | None = None) -> CreatorDetails:
+        """Who a creator is, as ``creator_details`` finds them, for a collection that joins them: what the Library
+        keeps of a creator, which leaves out the sections of their page. A Site that opens each of a creator's lists
+        to list them, such as an artist's albums, skips that here, so its details may have no sections."""
+        return self.creator_details(ref, plan)
+
     def creator_of(self, url: str) -> str | None:
         """The creator a collection's link belongs to, as ``creator_details`` takes it, or None when the link is not
         one creator's. Slow: it may ask the Site. Only Sources with ``Feature.CREATORS`` implement it."""
@@ -1683,7 +1699,9 @@ class Source(ABC):
 
     def is_creator_page(self, url: str) -> bool:
         """Whether a collection's link is a creator's own page of all their uploads, such as a YouTube channel, whose
-        playlists can be its seasons, rather than one playlist. Told without asking the Site. Only Sources with a Site with ``link_seasons`` implement it."""
+        playlists can be its seasons, rather than one playlist. Told without asking the Site. Sources with a Site with
+        ``link_seasons`` implement it, and so do those with a Site without creators whose channels have a page of all
+        their videos, such as Kick's, which makes such a collection a channel's rather than a list."""
         return False
 
     def is_list(self, url: str) -> bool:
@@ -1846,7 +1864,8 @@ class Source(ABC):
         raise NotImplementedError(f"{self.name} has no sign-in to take over")
 
     def needs_cookies(self, error: str) -> bool:
-        """True when a failed download says signing in would help, for a Source with ``Feature.OPTIONAL_COOKIES``."""
+        """True when a failed lookup or download says the Site wants someone signed in: a lookup then says so, and a
+        Source with ``Feature.OPTIONAL_COOKIES`` downloads signed in from then on."""
         return False
 
     def cookies_status(self, site_key: str) -> CookiesStatus | None:

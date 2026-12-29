@@ -6,6 +6,7 @@ import {faIcon} from '../icons/faIcon'
 
 import {toImageUrl} from '../components/Episode/EpisodeCard'
 import {useShownImage} from '../lib/useShownImage'
+import FittedArt from '../components/common/FittedArt'
 import type {VideoRead} from '../types/schemas/video'
 import MediaTypeTabs, {MediaType} from '../components/MediaTypeTabs/MediaTypeTabs'
 import SiteBadge from '../components/Site/SiteBadge'
@@ -154,8 +155,9 @@ function VideoCard({video, download, choosing, chosen, onToggle}: {
     const image = useShownImage(toImageUrl(video.thumbnailLandscapePath || video.backgroundImagePath))
     const content = (
         <>
-            <span className="cover" style={image ? {backgroundImage: `url(${image})`} : undefined}>
+            <span className="cover">
                 {choosing && <BulkTileCheck title={video.title} chosen={chosen} onToggle={onToggle}/>}
+                {image && <FittedArt key={image} src={image} frame="wide"/>}
                 {download && download.presentation.status !== 'not_downloaded' && (
                     <span className="status-group" role="list" aria-label="Download status">
                         <DownloadStatusBadge download={download}/>
@@ -163,6 +165,7 @@ function VideoCard({video, download, choosing, chosen, onToggle}: {
                 )}
                 {video.drmProtected ? <DrmBadge onCover/> : video.access && !video.accessGranted && <AccessBadge label={video.accessLabel} description={video.accessDescription} onCover/>}
                 {!image && <FontAwesomeIcon icon={faIcon('fass', 'film')}/>}
+                <SiteBadge site={video.site} className="episode-card-site"/>
                 {video.duration > 0 && (
                     <span className="thumb-corner"><DurationPill seconds={video.duration}/></span>
                 )}

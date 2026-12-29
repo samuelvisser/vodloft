@@ -112,7 +112,7 @@ def test_the_ytdlp_source_takes_no_frame_when_the_still_is_there(monkeypatch):
     from sources.ytdlp import YtDlpSource
 
     monkeypatch.setattr(thumbnails, "still_missing", lambda url: False)
-    monkeypatch.setattr(thumbnails, "first_frame", lambda url: pytest.fail("no frame should be taken"))
+    monkeypatch.setattr(thumbnails, "first_frame", lambda url, reach=(): pytest.fail("no frame should be taken"))
     assert YtDlpSource().own_picture("https://www.youtube.com/watch?v=dQw4w9WgXcQ", "https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg") is None
 
 
@@ -204,7 +204,7 @@ def test_a_frame_vodloft_made_is_the_thumbnail_a_download_takes(thumbnail_root):
 def test_a_locked_video_gets_no_frame(monkeypatch):
     from sources.ytdlp import YtDlpSource
 
-    monkeypatch.setattr(thumbnails, "first_frame", lambda url: pytest.fail("a locked video can't be downloaded"))
+    monkeypatch.setattr(thumbnails, "first_frame", lambda url, reach=(): pytest.fail("a locked video can't be downloaded"))
     assert YtDlpSource().own_picture("https://www.youtube.com/watch?v=dQw4w9WgXcQ", None, locked=True) is None
 
 
@@ -237,7 +237,7 @@ def test_a_picture_that_cant_be_kept_any_more_gives_way_to_a_frame(monkeypatch):
     from sources.ytdlp import YtDlpSource
 
     monkeypatch.setattr(thumbnails, "as_jpeg", lambda picture: None)
-    monkeypatch.setattr(thumbnails, "first_frame", lambda url: b"frame")
+    monkeypatch.setattr(thumbnails, "first_frame", lambda url, reach=(): b"frame")
     url = "https://www.instagram.com/reel/C6fZy9yPp6H/"
     assert YtDlpSource().own_picture(url, "https://cdn.example/a.jpg?oe=1") == b"frame"
     assert YtDlpSource().own_picture(url, "https://cdn.example/a.jpg?oe=1", locked=True) is None

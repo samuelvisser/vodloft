@@ -5,6 +5,8 @@ import './ProgressVisual.css'
 import {faIcon} from '../../icons/faIcon'
 import type {ProgressStep} from '../../types/progress'
 import ProgressSteps from './ProgressSteps'
+import SignInAction from './SignInAction'
+import type {SignInNeeded} from '../../lib/api'
 
 type PopoverPosition = {
     top: number
@@ -15,10 +17,12 @@ const POPOVER_GAP = 6
 const VIEWPORT_GUTTER = 8
 const POPOVER_WIDTH = 260
 
-export default function ProgressExplanation({detail, steps, buttonClassName = 'icon-btn'}: {
+export default function ProgressExplanation({detail, steps, signIn, buttonClassName = 'icon-btn'}: {
     detail: string
     /** The steps of the action's plan, listed under its detail. */
     steps?: ProgressStep[]
+    /** The Site to sign in on, when the action failed because the Site wants someone signed in. */
+    signIn?: SignInNeeded | null
     buttonClassName?: string
 }) {
     const [open, setOpen] = useState(false)
@@ -91,6 +95,7 @@ export default function ProgressExplanation({detail, steps, buttonClassName = 'i
             >
                 {detail}
                 {steps && steps.length > 1 && <ProgressSteps steps={steps}/>}
+                {signIn && <span className="vl-progress-explanation-action"><SignInAction signIn={signIn}/></span>}
             </span>,
             document.body,
         )

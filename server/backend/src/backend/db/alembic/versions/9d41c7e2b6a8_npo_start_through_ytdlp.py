@@ -1,7 +1,7 @@
 """NPO Start is fetched by the yt-dlp Source.
 
 Revision ID: 9d41c7e2b6a8
-Revises: 63c37d1837f0
+Revises: 38825ebb4254
 Create Date: 2026-12-27
 
 NPO Start was a Source of its own. It is now a Site of the yt-dlp Source, whose NPO Start implementation still reads
@@ -17,7 +17,7 @@ from alembic import op
 
 
 revision = "9d41c7e2b6a8"
-down_revision = "63c37d1837f0"
+down_revision = "38825ebb4254"
 branch_labels = None
 depends_on = None
 

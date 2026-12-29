@@ -7,7 +7,7 @@ import {faIcon} from '../../icons/faIcon'
 import {can} from '../../lib/access'
 import {addCollectionToCreator, addCreatorMovies, useCreatorOfferings} from '../../lib/queries'
 import {toImageUrl} from '../../components/Episode/EpisodeCard'
-import CollectionTileArt from '../../components/CollectionTileArt/CollectionTileArt'
+import FittedArt from '../../components/common/FittedArt'
 import ActionMenu from '../../components/ActionMenu/ActionMenu'
 import {joinedNames} from '../../types/creator'
 import type {CreatorOffering, CreatorPageRead} from '../../types/schemas/creator'
@@ -148,7 +148,7 @@ export default function CreatorOfferings({creator}: {creator: CreatorPageRead}) 
                                 >
                                     <span className="library-tile-art creator-more-art">
                                         {image
-                                            ? <CollectionTileArt key={image} src={image}/>
+                                            ? <FittedArt key={image} src={image} frame="square"/>
                                             : <span className="collection-art-placeholder"><FontAwesomeIcon icon={faIcon('fass', offering.kind === 'item' ? 'film' : 'list')}/></span>}
                                     </span>
                                     {mayAdd && (

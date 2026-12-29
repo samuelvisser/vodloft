@@ -42,7 +42,7 @@ import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
 import {addLocalMediaProfilePath, preferredFormatLabel} from '../../types/local_media_profile'
 import MetadataRefreshDialogue from '../../components/ActionConfirmDialogue/MetadataRefreshDialogue'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
-import LinkedText from '../../components/common/LinkedText'
+import ClampedDescription from '../../components/common/ClampedDescription'
 import {KeepQuestionNotice} from '../../components/KeepQuestions/KeepQuestions'
 import {nameInText} from '../../lib/nameInText'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
@@ -457,7 +457,7 @@ export default function EpisodePage() {
                 {!!episode.description?.trim() && (
                     <section className="episode-description" aria-labelledby="episode-description-title">
                         <h2 id="episode-description-title">Description</h2>
-                        <p><LinkedText text={episode.description}/></p>
+                        <ClampedDescription text={episode.description} lines={10}/>
                     </section>
                 )}
 

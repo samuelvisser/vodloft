@@ -1,17 +1,22 @@
 import {useCallback, useEffect, useState, type CSSProperties} from 'react'
 
-type Shape = 'square' | 'portrait' | 'landscape'
+/** How the picture compares to its frame: about as wide (it fills the frame), narrower or wider. */
+type Shape = 'fills' | 'narrower' | 'wider'
 type EdgeColors = {left: string, right: string, top: string, bottom: string}
 
-// Artwork within this ratio of square fills the tile; anything further off is shown whole.
-const SQUARE_MIN = 0.85
-const SQUARE_MAX = 1.18
+/** The frame's own shape: a square tile, or a 16:9 video thumbnail. */
+export type Frame = 'square' | 'wide'
+const FRAME_RATIO: Record<Frame, number> = {square: 1, wide: 16 / 9}
 
-function shapeOf(image: HTMLImageElement): Shape {
-    const ratio = image.naturalWidth / image.naturalHeight
-    if (ratio < SQUARE_MIN) return 'portrait'
-    if (ratio > SQUARE_MAX) return 'landscape'
-    return 'square'
+// Artwork within this much of its frame's ratio fills the frame; anything further off is shown whole.
+const FILL_MIN = 0.85
+const FILL_MAX = 1.18
+
+function shapeOf(image: HTMLImageElement, frame: Frame): Shape {
+    const ratio = image.naturalWidth / image.naturalHeight / FRAME_RATIO[frame]
+    if (ratio < FILL_MIN) return 'narrower'
+    if (ratio > FILL_MAX) return 'wider'
+    return 'fills'
 }
 
 // One sample per image URL for the whole session: tiles remount on every filter change.
@@ -67,18 +72,19 @@ function edgeColors(src: string): Promise<EdgeColors | null> {
 }
 
 /**
- * Square Library artwork. Square artwork (channel avatars) fills the tile. Posters and wide
- * thumbnails are shown whole, on the colour of their own edges, so a poster stands upright and
- * a thumbnail sits across the middle. When the image host does not allow reading those colours,
- * a blurred copy of the artwork fills the tile instead.
+ * A picture in a frame of a fixed shape: a square Library tile, or a 16:9 video thumbnail. A picture
+ * of about the frame's shape fills it. Any other picture is shown whole, on the colour of its own
+ * edges, so a poster or a portrait video stands upright and a wide thumbnail sits across the middle.
+ * When the image host does not allow reading those colours, a blurred copy of the picture fills the
+ * frame instead. It fills the nearest positioned parent, which gives the frame its shape.
  */
-export default function CollectionTileArt({src}: {src: string}) {
+export default function FittedArt({src, frame, alt = ''}: {src: string, frame: Frame, alt?: string}) {
     const [shape, setShape] = useState<Shape | null>(null)
     const [edges, setEdges] = useState<EdgeColors | null | undefined>(undefined)
 
     // Callers key this component by src, so a new image starts from a fresh state.
     useEffect(() => {
-        if (!shape || shape === 'square') return
+        if (!shape || shape === 'fills') return
         let current = true
         edgeColors(src).then((colors) => {
             if (current) setEdges(colors)
@@ -89,26 +95,26 @@ export default function CollectionTileArt({src}: {src: string}) {
     }, [shape, src])
 
     const measure = useCallback((image: HTMLImageElement | null) => {
-        if (image?.complete && image.naturalWidth) setShape(shapeOf(image))
-    }, [])
+        if (image?.complete && image.naturalWidth) setShape(shapeOf(image, frame))
+    }, [frame])
 
     let background: CSSProperties | undefined
-    if (edges && shape === 'portrait') background = {background: `linear-gradient(90deg, ${edges.left} 50%, ${edges.right} 50%)`}
-    if (edges && shape === 'landscape') background = {background: `linear-gradient(180deg, ${edges.top} 50%, ${edges.bottom} 50%)`}
+    if (edges && shape === 'narrower') background = {background: `linear-gradient(90deg, ${edges.left} 50%, ${edges.right} 50%)`}
+    if (edges && shape === 'wider') background = {background: `linear-gradient(180deg, ${edges.top} 50%, ${edges.bottom} 50%)`}
 
     return (
-        <span className={`library-tile-artwork${shape ? ` is-${shape}` : ''}`} style={background}>
+        <span className={`fitted-art${shape ? ` is-${shape}` : ''}`} style={background}>
             {edges === null && (
-                <img className="library-tile-backdrop" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async"/>
+                <img className="fitted-art-backdrop" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async"/>
             )}
             <img
                 ref={measure}
-                className="library-tile-image"
+                className="fitted-art-image"
                 src={src}
-                alt=""
+                alt={alt}
                 loading="lazy"
                 decoding="async"
-                onLoad={(event) => setShape(shapeOf(event.currentTarget))}
+                onLoad={(event) => setShape(shapeOf(event.currentTarget, frame))}
             />
         </span>
     )

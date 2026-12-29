@@ -23,7 +23,7 @@
     background: #111827;
 }
 
-.episode-view .episode-cover img {
+.episode-view .episode-cover > img {
     display: block;
     width: 100%;
     aspect-ratio: 16 / 9;
@@ -206,13 +206,9 @@
     font-size: 1.05rem;
 }
 
-.episode-view .episode-description p {
-    margin: 0;
+.episode-view .episode-description .clamped-description {
     max-width: 850px;
     line-height: 1.55;
-    white-space: pre-line;
-    /* Long URLs in a description would otherwise widen the page on a phone. */
-    overflow-wrap: anywhere;
 }
 
 .episode-view .episode-downloads {
@@ -527,7 +523,7 @@
         padding-top: 16px;
     }
 
-    .episode-view .episode-description p {
+    .episode-view .episode-description .clamped-description {
         font-size: 0.95rem;
     }
 

@@ -26,7 +26,7 @@ import {apiUrl} from '../../lib/api'
 import DurationPill from '../../components/common/DurationPill'
 import {addLocalMediaProfilePath} from '../../types/local_media_profile'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
-import LinkedText from '../../components/common/LinkedText'
+import ClampedDescription from '../../components/common/ClampedDescription'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 /** The site a video is on, since one Source can serve many sites. */
@@ -205,7 +205,7 @@ export default function VideoPage() {
                 {!!video.description?.trim() && (
                     <section className="episode-description" aria-labelledby="video-description-title">
                         <h2 id="video-description-title">Description</h2>
-                        <p><LinkedText text={video.description}/></p>
+                        <ClampedDescription text={video.description} lines={10}/>
                     </section>
                 )}
 
