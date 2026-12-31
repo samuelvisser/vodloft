@@ -8,7 +8,8 @@ from pydantic import Field, StringConstraints, model_validator
 
 from backend.api.models.base import RequestBase, ResponseBase, response_model_config
 from backend.api.models.pagination import CursorPageRead
-from backend.api.models.source import NamesAPIRead, RetentionResponse, SiteAPIRead, SourcedResponse
+from backend.api.models.change_preview import ChangePreviewAPIRead
+from backend.api.models.source import EpisodeTagAPIRead, NamesAPIRead, RetentionResponse, SiteAPIRead, SourcedResponse
 from backend.types.episode_types import EpisodePublishStatus
 from backend.utils.episode import EpisodeIdentifierInfo
 
@@ -202,3 +203,31 @@ class ChapterFilesPreviewAPIRead(ResponseBase):
     written: list[ChapterFilesProfileAPIRead]
     unchanged: int
     may_not_write: bool
+
+
+class EpisodeTypesAPIRead(ResponseBase):
+    """The types an episode can be given on its page."""
+
+    tag: str
+    """Its type now."""
+    site_tag: str
+    """The type its Site gives it."""
+    chosen: bool
+    """Whether its type is set by hand."""
+    choices: list[EpisodeTagAPIRead]
+
+
+class EpisodeTypeAPIUpdate(RequestBase):
+    """Give the episode another type by hand, or its Site's again."""
+
+    tag: Annotated[str, StringConstraints(pattern=r"^[a-z][a-z-]*$", max_length=40)]
+    fingerprint: Optional[str] = Field(default=None, max_length=64)
+    """The preview the user agreed to; the change is refused when it would now do something else."""
+
+
+class EpisodeTypePreviewAPIRead(ChangePreviewAPIRead):
+    """What giving the episode another type does."""
+
+    tag: str
+    refusal: Optional[str] = None
+    """Why the episode can't get that type."""

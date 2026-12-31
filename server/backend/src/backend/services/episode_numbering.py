@@ -15,11 +15,13 @@ Only episodes with the Source's main tag follow that scheme. An extra that belon
 or ``ep-extra.other.S02E2460.10`` by season; by date it is dated like an episode, and a trailer of it is a trailer.
 Every other tag counts on its own across the collection: ``trailer.1``, ``aux.2``, ``short.3``. A main episode whose
 identifier is already taken, such as a second video of the same moment, is auxiliary.
+
+A type set by hand (``Episode.chosen_tag``) wins over the Source's (``Numbering.chosen``).
 """
 from __future__ import annotations
 
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Protocol
 
@@ -67,6 +69,19 @@ class Numbering:
             return cls(published=published, tag=_TRAILER if trailer else EpIdType.EP_EXTRA.value, number=number, extra=extra)
         tag = MAIN_TAG if prefix in {EpIdType.EP.value, EpIdType.EP_EXTRA.value} else prefix
         return cls(published=published, tag=tag, number=number)
+
+    def chosen(self, tag: str | None) -> "Numbering":
+        """The numbering of an episode whose type was set by hand (``Episode.chosen_tag``), which wins over the
+        Source's. A normal episode keeps the Source's number for it, unless that is the number of the episode it was
+        an extra of; an episode extra is only one where the Source numbers it as one. Every other type counts on its
+        own, as always."""
+        if tag is None:
+            return self
+        if tag == EpIdType.EP_EXTRA.value:
+            return replace(self, tag=MAIN_TAG) if self.extra is not None else self
+        if tag == MAIN_TAG:
+            return replace(self, tag=MAIN_TAG, number=self.number if self.extra is None else None, extra=None)
+        return replace(self, tag=tag, number=None, extra=None)
 
     @property
     def main(self) -> bool:

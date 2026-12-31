@@ -42,7 +42,7 @@ VODLOFT_0_10_1_REVISION = "c41e7d09b2a8"
 VODLOFT_1_0_0_REVISION = "53ccf2a15914"
 VODLOFT_1_0_0RC2_REVISION = "5cbc956a5e2c"
 VODLOFT_1_0_0RC3_REVISION = "63c37d1837f0"
-HEAD_REVISION = "b6f2d8a41c93"
+HEAD_REVISION = "7c4e1a9b3d20"
 # The last revision before NPO Start became a Site of the yt-dlp Source.
 BEFORE_NPO_THROUGH_YTDLP_REVISION = "38825ebb4254"
 # The last revision before stream profiles got a scope.

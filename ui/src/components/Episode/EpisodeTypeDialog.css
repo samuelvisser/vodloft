@@ -1,0 +1,8 @@
+/* The type field stands apart from what the change does, as the fields of the other change dialogs do. */
+.episode-type-dialog .episode-type-field {
+    margin-bottom: 0.75rem;
+}
+
+.episode-type-dialog .episode-type-field .help {
+    margin-top: 0.25rem;
+}

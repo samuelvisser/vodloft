@@ -169,6 +169,7 @@ def _plan(state: SeasonsState, identification: EpisodeIdentifier) -> dict[int, s
         ):
             # Auxiliary only because its place was taken, such as a second video of the same moment.
             numbering = replace(numbering, tag=MAIN_TAG)
+        numbering = numbering.chosen(episode.chosen_tag)
         if season is None or episode.part_of is not None or not (numbering.main or numbering.extra is not None):
             taken.add(episode.episode_identifier)
         else:
@@ -287,9 +288,12 @@ def collection_busy(s: Session, collection: Collection, doing: str) -> str | Non
     return work.refusal(doing) if work is not None else None
 
 
-def _metadata_rewrites(s: Session, collection: Collection, profile: CollectionLocalMediaProfile) -> int:
-    """How many of the collection's files in the profile get their metadata written again: what the metadata rewrite
-    after the change writes, an NFO for each file or tags in each file that can take them."""
+def _metadata_rewrites(
+        s: Session, collection: Collection, profile: CollectionLocalMediaProfile, episode_ids: set[int] | None = None,
+) -> int:
+    """How many of the collection's files in the profile, or of the episodes ``episode_ids`` only, get their metadata
+    written again: what the metadata rewrite after the change writes, an NFO for each file or tags in each file that
+    can take them."""
     mode = effective_metadata_mode(profile)
     if mode is MetadataMode.NO_METADATA:
         return 0
@@ -301,6 +305,7 @@ def _metadata_rewrites(s: Session, collection: Collection, profile: CollectionLo
             EpisodeMediaDownload.local_media_profile_id == profile.id,
             EpisodeMediaDownload.artifact_status == MediaDownloadArtifactStatus.AVAILABLE.value,
             EpisodeMediaDownload.file_path.is_not(None),
+            *([Episode.id.in_(episode_ids)] if episode_ids is not None else []),
         )
     )
     if mode is not MetadataMode.EMBED:
@@ -401,7 +406,7 @@ def preview_identification(
     state = load_state(s, collection)
     number_episodes(state, identification)
     changed = state.changed_identifiers()
-    changes, _ = _changes(s, changed)
+    changes, _ = identification_changes(s, changed)
     become_auxiliary = sum(
         1 for before, after in changed.values()
         if _tag(after) == EpIdType.AUX.value and _tag(before) in {EpIdType.EP.value, EpIdType.EP_EXTRA.value}
@@ -410,7 +415,7 @@ def preview_identification(
         identification=identification, episodes=len(state.episodes), become_auxiliary=become_auxiliary,
         effects=Effects(
             renumbered=changes, profile_files=profile_file_changes(s, collection, set(changed)),
-            downloads=_download_profile_changes(s, collection, {
+            downloads=planned_download_changes(s, collection, {
                 episode_id: after for episode_id, (_before, after) in changed.items()
             }),
         ),
@@ -418,7 +423,7 @@ def preview_identification(
     )
 
 
-def _changes(
+def identification_changes(
         s: Session, changed: dict[int, tuple[str | None, str | None]],
 ) -> tuple[list[IdentificationChange], set[int]]:
     """The episodes that get another identifier, newest first, and their ids."""
@@ -434,9 +439,12 @@ def _changes(
     ], set(changed)
 
 
-def profile_file_changes(s: Session, collection: Collection, changed_ids: set[int]) -> list[ProfileFilesChange]:
+def profile_file_changes(
+        s: Session, collection: Collection, changed_ids: set[int], *, rewrites: set[int] | None = None,
+) -> list[ProfileFilesChange]:
     """What giving the episodes ``changed_ids`` new numbers does to each Local Media Profile's files: the files of
-    those episodes that are named by their number move, and every file gets its metadata written again."""
+    those episodes that are named by their number move, and every file gets its metadata written again, or with
+    ``rewrites``, only the files of those episodes."""
     profiles: list[ProfileFilesChange] = []
     for profile_id in _profiles_with_files(s, collection):
         profile = s.get(CollectionLocalMediaProfile, profile_id)
@@ -447,7 +455,7 @@ def profile_file_changes(s: Session, collection: Collection, changed_ids: set[in
             EpisodeMediaDownload.media_item_id.in_(changed_ids),
             EpisodeMediaDownload.artifact_status.in_(_PHYSICAL),
         )) if changed_ids and output_template_fields(profile.output_template) & _IDENTIFIER_FIELDS else 0
-        retagged = _metadata_rewrites(s, collection, profile)
+        retagged = _metadata_rewrites(s, collection, profile, rewrites)
         if renamed or retagged:
             profiles.append(ProfileFilesChange(
                 name=profile.name, files_renamed=renamed, metadata_rewritten=retagged,
@@ -487,7 +495,7 @@ def renumber_changes(s: Session, state: SeasonsState) -> tuple[list[Identificati
     moved episodes already, and saves nothing."""
     was = {episode.id: episode.episode_identifier for episode in state.episodes.values()}
     number_episodes(state, EpisodeIdentifier(state.collection.episode_identifier))
-    return _changes(s, {
+    return identification_changes(s, {
         episode.id: (was[episode.id], episode.episode_identifier) for episode in state.episodes.values()
         if episode.id > 0 and episode.id in was and was[episode.id] != episode.episode_identifier
     })
@@ -515,7 +523,7 @@ def queue_renumber(s: Session, collection: Collection, *, renumber: bool) -> Tas
     return operation
 
 
-def _download_profile_changes(
+def planned_download_changes(
         s: Session, collection: Collection, identifiers: dict[int, str],
 ) -> list[DownloadProfileChange]:
     """What each Download Profile's filters do with the new identifiers: a filter on episode types can match other
