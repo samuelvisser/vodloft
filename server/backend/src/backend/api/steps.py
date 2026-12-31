@@ -12,6 +12,7 @@ from fastapi.responses import StreamingResponse
 from progress_plan import PlanSnapshot
 
 from backend.services.errors import ServiceError
+from backend.services.sign_in_needed import sign_in_fields
 from backend.services.source_requests import SourceRequestError
 from config.network import NO_INTERNET_CONNECTION_MESSAGE, is_no_internet_error
 
@@ -26,7 +27,7 @@ STEPS_RESPONSE = {200: {"content": {"application/x-ndjson": {}}}}
 def stream_steps(work: Callable[[Callable[..., None]], dict], failed: str) -> StreamingResponse:
     """Run ``work`` in a thread and send each line it sends as it goes, such as ``{"plan": ...}`` from ``plan_lines``,
     then the result it returns as the last line, or ``{"error": "..."}``: what the Site or VODLoft said, or ``failed``
-    for anything else."""
+    for anything else, with the Site to sign in on (``signIn``) when signing in is what the Site wants."""
     lines: queue.Queue[dict | None] = queue.Queue()
 
     def send(**line) -> None:
@@ -39,7 +40,7 @@ def stream_steps(work: Callable[[Callable[..., None]], dict], failed: str) -> St
             if is_no_internet_error(exc):
                 send(error=NO_INTERNET_CONNECTION_MESSAGE)
             elif isinstance(exc, (ServiceError, SourceRequestError)):
-                send(error=str(exc))
+                send(error=str(exc), **sign_in_fields(exc))
             else:
                 logger.exception(failed)
                 send(error=failed)

@@ -100,7 +100,7 @@ def source_with(source_id: str, feature: Feature) -> Source:
 def lookup_show_details(access: Access, source: Source, url: str) -> CollectionDetailsAPIRead:
     """Look up a collection to add, shaped like the fields of a new collection."""
     access.check_link(source, url)
-    with asking_source(f"{source.name} could not look up this collection"), ytdlp_call_options(source):
+    with asking_source(f"{source.name} could not look up this collection", link=(source, url)), ytdlp_call_options(source):
         details = source.collection_details(url)
     try:
         music = source.music_reason(url, details)
@@ -358,7 +358,7 @@ def resolve_link(s: Session, access: Access, question: LinkQuestion, plan: PlanT
 def _first_resolved(access: Access, question: LinkQuestion, plan: PlanTracker) -> tuple[Source, ResolvedLink] | None:
     """The first Source of the question that resolves the link, with what it found there, as the user may use it."""
     for source in question.asked:
-        with asking_source(f"{source.name} could not look up this link"), ytdlp_call_options(source):
+        with asking_source(f"{source.name} could not look up this link", link=(source, question.url)), ytdlp_call_options(source):
             link = source.resolve(question.url, plan)
         if link is not None:
             access.check_link(source, link.url)

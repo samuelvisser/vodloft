@@ -1857,7 +1857,8 @@ class Source(ABC):
         raise NotImplementedError(f"{self.name} has no sign-in to take over")
 
     def needs_cookies(self, error: str) -> bool:
-        """True when a failed download says signing in would help, for a Source with ``Feature.OPTIONAL_COOKIES``."""
+        """True when a failed lookup or download says the Site wants someone signed in: a lookup then says so, and a
+        Source with ``Feature.OPTIONAL_COOKIES`` downloads signed in from then on."""
         return False
 
     def cookies_status(self, site_key: str) -> CookiesStatus | None:

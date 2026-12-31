@@ -59,6 +59,7 @@ from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.attention_checks import keep_questions
 from backend.services.removed_downloads import answer_keep_question
 from backend.services.errors import ServiceError
+from backend.services.sign_in_needed import SignInNeeded
 from backend.services.sites import episode_site, episode_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
@@ -78,6 +79,7 @@ from backend.utils.output_template import (
 )
 from sources import get_source
 from task_manager.scheduler.db import TaskRun
+from task_manager.scheduler.types import TaskStatus
 from task_manager.tasks.media_download_operations import (
     get_active_media_download_operation,
     prepare_media_download_artifact,
@@ -137,6 +139,16 @@ class _MediaDownloadViewSource:
     @property
     def latest_task_is_redownload(self) -> Optional[bool]:
         return _run_is_redownload(self.latest_run)
+
+    @property
+    def sign_in(self) -> SignInNeeded | None:
+        """The Site to sign in on when the latest attempt failed because the Site wants someone signed in."""
+        run = self.latest_run
+        if run is None or run.status != TaskStatus.FAILED or not isinstance(run.result, dict):
+            return None
+        data = run.result.get("data")
+        needed = data.get("sign_in") if isinstance(data, dict) else None
+        return SignInNeeded(**needed) if isinstance(needed, dict) else None
 
 
 def _run_is_redownload(run: TaskRun | None) -> Optional[bool]:

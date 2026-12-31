@@ -222,10 +222,14 @@ def _thumbnail(info: dict, implementation: OtherSitesImplementation) -> str | No
     return thumbnails.widest_still(served)
 
 
-# What yt-dlp says when a video needs someone signed in: a bot check, an age check, members-only videos.
+# What yt-dlp says when a video needs someone signed in: a bot check, an age check, members-only videos. Every
+# extractor that asks for a sign-in through yt-dlp's own way of asking adds its hint about cookies or an account
+# ("Use --cookies-from-browser or --cookies ...", "Use --username and --password ..."); the rest are the words of
+# extractors that ask in their own.
 _SIGN_IN_ERRORS = (
-    "--cookies", "sign in to confirm", "login required", "login_required", "members-only", "members only",
-    "join this channel", "registered users", "private video", "age-restricted",
+    "--cookies", "--username and --password", "sign in to confirm", "login required", "login_required",
+    "authentication is required", "members-only", "members only", "join this channel", "registered users",
+    "private video", "age-restricted",
 )
 # What yt-dlp says about a video that only the channel's members can watch.
 # Patreon's posts for patrons only are the creator's members' too.
