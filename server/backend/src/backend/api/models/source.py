@@ -13,7 +13,7 @@ from backend.types.collection_types import CollectionType
 from backend.types.link_season_types import CollectionKind
 from config.settings.site_settings import UpgradeRepeat
 from sources import CreatorTier as SiteTier
-from sources import Access, Feature, ProfileSeasons, SignInKind, ReleaseDate, SiteSetting, StreamMethod, UnknownSourceError, UpgradeImprovement, get_source, site_of
+from sources import Access, Feature, ListOrder, ProfileSeasons, SignInKind, ReleaseDate, SiteSetting, StreamMethod, UnknownSourceError, UpgradeImprovement, get_source, site_of
 from sources.ytdlp_options import MAX_OPTIONS_LENGTH, OptionsRefused, ytdlp_option_arguments
 
 
@@ -294,6 +294,13 @@ class CollectionDetailsAPIRead(ResponseBase):
     doesn't tell."""
     show_numbers: bool = False
     """The collection's Site numbers its episodes itself, such as The Daily Wire, so it is best numbered by them."""
+    playlist: bool = False
+    """The link is a playlist, as its Site's implementation tells, or on a Site that doesn't, by the word playlist in
+    it: one list in an order of its own."""
+    list_order: ListOrder = ListOrder.NONE
+    """In what order the collection's Site lists a collection of one list, as its contract says: one in an order of
+    its own, such as a YouTube playlist, is best numbered in that order; on a Site whose contract tells no order, by
+    date."""
     membership_level: str
     """The membership level to list the collection with unless the user picks another."""
     membership_levels: list[MembershipLevelAPIRead] = Field(default_factory=list)

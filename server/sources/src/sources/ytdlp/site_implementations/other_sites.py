@@ -8,10 +8,11 @@ its contract subclasses ``OtherSites``. Only the yt-dlp Source uses implementati
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Executor, Future
 from typing import ClassVar, Protocol
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 from progress_plan import PlanTracker, StageSpec
 
@@ -32,6 +33,9 @@ logger = logging.getLogger(__name__)
 _SHARE_TIMEOUT_SECONDS = 15
 _BROWSER = "Mozilla/5.0"
 _OPEN_AVAILABILITIES = frozenset({"public", "unlisted"})
+# A part of a link's path that names a playlist, such as "playlist" or "video-playlists". Not a query, which often
+# names the playlist a single video is played from.
+_PLAYLIST_PART = re.compile(r"(?:^|[-_])playlists?$", re.IGNORECASE)
 _ACCESS_BY_AVAILABILITY = {"subscriber_only": sites.MEMBERS_KEY, "premium_only": sites.PREMIUM_KEY}
 
 
@@ -242,8 +246,10 @@ class OtherSitesImplementation:
         return False
 
     def is_list(self, url: str) -> bool:
-        """Whether the link is one of the Site's lists, rather than a creator's page or one of its feeds."""
-        return False
+        """Whether the link is one of the Site's lists, rather than a creator's page or one of its feeds. A Site that
+        tells its lists apart itself says so in its implementation; on every other Site, a link with a playlist in
+        its path, such as ``/playlist/123`` or ``/video-playlists/123``, is taken for one."""
+        return any(_PLAYLIST_PART.search(part) for part in urlsplit(url).path.split("/"))
 
     def creator_details(self, ref: str, plan: PlanTracker) -> CreatorDetails:
         """The creator, looked up by steps the implementation adds to ``plan`` and runs."""

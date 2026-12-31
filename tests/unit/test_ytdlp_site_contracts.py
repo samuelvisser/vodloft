@@ -200,6 +200,83 @@ def test_twitchs_own_page_names_no_channel(monkeypatch):
     assert _implementation("https://www.twitch.tv/spamfish").page_facts("https://www.twitch.tv/spamfish") == (None, None)
 
 
+@pytest.mark.parametrize(("url", "listed"), [
+    ("https://kick.com/xQc", "https://kick.com/xqc/videos"),
+    ("https://www.kick.com/xqc?ref=home", "https://kick.com/xqc/videos"),
+    ("https://kick.com/xqc/videos", "https://kick.com/xqc/videos"),
+    ("https://kick.com/xqc/videos/01a0251f-ef48-702d-9289-d66922da0e84", None),
+    ("https://kick.com/xqc/clips", None),
+    ("https://kick.com/mxddy?clip=clip_01GYXVB5Y8PWAPWCWMSBCFB05X", None),
+    ("https://kick.com/categories/just-chatting", None),
+])
+def test_a_kick_channels_own_page_is_a_collection_of_its_videos(url, listed):
+    # Its own page is only the live stream, which yt-dlp reads while it runs and can't download.
+    assert _implementation(url).collection_link(url) == (listed or url)
+
+
+def test_a_kick_channels_collection_is_a_channel_and_a_playlist_elsewhere_a_list():
+    from backend.services.sites import collection_kind
+    from backend.types.link_season_types import CollectionKind
+
+    # Kick has no creators, but its channel's Videos page is all its videos: the collection is the channel's.
+    assert _implementation("https://kick.com/xqc/videos").is_creator_page("https://kick.com/xqc/videos")
+    assert collection_kind("https://kick.com/xqc/videos", "ytdlp") is CollectionKind.CHANNEL
+    assert collection_kind("https://kick.com/xqc/clips", "ytdlp") is CollectionKind.LIST
+    assert collection_kind("https://www.dailymotion.com/playlist/x6hynp", "ytdlp") is CollectionKind.LIST
+
+
+def test_a_kick_channels_videos_are_listed_by_their_own_links(monkeypatch):
+    from sources import ytdlp_runner as runner
+
+    smuggled = "https://kick.com/xqc/videos/01a2-b#__youtubedl_smuggle=%7B%22availability%22%3A+%22public%22%7D"
+    monkeypatch.setattr(runner, "run_json", lambda *args, **_: {"_type": "playlist", "id": "xqc", "entries": [
+        {"id": "01a2-b", "title": "Megacook", "url": smuggled}, {"id": "01a2-a", "url": "https://kick.com/xqc/videos/01a2-a"},
+    ]})
+    implementation = _implementation("https://kick.com/xqc/videos")
+
+    # A video looked up by the link yt-dlp hides its availability in would have no title.
+    listing = implementation.listing("https://kick.com/xqc/videos")
+    assert [entry["url"] for entry in listing["entries"]] == [
+        "https://kick.com/xqc/videos/01a2-b", "https://kick.com/xqc/videos/01a2-a",
+    ]
+    assert listing["entries"][0]["title"] == "Megacook"
+    assert [entry["id"] for entry in implementation.listing("https://kick.com/xqc/videos", 1)["entries"]] == ["01a2-b"]
+    assert implementation.listing("https://kick.com/xqc/clips") is None
+
+
+def test_a_dailymotion_channel_is_a_channel_and_its_playlists_lists_in_their_own_order():
+    from backend.db.models import Collection
+    from backend.services.link_seasons import numbered_in_list_order
+    from backend.services.sites import collection_kind
+    from backend.types.link_season_types import CollectionKind
+
+    channel, playlist = "https://www.dailymotion.com/france24", "https://www.dailymotion.com/playlist/x3z6bo"
+    assert collection_kind(channel, "ytdlp") is CollectionKind.CHANNEL
+    assert collection_kind(playlist, "ytdlp") is CollectionKind.LIST
+    assert site_of("dailymotion").list_order is ListOrder.OLDEST_FIRST
+    # A playlist is numbered in its own order; a channel added as a list before VODLoft told them apart is not.
+    assert numbered_in_list_order(Collection(sharing_url=playlist, source_key="ytdlp", kind=CollectionKind.LIST.value))
+    assert not numbered_in_list_order(Collection(sharing_url=channel, source_key="ytdlp", kind=CollectionKind.LIST.value))
+
+
+@pytest.mark.parametrize(("url", "playlist"), [
+    ("https://videos.example.com/playlist/123", True),
+    ("https://videos.example.com/w/video-playlists/abc", True),
+    ("https://videos.example.com/user_Playlists/abc", True),
+    ("https://videos.example.com/c/myplaylists", False),
+    ("https://videos.example.com/c/best-playlist-ever", False),
+    ("https://videos.example.com/video/1?playlist=2", False),
+    ("https://videos.example.com/channel/abc", False),
+])
+def test_a_link_on_a_site_without_support_of_its_own_is_a_playlist_by_the_word_in_its_path(url, playlist):
+    from backend.services.sites import collection_kind
+    from backend.types.link_season_types import CollectionKind
+
+    assert _implementation(url).is_list(url) is playlist
+    # A Site without creators has lists only, whatever the link.
+    assert collection_kind(url, "ytdlp") is CollectionKind.LIST
+
+
 def test_a_twitch_clip_gets_the_clip_tag():
     implementation = _implementation("https://www.twitch.tv/spamfish")
     assert implementation.episode_tag({"extractor_key": "TwitchClips"}, "https://clips.twitch.tv/SomeClip") == "clip"
