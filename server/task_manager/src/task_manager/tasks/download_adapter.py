@@ -40,7 +40,7 @@ from config.network import is_no_internet_error
 from sources import UnknownSourceError, get_source
 from sources.pacing import RequestCanceled, request_context
 from downloader import (
-    AccessRequiredError, DownloadCanceled, EncryptedMediaError, ThrottledError, UnplayableFormatsError, media_chapters, media_duration,
+    AccessRequiredError, DownloadCanceled, EncryptedMediaError, MediaLiveError, ThrottledError, UnplayableFormatsError, media_chapters, media_duration,
 )
 from downloader.capacity import resources
 from downloader.coordinator import DownloadExecution, execute_download_plan
@@ -546,6 +546,9 @@ def run_download(
                 return TaskResult(summary=f"{title} is locked: {label}", outcome="failed")
         if isinstance(exc, FilesRefusedError):
             # Retrying cannot help until VODLoft may change the old files, which it keeps.
+            return TaskResult(summary=str(exc), outcome="failed")
+        if isinstance(exc, MediaLiveError):
+            # Retrying cannot help until the stream has ended; the failed download says why.
             return TaskResult(summary=str(exc), outcome="failed")
         needed = None if canceled or refused or signing_in else _sign_in_needed(media_download_id, exc)
         if needed is not None:

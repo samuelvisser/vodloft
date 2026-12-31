@@ -3,8 +3,8 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {faIcon} from '../../icons/faIcon'
 import CollectionArtPlaceholder from '../CollectionArtPlaceholder/CollectionArtPlaceholder'
 import {toImageUrl} from '../Episode/EpisodeCard'
-import CollectionTileArt from '../CollectionTileArt/CollectionTileArt'
-import SourceBadge from '../Source/SourceBadge'
+import FittedArt from '../common/FittedArt'
+import SiteBadge from '../Site/SiteBadge'
 import {wordsFor} from '../../lib/collectionWords'
 import {useActiveOperation} from '../OperationNotifier/OperationNotifier'
 import CollectionIndexingProgress from '../CollectionIndexingProgress/CollectionIndexingProgress'
@@ -28,7 +28,7 @@ export function TileStats({parts}: {parts: (string | null | undefined)[]}) {
     )
 }
 
-/** A collection as the Library shows it, wherever it is shown: square artwork with its Source, its title, what it is
+/** A collection as the Library shows it, wherever it is shown: square artwork with its Site, its title, what it is
  *  on its Site (never its author), and its episodes and years. */
 export default function CollectionTile({collection, selection}: CollectionTileProps) {
     // The tile is square, so square artwork comes first when a Source has it.
@@ -43,9 +43,9 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
         <>
             <span className="library-tile-art">
                 {image
-                    ? <CollectionTileArt key={image} src={image}/>
+                    ? <FittedArt key={image} src={image} frame="square"/>
                     : <CollectionArtPlaceholder type={collection.type}/>}
-                <SourceBadge sourceKey={collection.sourceKey} className="library-tile-source"/>
+                <SiteBadge site={collection.site} className="library-tile-source"/>
                 {moves > 0 && (
                     <span
                         className="library-tile-moves"

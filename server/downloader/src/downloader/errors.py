@@ -31,6 +31,11 @@ class AccessRequiredError(DownloadError):
         self.access = access
 
 
+class MediaLiveError(DownloadError):
+    """The video is a stream that is live right now. yt-dlp would record it from this moment until it ends, without
+    its start, so it is not downloaded until the stream is over."""
+
+
 class FileTooLargeError(DownloadError):
     """The file is larger than the caller allows, so the download stopped."""
 

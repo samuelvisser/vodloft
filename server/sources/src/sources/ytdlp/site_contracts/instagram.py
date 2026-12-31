@@ -9,7 +9,7 @@ class Instagram(OtherSites):
     name = "Instagram"
     initials = "IG"
     domains = ("instagram.com",)
-    pitch = "Accounts, reels and videos"
+    pitch = "Posts and reels"
     icon = "fab:instagram"
     # yt-dlp titles a post "Video by <account>"; what it is about is in its caption.
     titles_from_description = True
@@ -19,6 +19,7 @@ class Instagram(OtherSites):
     copy_pictures = True
     downloads = replace(OtherSites.downloads, video_heights=(360, 480, 720, 1080), subtitles=False)
     upgrade_checks = UpgradeChecks((UpgradeImprovement.RESOLUTION, UpgradeImprovement.CODEC, UpgradeImprovement.LENGTH))
+    links_note = "VODLoft can add single Instagram posts and reels, but not Instagram accounts."
     cookies_help = (
         "Instagram soon stops answering a server that is not signed in, and only shows some posts to signed-in "
         "viewers. Export a cookies.txt file from a browser where you are signed in on instagram.com, preferably "

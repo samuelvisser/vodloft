@@ -177,6 +177,8 @@ export const ResolvedLinkReadSchema = z.object({
     siteKey: z.string(),
     siteName: z.string(),
     drmProtected: z.boolean(),
+    /** A stream that is live right now: it can only be downloaded once the stream has ended. */
+    live: z.boolean().optional().default(false),
     access: z.string().nullable().optional().default(null),
     accessLabel: z.string().nullable().optional().default(null),
     accessDescription: z.string().nullable().optional().default(null),

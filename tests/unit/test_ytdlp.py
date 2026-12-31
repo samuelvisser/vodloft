@@ -4,16 +4,18 @@ from __future__ import annotations
 import hashlib
 import sys
 import textwrap
+import time
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from yt_dlp.utils import smuggle_url, unsmuggle_url
 
 from backend.api.errors import source_request_error_handler
 from backend.services.source_requests import SourceRequestError
-from downloader.errors import DownloadError, EncryptedMediaError, FileTooLargeError, MediaUnavailableError
+from downloader.errors import DownloadError, EncryptedMediaError, FileTooLargeError, MediaLiveError, MediaUnavailableError
 from sources import Feature, LinkKind, PlaybackKind, ProgramStatus, Source, registry
 from sources import ytdlp_runner as runner
 from sources.ytdlp import GENERIC_SITE, YtDlpSource, embedded
@@ -74,6 +76,14 @@ def test_a_youtube_video_resolves_to_a_video_named_by_its_id(lookups):
     # Adding the video right after looking it up reuses the lookup.
     assert len(calls) == 1
     assert "--no-playlist" in calls[0]
+    assert link.live is False
+
+
+def test_a_stream_that_is_live_right_now_says_so(lookups):
+    answers, _calls = lookups
+    answers["https://youtu.be/dQw4w9WgXcQ"] = {**YOUTUBE_VIDEO, "live_status": "is_live", "is_live": True}
+
+    assert YtDlpSource().resolve("https://youtu.be/dQw4w9WgXcQ").live is True
 
 
 def test_a_youtube_video_is_one_lookup_by_any_of_its_links(lookups):
@@ -190,16 +200,27 @@ VIMEO_LIGHTBOX = """<html><head>
 def test_a_page_that_plays_one_video_from_another_site_is_that_video(lookups, pages):
     answers, _ = lookups
     pages["https://films.example/film/a-film/"] = VIMEO_LIGHTBOX
-    answers["https://player.vimeo.com/video/76979871"] = {
-        "id": "76979871", "extractor_key": "Vimeo", "webpage_url": "https://player.vimeo.com/video/76979871", "title": "A film",
-    }
+    # Vimeo refuses a player kept to the pages that embed it unless it is asked from such a page: yt-dlp is told the
+    # page in the link, which stays the video's link.
+    player = smuggle_url("https://player.vimeo.com/video/76979871", {"referer": "https://films.example/film/a-film/"})
+    answers[player] = {"id": "76979871", "extractor_key": "Vimeo", "webpage_url": player, "title": "A film"}
     source = YtDlpSource()
 
     link = source.resolve("https://films.example/film/a-film/")
     # Its player's link, without the player's options; the page's links and profiles elsewhere are not its player.
-    assert (link.kind, link.slug, link.site, link.url) == (
-        LinkKind.VIDEO, "vimeo-76979871", "Vimeo", "https://player.vimeo.com/video/76979871",
-    )
+    assert (link.kind, link.slug, link.site, link.url) == (LinkKind.VIDEO, "vimeo-76979871", "Vimeo", player)
+    assert unsmuggle_url(link.url) == ("https://player.vimeo.com/video/76979871", {"referer": "https://films.example/film/a-film/"})
+
+
+def test_a_page_that_plays_a_video_from_another_site_hands_its_player_link_on_as_it_is(lookups, pages):
+    answers, _ = lookups
+    pages["https://news.example/story/"] = '<div data-video="https://www.dailymotion.com/embed/video/x8abc12"></div>'
+    answers["https://www.dailymotion.com/embed/video/x8abc12"] = {
+        "id": "x8abc12", "extractor_key": "Dailymotion", "webpage_url": "https://www.dailymotion.com/video/x8abc12", "title": "A clip",
+    }
+
+    link = YtDlpSource().resolve("https://news.example/story/")
+    assert (link.slug, link.url) == ("dailymotion-x8abc12", "https://www.dailymotion.com/video/x8abc12")
 
 
 def test_a_page_that_plays_several_videos_is_none_of_them(lookups, pages):
@@ -611,6 +632,13 @@ FAKE_YTDLP = textwrap.dedent('''
     if "huge" in url:
         print("[download] File is larger than max-filesize (5000 bytes > 100 bytes). Aborting.")
         sys.exit(0)
+    if "/stream" in url:
+        # A live stream: yt-dlp would record it from now until it ends, saying nothing more.
+        # yt-dlp flushes every line it prints.
+        print("[vodloft-live] " + ("is_live" if "live" in url else "was_live"), flush=True)
+        if "live" in url:
+            import time
+            time.sleep(60)
     work = pathlib.Path(args[args.index("-P") + 1])
     srt = "1\\n00:00:01,000 --> 00:00:02,000\\n{}\\n\\n"
     if "--skip-download" in args:
@@ -657,7 +685,13 @@ FAKE_YTDLP = textwrap.dedent('''
         if "throttled" in url:
             print("WARNING: [youtube] x: n challenge solving failed: Some formats may be missing.")
         print("[vodloft-video] 640 360 avc1.42001E")
+    if "empty-subtitle" in url:
+        # yt-dlp goes on after a subtitle it could not fetch (--ignore-errors), but still ends with an error.
+        print("[info] Writing video subtitles to: " + str(work / "media.en-auto.srt"))
+        print("ERROR: Did not get any data blocks")
     print("[vodloft-file] " + str(work / "media.mp4"))
+    if "empty-subtitle" in url:
+        sys.exit(1)
 ''')
 
 
@@ -690,6 +724,18 @@ def test_ytdlp_errors_say_what_went_wrong(fake_ytdlp, tmp_path):
     with pytest.raises(FileTooLargeError, match="larger than the largest file allowed"):
         download_ytdlp("https://x/huge", str(tmp_path / "c.mp4"), command=fake_ytdlp)
     assert list(tmp_path.glob("*.mp4*")) == []
+
+
+def test_a_stream_that_is_still_live_is_not_recorded(fake_ytdlp, tmp_path):
+    from downloader.ytdlp import download_ytdlp
+
+    started = time.monotonic()
+    with pytest.raises(MediaLiveError, match="live right now"):
+        download_ytdlp("https://x/stream-live", str(tmp_path / "a.mp4"), command=fake_ytdlp)
+    assert time.monotonic() - started < 30
+    assert list(tmp_path.glob("*.mp4*")) == []
+    # A stream that has ended downloads like any video.
+    assert download_ytdlp("https://x/stream-ended", str(tmp_path / "b.mp4"), command=fake_ytdlp).bytes_downloaded == 120
 
 
 def test_a_throttled_360p_video_is_refused_but_a_video_that_only_has_360p_is_kept(fake_ytdlp, tmp_path):
@@ -845,6 +891,16 @@ def test_subtitle_options_ask_yt_dlp_for_the_listed_languages():
     assert "--write-auto-subs" in listed
     # Always fetches auto-generated subtitles in a run of their own.
     assert "--write-auto-subs" not in ytdlp_subtitle_options(YtdlpSubtitles(languages=("en",), auto_generated="always"))
+
+
+def test_a_subtitle_ytdlp_could_not_fetch_does_not_fail_the_download(fake_ytdlp, tmp_path):
+    from downloader.ytdlp import download_ytdlp
+
+    keep = tmp_path / "keep"
+    keep.mkdir()
+    result = download_ytdlp("https://x/empty-subtitle", str(tmp_path / "out.mp4"), command=fake_ytdlp, subtitles_dir=keep)
+    assert result.bytes_downloaded == 120
+    assert result.subtitles == ()
 
 
 def test_ytdlp_without_a_subtitle_folder_asks_for_no_subtitles(fake_ytdlp, tmp_path):

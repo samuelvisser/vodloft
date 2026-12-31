@@ -1,0 +1,15 @@
+.clamped-description { min-width: 0; }
+/* CSS decides how many lines show and draws the "…" at the end of the last one. */
+.clamped-description-text {
+    margin: 0;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: var(--clamp-lines);
+    line-clamp: var(--clamp-lines);
+    overflow: hidden;
+    white-space: pre-line;
+    /* Long URLs in a description would otherwise widen the page on a phone. */
+    overflow-wrap: anywhere;
+}
+.clamped-description-text.is-open { display: block; -webkit-line-clamp: none; line-clamp: none; }
+.clamped-description-toggle { display: block; margin-top: 4px; }
