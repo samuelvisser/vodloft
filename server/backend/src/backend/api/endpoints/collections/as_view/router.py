@@ -12,9 +12,9 @@ router = APIRouter(prefix = "/as-view")
 @router.get("", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=list[CollectionAPIReadView])
 def collection_view_list():
     """
-    List all shows with extended view information.
+    List all collections with extended view information.
 
-    Returns a collection of all shows with their complete details including seasons, episodes, and profiles.
+    Returns every collection with its complete details including seasons, episodes, and profiles.
     This is a denormalized view optimized for display purposes.
     """
     with db_session() as s:
@@ -24,9 +24,9 @@ def collection_view_list():
 @router.get("/{collection_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=CollectionAPIReadView)
 def collection_view_detail(collection_slug: str):
     """
-    Retrieve extended view information for a specific show.
+    Retrieve extended view information for a specific collection.
 
-    Returns complete show details including all nested relationships such as seasons, episodes, and download profiles.
+    Returns complete collection details including all nested relationships such as seasons, episodes, and download profiles.
     This is a denormalized view optimized for display purposes.
     """
     with db_session() as s:

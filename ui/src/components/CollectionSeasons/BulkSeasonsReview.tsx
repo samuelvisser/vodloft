@@ -11,7 +11,8 @@ import {CollectionSeasonsReadSchema, SeasonsReviewReadSchema} from '../../types/
 import type {BulkSaving} from '../ProfileBulkEdit/BulkChangeDialog'
 import SeasonsReview, {GoBack, SavingDoes, SavingProgress} from './SeasonsReview'
 import {useSavingSteps} from './savingProgress'
-import {dialogWords, newToken, useNarrow} from './seasonsSettings'
+import {dialogWords, newToken} from './seasonsSettings'
+import {useNarrow} from '../../lib/useNarrow'
 import './SeasonsDialog.css'
 import LoadingNote from '../common/LoadingNote'
 

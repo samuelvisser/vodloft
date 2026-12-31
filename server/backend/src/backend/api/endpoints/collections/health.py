@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException, status
 
-from backend.api.endpoints.creators.service import collection_link, look_up_collection_creator
+from backend.api.endpoints.creators.service import collection_link
+from backend.services.creator_lookup import look_up_collection_creator
 from backend.api.models.collection_health import HealthCheckAPIRead, HealthCheckAPIUpdate, HealthChecksAPIRead
 from backend.app import db_session
 from backend.db.core import run_write_transaction
@@ -43,14 +44,15 @@ def health_checks():
 @router.put("/checks/{kind}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=HealthChecksAPIRead)
 def health_check_update(kind: HealthIssueKind, body: HealthCheckAPIUpdate):
     """Turn one check on or off. Home shows what a check found only while it is on."""
-    run_write_transaction(lambda s: health.set_check(s, kind, body.on), concurrent=True)
+    # Not concurrent: it changes the list of checks that are off as it is saved, and closes what the check found.
+    run_write_transaction(lambda s: health.set_check(s, kind, body.on))
     return health_checks()
 
 
 @router.delete("/dismissals", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=HealthChecksAPIRead)
 def health_dismissals_reset():
     """Show every suggestion the user put off or dismissed again."""
-    run_write_transaction(bring_back_put_off, concurrent=True)
+    run_write_transaction(bring_back_put_off)
     return health_checks()
 
 

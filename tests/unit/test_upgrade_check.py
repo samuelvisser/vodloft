@@ -440,11 +440,13 @@ def test_an_imported_file_is_checked_from_its_publish_date(db_session):
 
 
 def test_ytdlp_and_npo_offer_the_length_they_serve_now(monkeypatch):
-    from sources.npo.source import NpoSource
-    from sources.ytdlp import source as ytdlp
+    from sources.ytdlp import sites, source as ytdlp
+    from sources.ytdlp.site_implementations.npo import NpoImplementation
 
     monkeypatch.setattr(ytdlp, "_lookup", lambda *args: {"id": "abcdefghijk", "duration": 1385, "formats": []})
     assert ytdlp.YtDlpSource().upgrade_offer("https://www.youtube.com/watch?v=abcdefghijk").duration == 1385.0
 
-    client = SimpleNamespace(program_detail=Mock(return_value={"durationInSeconds": 2700}))
-    assert NpoSource(client).upgrade_offer("https://npo.nl/start/afspelen/episode-1").duration == 2700.0
+    client = SimpleNamespace(program_detail=Mock(return_value={"slug": "episode-1", "durationInSeconds": 2700}))
+    source = ytdlp.YtDlpSource()
+    source._implementations["npo"] = NpoImplementation(sites.site_of("npo"), source, client)
+    assert source.upgrade_offer("https://npo.nl/start/afspelen/episode-1").duration == 2700.0

@@ -53,8 +53,8 @@ rm -rf "$PREFIX"/python/*/lib/python3.*/{test,idlelib,tkinter,turtledemo,turtle.
     printf '%s\n' \
         "# Default VODLoft configuration, copied to /var/lib/vodloft/config.yml when VODLoft starts and" \
         "# finds none. Safe to edit in-place afterwards: it is only ever copied once."
-    # The first four lines say where the Docker image copies the file; the lines above replace them.
-    sed '1,4d' "$SRC/config/config.yml.default"
+    # The first two lines say where the Docker image copies the file; the lines above replace them.
+    sed '1,2d' "$SRC/config/config.yml.default"
 } | sed -e 's#/config/#/var/lib/vodloft/#g' \
       -e 's#downloadRoot: /downloads#downloadRoot: /var/lib/vodloft/downloads#' \
       -e 's#^  \# on the /downloads volume: anything outside a mounted volume is lost when#  \# on a disk with room for your media. The vodloft user must be able to write#' \

@@ -37,8 +37,6 @@ from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from sources import Names
 
 _ON_DISK = (MediaDownloadArtifactStatus.AVAILABLE.value, MediaDownloadArtifactStatus.CORRUPTED.value)
-# Episodes the dialog names of each group that moves.
-_EXAMPLES = 50
 
 
 @dataclass(frozen=True)
@@ -208,7 +206,7 @@ class MovePreview(ChangePreview):
 
 def _newest_first(episodes: list[tuple[str, datetime | None]]) -> list[str]:
     earliest = datetime.min.replace(tzinfo=timezone.utc)
-    return [title for title, _ in sorted(episodes, key=lambda item: item[1] or earliest, reverse=True)][:_EXAMPLES]
+    return [title for title, _ in sorted(episodes, key=lambda item: item[1] or earliest, reverse=True)]
 
 
 def preview_reconcile(s: Session, scope: ReconcileScope) -> MovePreview:
@@ -235,15 +233,11 @@ def preview_reconcile(s: Session, scope: ReconcileScope) -> MovePreview:
     return move_preview(s, collection, state, _plan(s, state, scope))
 
 
-# Files the dialog shows of each group that moves.
-_FILES = 500
-
-
 def _files(moves: list[FileMove], titles: Mapping[int, tuple[str, datetime | None]]) -> list[MovedFile]:
     earliest = datetime.min.replace(tzinfo=timezone.utc)
     newest = sorted(moves, key=lambda move: titles.get(move.episode_id, ("", None))[1] or earliest, reverse=True)
     return [
-        MovedFile(titles.get(move.episode_id, ("", None))[0], move.from_path, move.to_path) for move in newest[:_FILES]
+        MovedFile(titles.get(move.episode_id, ("", None))[0], move.from_path, move.to_path) for move in newest
     ]
 
 

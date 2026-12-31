@@ -22,6 +22,9 @@ from typing import Iterator, Literal
 import yt_dlp
 from yt_dlp.options import create_parser
 
+from config.demo import demo_mode
+from progress_plan import PlanTracker
+
 LineStatus = Literal["valid", "blocked", "has_setting", "invalid"]
 Setting = Literal[
     "quality", "subtitles", "thumbnails", "metadata", "file_names", "sponsorblock", "which_episodes", "cookies",
@@ -41,6 +44,8 @@ _BLOCKED: dict[str, str] = {
                     "Runs other programs or plugins on the server"),
     **dict.fromkeys(("config_locations", "ignoreconfig", "batchfile", "load_info_filename", "_"),
                     "Reads more options or links from somewhere else"),
+    **dict.fromkeys(("enable_file_urls", "load_pages"), "Reads files on the server"),
+    **dict.fromkeys(("cachedir", "rm_cachedir"), "Writes to or removes a folder on the server"),
     **dict.fromkeys(("forceprint", "print_to_file", "progress_template", "progress_with_newline", "quiet", "noprogress",
                      "simulate", "skip_download", "dumpjson", "dump_single_json", "geturl", "gettitle", "getid",
                      "getthumbnail", "getdescription", "getduration", "getfilename", "getformat", "listformats", "print_json",
@@ -202,8 +207,12 @@ def ytdlp_option_arguments(text: str) -> tuple[str, ...]:
     """The options in ``text`` as arguments for yt-dlp, refusing them when any line can not be used."""
     if len(text) > MAX_OPTIONS_LENGTH:
         raise OptionsRefused(f"Keep your own yt-dlp options under {MAX_OPTIONS_LENGTH} characters")
+    lines = check_ytdlp_options(text)
+    if lines and demo_mode():
+        # The public demo runs yt-dlp only with VODLoft's own options, also any saved before it became a demo.
+        raise OptionsRefused("Your own yt-dlp options can't be used in the VODLoft demo")
     arguments: list[str] = []
-    for line in check_ytdlp_options(text):
+    for line in lines:
         if line.status != "valid":
             raise OptionsRefused(f"Line {line.line}: {line.message}")
         arguments.extend(shlex.split(line.text, comments=True))
@@ -283,9 +292,34 @@ def current_call_options() -> tuple[str, ...]:
     return _call_options.get()
 
 
+_run_plan: ContextVar[PlanTracker | None] = ContextVar("ytdlp_run_plan", default=None)
+
+
+@contextmanager
+def runs_shown_in(plan: PlanTracker) -> Iterator[None]:
+    """Show in this plan what yt-dlp runs started inside this block do besides the work they are for, such as trying a
+    Site again as a browser."""
+    token = _run_plan.set(plan)
+    try:
+        yield
+    finally:
+        _run_plan.reset(token)
+
+
+def current_run_plan() -> PlanTracker | None:
+    """The plan ``runs_shown_in`` shows yt-dlp runs started now in."""
+    return _run_plan.get()
+
+
+def _keep(options: tuple[str, ...], plan: PlanTracker | None) -> None:
+    _call_options.set(options)
+    _run_plan.set(plan)
+
+
 def keep_call_options() -> dict:
-    """``ThreadPoolExecutor`` arguments that give its threads the ``call_options`` of this thread.
+    """``ThreadPoolExecutor`` arguments that give its threads the ``call_options`` of this thread, and the plan its
+    yt-dlp runs are shown in (``runs_shown_in``).
 
     A thread starts without them, so yt-dlp started there would leave them out.
     """
-    return {"initializer": _call_options.set, "initargs": (current_call_options(),)}
+    return {"initializer": _keep, "initargs": (current_call_options(), current_run_plan())}

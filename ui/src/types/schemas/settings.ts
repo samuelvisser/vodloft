@@ -70,6 +70,7 @@ export const FilenameRestrictionModeSchema = z.enum(['unrestricted', 'windows', 
 export type FilenameRestrictionMode = z.infer<typeof FilenameRestrictionModeSchema>
 export const DownloadModeSchema = z.enum(['direct', 'temporary'])
 export type DownloadMode = z.infer<typeof DownloadModeSchema>
+export const FileChangesSchema = z.enum(['download_only', 'allow_retention', 'modify_files'])
 export const ThumbnailModeSchema = z.enum(['no_thumbnail', 'embed', 'sidecar', 'embed_and_sidecar'])
 export type ThumbnailMode = z.infer<typeof ThumbnailModeSchema>
 export const MetadataModeSchema = z.enum(['no_metadata', 'embed', 'nfo', 'embed_and_nfo'])
@@ -92,6 +93,7 @@ const DownloadSettingsSchema = z.object({
     downloadTimeoutSeconds: z.number(),
     downloadRoot: z.string(),
     downloadMode: DownloadModeSchema,
+    fileChanges: FileChangesSchema,
     thumbnailMode: ThumbnailModeSchema,
     metadataMode: MetadataModeSchema,
     downloadCollectionAssets: z.boolean(),
@@ -163,6 +165,7 @@ export const QuickDownloadSettingsSchema = z.object({
     defaultMp3Bitrate: z.number(),
     embedMetadata: z.boolean(),
     embedArtwork: z.boolean(),
+    titlesFromDescription: z.boolean(),
     keepDownloadedMinutes: z.number(),
     keepUnclaimedHours: z.number(),
     keepFreeGigabytes: z.number(),
@@ -180,6 +183,8 @@ export const QuickDownloadSettingsSchema = z.object({
     blockedSites: z.string(),
     otherSites: z.boolean(),
     lockToDefaults: z.boolean(),
+    allowCollections: z.boolean(),
+    maxCollectionVideos: z.number(),
 })
 export type QuickDownloadSettings = z.infer<typeof QuickDownloadSettingsSchema>
 
@@ -389,6 +394,7 @@ export const SettingsFormSchema = SettingsValuesSchema.extend({
         historyRetentionDays: requiredNumber().int().min(1, 'Must be at least 1 day.'),
         maxFileGigabytes: requiredNumber().min(0, 'Must be 0 GB or greater.'),
         maxDurationMinutes: requiredNumber().int().min(0, 'Must be 0 minutes or greater.'),
+        maxCollectionVideos: requiredNumber().int().min(0, 'Must be 0 or greater.'),
     }),
 })
 
@@ -467,6 +473,7 @@ export const SETTINGS_FIELD_PATHS = [
     'downloadSettings.downloadTimeoutSeconds',
     'downloadSettings.downloadRoot',
     'downloadSettings.downloadMode',
+    'downloadSettings.fileChanges',
     'downloadSettings.thumbnailMode',
     'downloadSettings.metadataMode',
     'downloadSettings.downloadCollectionAssets',
@@ -504,6 +511,7 @@ export const SETTINGS_FIELD_PATHS = [
     'quickDownload.defaultMp3Bitrate',
     'quickDownload.embedMetadata',
     'quickDownload.embedArtwork',
+    'quickDownload.titlesFromDescription',
     'quickDownload.keepDownloadedMinutes',
     'quickDownload.keepUnclaimedHours',
     'quickDownload.keepFreeGigabytes',
@@ -521,6 +529,8 @@ export const SETTINGS_FIELD_PATHS = [
     'quickDownload.blockedSites',
     'quickDownload.otherSites',
     'quickDownload.lockToDefaults',
+    'quickDownload.allowCollections',
+    'quickDownload.maxCollectionVideos',
 ] as const
 
 export const SettingsFieldPathSchema = z.enum(SETTINGS_FIELD_PATHS)

@@ -39,7 +39,7 @@ def throttled_download(task_database, monkeypatch):
         session.add(TaskDefinition(key="download_episode", title="Download", allowed_resource_types=["media_download"]))
         session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
         download = _make_download(session)
-        download.media.collection.site_key = "youtube"
+        download.media.collection.site_key = download.media.site_key = "youtube"
         session.commit()
         download_id = download.id
     monkeypatch.setattr(media_download_operations, "_schedule_delayed_media_download_dispatch", lambda *_a, **_k: None)
@@ -66,7 +66,7 @@ def test_each_site_can_have_a_download_delay_of_its_own_or_none(site_settings):
 
     def episode(site_key):
         return SimpleNamespace(
-            collection=SimpleNamespace(site_key=site_key, outside_videos=OutsideVideos.LEAVE_OUT), publish_status=EpisodePublishStatus.PUBLISHED_FINAL,
+            site_key=site_key, collection=SimpleNamespace(site_key=site_key, outside_videos=OutsideVideos.LEAVE_OUT), publish_status=EpisodePublishStatus.PUBLISHED_FINAL,
             published_date=published, safe_published_final=None, recorded_published_final=None,
             went_live_date=None, scheduled_date=None, last_known_pending=None,
         )
@@ -149,7 +149,7 @@ def test_a_site_starts_only_its_daily_number_of_automatic_downloads(throttled_do
     factory, first_id = throttled_download
     with factory() as session:
         second = _make_download(session, slug="episode-2")
-        second.media.collection.site_key = "youtube"
+        second.media.collection.site_key = second.media.site_key = "youtube"
         session.commit()
         second_id = second.id
     site_settings(youtube={"daily_download_limit": 1})
@@ -180,3 +180,39 @@ def test_a_site_starts_only_its_daily_number_of_automatic_downloads(throttled_do
         return dispatch_queued_media_download_operations(w)
 
     assert run_write_transaction(manual) == 1
+
+
+def test_the_downloads_a_throttling_site_holds_back_share_one_wakeup(throttled_download, monkeypatch):
+    from backend.db.core import run_write_transaction
+    from backend.db.models.media_download import MediaDownloadBase
+    from backend.services.throttle_guard import THROTTLE_PAUSE
+    from task_manager.scheduler.types import OperationSource, OperationStatus
+    from task_manager.tasks import media_download_operations
+    from test_media_download_operations import _make_download
+
+    factory, download_id = throttled_download
+    with factory() as session:
+        others = [_make_download(session, slug=f"more-{number}") for number in range(3)]
+        for download in others:
+            download.media.collection.site_key = download.media.site_key = "youtube"
+        session.commit()
+        ids = [download.id for download in others]
+    _throttle(download_id)
+    wakeups: list[datetime] = []
+    monkeypatch.setattr(
+        media_download_operations, "_schedule_delayed_media_download_dispatch",
+        lambda *, run_at: wakeups.append(run_at),
+    )
+
+    def queue_and_dispatch(w):
+        operations = [
+            media_download_operations.create_media_download_operation(
+                w, w.get(MediaDownloadBase, media_download_id), source=OperationSource.SYSTEM.value,
+            )
+            for media_download_id in ids
+        ]
+        dispatched = media_download_operations.dispatch_queued_media_download_operations(w)
+        return dispatched, [operation.status for operation in operations]
+
+    assert run_write_transaction(queue_and_dispatch) == (0, [OperationStatus.WAITING.value] * 3)
+    assert wakeups == [NOW + THROTTLE_PAUSE]

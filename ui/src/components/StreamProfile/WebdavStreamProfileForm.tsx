@@ -7,25 +7,25 @@ import {WebdavMetadataFilesReg, WebdavSeasonFoldersReg} from '../../types/stream
 import type {SelectRegistry} from '../../utils/selectRegistry'
 import StreamAddressField from './StreamAddressField'
 import StreamDeliveryFields from './StreamDeliveryFields'
+import StreamSignInFields from './StreamSignInFields'
+import type {WebdavStreamProfileRead} from '../../types/schemas/webdav_stream_profile'
 
 type Props = {
     form: UseFormReturn<any>
     isCreating?: boolean
-    /** The address of the saved share. */
-    sharePath?: string
+    /** The saved share, for its address and password. */
+    saved?: WebdavStreamProfileRead
     onRegenerateToken?: () => void | Promise<void>
     regeneratingToken?: boolean
-    siteName?: string
 }
 
 /** The settings of a WebDAV share that media players open as a TV show, and its address. */
 export default function WebdavStreamProfileForm({
     form,
     isCreating,
-    sharePath,
+    saved,
     onRegenerateToken,
     regeneratingToken,
-    siteName = 'its site',
 }: Props) {
     const {control, formState: {errors}} = form
 
@@ -112,7 +112,6 @@ export default function WebdavStreamProfileForm({
 
             <StreamDeliveryFields
                 form={form}
-                app="media player"
                 maxItemsLabel="Maximum episodes in the folder"
                 maxItemsHelp={(
                     <ReadMore summary={<span>Only the newest episodes are in the share.</span>}>
@@ -123,31 +122,53 @@ export default function WebdavStreamProfileForm({
                         <p>Set to 0 to remove all limits.</p>
                     </ReadMore>
                 )}
-                offersLiveEpisodes={false}
-                proxyChoice={false}
-                siteName={siteName}
             />
 
-            {!isCreating && sharePath && (
+            <StreamSignInFields
+                form={form}
+                idPrefix="webdav"
+                app="media player"
+                saved={saved}
+                help={(
+                    <ReadMore summary={<span>Media players sign in to the share, as they ask for a user name and password.</span>}>
+                        <p>
+                            When disabled, the share opens without signing in: its secret address is the key. Use that
+                            for an app that cannot sign in.
+                        </p>
+                    </ReadMore>
+                )}
+            />
+
+            {!isCreating && saved && (
                 <StreamAddressField
                     id="webdav-share-url"
                     label="Share URL"
                     what="share URL"
-                    value={publicAddress(sharePath)}
-                    onRegenerate={onRegenerateToken}
+                    value={publicAddress(saved.sharePath)}
+                    // A share that signs in has no secret in its address: its password is regenerated instead.
+                    onRegenerate={saved.requireSignIn ? undefined : onRegenerateToken}
                     regenerating={regeneratingToken}
                     help={(
                         <ReadMore summary={<span>Add this address as a WebDAV share in Infuse, Kodi, VLC or your file manager.</span>}>
-                            <p>
-                                The share is read-only and opens without signing in: the address is the key. If an app
-                                asks for a user name and password, leave them empty. Windows only connects to a share
-                                over HTTPS.
-                            </p>
-                            <p>
-                                Your account page has one share with all your shows. If an address ever leaks,
-                                use <strong>Regenerate</strong> to give this share a new one; the old one stops
-                                working at once.
-                            </p>
+                            {saved.requireSignIn ? (
+                                <p>
+                                    The share is read-only. Media players sign in with the user name and password
+                                    above. Windows only connects to a share over HTTPS.
+                                </p>
+                            ) : (
+                                <>
+                                    <p>
+                                        The share is read-only and opens without signing in: the address is the key. If
+                                        an app asks for a user name and password, leave them empty. Windows only connects
+                                        to a share over HTTPS.
+                                    </p>
+                                    <p>
+                                        If the address ever leaks, use <strong>Regenerate</strong> to give this share a
+                                        new one; the old one stops working at once.
+                                    </p>
+                                </>
+                            )}
+                            <p>Your account page has one share with all your shows.</p>
                         </ReadMore>
                     )}
                 />

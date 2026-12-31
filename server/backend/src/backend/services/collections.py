@@ -90,7 +90,7 @@ def _check_list_type(collection: Collection) -> None:
         return
     site = source_site(collection.sharing_url, collection.source_key)
     if collection.list_type not in {type_.key for type_ in site.types_of(SectionKind.LIST)}:
-        raise ServiceError(f"{site.name} has no type of list {collection.list_type!r}", field="list_type")
+        raise ServiceError(f"{site.name} has no type of list {collection.list_type!r}", field="listType")
 
 
 def reindex_collection(s: Session, collection: Collection, *, by_user: bool = False) -> None:
@@ -142,17 +142,29 @@ def add_links_only_collection(
     return collection
 
 
-def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, tuple[str, ...]]]:
-    """The files on disk of the collection's downloads: each media file, with the files VODLoft wrote beside it, such
-    as subtitles and thumbnails, and the collection's own artwork and NFO files."""
+def _downloads_with_files(s: Session, collection: Collection) -> list[MediaDownloadBase]:
     episodes = select(Episode.id).where(Episode.collection_id == collection.id).scalar_subquery()
-    downloads = s.scalars(select(MediaDownloadBase).where(
+    return list(s.scalars(select(MediaDownloadBase).where(
         MediaDownloadBase.media_item_id.in_(episodes),
         # An absent or missing download has no file of its own: another download may have its path now.
         MediaDownloadBase.artifact_status.not_in((
             MediaDownloadArtifactStatus.ABSENT.value, MediaDownloadArtifactStatus.MISSING.value,
         )),
-    )).all()
+    )))
+
+
+def download_paths_of(s: Session, collection: Collection) -> dict[int, tuple[Path, ...]]:
+    """The files on disk of each of the collection's downloads, by the download's id."""
+    return {
+        download.id: (Path(download.file_path), *(Path(asset.path) for asset in download.assets))
+        for download in _downloads_with_files(s, collection) if download.file_path
+    }
+
+
+def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, tuple[str, ...]]]:
+    """The files on disk of the collection's downloads: each media file, with the files VODLoft wrote beside it, such
+    as subtitles and thumbnails, and the collection's own artwork and NFO files."""
+    downloads = _downloads_with_files(s, collection)
     own = s.scalars(select(CollectionLocalAsset.file_path).where(CollectionLocalAsset.collection_id == collection.id))
     return [
         *((download.file_path, tuple(asset.path for asset in download.assets)) for download in downloads if download.file_path),
@@ -163,9 +175,12 @@ def downloaded_files_of(s: Session, collection: Collection) -> list[tuple[str, t
 def remove_downloaded_files(files: list[tuple[str, tuple[str, ...]]]) -> None:
     """Delete these downloaded files, such as those of a collection that was just deleted, and the folders they
     leave empty. Runs after the transaction that forgot them."""
+    from backend.services.download_options import ensure_allowed, file_changes
     from backend.services.download_relocation import remove_folders_left_empty
     from downloader.storage.artifacts import remove_download_artifacts
 
+    # The route refuses to delete a collection's files where VODLoft may not delete files.
+    ensure_allowed(file_changes().deletes, "delete the files of", "a deleted collection")
     folders: set[Path] = set()
     for path, sidecars in files:
         remove_download_artifacts(path, sidecar_paths=sidecars)

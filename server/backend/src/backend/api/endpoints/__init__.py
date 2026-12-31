@@ -25,6 +25,7 @@ from .feeds import feeds_router
 from .iptv import iptv_router
 from .iptv_stream_profiles import iptv_stream_profile_router
 from .webdav import webdav_router
+from .xtream import xtream_router
 from .webdav_stream_profiles import webdav_stream_profile_router
 from .custom_metadata import custom_metadata_router
 from .logs import logs_router
@@ -36,4 +37,5 @@ from .attention import attention_router
 from .regex import regex_router
 from .notifications import account_router as account_notification_router, notification_router, push_router
 from .api_versions import api_versions_router
+from .browser_extension import browser_extension_router
 

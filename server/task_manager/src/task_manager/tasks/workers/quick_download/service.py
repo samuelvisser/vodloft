@@ -4,7 +4,7 @@ import logging
 from contextlib import contextmanager
 from dataclasses import asdict
 from pathlib import Path
-from typing import Any, Iterator
+from typing import Any, Callable, Iterator
 
 from backend.utils.keyed_locks import KeyedLocks
 from backend.db.core import run_write_transaction
@@ -17,12 +17,13 @@ from backend.services.quick_downloads import (
 )
 from backend.services import quick_download_history as history
 from config import get_settings
-from downloader import AccessRequiredError, DownloadCanceled, EncryptedMediaError, FileTooLargeError
+from downloader import AccessRequiredError, DownloadCanceled, EncryptedMediaError, FileTooLargeError, MediaLiveError
 from downloader.capacity import resources
 from downloader.coordinator import execute_download_plan
 from downloader.lifecycle import DownloadTracker
 from downloader.storage.quick import remove_quick_folder, reserve_quick_folder, write_manifest
 from downloader.transfer_context import transfer_context
+from sources import LinkKind
 from sources.pacing import RequestCanceled, request_context
 from task_manager.scheduler.results import TaskResult
 from task_manager.tasks.download_adapter import DownloadProgressReporter
@@ -35,13 +36,13 @@ _FOLDERS: KeyedLocks[str] = KeyedLocks()
 
 
 @contextmanager
-def _own_folder(quick_id: str, tracker: DownloadTracker) -> Iterator[Path]:
+def _own_folder(quick_id: str, ensure_active: Callable[[], None]) -> Iterator[Path]:
     """One attempt at a time per quick download: a restarted attempt waits for the
     canceled one to stop, then starts from an empty folder."""
-    with _FOLDERS.hold(quick_id, while_waiting=tracker.ensure_active):
+    with _FOLDERS.hold(quick_id, while_waiting=ensure_active):
         folder = quick_folder(quick_id)
         remove_quick_folder(folder)
-        reserve_quick_folder(get_settings().download_settings.quick_download_root, quick_id)
+        reserve_quick_folder(get_settings().download_settings.quick_download_folder, quick_id)
         yield folder
 
 
@@ -57,6 +58,10 @@ def run_quick_download(request_input: dict[str, Any], *, progress=None) -> TaskR
     or canceled attempt leaves no folder behind.
     """
     request = QuickDownloadRequest.from_task_input(request_input)
+    if request.kind is LinkKind.COLLECTION:
+        from .collection import run_quick_collection
+
+        return run_quick_collection(request, _own_folder, progress=progress)
     mark_quick_download_started()
     reporter = DownloadProgressReporter(progress)
     tracker = DownloadTracker(reporter, progress if callable(progress) else None)
@@ -65,7 +70,7 @@ def run_quick_download(request_input: dict[str, Any], *, progress=None) -> TaskR
     ready = False
     folder: Path | None = None
     try:
-        with tracker, _own_folder(request.id, tracker) as folder:
+        with tracker, _own_folder(request.id, tracker.ensure_active) as folder:
             def waiting(event):
                 tracker.wait("prepare", event.reason if event else None, event.until if event else None)
             with request_context(observer=waiting, should_cancel=tracker.is_canceled), transfer_context(tracker.is_canceled, waiting):
@@ -102,6 +107,8 @@ def run_quick_download(request_input: dict[str, Any], *, progress=None) -> TaskR
         if isinstance(exc, EncryptedMediaError):
             return _refused(request, f"{request.title} is protected by DRM and cannot be downloaded", "Protected by DRM")
         if isinstance(exc, AccessRequiredError):
+            return _refused(request, f"{request.title}: {exc}", str(exc))
+        if isinstance(exc, MediaLiveError):
             return _refused(request, f"{request.title}: {exc}", str(exc))
         if isinstance(exc, QuickDownloadRefused):
             return _refused(request, str(exc), str(exc))

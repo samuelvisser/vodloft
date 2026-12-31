@@ -19,10 +19,13 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from sqlalchemy.exc import IntegrityError
 
+from backend.api.demo_refusals import demo_refusal
 from backend.api.versions import CURRENT_API_PREFIX, api_version_of
 from backend.api.errors import (
-    collection_already_added_handler, integrity_error_handler, source_request_error_handler, validation_error_handler,
+    collection_already_added_handler, files_refused_handler, integrity_error_handler, source_request_error_handler,
+    validation_error_handler,
 )
+from backend.services.download_ownership import FilesRefusedError
 from backend.services.sites import CollectionAlreadyAddedError
 from backend.services.source_requests import SourceRequestError
 from backend.utils.custom_index import CustomIndexNotReadyError
@@ -32,6 +35,8 @@ from backend.security.access import LinkNotAllowed
 from backend.services.errors import ServiceError
 from task_manager.scheduler.requester import current_requester
 from config import get_settings
+from config.demo import FETCH_LIMIT_BYTES, FETCH_LIMIT_MESSAGE, demo_mode
+from downloader.budget import limit_fetched_bytes
 from config.network import NO_INTERNET_CONNECTION_MESSAGE, is_no_internet_error
 
 
@@ -42,6 +47,9 @@ PUBLIC_API_PATHS = frozenset({
     "/auth/status",
     "/auth/login",
     "/auth/logout",
+    # Signing in through the OpenID Connect provider, and coming back from it.
+    "/auth/oidc/start",
+    "/auth/oidc/callback",
     "/config/public",
     # For Prometheus; it only reports counts.
     "/metrics",
@@ -184,21 +192,22 @@ def create_app() -> FastAPI:
     settings = get_settings()
     install_application_log_handler(settings.log_level)
     configure_log_file(settings)
+    if demo_mode():
+        # The demo restarts on every reset, which starts the count again.
+        limit_fetched_bytes(FETCH_LIMIT_BYTES, FETCH_LIMIT_MESSAGE)
 
     app = FastAPI(
         title="VODLoft API",
-        summary="Internal API for VODLoft",
+        summary="The VODLoft API",
         version=settings.app_version,
         lifespan=application_lifespan,
     )
-
-    # Allow the React dev server to call the API during development (with credentials)
-    # Configure allowed origins via VL_CORS_ORIGINS (comma-separated). Defaults include common Vite dev hosts.
 
     # Exception handlers
     app.add_exception_handler(IntegrityError, integrity_error_handler)
     app.add_exception_handler(RequestValidationError, validation_error_handler)
     app.add_exception_handler(SourceRequestError, source_request_error_handler)
+    app.add_exception_handler(FilesRefusedError, files_refused_handler)
     app.add_exception_handler(CollectionAlreadyAddedError, collection_already_added_handler)
     app.add_exception_handler(StarletteHTTPException, _network_aware_http_exception_handler)
 
@@ -226,7 +235,7 @@ def create_app() -> FastAPI:
             return JSONResponse({"detail": str(error)}, status_code=error.status_code)
         return JSONResponse(
             {"detail": [
-                {"loc": ["body", field], "msg": message, "type": error.kind}
+                {"loc": ["body", *(field if isinstance(field, tuple) else (field,))], "msg": message, "type": error.kind}
                 for field, message in {error.field: str(error), **error.other_fields}.items()
             ]},
             status_code=error.status_code,
@@ -236,8 +245,6 @@ def create_app() -> FastAPI:
     # in itself and the public config the login page reads. Who it is, and what
     # they may do, travels on request.state.access to the routes' requires(...).
     @app.middleware("http")
-
-
     async def _auth_guard(request: Request, call_next):
         try:
             # Allow CORS preflight requests to pass through without auth
@@ -253,6 +260,8 @@ def create_app() -> FastAPI:
                     return JSONResponse({"detail": "Not authenticated"}, status_code=401)
                 if access.must_change_password and not path.startswith("/auth/"):
                     return JSONResponse({"detail": "Choose a new password first."}, status_code=403)
+                if demo_mode() and (refusal := demo_refusal(request.method, path)) is not None:
+                    return JSONResponse({"detail": refusal}, status_code=403)
                 request.state.access = access
                 # Operations created while handling this request remember who asked.
                 current_requester.set(access.user_id)
@@ -277,15 +286,11 @@ def create_app() -> FastAPI:
             return await call_next(request)
 
     # Added after the auth guard so it wraps it: its 401 and 403 answers get CORS headers too.
-    import os
-    origins_env = os.environ.get("VL_CORS_ORIGINS", "").strip()
-    if origins_env:
-        allow_origins = [o.strip() for o in origins_env.split(",") if o.strip()]
-    else:
-        allow_origins = ["http://localhost:5173", "http://127.0.0.1:5173"]
+    # The pages that may call the API with the user's sign-in from another address.
+    from backend.security.origins import allowed_origins
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=allow_origins,
+        allow_origins=allowed_origins(),
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -329,6 +334,7 @@ def create_app() -> FastAPI:
         feeds_router,
         iptv_router,
         webdav_router,
+        xtream_router,
         custom_metadata_router,
         logs_router,
         user_router,
@@ -342,6 +348,7 @@ def create_app() -> FastAPI:
         account_notification_router,
         push_router,
         api_versions_router,
+        browser_extension_router,
     )
     from backend.api.endpoints.auth.router import router as auth_router
 
@@ -352,6 +359,8 @@ def create_app() -> FastAPI:
     app.include_router(feeds_router)
     app.include_router(iptv_router)
     app.include_router(webdav_router)
+    # IPTV apps look for an Xtream Codes server's addresses at the root.
+    app.include_router(xtream_router)
     app.include_router(health_check_router)
     app.include_router(health_router, prefix=CURRENT_API_PREFIX)
     app.include_router(attention_router, prefix=CURRENT_API_PREFIX)
@@ -391,6 +400,7 @@ def create_app() -> FastAPI:
     app.include_router(notification_router, prefix=CURRENT_API_PREFIX)
     app.include_router(account_notification_router, prefix=CURRENT_API_PREFIX)
     app.include_router(push_router, prefix=CURRENT_API_PREFIX)
+    app.include_router(browser_extension_router, prefix=CURRENT_API_PREFIX)
 
     # Last, so its catch-all for paths outside every API version comes after every real route.
     app.include_router(api_versions_router)

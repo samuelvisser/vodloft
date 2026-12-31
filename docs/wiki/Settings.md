@@ -310,7 +310,9 @@ signed in and whether it has an API key; open it to change that.
   cookies?** on the row names such extensions and shows the steps. VODLoft uses the site's own file for every lookup
   and download there. A site keeps only its own cookies from the file you choose, so a file with cookies of other sites
   is fine. Choose **Choose file** to pick a `cookies.txt` file you saved, or **Paste cookies** to paste its text, such
-  as a cookie-export extension shows.
+  as a cookie-export extension shows. Or use **Send cookies to VODLoft** in [[VODLoft's browser extension|Browser-Extension]]:
+  open a page of the site while you are signed in there, and send its cookies with one click. VODLoft adds the site if
+  it did not know it yet.
 
 - **Some sites also let you sign in with your account**, without a cookies file. The cookies file stays available on
   them too, and when you use both, the sign-in counts where they overlap. Every site you can sign in to with your
@@ -349,7 +351,7 @@ For videos that need a signed-in viewer, give the site a cookies file under [[Se
 #### Your own yt-dlp options
 
 Optional, and most people leave it empty. Extra yt-dlp options for every download from YouTube and the other sites
-VODLoft downloads with yt-dlp (not The Daily Wire or NPO Start, which VODLoft fetches its own way). Write them the way yt-dlp's own option files have
+VODLoft downloads with yt-dlp (not The Daily Wire, which VODLoft fetches its own way). Write them the way yt-dlp's own option files have
 them: one or more options per line, and lines starting with `#` are notes. Each line is checked with yt-dlp's own
 parser as you type, and gets one of these results:
 
@@ -397,7 +399,7 @@ To see what VODLoft really spends, look in the log under **Logs**: once a new Pa
 
 ### Sites VODLoft can fetch in more than one way
 
-Links to npo.nl can be looked up with VODLoft's own NPO Start support and with yt-dlp. The **Which Source to ask first**
+Links to dailywire.com can be looked up with VODLoft's own Daily Wire support and with yt-dlp. The **Which Source to ask first**
 card lists each such site and the way VODLoft tries first; pick another to change it. On the Add media page,
 **Look up with** tries another way for one link. The card only shows while such a site is added.
 
@@ -458,7 +460,7 @@ These advanced settings control the application key used to protect stored sensi
 | --- | --- | --- | --- |
 | `crypto.secretKey` | `VL_CRYPTO__SECRET_KEY` | unset | Advanced option for supplying key material directly. Prefer a managed secret/file instead of committing this to YAML. |
 | `crypto.secretKeyFile` | `VL_CRYPTO__SECRET_KEY_FILE` | unset | Explicit file containing the application key. |
-| `crypto.defaultSecretFile` | `VL_CRYPTO__DEFAULT_SECRET_FILE` | `<project>/data/wl_secret.key`; Docker seed `/config/wl_secret.key` | Generated-key location used when no explicit key is configured. |
+| `crypto.defaultSecretFile` | `VL_CRYPTO__DEFAULT_SECRET_FILE` | `<project>/data/vodloft_secret.key`; Docker seed `/config/vodloft_secret.key` | Generated-key location used when no explicit key is configured. |
 
 Keep the Docker `/config` directory persistent so the generated key survives container recreation. Changing key files can make previously protected authentication data unreadable.
 

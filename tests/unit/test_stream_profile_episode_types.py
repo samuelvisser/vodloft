@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from conftest import stream_site
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import create_engine
@@ -10,91 +11,46 @@ from sqlalchemy.orm import Session
 from backend.services.errors import ServiceError
 
 
-def test_rss_stream_profile_defaults_to_episode_and_auxiliary():
+def _rss_site(**values):
+    from backend.api.models.stream_profile_site import RssStreamSiteSettingsIn
+
+    return RssStreamSiteSettingsIn(**{
+        "site_key": "dailywire", "use_downloads": False, "use_source_stream": True, "ep_id_type_list": ["ep"],
+        **values,
+    })
+
+
+def test_a_create_request_needs_the_settings_of_each_site():
     from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
 
-    profile = RssStreamProfileAPICreate(
-        collection_id=1,
-        title="Test Show",
-        enable_profile=True,
-        use_downloads=False,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
-    )
-
-    assert profile.ep_id_type_list == ["ep", "aux"]
+    with pytest.raises(ValidationError, match="sites"):
+        RssStreamProfileAPICreate(collection_id=1, title="Test Show", enable_profile=True)
 
 
-def test_audio_only_rss_stream_profile_defaults_video_output_mode_to_null():
-    from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
-
-    profile = RssStreamProfileAPICreate(
-        collection_id=1,
-        title="Test Show",
-        enable_profile=True,
-        use_downloads=False,
-        use_source_stream=True,
-        preferred_format="format_audio_only",
-        prefer_exact_match=False,
-    )
-
-    assert profile.video_output_mode is None
+def test_audio_only_rss_site_settings_default_video_output_mode_to_null():
+    assert _rss_site(preferred_format="format_audio_only").video_output_mode is None
 
 
-def test_video_rss_stream_profile_defaults_video_output_mode_to_audio_hls():
-    from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
+def test_video_rss_site_settings_default_video_output_mode_to_audio_hls():
     from backend.types.stream_profile_types import RssVideoOutputMode
 
-    profile = RssStreamProfileAPICreate(
-        collection_id=1,
-        title="Test Show",
-        enable_profile=True,
-        use_downloads=False,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
-    )
-
-    assert profile.video_output_mode is RssVideoOutputMode.AUDIO_HLS
+    assert _rss_site(preferred_format="format_1080p").video_output_mode is RssVideoOutputMode.AUDIO_HLS
 
 
-def test_audio_only_rss_stream_profile_rejects_video_output_mode():
-    from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
-
+def test_audio_only_rss_site_settings_reject_video_output_mode():
     with pytest.raises(ValidationError, match="Audio-only Stream Profiles cannot have a video output mode"):
-        RssStreamProfileAPICreate(
-            collection_id=1,
-            title="Test Show",
-            enable_profile=True,
-            use_downloads=False,
-            use_source_stream=True,
-            preferred_format="format_audio_only",
-            prefer_exact_match=False,
-            video_output_mode="audio_hls",
-        )
+        _rss_site(preferred_format="format_audio_only", video_output_mode="audio_hls")
 
 
-def test_video_rss_stream_profile_requires_video_output_mode():
-    from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
-
+def test_video_rss_site_settings_require_video_output_mode():
     with pytest.raises(ValidationError, match="Video Stream Profiles require a video output mode"):
-        RssStreamProfileAPICreate(
-            collection_id=1,
-            title="Test Show",
-            enable_profile=True,
-            use_downloads=False,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode=None,
-        )
+        _rss_site(preferred_format="format_1080p", video_output_mode=None)
 
 
-def test_rss_stream_profile_database_video_output_mode_is_nullable():
-    from backend.db.models import RssStreamProfile
+def test_the_video_output_mode_of_a_site_is_nullable():
+    from backend.db.models import StreamProfileSite
 
-    assert RssStreamProfile.__table__.c.video_output_mode.nullable is True
+    assert StreamProfileSite.__table__.c.video_output_mode.nullable is True
 
 
 @pytest.fixture
@@ -165,11 +121,9 @@ def test_feed_items_respect_stream_profile_episode_types(db_session):
         collection=collection,
         enable_profile=True,
         token="token",
-        use_downloads=False,
-        use_source_stream=True,
-        preferred_format="format_audio_only",
-        prefer_exact_match=False,
-        ep_id_type_list=["ep"],
+        sites=[stream_site(
+            db_session, collection, use_downloads=False, use_source_stream=True, preferred_format="format_audio_only",
+        )],
         feed_url="https://vodloft.test/feed.xml",
     )
 

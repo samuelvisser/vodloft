@@ -3,6 +3,7 @@ import {QuickDownloadSettingsSchema} from '../types/schemas/settings'
 import {z} from 'zod'
 import {
     MP3_BITRATES,
+    QuickCollection,
     QUICK_QUALITIES,
     QuickAudioOption,
     QuickChoice,
@@ -89,12 +90,13 @@ export async function fetchQuickDownloadPreview(url: string, signal?: AbortSigna
     }
 }
 
-export async function startQuickDownload(url: string, sourceKey: string, choice: QuickChoice) {
+/** Start a quick download. ``limit`` is for a collection's link: how many of its videos, null for all of them. */
+export async function startQuickDownload(url: string, sourceKey: string | undefined, choice: QuickChoice, limit: number | null = null) {
     const response = await fetch(`${apiUrl()}/quick-downloads`, {
         method: 'POST',
         credentials: 'include',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({url, sourceKey, choice}),
+        body: JSON.stringify({url, sourceKey, choice, limit}),
     })
     if (!response.ok) throw await responseError(response)
     return QuickDownloadAcceptedSchema.parse(await response.json())
@@ -393,4 +395,36 @@ export function ruleProblem(options: QuickDownloadOptions, choice: QuickChoice, 
         return `This video is ${Math.round(options.duration / 60)} minutes long. The rules allow up to ${Math.round(rules.maxDurationSeconds / 60)} minutes.`
     }
     return null
+}
+
+/** How many of a collection's videos the page offers: all of them, or a number of the first its Site lists. */
+const COLLECTION_COUNTS = [5, 10, 25, 50, 100] as const
+export const ALL_OF_A_COLLECTION = 'all'
+
+/** The counts a collection can be downloaded with, as Select values, under the rule's limit. */
+export function collectionCounts(collection: QuickCollection): string[] {
+    const max = collection.maxItems ?? null
+    if (max == null) return [ALL_OF_A_COLLECTION, ...COLLECTION_COUNTS.map(String)]
+    const counts: number[] = COLLECTION_COUNTS.filter((count) => count < max)
+    return [...counts, max].map(String)
+}
+
+/** What a count of a collection is called: all its videos, or its newest (or for a list, its first) few. */
+export function collectionCountLabel(collection: QuickCollection, value: string): string {
+    const names = collection.mediaNames
+    if (value === ALL_OF_A_COLLECTION) return `All ${names.plural}`
+    const count = Number(value)
+    return `${collection.inListOrder ? 'First' : 'Newest'} ${count} ${count === 1 ? names.singular : names.plural}`
+}
+
+/** The count a collection starts with: all of a list, such as an album, and the newest 10 of a channel. */
+export function defaultCollectionCount(collection: QuickCollection): string {
+    const counts = collectionCounts(collection)
+    if (collection.inListOrder && counts.includes(ALL_OF_A_COLLECTION)) return ALL_OF_A_COLLECTION
+    return counts.includes('10') ? '10' : counts[counts.length - 1]
+}
+
+/** A count as the server takes it: null for all of the collection. */
+export function collectionLimit(value: string): number | null {
+    return value === ALL_OF_A_COLLECTION ? null : Number(value)
 }

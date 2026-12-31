@@ -1,4 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState, type ComponentProps, type CSSProperties} from 'react'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import CodeMirror from '@uiw/react-codemirror'
 import {
     autocompletion,
@@ -892,7 +894,7 @@ export default function OutputTemplateEditor({form, mode, placeholder, readOnly 
 
     return (
         <>
-            {!readOnly && <OutputTemplateStartFields form={form} mode={mode} isCreating={isCreating}/>}
+            {!readOnly && <Locked reason={demoLock('outputPaths')}><OutputTemplateStartFields form={form} mode={mode} isCreating={isCreating}/></Locked>}
             <div className="form-row output-template-field">
                 <section className="template-workbench" aria-labelledby="template-editor-heading">
                     <div className="template-editor-heading">
@@ -917,6 +919,7 @@ export default function OutputTemplateEditor({form, mode, placeholder, readOnly 
                     {readOnly ? (
                         <OpaqueOutputTemplateCode source={template} sourceMode="compact" label="Output path template"/>
                     ) : (
+                        <Locked reason={demoLock('outputPaths')}>
                         <Controller
                             control={control}
                             name="outputTemplate"
@@ -935,6 +938,7 @@ export default function OutputTemplateEditor({form, mode, placeholder, readOnly 
                                 />
                             )}
                         />
+                        </Locked>
                     )}
                     {errors.outputTemplate && (
                         <div id="mp-path-error" className="error" role="alert" aria-live="polite">
@@ -942,7 +946,7 @@ export default function OutputTemplateEditor({form, mode, placeholder, readOnly 
                         </div>
                     )}
                     {mode === 'collection' && !readOnly && <IndexingValuesError form={form}/>}
-                    {!readOnly && <FilenameModeField form={form}/>}
+                    {!readOnly && <Locked reason={demoLock('outputPaths')}><FilenameModeField form={form}/></Locked>}
                     {variableQuery.isError && (
                         <div className="error" role="alert">
                             Custom metadata fields could not be loaded. Try refreshing the page.

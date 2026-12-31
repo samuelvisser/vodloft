@@ -8,10 +8,12 @@ import {faIcon} from '../icons/faIcon'
 import {toImageUrl} from '../components/Episode/EpisodeCard'
 import SourceBadge from '../components/Source/SourceBadge'
 import {ClearInputButton} from '../components/common/ClearInputButton'
+import RequestError from '../components/common/RequestError'
 import {useAutoLookup} from '../lib/useAutoLookup'
 import {useOperations} from '../components/OperationNotifier/OperationNotifier'
 import QuickOptionList from '../components/QuickDownload/QuickOptionList'
 import QuickFormatPanel from '../components/QuickDownload/QuickFormatPanel'
+import QuickCollectionPanel from '../components/QuickDownload/QuickCollectionPanel'
 import {QuickHistoryList, QuickInProgressList, QuickReadyList, quickDownloadOwners} from '../components/QuickDownload/QuickDownloadLists'
 import '../components/QuickDownload/QuickDownload.css'
 import {refreshFrontendPuller} from '../lib/puller'
@@ -20,6 +22,9 @@ import {
     choiceFromSettings,
     choiceSize,
     choiceSummary,
+    collectionCountLabel,
+    collectionLimit,
+    defaultCollectionCount,
     fetchQuickDownloadOptions,
     fetchQuickDownloadPreview,
     fitChoice,
@@ -74,7 +79,7 @@ export default function QuickDownloadPage() {
 
     const [url, setUrl] = useState(params.get('url') ?? '')
     const [options, setOptions] = useState<QuickDownloadOptions | null>(null)
-    const [error, setError] = useState<string | null>(null)
+    const [error, setError] = useState<Error | null>(null)
     const [resolving, setResolving] = useState(false)
     const [preview, setPreview] = useState<QuickDownloadPreview | null>(null)
     const [lookupStarted, setLookupStarted] = useState(0)
@@ -85,6 +90,7 @@ export default function QuickDownloadPage() {
     const [panelOpen, setPanelOpen] = useState(false)
     const [saveAsDefaults, setSaveAsDefaults] = useState(false)
     const [starting, setStarting] = useState(false)
+    const [collectionCount, setCollectionCount] = useState('')
     const requestRef = useRef<AbortController | null>(null)
     const inputRef = useRef<HTMLInputElement>(null)
 
@@ -110,12 +116,13 @@ export default function QuickDownloadPage() {
             const found = await fetchQuickDownloadOptions(trimmed, controller.signal, sourceKey)
             if (controller.signal.aborted) return
             setOptions(found)
+            if (found.collection) setCollectionCount(defaultCollectionCount(found.collection))
             if (found.link.candidates.length) setCandidates(found.link.candidates)
             const fitted = fitRules(fitChoice(wanted ?? defaults, found), found, rules)
             setChoice(fitted)
             setInitialChoice(fitted)
         } catch (exc) {
-            if (!controller.signal.aborted) setError(exc instanceof Error ? exc.message : String(exc))
+            if (!controller.signal.aborted) setError(exc instanceof Error ? exc : new Error(String(exc)))
         } finally {
             if (!controller.signal.aborted) {
                 setResolving(false)
@@ -137,6 +144,8 @@ export default function QuickDownloadPage() {
     const autoLookup = useAutoLookup({lookUp: (value) => void lookUp(value), cancel: cancelLookup})
 
     useEffect(() => {
+        // Once, with the defaults: a lookup before them would be thrown away and asked again.
+        if (quickSettings === undefined) return
         const initial = params.get('url')
         if (initial) void lookUp(initial, params.get('source') ?? undefined)
         return () => requestRef.current?.abort()
@@ -203,7 +212,8 @@ export default function QuickDownloadPage() {
         if (!options) return
         setStarting(true)
         try {
-            await startQuickDownload(options.link.url, options.link.source.id, choice)
+            const limit = options.collection ? collectionLimit(collectionCount) : null
+            await startQuickDownload(options.link.url, options.link.source.id, choice, limit)
             if (saveAsDefaults && mayChangeDefaults) {
                 try {
                     await saveDefaults()
@@ -214,10 +224,10 @@ export default function QuickDownloadPage() {
             }
             await refreshFrontendPuller(queryClient)
             await queryClient.invalidateQueries({queryKey: quickDownloadsQueryKey})
-            toast.success(`${options.link.preview.title} is on its way. It shows up under Ready to download.`)
+            toast.success(`${options.title} is on its way. It shows up under Ready to download.`)
             clear()
         } catch (exc) {
-            setError(exc instanceof Error ? exc.message : String(exc))
+            setError(exc instanceof Error ? exc : new Error(String(exc)))
         } finally {
             setStarting(false)
         }
@@ -233,8 +243,11 @@ export default function QuickDownloadPage() {
     const finished = (history ?? []).filter((entry) => !shownAbove.has(entry.quickDownloadId))
     const link = options?.link
     const image = toImageUrl(link?.preview.imageUrl)
-    const size = options ? choiceSize(options, choice) : null
+    const collection = options?.collection ?? null
+    const size = options && !collection ? choiceSize(options, choice) : null
     const summary = choiceSummary(choice)
+    // A collection's videos are only looked up as it downloads, so its footer says how many instead of a size.
+    const amount = collection && collectionCount ? collectionCountLabel(collection, collectionCount) : null
     const recommended = options ? fitChoice(defaults, options).quality : null
     const problem = options && !options.refused ? ruleProblem(options, choice, rules) : null
     const canDownload = !!options && !options.refused && !problem && !starting
@@ -293,7 +306,7 @@ export default function QuickDownloadPage() {
                     </div>
                 )}
 
-                {error && <div className="form-error-card" role="alert">{error}</div>}
+                {error && <RequestError error={error}/>}
 
                 {resolving && !options && <QuickLookupProgress preview={preview} started={lookupStarted}/>}
 
@@ -303,7 +316,7 @@ export default function QuickDownloadPage() {
                             {image && <img src={image} alt="" loading="lazy" decoding="async"/>}
                             <div className="quick-preview-copy">
                                 <SourceBadge sourceKey={link.source.id}/>
-                                <strong>{link.preview.title}</strong>
+                                <strong>{options.title}</strong>
                                 <small className="quick-muted">
                                     {[link.site, link.preview.authorName, duration(options.duration)].filter(Boolean).join(' · ')}
                                 </small>
@@ -314,6 +327,9 @@ export default function QuickDownloadPage() {
                             <p className="form-error-card" role="alert">{options.refused}</p>
                         ) : (
                             <>
+                                {collection && (
+                                    <QuickCollectionPanel collection={collection} count={collectionCount} onCountChange={setCollectionCount}/>
+                                )}
                                 <QuickOptionList options={options} choice={choice} recommended={recommended} rules={rules} onChange={setChoice}/>
                                 {problem && <p className="form-error-card" role="alert">{problem}</p>}
                                 {rules.locked ? (
@@ -329,12 +345,14 @@ export default function QuickDownloadPage() {
                                 <div className="quick-download-footer">
                                     <span className="quick-footer-choice" aria-hidden="true">
                                         <strong>{summary}</strong>
-                                        <small>{sizeLabel(size) || 'size unknown'}</small>
+                                        <small>{amount ? `${amount} · ZIP` : sizeLabel(size) || 'size unknown'}</small>
                                     </span>
                                     <button type="button" className="btn btn-primary quick-download-button" disabled={!canDownload}
                                             onClick={() => void download()}>
                                         <FontAwesomeIcon icon={faIcon('fass', starting ? 'spinner' : 'download')} spin={starting}/>
-                                        <span className="quick-download-button-long">Download {summary}{size ? ` · ${sizeLabel(size)}` : ''}</span>
+                                        <span className="quick-download-button-long">
+                                            Download {summary}{amount ? ' · ZIP' : size ? ` · ${sizeLabel(size)}` : ''}
+                                        </span>
                                         <span className="quick-download-button-short">Download</span>
                                     </button>
                                 </div>

@@ -75,7 +75,7 @@ def test_a_video_that_leaves_one_album_stays_on_the_other(source, session):
 def test_a_downloaded_extra_leaves_with_its_files_when_the_user_made_it_one_and_waits_for_home_otherwise(
     source, session, by_user,
 ):
-    from backend.db.models import Collection
+    from backend.db.models import Collection, Episode
     from backend.db.core import run_write_transaction
     from backend.services.link_seasons import active_lists, extra_episodes, held_back, place_in_link_seasons
     from backend.services.season_state import load_state
@@ -128,6 +128,17 @@ def test_a_downloaded_extra_leaves_with_its_files_when_the_user_made_it_one_and_
         kept_in = session.get(Season, first_season).name
         assert (question.data["reason"], question.data["alsoIn"]) == ("copy", kept_in)
         assert question.body.endswith(f"A second copy: the collection keeps this video in {kept_in}.")
+
+        # A later change of the user's, such as saving the Seasons dialog, did not make it leave: it keeps waiting for
+        # Home's answer, files and all.
+        def save_by_user(w):
+            place_in_link_seasons(w, w.get(Collection, collection.id), by_user=True)
+
+        run_write_transaction(save_by_user)
+        session.expire_all()
+        extra = session.get(Episode, a_later.id)
+        assert extra.left_collection and extra.downloads[0].removal_answered_at is None
+        assert held_back(extra)
 
 
 def test_lists_part_of_the_collection_by_year_give_a_video_one_episode(links_source, session):

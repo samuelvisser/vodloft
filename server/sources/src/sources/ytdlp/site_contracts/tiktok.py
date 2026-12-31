@@ -19,6 +19,8 @@ class TikTok(OtherSites):
     creators = True
     # An account has one feed of its videos, on its own page.
     section_types = (YtdlpFeedSectionType("videos", Names("video", "videos"), ""),)
+    # TikTok's links to its pictures expire.
+    copy_pictures = True
     # TikTok has its videos at 1080p at most.
     downloads = replace(OtherSites.downloads, video_heights=(360, 480, 720, 1080))
     cookies_help = (

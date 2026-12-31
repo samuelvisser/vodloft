@@ -4,6 +4,31 @@ Start with the symptom you can see in the VODLoft interface. The **Home** page l
 
 For exact setting names and defaults, see [[Settings]].
 
+## The VODLoft page does not open
+
+With the supplied Docker Compose file, VODLoft listens on port `5274`: open `http://<your-server>:5274`. If another
+program already uses that port, change the first number of `5274:80` in the compose file. `docker compose logs vodloft`
+shows why VODLoft stopped, for example when it cannot write to `/config`.
+
+## Permission denied, or downloaded files belong to root
+
+VODLoft runs as the user `PUID` and `PGID` name, or as user 1000 without them. Set them to the user that owns your
+media folders, and make sure that user may write to `/config` and `/downloads`. Before 1.0, VODLoft ran as root
+without them, so older files may belong to root; VODLoft gives the ones it downloaded to its new user on its first
+start. See [[Installation#run-as-your-own-user]], also for downloads on a network share.
+
+When VODLoft has no permission to delete, move or update a file, the download stays in VODLoft and Home shows it. For
+a file VODLoft downloaded that is a problem to fix. For a file it adopted, through an import or by matching existing
+files, it is a tip you can dismiss, since you may keep such files read-only on purpose. Both have a list of steps,
+**How do I give VODLoft access?**, with commands for exactly those files to copy and paste into a terminal. So does
+the error when you move or update such a file yourself. When you try to delete one, the steps delete it for you
+instead: run the command, then delete the download in VODLoft again. VODLoft notices within 15 minutes that it has
+access again.
+
+## Locked out of VODLoft
+
+If nobody can sign in any more, see [[User-Accounts#locked-out]].
+
 ## A new episode is not visible yet
 
 1. Open the collection and check its recent sync history.
@@ -87,7 +112,10 @@ Use **Retry** once the underlying problem is resolved.
 
 Sites change often, and an outdated yt-dlp is the most common cause. Open **Settings → Sites** and use **Update now** on the yt-dlp card, then retry. The card also shows when yt-dlp was last updated and whether the last update failed.
 
-If the video needs a signed-in viewer, such as an age-restricted or members-only video, give its site a cookies file under **Settings → Sites → Authentication**. For a site yt-dlp has no dedicated support for, labelled "Other sites · best effort", VODLoft may not find a video on the page at all.
+If the video needs a signed-in viewer, such as an age-restricted or members-only video, give its site a cookies file under **Settings → Sites → Authentication**. The same helps when YouTube answers "Sign in to confirm you're not a bot".
+
+When YouTube holds a video's better resolutions back, VODLoft does not keep the low-resolution file: its downloads
+wait a while and are tried again by themselves, and the download says so. For a site yt-dlp has no dedicated support for, labelled "Other sites · best effort", VODLoft may not find a video on the page at all.
 
 ## An item shows a DRM badge
 
@@ -180,7 +208,7 @@ Check:
 - the Stream Profile is enabled;
 - the URL uses the current token;
 - the token was not regenerated while the podcast app still has the old URL;
-- your reverse proxy forwards `/feeds/rss/` to VODLoft.
+- your reverse proxy forwards `/feeds/` to VODLoft, without a login in front of it.
 
 ## RSS feed is empty or some episodes are missing
 
@@ -204,7 +232,7 @@ Check:
 - DNS from the client;
 - HTTPS certificate validity;
 - firewall/VPN access;
-- reverse-proxy forwarding for `/feeds/rss/` media as well as the XML feed;
+- reverse-proxy forwarding for `/feeds/` media as well as the XML feed;
 - whether the podcast provider fetches feeds from cloud servers instead of directly from your device.
 
 The Stream Profile URL can be edited to use the correct reachable hostname while retaining its token/path.

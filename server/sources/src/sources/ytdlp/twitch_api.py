@@ -100,7 +100,7 @@ def search_channels(values: dict[str, str], query: str) -> list[ResolvedLink]:
             continue
         root = f"https://www.twitch.tv/{login}"
         results.append(ResolvedLink(
-            kind=LinkKind.COLLECTION, slug=login, url=f"{root}/videos?filter=all",
+            kind=LinkKind.COLLECTION, slug=login, url=f"{root}/videos",
             title=str(channel.get("display_name") or login), description=channel.get("title") or None,
             image_url=channel.get("thumbnail_url") or None, site="Twitch", kind_label="Channel",
             facts=facts("Live now" if channel.get("is_live") else None, channel.get("game_name") or None),

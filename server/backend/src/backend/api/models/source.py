@@ -13,7 +13,7 @@ from backend.types.collection_types import CollectionType
 from backend.types.link_season_types import CollectionKind
 from config.settings.site_settings import UpgradeRepeat
 from sources import CreatorTier as SiteTier
-from sources import Access, Feature, ProfileSeasons, SignInKind, ReleaseDate, SiteSetting, StreamMethod, UnknownSourceError, UpgradeImprovement, get_source, site_of
+from sources import Access, Feature, ListOrder, ProfileSeasons, SignInKind, ReleaseDate, SiteSetting, StreamMethod, UnknownSourceError, UpgradeImprovement, get_source, site_of
 from sources.ytdlp_options import MAX_OPTIONS_LENGTH, OptionsRefused, ytdlp_option_arguments
 
 
@@ -54,7 +54,7 @@ class LockableResponse(ResponseBase):
     source_key: str
     site_key: Optional[str] = Field(
         default=None, exclude=True,
-        validation_alias=AliasChoices("site_key", AliasPath("collection", "site_key"), AliasPath("episode", "collection", "site_key")),
+        validation_alias=AliasChoices("site_key", AliasPath("collection", "site_key"), AliasPath("episode", "site_key")),
     )
     """The Site the media is on, which names the access."""
     access: Optional[str] = None
@@ -294,6 +294,13 @@ class CollectionDetailsAPIRead(ResponseBase):
     doesn't tell."""
     show_numbers: bool = False
     """The collection's Site numbers its episodes itself, such as The Daily Wire, so it is best numbered by them."""
+    playlist: bool = False
+    """The link is a playlist, as its Site's implementation tells, or on a Site that doesn't, by the word playlist in
+    it: one list in an order of its own."""
+    list_order: ListOrder = ListOrder.NONE
+    """In what order the collection's Site lists a collection of one list, as its contract says: one in an order of
+    its own, such as a YouTube playlist, is best numbered in that order; on a Site whose contract tells no order, by
+    date."""
     membership_level: str
     """The membership level to list the collection with unless the user picks another."""
     membership_levels: list[MembershipLevelAPIRead] = Field(default_factory=list)
@@ -608,6 +615,21 @@ class CookiesAPIUpdate(RequestBase):
     content: str = Field(min_length=1, max_length=4 * 1024 * 1024)
 
 
+class LinkedSiteAPIRead(ResponseBase):
+    """The Site of a page a browser shows, such as VODLoft's browser extension asks for."""
+
+    key: str
+    name: str
+    domains: list[str]
+    takes_cookies: bool
+
+
+class BrowserCookiesAPIUpdate(CookiesAPIUpdate):
+    """The cookies a browser has for a page, such as VODLoft's browser extension sends."""
+
+    url: str = Field(min_length=1, max_length=4096)
+
+
 class ResolvedLinkAPIRead(ResponseBase):
     source: SourceAPIRead
     kind: Literal["collection", "movie", "episode", "video", "creator"]
@@ -620,6 +642,8 @@ class ResolvedLinkAPIRead(ResponseBase):
     """The key of the Site the link is on, which access to it follows."""
     site_name: str
     drm_protected: bool = False
+    live: bool = False
+    """The video is a stream that is live right now, so it can only be downloaded once the stream has ended."""
     access: Optional[str] = None
     """The key of the access the video needs."""
     access_label: Optional[str] = None
@@ -716,6 +740,14 @@ class SiteChoiceAPIRead(ResponseBase):
     def initials(self) -> str:
         """The Site's name in at most two letters, such as YT, shown beside a globe where it has no icon."""
         return site_of(self.key).initials
+
+    @computed_field
+    @property
+    def untitled_videos(self) -> bool:
+        """The Site gives its videos, or some of them, no title of their own, such as Instagram's "Video by <account>",
+        so VODLoft names them from their description."""
+        site = site_of(self.key)
+        return site.titles_from_description or site.stand_in_titles is not None
 
 
 class SiteAPIRead(ResponseBase):

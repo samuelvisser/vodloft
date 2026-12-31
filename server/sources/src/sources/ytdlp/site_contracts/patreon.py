@@ -19,7 +19,7 @@ class Patreon(OtherSites):
     )
     link_seasons = True
     # Patreon signs the links to its pictures, and they stop working after a few weeks.
-    pictures_expire = True
+    copy_pictures = True
     # VODLoft lists a playlist's posts the first first, whichever order Patreon keeps it in.
     list_order = ListOrder.OLDEST_FIRST
     accesses = (Access(MEMBERS_KEY, "Patrons only", "Only the creator's patrons can watch this."),)

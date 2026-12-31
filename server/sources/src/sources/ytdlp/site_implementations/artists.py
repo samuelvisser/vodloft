@@ -2,7 +2,6 @@
 albums, or a SoundCloud account, which may be a musician or a podcast, whose sections are its albums and playlists."""
 from __future__ import annotations
 
-import html
 import json
 import logging
 import re
@@ -13,14 +12,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import ClassVar
 from urllib.parse import urlsplit, urlunsplit
 
-import requests
-
 from progress_plan import PlanTracker, StageSpec
 
 from ...contract import CollectionDetails, CreatorDetails, SearchResults, SectionKind, SectionRef, SignInRejected
 from ...site_accounts import SignedIn, cookie_line
 from ... import ytdlp_runner as runner
-from .. import sites, soundcloud_account, soundcloud_search, thumbnails
+from .. import site_pages, sites, soundcloud_account, soundcloud_search, thumbnails
 from ..site_contracts.soundcloud import ALBUM_LIST, PLAYLIST_LIST, SOUNDCLOUD_TOKEN
 from .other_sites import OtherSitesImplementation
 from sources.ytdlp_options import keep_call_options
@@ -29,13 +26,14 @@ logger = logging.getLogger(__name__)
 
 # Albums are looked up a few at a time: one lookup per album, as the artist's page only lists their links.
 _LOOKUPS_AT_ONCE = 6
-_PAGE_TIMEOUT_SECONDS = 15
-_BROWSER = "Mozilla/5.0"
 # SoundCloud's own pages.
 _HOSTS = frozenset({"soundcloud.com", "www.soundcloud.com", "m.soundcloud.com"})
 # What yt-dlp adds to the name of a SoundCloud account's page, such as " (All)" or " (Tracks)".
 _PAGE_SUFFIX = re.compile(r" \((?:All|Tracks|Albums|Playlists|Reposts|Likes|Spotlight)\)$")
-_OG_IMAGE = re.compile(r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"')
+# A picture on Bandcamp's own server, in one of the sizes it makes of it by number, such as 23 for 200 by 300.
+_BANDCAMP_PICTURE = re.compile(r"^(https://f\d+\.bcbits\.com/img/\w+?)_\d+\.(jpg|png)$")
+# The size Bandcamp makes 1200 pixels at its longest side, without cropping.
+_BANDCAMP_LARGE = "10"
 # What SoundCloud's page knows about the account, for its own script.
 _HYDRATION = re.compile(r"window\.__sc_hydration\s*=\s*(\[.*?\]);\s*</script>", re.S)
 
@@ -82,7 +80,7 @@ class ArtistImplementation(OtherSitesImplementation):
         raise NotImplementedError
 
     def look_up(self, url: str, cookies) -> dict:
-        return runner.run_json("--flat-playlist", url, cookies=cookies)
+        return sites.run_json("--flat-playlist", url, cookies=cookies)
 
     def list_key(self, root: str, cookies) -> Callable[[str], str]:
         """Which of the Site's types of list each album link is."""
@@ -121,20 +119,64 @@ class ArtistImplementation(OtherSitesImplementation):
             sections += self.feed_sections(root, listings)
         name = next(filter(None, (_artist_name(info) for info in found.values())), None)
         handle = self.handle(root)
-        # How many of each type of list the artist has, in the Site's words, such as "2 albums" and "1 playlist".
-        counts = Counter(section.type for section in sections if section.kind is SectionKind.LIST)
         # Listed in the Site's order of its list types, not in the order the lookups happened to finish.
-        facts = tuple(f"{counts[type_]} {type_.names.singular if counts[type_] == 1 else type_.names.plural}"
-                      for type_ in self.site.types_of(SectionKind.LIST) if counts[type_])
+        facts = self._facts(Counter(section.type for section in sections if section.kind is SectionKind.LIST))
         avatar, banner = pictures.result()
+        # An artist without a picture of their own is pictured by their newest album or track.
+        avatar = avatar or next((section.image_url for section in sections if section.image_url), None)
         return CreatorDetails(
             ref=handle, url=root, title=str(name or handle), avatar_url=avatar, banner_url=banner,
-            facts=facts or (f"0 {self.site.types_of(SectionKind.LIST)[0].names.plural}",),
-            sections=tuple(sections), **self.music(sections),
+            facts=facts, sections=tuple(sections), **self.music(sections),
         )
+
+    def creator_identity(self, root: str, plan: PlanTracker) -> CreatorDetails:
+        """Who the artist is, without opening each of their albums: their page's name and pictures, and how many of
+        each type of list it links to. Only an artist whose page names or pictures nothing has their newest album or
+        track looked up for it. The details have no sections."""
+        root = self.creator_root(root) or root
+        cookies = sites.cookies_for(root)
+        lists = self.site.section_list_names.plural
+        plan.add(
+            StageSpec(id="page", code="read_page", label=f"Reading the {self.site.creator_names.singular}'s page"),
+            StageSpec(id="list", code="list_lists", label=f"Listing the {lists}"),
+        )
+        with ThreadPoolExecutor(max_workers=2, **keep_call_options()) as pool:
+            artist = plan.follow("page", pool.submit(self.artist, root))
+            with plan.running("list"):
+                links = self.release_links(root)
+                key_of = self.list_key(root, cookies)
+            name, avatar, banner = artist.result()
+        if not (name and avatar) and links:
+            plan.add(StageSpec(id="newest", code="read_lists", label=f"Reading the newest of the {lists}"))
+            with plan.running("newest"):
+                try:
+                    info = self.look_up(links[0], cookies)
+                except runner.YtDlpError as exc:
+                    logger.info("No newest release of %s: %s", root, exc)
+                else:
+                    name = name or _artist_name(info)
+                    avatar = avatar or self._release(links[0], info, key_of(links[0]))[1].image_url
+        counts = Counter(key_of(link) for link in links)
+        handle = self.handle(root)
+        return CreatorDetails(
+            ref=handle, url=root, title=str(name or handle), avatar_url=avatar, banner_url=banner,
+            facts=self._facts({self.site.section_type(key): count for key, count in counts.items()}),
+            **self.music([]),
+        )
+
+    def _facts(self, counts: Mapping) -> tuple[str, ...]:
+        """How many of each type of list the artist has, in the Site's words, such as "2 albums" and "1 playlist",
+        in the Site's order of its list types."""
+        facts = tuple(f"{counts[type_]} {type_.names.singular if counts[type_] == 1 else type_.names.plural}"
+                      for type_ in self.site.types_of(SectionKind.LIST) if counts.get(type_))
+        return facts or (f"0 {self.site.types_of(SectionKind.LIST)[0].names.plural}",)
 
     def handle(self, root: str) -> str:
         raise NotImplementedError
+
+    def artist(self, root: str) -> tuple[str | None, str | None, str | None]:
+        """The artist's name, picture and banner, as far as their own page shows them."""
+        return None, *self.pictures(root)
 
     def pictures(self, root: str) -> tuple[str | None, str | None]:
         """The artist's picture and banner, where the Site shows ones that yt-dlp does not give."""
@@ -190,19 +232,72 @@ class BandcampImplementation(ArtistImplementation):
     def handle(self, root: str) -> str:
         return urlsplit(root).hostname.split(".", 1)[0]
 
+    def artist(self, root: str) -> tuple[str | None, str | None, str | None]:
+        return *self._artist(root), None
+
+    def pictures(self, root: str) -> tuple[str | None, str | None]:
+        return self._artist(root)[1], None
+
+    def complete_collection(self, details: CollectionDetails, url: str) -> CollectionDetails:
+        """yt-dlp names an artist's music after their address, such as "Discography of anthonyrother", without a
+        picture. The collection is the artist's, so it takes the artist's own name and picture, which their page
+        shares, or else the name and cover of their newest album."""
+        root = self.creator_root(url)
+        if root is None or not self.is_creator_page(url):
+            return details
+        name, picture = self._artist(root)
+        cover = None
+        if not (name and picture):
+            album, cover = self._newest_album(root)
+            name = name or album
+        return replace(
+            details, title=name or details.title, author_name=name or details.author_name, author_url=root,
+            image_url=picture or cover or details.image_url, author_image_url=picture or details.author_image_url,
+        )
+
+    def _artist(self, root: str) -> tuple[str | None, str | None]:
+        """The artist's name and picture, as the page of their music shares them. Their front page may be their merch,
+        which it names as such ("Merch from <artist>")."""
+        try:
+            shared = site_pages.shared(site_pages.fetch(f"{root}/music"))
+        except runner.YtDlpError as exc:
+            logger.info("No name or picture for %s: %s", root, exc)
+            return None, None
+        picture = shared.get("image")
+        if picture and (sized := _BANDCAMP_PICTURE.match(picture)):
+            # The page shares a small one, 200 by 300 pixels.
+            picture = f"{sized[1]}_{_BANDCAMP_LARGE}.{sized[2]}"
+        return shared.get("title"), picture
+
+    def _newest_album(self, root: str) -> tuple[str | None, str | None]:
+        """Who made the artist's newest album or track, and its cover, for an artist whose page names or pictures
+        nothing: the first that the page of their music lists, which shows the newest first unless the artist ordered
+        it otherwise."""
+        cookies = sites.cookies_for(root)
+        try:
+            newest = next(iter(self._music_links(root, cookies)), None)
+            info = self.look_up(newest, cookies) if newest else None
+        except runner.YtDlpError as exc:
+            logger.info("No newest album of %s: %s", root, exc)
+            return None, None
+        if info is None:
+            return None, None
+        return _artist_name(info), self._release(newest, info, self.single_key)[1].image_url
+
     def release_links(self, root: str) -> list[str]:
         return self._music_links(root, sites.cookies_for(root))
 
     def _music_links(self, root: str, cookies) -> list[str]:
-        listing = runner.run_json("--flat-playlist", "--ignore-errors", f"{root}/music", cookies=cookies)
+        listing = sites.run_json("--flat-playlist", "--ignore-errors", f"{root}/music", cookies=cookies)
         return [str(entry["url"]) for entry in listing.get("entries") or [] if isinstance(entry, dict) and entry.get("url")]
 
     def look_up(self, url: str, cookies) -> dict:
         # Bandcamp names an album's cover and release date only on its first track.
-        return runner.run_json("--playlist-items", "1", "--ignore-errors", url, cookies=cookies)
+        return sites.run_json("--playlist-items", "1", "--ignore-errors", url, cookies=cookies)
 
     def list_key(self, root: str, cookies) -> Callable[[str], str]:
-        return lambda link: "album"
+        # The page of an artist's music links to their albums and to their tracks on none.
+        return lambda link: "single" if "/track/" in urlsplit(link).path else "album"
 
     def music(self, sections: list[SectionRef]) -> dict:
         # Bandcamp only has music.
@@ -223,7 +318,7 @@ class BandcampImplementation(ArtistImplementation):
         # A track on no album is listed by its link alone, so it is looked up for its id.
         for link in (link for link in links if "/track/" in link):
             try:
-                info = runner.run_json("--no-playlist", link, cookies=cookies)
+                info = sites.run_json("--no-playlist", link, cookies=cookies)
             except runner.YtDlpError as exc:
                 logger.info("Leaving out %s: %s", link, exc)
                 continue
@@ -299,16 +394,14 @@ class SoundCloudImplementation(ArtistImplementation):
         """The account's profile picture and banner, which yt-dlp leaves out. Its page shares the picture as its
         og:image, and gives its own script the banner, which SoundCloud calls the account's visual."""
         try:
-            response = requests.get(root, headers={"User-Agent": _BROWSER}, timeout=_PAGE_TIMEOUT_SECONDS)
-            response.raise_for_status()
-        except requests.RequestException as exc:
+            page = site_pages.fetch(root)
+        except runner.YtDlpError as exc:
             logger.info("No pictures for %s: %s", root, exc)
             return None, None
-        found = _OG_IMAGE.search(response.text)
-        return (html.unescape(found.group(1)) if found else None), _visual(response.text)
+        return site_pages.shared(page).get("image"), _visual(page)
 
     def release_links(self, root: str) -> list[str]:
-        listing = runner.run_json("--flat-playlist", "--ignore-errors", f"{root}/sets", cookies=sites.cookies_for(root))
+        listing = sites.run_json("--flat-playlist", "--ignore-errors", f"{root}/sets", cookies=sites.cookies_for(root))
         return [str(entry["url"]) for entry in listing.get("entries") or [] if isinstance(entry, dict) and entry.get("url")]
 
     def list_key(self, root: str, cookies) -> Callable[[str], str]:
@@ -326,7 +419,7 @@ class SoundCloudImplementation(ArtistImplementation):
         """The links of an account's albums, which its sets list among its playlists. Artists have them, podcasts
         don't."""
         try:
-            listing = runner.run_json("--flat-playlist", f"{root}/albums", cookies=cookies)
+            listing = sites.run_json("--flat-playlist", f"{root}/albums", cookies=cookies)
         except runner.YtDlpError as exc:
             logger.debug("%s has no albums: %s", root, exc)
             return set()
@@ -334,7 +427,7 @@ class SoundCloudImplementation(ArtistImplementation):
 
     def tracks(self, root: str, newest_albums: int | None) -> list[dict]:
         """Every track on the account's Tracks."""
-        listing = runner.run_json("--flat-playlist", f"{root}/tracks", cookies=sites.cookies_for(root))
+        listing = sites.run_json("--flat-playlist", f"{root}/tracks", cookies=sites.cookies_for(root))
         return [entry for entry in listing.get("entries") or [] if isinstance(entry, dict) and entry.get("id")]
 
 
@@ -356,7 +449,7 @@ def _parts(url: str) -> list[str]:
 
 def _album_tracks(url: str, cookies) -> list[dict]:
     try:
-        listing = runner.run_json("--flat-playlist", url, cookies=cookies)
+        listing = sites.run_json("--flat-playlist", url, cookies=cookies)
     except runner.YtDlpError as exc:
         logger.info("Leaving out %s: %s", url, exc)
         return []

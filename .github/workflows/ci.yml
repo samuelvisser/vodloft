@@ -1,0 +1,81 @@
+name: CI
+
+# The tests of every pull request and of every push to main and develop: the backend's on SQLite and on PostgreSQL,
+# and the UI's type check, tests and build. `release.py publish` refuses a main commit whose run did not pass.
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  backend:
+    name: Backend (${{ matrix.database }})
+    runs-on: ubuntu-latest
+    # Every test makes a schema of its own on PostgreSQL, which makes that run slower.
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [sqlite, postgresql]
+    # The base of VODLoft's own image, so the tests run with the Python and the ffmpeg it ships with.
+    container: python:3.15-slim
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: vodloft_test
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install ffmpeg and uv
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends ffmpeg
+          python -m pip install -q --root-user-action=ignore uv
+
+      - name: Install dependencies
+        run: uv sync --group dev
+
+      - name: Find the database
+        if: matrix.database == 'postgresql'
+        # By its address: pytest-socket refuses the name lookup psycopg makes for a host name.
+        run: |
+          address=$(getent hosts postgres | cut -d' ' -f1)
+          echo "VL_TEST_POSTGRESQL_URL=postgresql+psycopg://postgres:test@$address:5432/vodloft_test" >> "$GITHUB_ENV"
+
+      - name: Run the tests
+        # Without VL_TEST_POSTGRESQL_URL they run on SQLite.
+        run: uv run pytest -q -rf
+
+  ui:
+    name: UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 26
+
+      - name: Install dependencies
+        # The public registry: the Font Awesome Pro kit is not needed, the build uses the Free icons.
+        run: npm --prefix ui ci --registry=https://registry.npmjs.org --no-audit --no-fund
+
+      - name: Run the tests
+        run: npm --prefix ui test
+
+      - name: Type check and build
+        run: npm --prefix ui run build

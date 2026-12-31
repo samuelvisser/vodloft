@@ -1,37 +1,55 @@
-import {useEffect, useMemo, useRef} from 'react'
+import {Fragment, type ReactNode, useEffect, useMemo, useRef} from 'react'
 import {Controller, UseFormReturn} from 'react-hook-form'
 import Switch from 'react-switch'
-import Select from '../../components/common/Select'
 import ReadMore from '../../utils/ReadMore'
-import {episodeTagLabel, SourceFeature, sourceHas} from '../../types/schemas/source'
-import {FORMAT_HEIGHTS, PreferredFormatReg} from '../../types/local_media_profile'
+import {SourceFeature, sourceHas} from '../../types/schemas/source'
 import RssStreamProfileForm from './RssStreamProfileForm'
 import IptvStreamProfileForm from './IptvStreamProfileForm'
 import WebdavStreamProfileForm from './WebdavStreamProfileForm'
 import type {StreamProfileReadView} from '../../types/schemas/stream_profile_base'
 import StreamProfileAdvisory, {type StreamDownloadProfileDefault} from './StreamProfileAdvisory'
-import SegmentedOptions from '../SegmentedOptions/SegmentedOptions'
-import {MediaTypeReg} from "../../types/stream_profile";
-import {createSelectRegistry} from '../../utils/selectRegistry'
-import {useCollectionEpisodeTags, useCollections, useSiteOptions, useSourceLookup} from '../../lib/queries'
+import LocalMediaProfileSection from '../LocalMediaProfile/LocalMediaProfileSection'
+import SiteIcon from '../common/SiteIcon'
+import './StreamSiteSections.css'
+import {useCollectionSeasons, useCollections, useSourceLookup, useStreamScopeSites, useStreamSiteOptions} from '../../lib/queries'
+import WhichEpisodes from '../DownloadProfile/WhichEpisodes'
+import {collectionWords} from '../../lib/collectionWords'
+import StreamProfileScopeField from './StreamProfileScopeField'
+import type {StreamProfileScope} from '../../types/schemas/stream_profile_fields'
+import {IptvBetweenLiveEpisodesReg, WebdavSeasonFoldersReg} from '../../types/stream_profile'
+import type {
+    StreamProfileSiteOptions,
+    StreamSiteOptions,
+    StreamSiteSetting,
+    StreamSiteSettings,
+    StreamSiteSettingsRead,
+} from '../../types/schemas/stream_profile_site'
+import {
+    differingSettings,
+    fitRow,
+    type SiteFieldScope,
+    SiteSettingFields,
+    settingPlaces,
+    showsSetting,
+    siteNamesIn,
+    siteSummary,
+    VIDEO_FORMATS,
+} from './StreamSiteFields'
 
 export type StreamProfileMode = 'rss' | 'iptv' | 'webdav' | 'base'
 
 export type {StreamDownloadProfileDefault} from './StreamProfileAdvisory'
 
-type UIOption = { value: string; label: string }
-
-const STANDARD_VIDEO_FORMATS = new Set(['format_4k', 'format_1080p', 'format_720p', 'format_360p'])
-const StreamPreferredFormatReg = createSelectRegistry('StreamPreferredFormat', {
-    format_4k: {label: PreferredFormatReg.getLabel('format_4k')},
-    format_1080p: {label: PreferredFormatReg.getLabel('format_1080p')},
-    format_720p: {label: PreferredFormatReg.getLabel('format_720p')},
-    format_360p: {label: PreferredFormatReg.getLabel('format_360p')},
-    format_audio_only: {label: PreferredFormatReg.getLabel('format_audio_only')},
-})
-
 function sameEpisodeTypes(a: readonly string[], b: readonly string[]) {
     return a.length === b.length && a.every((value) => b.includes(value))
+}
+
+/** A row of the form's `sites` from what the Site starts with, in the fields this type of profile has. */
+function formRow(mode: StreamProfileMode, defaults: StreamSiteSettingsRead, overrides?: Partial<StreamSiteSettings>): StreamSiteSettings {
+    const {videoOutputMode, ...row} = {...defaults, ...overrides}
+    if (mode === 'rss') return {...row, videoOutputMode: videoOutputMode ?? null} as StreamSiteSettings
+    if (mode === 'webdav') return {...row, useDownloads: true, useSourceStream: false, streamLiveEpisodes: false} as StreamSiteSettings
+    return row as StreamSiteSettings
 }
 
 type Props = {
@@ -44,12 +62,20 @@ type Props = {
     downloadProfileDefaults?: StreamDownloadProfileDefault[]
     episodeTypesManuallyChanged?: boolean
     onEpisodeTypesManuallyChanged?: () => void
+    /** The profile is sent with the collection being added, and covers that collection alone. */
+    newCollection?: boolean
+    /** That collection, once it is saved. */
     collectionSlug?: string
+    /** The title of a collection that is not saved yet, which the profile is named after. */
     collectionTitle?: string
-    /** The Source of a collection that is not saved yet. */
+    /** The Source of a collection that is not saved yet. A profile sent with its new collection covers it alone. */
     sourceKey?: string
     /** The link of a collection that is not saved yet. */
     collectionUrl?: string
+    /** The type of a collection that is not saved yet, which names its episodes. */
+    collectionType?: string
+    /** Values a new Site's settings start with instead of the Site's own, where they apply, such as downloads only. */
+    siteOverrides?: Partial<StreamSiteSettings>
     canOpenDownloadProfiles?: boolean
     /** The profile as it is saved, for the addresses an app subscribes to. */
     saved?: StreamProfileReadView['streamProfileImpl']
@@ -65,212 +91,173 @@ export default function StreamProfileForm({
     downloadProfileDefaults,
     episodeTypesManuallyChanged,
     onEpisodeTypesManuallyChanged,
-    collectionSlug,
+    newCollection = false,
+    collectionSlug: newCollectionSlug,
     collectionTitle,
     sourceKey,
     collectionUrl,
+    collectionType,
+    siteOverrides,
     canOpenDownloadProfiles = true,
     saved,
 }: Props) {
     const {control, formState: {errors}, getValues, register, setValue, watch} = form
     collectionRoot ??= true
+    const siteMode = mode === 'base' ? 'rss' : mode
 
-    // Whether a feed can stream depends on the collection's Site, such as YouTube, not on the Source that fetches it.
+    // A profile sent with the collection it is added with covers that collection alone; any other picks what it covers.
+    const linked = newCollection
+    const profileScope = (watch('scope') ?? 'collection') as StreamProfileScope
+    const collectionIds = (watch('collectionIds') ?? []) as number[]
+    const siteKey = (watch('siteKey') ?? null) as string | null
+    const filters = (watch('filters') ?? []) as unknown[]
+
+    // What each Site of the episodes the profile covers offers, such as a YouTube playlist's and a Vimeo showcase's.
     // A collection that is not saved yet is told by the link it is added from.
     const {data: collections} = useCollections()
     const sources = useSourceLookup()
-    const collection = collectionSlug ? collections?.find((item) => item.slug === collectionSlug) : undefined
-    const {data: site} = useSiteOptions({
-        sourceKey: collection?.sourceKey ?? sourceKey,
-        url: collection?.sharingUrl ?? collectionUrl,
+    const collection = linked
+        ? newCollectionSlug ? collections?.find((item) => item.slug === newCollectionSlug) : undefined
+        : profileScope === 'collection' && collectionIds.length === 1
+            ? collections?.find((item) => item.id === collectionIds[0])
+            : undefined
+    const collectionSlug = collection?.slug
+    const byLink = linked && !collection
+    const {data: siteOptions} = useStreamSiteOptions({
+        type: siteMode,
+        scope: linked ? 'collection' : profileScope,
+        collectionIds: linked ? (collection ? [collection.id] : []) : collectionIds,
+        siteKey,
+        profileId: saved?.id,
+        sourceKey: byLink ? sourceKey : undefined,
+        url: byLink ? collectionUrl : undefined,
+        collectionType,
     })
-    const streamSourceKnown = !!site
-    const streamMethods = site?.streamMethods ?? []
-    const canStreamFromSource = streamMethods.length > 0
-    const canStreamLiveEpisodes = streamMethods.includes('live')
-    const canStreamHls = streamMethods.includes('hls')
-    // A Source that streams from the video's page, such as yt-dlp, streams the page's own MP4; others build it from HLS first.
+    const {data: seasons} = useCollectionSeasons(collectionSlug)
+    const {data: scopeSites} = useStreamScopeSites(profileScope === 'site')
+    const words = collectionWords(collection?.type ?? collectionType ?? null)
     const streamSource = sources.get(collection?.sourceKey ?? sourceKey ?? '')
+    // A Source that streams from the video's page, such as yt-dlp, streams the page's own MP4; others build it from HLS first.
     const streamsMp4Directly = !!streamSource && sourceHas(streamSource, SourceFeature.PAGE_STREAMS)
-    const streamSourceName = site?.siteName ?? (collection ? sources.name(collection.sourceKey) : 'its site')
-    // The best the Site streams, and the one resolution it has as an MP4 file, which plays until VODLoft joined the rest.
-    const streamTopHeight = site?.streamVideoHeights.length ? Math.max(...site.streamVideoHeights) : null
-    const streamFileHeight = site?.streamFileHeight ?? null
 
-    const useDownloads = watch('useDownloads')
-    const useSourceStream = watch('useSourceStream')
-    // A feed serves the downloaded version nearest to its format, or the Site's own stream, which only
-    // comes in the resolutions the Site streams.
-    const videoHeights = site
-        ? (canStreamFromSource && useSourceStream && site.streamVideoHeights.length > 0
-            ? site.streamVideoHeights
-            : site.downloads.videoHeights)
-        : undefined
-    const preferredFormat = watch('preferredFormat')
-    const videoOutputMode = watch('videoOutputMode')
-    const streamLiveEpisodes = watch('streamLiveEpisodes')
-    const selectedEpisodeTypes: string[] = watch('epIdTypeList') || []
-    const {data: tags} = useCollectionEpisodeTags({collectionSlug, sourceKey})
-    const tagOptions: UIOption[] = useMemo(() => (tags ?? []).map((tag) => ({value: tag.key, label: tag.label})), [tags])
-    const internalEpisodeTypesManuallyChanged = useRef(false)
-    const episodeTypeDefaultsInitialized = useRef(false)
-    const lastSuggestedTitle = useRef<string | undefined>(undefined)
-    const dwStreamClearedForSource = useRef(false)
+    const sites = (watch('sites') ?? []) as StreamSiteSettings[]
+    const rowsMatch = !!siteOptions && sites.length === siteOptions.sites.length
+        && siteOptions.sites.every((site, index) => sites[index]?.siteKey === site.siteKey)
 
-    // Direct streaming is on by default, but only a Source with RSS streaming can serve it.
-    // Turn it off for any other Source, and back on if the form moves to one that can stream.
+    // One row per Site of the collection, in its order: the row the form already has for a Site, or what the Site
+    // starts with, such as for a Site whose first link came after the profile was saved.
+    const siteKeys = sites.map((row) => row?.siteKey).join(' ')
     useEffect(() => {
-        if (!streamSourceKnown || mode === 'webdav') return
-        if (!canStreamFromSource && getValues('useSourceStream')) {
-            setValue('useSourceStream', false, {shouldDirty: false, shouldValidate: true})
-            dwStreamClearedForSource.current = true
-        } else if (canStreamFromSource && dwStreamClearedForSource.current) {
-            setValue('useSourceStream', true, {shouldDirty: false, shouldValidate: true})
-            dwStreamClearedForSource.current = false
-        }
-    }, [streamSourceKnown, canStreamFromSource, getValues, setValue, mode])
+        if (!siteOptions || rowsMatch) return
+        const current = (getValues('sites') ?? []) as StreamSiteSettings[]
+        setValue('sites', siteOptions.sites.map((site) => (
+            current.find((row) => row?.siteKey === site.siteKey) ?? formRow(mode, site.defaults, siteOverrides)
+        )), {shouldDirty: false})
+    }, [siteOptions, rowsMatch, siteKeys, getValues, setValue, mode, siteOverrides])
 
-    // Live episodes are only offered where the Site streams them, so a profile never keeps the setting elsewhere.
+    // Each row keeps to what its values can be together, such as no video output for audio.
     useEffect(() => {
-        if (streamSourceKnown && !canStreamLiveEpisodes && getValues('streamLiveEpisodes')) {
-            setValue('streamLiveEpisodes', false, {shouldDirty: false, shouldValidate: true})
-        }
-    }, [streamSourceKnown, canStreamLiveEpisodes, getValues, setValue])
-
-    useEffect(() => {
-        if (!collectionTitle) return
-
-        const currentTitle = (getValues('title') || '') as string
-        const previousSuggestedTitle = lastSuggestedTitle.current
-        if (!currentTitle || currentTitle === previousSuggestedTitle) {
-            setValue('title', collectionTitle, {
-                shouldDirty: false,
-                shouldValidate: true,
-            })
-        }
-        lastSuggestedTitle.current = collectionTitle
-    }, [getValues, setValue, collectionTitle])
-
-    const selectedSources = [
-        ...(useDownloads ? ['downloads'] as const : []),
-        ...(useSourceStream ? ['dw'] as const : []),
-    ]
-
-    const episodeTypeSelectValue: UIOption[] = useMemo(() => (
-        selectedEpisodeTypes.map((value) => ({
-            value,
-            label: episodeTagLabel(tags, value),
-        }))
-    ), [selectedEpisodeTypes, tags])
-
-    const automaticEpisodeTypes = useMemo(() => {
-        if (useDownloads && downloadProfileDefaults) {
-            const candidates = [...downloadProfileDefaults]
-                .filter((profile) => profile.enabled !== false)
-                .sort((a, b) => Number(Boolean(b.enabled)) - Number(Boolean(a.enabled)))
-
-            const matchingProfile = videoOutputMode === 'audio_hls'
-                ? candidates.find((profile) => profile.preferredFormat === 'format_hls')
-                : videoOutputMode === 'audio_mp4'
-                    ? candidates.find((profile) => STANDARD_VIDEO_FORMATS.has(profile.preferredFormat))
-                    : candidates.find((profile) => profile.preferredFormat === preferredFormat)
-
-            if (matchingProfile) return [...(matchingProfile.episodeTypes ?? (tags ?? []).map((tag) => tag.key))]
-        }
-        return (tags ?? []).filter((tag) => tag.selectedByDefault).map((tag) => tag.key)
-    }, [downloadProfileDefaults, preferredFormat, tags, useDownloads, videoOutputMode])
-
-    const episodeTypeDefaultsReady = tags !== undefined && (!useDownloads || downloadProfileDefaults !== undefined)
-
-    useEffect(() => {
-        if (!episodeTypeDefaultsReady || !preferredFormat) return
-
-        const current = (getValues('epIdTypeList') || []) as string[]
-        const manuallyChanged = episodeTypesManuallyChanged === true
-            || internalEpisodeTypesManuallyChanged.current
-
-        if (!episodeTypeDefaultsInitialized.current) {
-            episodeTypeDefaultsInitialized.current = true
-            if (!isCreating && !manuallyChanged && !sameEpisodeTypes(current, automaticEpisodeTypes)) {
-                internalEpisodeTypesManuallyChanged.current = true
-                return
+        if (!siteOptions || !rowsMatch) return
+        siteOptions.sites.forEach((site, index) => {
+            for (const [name, value] of Object.entries(fitRow(siteMode, site, sites[index]))) {
+                setValue(`sites.${index}.${name}`, value, {shouldDirty: true, shouldValidate: true})
             }
-        }
+        })
+    }, [siteOptions, rowsMatch, sites, siteMode, setValue])
 
-        if (
-            episodeTypesManuallyChanged !== true
-            && !internalEpisodeTypesManuallyChanged.current
-            && !sameEpisodeTypes(current, automaticEpisodeTypes)
-        ) {
-            setValue('epIdTypeList', automaticEpisodeTypes, {
-                shouldDirty: false,
-                shouldValidate: true,
-            })
-        }
-    }, [
-        automaticEpisodeTypes,
-        episodeTypeDefaultsReady,
-        episodeTypesManuallyChanged,
-        getValues,
-        isCreating,
-        preferredFormat,
-        setValue,
-    ])
+    // Where each setting goes is decided once the rows are there, and kept while the form is open, so a field
+    // doesn't move between the sections while the user edits it.
+    const split = useRef<{options?: StreamProfileSiteOptions; settings: Set<StreamSiteSetting>}>({settings: new Set()})
+    if (siteOptions && rowsMatch && split.current.options !== siteOptions) {
+        split.current = {options: siteOptions, settings: differingSettings(siteOptions, sites)}
+    }
+    const places = siteOptions ? settingPlaces(siteOptions, split.current.settings) : undefined
 
+    const markAutomaticTypesChanged = useAutomaticEpisodeTypes({
+        form, siteOptions, rowsMatch, sites, isCreating, downloadProfileDefaults, episodeTypesManuallyChanged,
+    })
     const markEpisodeTypesManuallyChanged = () => {
-        internalEpisodeTypesManuallyChanged.current = true
-        if (episodeTypesManuallyChanged !== true) {
-            onEpisodeTypesManuallyChanged?.()
-        }
+        markAutomaticTypesChanged()
+        if (episodeTypesManuallyChanged !== true) onEpisodeTypesManuallyChanged?.()
     }
 
-    const handleEpisodeTypeChange = (options: readonly UIOption[] | null) => {
-        const values = (Array.isArray(options) ? options : []).map((option) => option.value)
-        if (!sameEpisodeTypes(values, selectedEpisodeTypes)) {
-            markEpisodeTypesManuallyChanged()
+    // A profile of one collection is named after it until the user names it.
+    const suggestedTitle = collectionTitle ?? collection?.title
+    const lastSuggestedTitle = useRef<string | undefined>(undefined)
+    useEffect(() => {
+        if (!suggestedTitle) return
+        const currentTitle = (getValues('title') || '') as string
+        if (!currentTitle || currentTitle === lastSuggestedTitle.current) {
+            setValue('title', suggestedTitle, {shouldDirty: false, shouldValidate: true})
         }
-        setValue('epIdTypeList', values, {shouldDirty: true, shouldValidate: true})
-    }
+        lastSuggestedTitle.current = suggestedTitle
+    }, [getValues, setValue, suggestedTitle])
 
-    const handleSelectAllEpisodeTypes = () => {
-        const values = tagOptions.map((option) => option.value)
-        if (!sameEpisodeTypes(values, selectedEpisodeTypes)) {
-            markEpisodeTypesManuallyChanged()
-        }
-        setValue('epIdTypeList', values, {shouldDirty: true, shouldValidate: true})
-    }
+    const siteNames = siteNamesIn(siteOptions?.sites.map((site) => site.siteName) ?? [])
+    const scope = (rows: number[]): SiteFieldScope => ({
+        form, mode: siteMode, options: siteOptions!, rows, onEpisodeTypesChanged: markEpisodeTypesManuallyChanged,
+    })
+    const allRows = siteOptions?.sites.map((_site, index) => index) ?? []
+    const ready = !!siteOptions && rowsMatch && !!places
+    const several = (siteOptions?.sites.length ?? 0) > 1
+    const sections = ready ? siteOptions.sites
+        .map((site, index) => ({site, index, settings: places.bySite[index]}))
+        .filter(({index, settings}) => settings.some((setting) => showsSetting(scope([index]), setting))) : []
+    const savedKeys = saved ? new Set(saved.sites.map((row) => row.siteKey)) : undefined
 
-    const streamProfileAdvisory = mode === 'rss' || mode === 'webdav' ? (
-        <StreamProfileAdvisory
-            mode={mode}
-            preferredFormat={preferredFormat}
-            videoOutputMode={videoOutputMode}
-            useDownloads={!!useDownloads}
-            useSourceStream={!!useSourceStream}
-            streamsMp4Directly={streamsMp4Directly}
-            streamLiveEpisodes={!!streamLiveEpisodes}
-            selectedEpisodeTypes={selectedEpisodeTypes}
-            downloadProfileDefaults={downloadProfileDefaults}
-            collectionSlug={collectionSlug}
-            canOpenDownloadProfiles={canOpenDownloadProfiles}
-            sourceName={streamSourceName}
-            canStreamFromSource={canStreamFromSource}
-            hlsDownloads={site ? site.downloads.hlsBundle : true}
-            onEnableSourceStream={() => setValue('useSourceStream', true, {
-                shouldDirty: true,
-                shouldValidate: true,
-            })}
-            onEnableDownloads={() => setValue('useDownloads', true, {
-                shouldDirty: true,
-                shouldValidate: true,
-            })}
-            onDisableDwStream={() => {
-                // Without the Site's stream the feed can only serve downloads, so turn those on with it.
-                setValue('useSourceStream', false, {shouldDirty: true, shouldValidate: true})
-                setValue('useDownloads', true, {shouldDirty: true, shouldValidate: true})
-            }}
-        />
-    ) : null
+    const advisory = (index: number) => {
+        if (mode !== 'rss' && mode !== 'webdav') return null
+        const site = siteOptions!.sites[index]
+        const row = sites[index]
+        const setRow = (name: string, value: boolean) => setValue(`sites.${index}.${name}`, value, {shouldDirty: true, shouldValidate: true})
+        return (
+            <StreamProfileAdvisory
+                key={`advisory-${site.siteKey}`}
+                mode={mode}
+                preferredFormat={row.preferredFormat}
+                videoOutputMode={row.videoOutputMode}
+                useDownloads={!!row.useDownloads}
+                useSourceStream={!!row.useSourceStream}
+                streamsMp4Directly={streamsMp4Directly}
+                streamLiveEpisodes={!!row.streamLiveEpisodes}
+                selectedEpisodeTypes={row.epIdTypeList ?? []}
+                downloadProfileDefaults={downloadProfileDefaults}
+                collectionSlug={collectionSlug}
+                canOpenDownloadProfiles={canOpenDownloadProfiles}
+                sourceName={site.siteName}
+                canStreamFromSource={site.choices.sources.includes('stream')}
+                hlsDownloads={site.downloads.hlsBundle}
+                onEnableSourceStream={() => setRow('useSourceStream', true)}
+                onEnableDownloads={() => setRow('useDownloads', true)}
+                onDisableDwStream={() => {
+                    // Without the Site's stream the feed can only serve downloads, so turn those on with it.
+                    setRow('useSourceStream', false)
+                    setRow('useDownloads', true)
+                }}
+            />
+        )
+    }
+    const inSection = new Set(sections.map(({index}) => index))
+
+    const title = (watch('title') ?? '') as string
+    const enabled = !!watch('enableProfile')
+    const one = linked || profileScope === 'collection'
+    // A profile of one collection names its feed, channel or show folder; another only itself.
+    const titleLabel = one && mode === 'webdav' ? 'Folder name' : one && mode === 'iptv' ? 'Channel name' : 'Title'
+    const titleHelp = !one
+        ? 'The name of the profile. Each collection keeps its own name in the ' + (mode === 'iptv' ? 'channel list.' : mode === 'webdav' ? 'share.' : 'feed.')
+        : mode === 'webdav' ? 'The show\'s folder in the share, and the name in front of each episode.' : undefined
+    const coverage = linked ? (collectionTitle ?? 'This collection') : profileScope === 'collection' ? (collection?.title ?? 'No collection yet')
+        : profileScope === 'collections' ? `${collectionIds.length} ${collectionIds.length === 1 ? 'collection' : 'collections'}`
+            : profileScope === 'all' ? 'Every collection'
+                : `Everything from ${scopeSites?.find((site) => site.key === siteKey)?.name ?? 'a Site'}`
+    const filterCount = filters.length
+    const typeSummary = mode === 'iptv'
+        ? `Channel ${watch('channelNumber') ?? 'next free number'} · ${IptvBetweenLiveEpisodesReg.getLabelLoose(watch('betweenLiveEpisodes') ?? '')}`
+        : mode === 'webdav'
+            ? `${WebdavSeasonFoldersReg.getLabelLoose(watch('seasonFolders') ?? '')} · up to ${watch('maxItems') || 'all'} episodes`
+            : `Up to ${watch('maxItems') || 'all'} episodes`
+    const signInSummary = mode !== 'base' && watch('requireSignIn') ? ` · signs in as ${watch('signInUsername') || '…'}` : ''
 
     return (
         <>
@@ -280,313 +267,258 @@ export default function StreamProfileForm({
                 </div>
             )}
 
-            <div className="form-row">
-                {/* A WebDAV share names the show's folder by the title. */}
-                <label htmlFor="stream-profile-title">{mode === 'webdav' ? 'Folder name' : 'Title'}</label>
-                <input
-                    id="stream-profile-title"
-                    className="input"
-                    type="text"
-                    {...register('title')}
-                    aria-invalid={!!errors.title}
-                    aria-describedby={errors.title
-                        ? 'stream-profile-title-error'
-                        : mode === 'webdav' ? 'stream-profile-title-help' : undefined}
-                />
-                {errors.title && (
-                    <div id="stream-profile-title-error" className="error" role="alert" aria-live="polite">
-                        {String(errors.title.message)}
-                    </div>
-                )}
-                {mode === 'webdav' && (
-                    <div className="help" id="stream-profile-title-help">
-                        The show&apos;s folder in the share, and the name in front of each episode.
-                    </div>
-                )}
-            </div>
+            <LocalMediaProfileSection
+                form={form} title="Profile" description="Its name, and which collections it streams"
+                summary={`${title || 'No title yet'} · ${coverage}${enabled ? '' : ' · off'}`}
+                fields={['title', 'enableProfile', 'scope', 'collectionIds', 'siteKey']} defaultOpen
+            >
+                {linked ? null : <StreamProfileScopeField form={form} mode={mode}/>}
 
-            {/* A WebDAV share only lists downloads, so it has no choice of where media comes from. */}
-            {mode !== 'webdav' && <div className="form-row">
-                <label id="stream-sources-label">Streaming sources</label>
-                <SegmentedOptions
-                    name="stream-sources"
-                    multiple
-                    ariaLabelledBy="stream-sources-label"
-                    options={[
-                        {
-                            value: 'downloads',
-                            label: 'Use Downloads',
-                            description: (
-                                <ReadMore summary={<span>Stream downloaded media when available.</span>}>
-                                    <p>If enabled, downloaded media within VODLoft can be used when streaming.</p>
-                                    <p>Streaming downloaded media usually improves the stability of the stream
-                                        and ensures a consistent experience.</p>
-                                </ReadMore>
-                            ),
-                        },
-                        ...(canStreamFromSource ? [{
-                            value: 'dw',
-                            label: `Use ${streamSourceName} stream`,
-                            description: (
-                                <ReadMore summary={<span>Stream episodes straight from {streamSourceName}.</span>}>
-                                    <p>
-                                        If enabled, VODLoft can stream episodes straight from {streamSourceName},
-                                        without downloading them first.
-                                    </p>
-                                    <p>
-                                        If Use Downloads is enabled too, VODLoft will prefer downloaded media,
-                                        but stream directly when no downloaded media exists.
-                                    </p>
-                                    <p>
-                                        This could come in handy if you only intend to download a few of the latest episodes,
-                                    but still want to retain the ability to stream many more.
-                                    </p>
-                                    {streamTopHeight && streamFileHeight && streamTopHeight > streamFileHeight ? (
-                                        <p>
-                                            {streamSourceName} streams video at up to {streamTopHeight}p. As an MP4, it plays at {streamFileHeight}p
-                                            until VODLoft has prepared the higher quality, which it starts for the newest episodes as soon as your
-                                            podcast app fetches the feed.
-                                        </p>
-                                    ) : null}
-                                </ReadMore>
-                            ),
-                        }] : []),
-                    ]}
-                    value={selectedSources}
-                    onChange={(vals) => {
-                        const arr = Array.isArray(vals) ? vals : [vals]
-                        const nextUseDownloads = arr.includes('downloads')
-                        const nextUseDwStream = arr.includes('dw')
-                        setValue('useDownloads', nextUseDownloads, {shouldDirty: true, shouldValidate: true})
-                        setValue('useSourceStream', nextUseDwStream, {shouldDirty: true, shouldValidate: true})
-                    }}
-                />
-            </div>}
-
-            <div className="form-row">
-                <label htmlFor="enable-profile">Enable streaming</label>
-                <Controller
-                    control={control}
-                    name="enableProfile"
-                    render={({field}) => (
-                        <Switch
-                            id="enable-profile"
-                            checked={!!field.value}
-                            onChange={(checked) => field.onChange(checked)}
-                            onColor="#0ea5e9"
-                            offColor="#d1d5db"
-                            uncheckedIcon={false}
-                            checkedIcon={false}
-                            aria-invalid={!!errors.enableProfile}
-                            aria-describedby={errors.enableProfile ? 'enable-profile-errors' : 'enable-profile-help'}
-                        />
-                    )}
-                />
-                {errors.enableProfile && (
-                    <div id="enable-profile-errors" className="error" role="alert" aria-live="polite">
-                        {String(errors.enableProfile.message)}
-                    </div>
-                )}
-                <div className="help" id="enable-profile-help">
-                    <ReadMore summary={<span>Enable streaming the content from VODLoft.</span>}>
-                        <p>When enabled, this stream profile will do its job and open your chosen stream (for now, RSS).</p>
-                        <p>You can disable it if you want to retain all the stream profile settings but for whatever reason do not want
-                            the streaming enabled.</p>
-                    </ReadMore>
-                </div>
-            </div>
-
-            {useDownloads ? (
                 <div className="form-row">
-                    <label htmlFor="sp-preferred-format">Preferred format</label>
-                    <Controller
-                        control={control}
-                        name="preferredFormat"
-                        render={({field}) => (
-                            <Select
-                                inputId="sp-preferred-format"
-                                options={StreamPreferredFormatReg.options.filter((option) => (
-                                    !videoHeights || !(option.value in FORMAT_HEIGHTS) || videoHeights.includes(FORMAT_HEIGHTS[option.value])
-                                ))}
-                                value={StreamPreferredFormatReg.options.find(o => o.value === field.value) ?? null}
-                                onChange={(opt) => field.onChange((opt as any)?.value ?? null)}
-                                onBlur={field.onBlur}
-                                aria-invalid={!!errors.preferredFormat}
-                                aria-describedby={errors.preferredFormat ? 'sp-pref-format-error' : 'sp-pref-format-help'}
-                                isClearable
-                            />
-                        )}
+                    <label htmlFor="stream-profile-title">{titleLabel}</label>
+                    <input
+                        id="stream-profile-title"
+                        className="input"
+                        type="text"
+                        {...register('title')}
+                        aria-invalid={!!errors.title}
+                        aria-describedby={errors.title
+                            ? 'stream-profile-title-error'
+                            : titleHelp ? 'stream-profile-title-help' : undefined}
                     />
-                    {errors.preferredFormat && (
-                        <div id="sp-pref-format-error" className="error" role="alert" aria-live="polite">
-                            {String(errors.preferredFormat.message)}
+                    {errors.title && (
+                        <div id="stream-profile-title-error" className="error" role="alert" aria-live="polite">
+                            {String(errors.title.message)}
                         </div>
                     )}
-                    <div className="help" id="sp-pref-format-help">
-                        {mode === 'webdav' ? (
-                            <ReadMore summary={<span>The format of the downloads the share lists.</span>}>
-                                <p>A video share lists the downloaded MP4 video nearest to this format, whether a Download Profile or a manual download made it. Set it to 'Audio Only' for a share of audio files.</p>
-                                <p>HLS downloads are kept as many small parts instead of one file, so a share cannot list them.</p>
-                            </ReadMore>
-                        ) : (
-                            <ReadMore summary={<span>Content type to prefer while streaming.</span>}>
-                                <p>Serves the specified content type if available. If not, it will try to serve the next best option by default.</p>
-                                <p>If you need audio-only content, you can set this to 'Audio Only' to stream audio only.</p>
-                            </ReadMore>
-                        )}
-                    </div>
+                    {titleHelp ? <div className="help" id="stream-profile-title-help">{titleHelp}</div> : null}
                 </div>
-            ) : null}
-            {mode === 'webdav' ? streamProfileAdvisory : null}
-            {useDownloads ? null : (
+
                 <div className="form-row">
-                    <label htmlFor="sp-preferred-format">Media Type</label>
+                    <label htmlFor="enable-profile">Enable streaming</label>
                     <Controller
                         control={control}
-                        name="preferredFormat"
-                        render={({field}) => (
-                            <Select
-                                inputId="sp-preferred-format"
-                                options={MediaTypeReg.options}
-                                value={MediaTypeReg.options.find(o => o.value === field.value) ?? null}
-                                onChange={(opt) => field.onChange((opt as any)?.value ?? null)}
-                                onBlur={field.onBlur}
-                                aria-invalid={!!errors.preferredFormat}
-                                aria-describedby={errors.preferredFormat ? 'sp-pref-format-error' : 'sp-pref-format-help'}
-                                isClearable
-                            />
-                        )}
-                    />
-                    {errors.preferredFormat && (
-                        <div id="sp-pref-format-error" className="error" role="alert" aria-live="polite">
-                            {String(errors.preferredFormat.message)}
-                        </div>
-                    )}
-                    <div className="help" id="sp-pref-format-help">
-                        <ReadMore summary={<span>Whether to stream video or audio from {streamSourceName}.</span>}>
-                            <p>VODLoft cannot control what format the video or audio that {streamSourceName} provides will be in. Therefore, when Use Downloads
-                            is disabled in streaming sources, you cannot select the exact video format you prefer.</p>
-                            <p>Setting this to video will set the resolution to 1080p in the background. VODLoft streams the best video
-                                {streamSourceName} gives it up to that{streamTopHeight ? `: ${streamSourceName} streams video at up to ${streamTopHeight}p` : ''}.</p>
-                        </ReadMore>
-                    </div>
-                </div>
-            )}
-
-            <div className="form-row">
-                <div style={{display: 'flex', justifyContent: 'space-between', alignItems: 'center'}}>
-                    <label htmlFor="sp-episode-types">Episode types</label>
-                    <button type="button" className="btn btn-link" onClick={handleSelectAllEpisodeTypes}>
-                        Select all
-                    </button>
-                </div>
-                <Controller
-                    control={control}
-                    name="epIdTypeList"
-                    render={() => (
-                        <Select
-                            inputId="sp-episode-types"
-                            isMulti
-                            options={tagOptions}
-                            value={episodeTypeSelectValue}
-                            onChange={handleEpisodeTypeChange as any}
-                            closeMenuOnSelect={false}
-                            aria-invalid={!!errors.epIdTypeList}
-                            aria-describedby={errors.epIdTypeList ? 'sp-episode-types-error' : 'sp-episode-types-help'}
-                        />
-                    )}
-                />
-                {errors.epIdTypeList && (
-                    <div id="sp-episode-types-error" className="error" role="alert" aria-live="polite">
-                        {String(errors.epIdTypeList.message)}
-                    </div>
-                )}
-                <div className="help" id="sp-episode-types-help">
-                    <ReadMore summary={<span>What episode types to stream</span>}>
-                        <p>Select all episode types you want this profile to stream.</p>
-                        {(tags ?? []).map((tag) => <p key={tag.key}><b>{tag.label}</b>: {tag.help}.</p>)}
-                        <p>Until you change this selection manually, VODLoft uses {(tags ?? []).filter((tag) => tag.selectedByDefault).map((tag) => tag.label).join(' and ') || 'the usual types'} by default. When Use Downloads is enabled and a Download Profile for the same collection has the selected Preferred format, its episode types are used as the default instead.</p>
-                    </ReadMore>
-                </div>
-            </div>
-
-            {useDownloads && useSourceStream && STANDARD_VIDEO_FORMATS.has(preferredFormat) && (
-                <div className="form-row">
-                    <label htmlFor="prefer-exact-match">Prefer Exact Match for Video Downloads</label>
-                    <Controller
-                        control={control}
-                        name="preferExactMatch"
+                        name="enableProfile"
                         render={({field}) => (
                             <Switch
-                                id="prefer-exact-match"
+                                id="enable-profile"
                                 checked={!!field.value}
                                 onChange={(checked) => field.onChange(checked)}
                                 onColor="#0ea5e9"
                                 offColor="#d1d5db"
                                 uncheckedIcon={false}
                                 checkedIcon={false}
-                                aria-invalid={!!errors.preferExactMatch}
+                                aria-invalid={!!errors.enableProfile}
+                                aria-describedby={errors.enableProfile ? 'enable-profile-errors' : 'enable-profile-help'}
                             />
                         )}
                     />
-                    <div className="help">
-                        <ReadMore summary={<span>Match downloaded episodes using strict rules.</span>}>
-                            <p>
-                                When this setting is <strong>enabled</strong>, if say, you have a 720p version downloaded but your preferred format is
-                                1080p, instead of using the 720p version, VODLoft will stream from the site directly (in whatever format it happens to provide).<br/>
-                                When the setting is <strong>disabled</strong>, it tries to match your preferred format but will stream other video
-                                formats from your downloaded files if they are the only ones available locally.
-                            </p>
-                            <p>
-                                Obviously, no matter what this setting is set to, VODLoft will only consider video downloads when trying to match local
-                                files to your video streaming request. Audio will never be send in the place of video merely because you had it downloaded.
-                            </p>
-                            <p>
-                                <strong>Note:</strong> VODLoft cannot control what DW provides. This preference only controls whether VODLoft accepts
-                                a non-exact local video format before falling back to DW. It does not guarantee that the stream DW provides will be
-                                in the exact format you prefer.
-                            </p>
+                    {errors.enableProfile && (
+                        <div id="enable-profile-errors" className="error" role="alert" aria-live="polite">
+                            {String(errors.enableProfile.message)}
+                        </div>
+                    )}
+                    <div className="help" id="enable-profile-help">
+                        <ReadMore summary={<span>Enable streaming the content from VODLoft.</span>}>
+                            <p>When enabled, this stream profile will do its job and open your chosen stream.</p>
+                            <p>You can disable it if you want to retain all the stream profile settings but for whatever reason do not want
+                                the streaming enabled.</p>
                         </ReadMore>
                     </div>
                 </div>
-            )}
+            </LocalMediaProfileSection>
 
-            {mode === 'iptv' && (
-                <IptvStreamProfileForm
+            <LocalMediaProfileSection
+                form={form} title="Which episodes" description={`Which ${words.episode.plural} the profile offers`}
+                summary={filterCount ? `${filterCount} ${filterCount === 1 ? 'filter' : 'filters'}` : `Every ${words.episode.singular}`}
+                fields={['filters']} defaultOpen={filterCount > 0}
+            >
+                <WhichEpisodes
                     form={form}
-                    isCreating={isCreating}
-                    addresses={saved?.type === 'iptv' ? saved : undefined}
-                    onRegenerateToken={onRegenerateToken}
-                    regeneratingToken={regeneratingToken}
-                    liveEpisodes={canStreamLiveEpisodes}
-                    proxyChoice={canStreamFromSource && !!site?.streamProxyChoice}
-                    siteName={streamSourceName}
+                    purpose="stream"
+                    seasons={one ? seasons ?? [] : []}
+                    collectionId={collection?.id}
+                    words={words}
                 />
-            )}
-            {mode === 'webdav' && (
-                <WebdavStreamProfileForm
+                {errors.filters && !Array.isArray(errors.filters) && (
+                    <div className="error" role="alert" aria-live="polite">{String(errors.filters.message)}</div>
+                )}
+            </LocalMediaProfileSection>
+
+            <LocalMediaProfileSection
+                form={form} title="Streaming" description={several ? `What the profile streams of ${siteNames}` : 'What the profile streams'}
+                summary={siteOptions ? (siteNames || 'No episodes yet') : 'Choose what the profile covers first'}
+                fields={['sites']} defaultOpen={!!isCreating}
+            >
+                {!siteOptions && !linked && (profileScope === 'site' ? !siteKey : profileScope !== 'all' && !collectionIds.length) ? (
+                    <p className="help">Choose what the profile covers first: its settings depend on the Sites of those episodes.</p>
+                ) : null}
+                {siteOptions?.note && !sections.length ? <p className="help">{siteOptions.note}</p> : null}
+                {siteOptions && !siteOptions.sites.length ? (
+                    <p className="help">The profile covers no episodes yet. Each Site&apos;s settings appear here once it does.</p>
+                ) : null}
+                {ready ? (
+                    <>
+                        <SiteSettingFields scope={scope(allRows)} settings={places.shared}/>
+                        {several && places.shared.some((setting) => showsSetting(scope(allRows), setting)) ? (
+                            <p className="help">The settings above apply to {siteNames}.</p>
+                        ) : null}
+                        {allRows.filter((index) => !inSection.has(index)).map((index) => <Fragment key={index}>{advisory(index)}</Fragment>)}
+                    </>
+                ) : null}
+            </LocalMediaProfileSection>
+
+            {sections.map(({site, index, settings}) => (
+                <SiteSection
+                    key={site.siteKey}
                     form={form}
-                    isCreating={isCreating}
-                    sharePath={saved?.type === 'webdav' ? saved.sharePath : undefined}
-                    onRegenerateToken={onRegenerateToken}
-                    regeneratingToken={regeneratingToken}
-                    siteName={streamSourceName}
-                />
-            )}
-            {mode === 'rss' ? (
-                <RssStreamProfileForm
-                    form={form}
-                    isCreating={isCreating}
-                    onRegenerateToken={onRegenerateToken}
-                    regeneratingToken={regeneratingToken}
-                    advisory={streamProfileAdvisory}
-                    liveEpisodes={canStreamLiveEpisodes}
-                    hlsVideo={!site || canStreamHls || site.downloads.hlsBundle}
-                    proxyChoice={canStreamFromSource && !!site?.streamProxyChoice}
-                    videoOutputHelp={site?.videoOutputHelp}
-                    siteName={streamSourceName}
-                />
-            ) : undefined}
+                    mode={siteMode}
+                    site={site}
+                    index={index}
+                    row={sites[index]}
+                    isNew={!!savedKeys && !savedKeys.has(site.siteKey)}
+                >
+                    <SiteSettingFields scope={scope([index])} settings={settings}/>
+                    {advisory(index)}
+                </SiteSection>
+            ))}
+
+            <LocalMediaProfileSection
+                form={form}
+                title={mode === 'iptv' ? 'Channels' : mode === 'webdav' ? 'Share' : 'Feed'}
+                description={mode === 'iptv'
+                    ? 'Where the channels go in your TV app, and their addresses'
+                    : mode === 'webdav' ? 'How the shows are laid out, and the share\'s address' : 'How long the feed is, and its address'}
+                summary={typeSummary + signInSummary}
+                fields={['maxItems', 'feedUrl', 'channelNumber', 'channelGroup', 'betweenLiveEpisodes', 'catchUpDays', 'listEpisodes',
+                    'seasonFolders', 'metadataFiles', 'episodeExtras', 'requireSignIn', 'signInUsername']}
+                defaultOpen={!isCreating}
+            >
+                {mode === 'iptv' && (
+                    <IptvStreamProfileForm
+                        form={form}
+                        isCreating={isCreating}
+                        saved={saved?.type === 'iptv' ? saved : undefined}
+                        onRegenerateToken={onRegenerateToken}
+                        regeneratingToken={regeneratingToken}
+                        siteName={several || !one ? 'the Site of each collection' : siteNames || 'its site'}
+                        severalChannels={!one}
+                    />
+                )}
+                {mode === 'webdav' && (
+                    <WebdavStreamProfileForm
+                        form={form}
+                        isCreating={isCreating}
+                        saved={saved?.type === 'webdav' ? saved : undefined}
+                        onRegenerateToken={onRegenerateToken}
+                        regeneratingToken={regeneratingToken}
+                    />
+                )}
+                {mode === 'rss' ? (
+                    <RssStreamProfileForm
+                        form={form}
+                        isCreating={isCreating}
+                        saved={saved?.type === 'rss' ? saved : undefined}
+                        onRegenerateToken={onRegenerateToken}
+                        regeneratingToken={regeneratingToken}
+                    />
+                ) : undefined}
+            </LocalMediaProfileSection>
         </>
     )
+}
+
+function SiteSection({form, mode, site, index, row, isNew, children}: {
+    form: UseFormReturn<any>
+    mode: 'rss' | 'iptv' | 'webdav'
+    site: StreamSiteOptions
+    index: number
+    row: StreamSiteSettings
+    isNew: boolean
+    children: ReactNode
+}) {
+    return (
+        <LocalMediaProfileSection
+            form={form}
+            title={(
+                <span className="stream-site-title">
+                    <SiteIcon site={{icon: site.siteIcon, initials: site.siteInitials}}/>
+                    {site.siteName}
+                    {isNew ? <span className="badge stream-site-new">New Site</span> : null}
+                </span>
+            )}
+            description={`What this profile does with the episodes from ${site.siteName}.`}
+            summary={siteSummary(mode, site, row)}
+            fields={[`sites.${index}`]}
+            defaultOpen
+        >
+            {isNew ? (
+                <p className="help">
+                    A link of {site.siteName} was added after this profile was saved. Its episodes use these settings
+                    until you save.
+                </p>
+            ) : null}
+            {children}
+        </LocalMediaProfileSection>
+    )
+}
+
+/** Until the user picks episode types, each Site's row offers the types a Download Profile of the collection with the
+ *  row's format downloads, or else the Site's usual types. */
+function useAutomaticEpisodeTypes({form, siteOptions, rowsMatch, sites, isCreating, downloadProfileDefaults, episodeTypesManuallyChanged}: {
+    form: UseFormReturn<any>
+    siteOptions?: StreamProfileSiteOptions
+    rowsMatch: boolean
+    sites: StreamSiteSettings[]
+    isCreating?: boolean
+    downloadProfileDefaults?: StreamDownloadProfileDefault[]
+    episodeTypesManuallyChanged?: boolean
+}) {
+    const manual = useRef(false)
+    const initialized = useRef(false)
+    const automatic = useMemo(() => {
+        if (!siteOptions || !rowsMatch) return undefined
+        return siteOptions.sites.map((site, index) => automaticTypes(site, sites[index], downloadProfileDefaults))
+    }, [siteOptions, rowsMatch, sites, downloadProfileDefaults])
+    const ready = !!automatic && (!sites.some((row) => row.useDownloads) || downloadProfileDefaults !== undefined)
+
+    useEffect(() => {
+        if (!ready || !automatic) return
+        if (!initialized.current) {
+            initialized.current = true
+            // A saved profile whose types differ from what VODLoft would pick has types the user chose.
+            if (!isCreating && sites.some((row, index) => !sameEpisodeTypes(row.epIdTypeList ?? [], automatic[index]))) {
+                manual.current = true
+            }
+        }
+        if (episodeTypesManuallyChanged === true || manual.current) return
+        sites.forEach((row, index) => {
+            if (!sameEpisodeTypes(row.epIdTypeList ?? [], automatic[index])) {
+                form.setValue(`sites.${index}.epIdTypeList`, automatic[index], {shouldDirty: false, shouldValidate: true})
+            }
+        })
+    }, [ready, automatic, sites, isCreating, episodeTypesManuallyChanged, form])
+
+    // Types the user picks are kept from then on.
+    return () => {
+        manual.current = true
+    }
+}
+
+function automaticTypes(site: StreamSiteOptions, row: StreamSiteSettings, profiles?: StreamDownloadProfileDefault[]): string[] {
+    const keys = site.episodeTags.map((tag) => tag.key)
+    const usual = site.episodeTags.filter((tag) => tag.selectedByDefault).map((tag) => tag.key)
+    if (row.useDownloads && profiles) {
+        const candidates = profiles.filter((profile) => profile.enabled !== false)
+        const matching = row.videoOutputMode === 'audio_hls'
+            ? candidates.find((profile) => profile.preferredFormat === 'format_hls')
+            : row.videoOutputMode === 'audio_mp4'
+                ? candidates.find((profile) => VIDEO_FORMATS.has(profile.preferredFormat))
+                : candidates.find((profile) => profile.preferredFormat === row.preferredFormat)
+        if (matching) {
+            const types = (matching.episodeTypes ?? keys).filter((key) => keys.includes(key))
+            if (types.length) return types
+        }
+    }
+    return usual.length ? usual : keys.slice(0, 1)
 }

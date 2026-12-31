@@ -1,6 +1,7 @@
 import type {ReactNode} from 'react'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {PageHeaderAction} from '../common/PageHeader'
+import Locked from '../common/Locked'
 import {faIcon} from '../../icons/faIcon'
 import type {BulkResult} from '../../types/schemas/profile_bulk'
 import {countOf} from './bulkApi'
@@ -12,6 +13,8 @@ type ProfileTableActionsProps = {
     /** Where Add goes, and what it says, such as "Add media profile". */
     addTo: string
     addLabel: string
+    /** Why nothing can be added, such as in the demo; Add then stays, locked, with this reason. */
+    addLocked?: string
 }
 
 /** Bulk edit, which becomes Done while it is on: a PageHeader button. */
@@ -29,11 +32,13 @@ export function BulkEditToggle<K>({selection}: {selection: BulkSelection<K>}) {
 }
 
 /** Bulk edit and Add: the buttons in a profile table's PageHeader. */
-export function ProfileTableActions({selection, addTo, addLabel}: ProfileTableActionsProps) {
+export function ProfileTableActions({selection, addTo, addLabel, addLocked}: ProfileTableActionsProps) {
     return (
         <>
             <BulkEditToggle selection={selection}/>
-            <PageHeaderAction icon={faIcon('fass', 'plus')} label={addLabel} to={addTo}/>
+            <Locked reason={addLocked} as="span" placement="below">
+                <PageHeaderAction icon={faIcon('fass', 'plus')} label={addLabel} to={addTo}/>
+            </Locked>
         </>
     )
 }

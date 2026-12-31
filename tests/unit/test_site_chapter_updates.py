@@ -192,7 +192,7 @@ def test_a_download_gets_the_chapters_its_site_added_later(session, tmp_path):
     site = [{"title": "Start", "start": 0.0, "end": 3.0}, {"title": "Rest", "start": 3.0, "end": 8.0}]
     episode = _episode(session, site_chapters=site)
     # Downloaded while the Site had no chapters yet.
-    download = _download(session, episode, media, site_chapters=[])
+    download = _download(session, episode, media, video_chapters=[])
 
     rewrites = _plan(session, episode.id)
     assert [rewrite.chapters for rewrite in rewrites] == [(_chapter("Start", 0, 3), _chapter("Rest", 3, 8))]
@@ -201,7 +201,7 @@ def test_a_download_gets_the_chapters_its_site_added_later(session, tmp_path):
     assert media_chapters(str(media)) == (_chapter("Start", 0, 3), _chapter("Rest", 3, 8))
     session.expire_all()
     stored = session.get(EpisodeMediaDownload, download.id)
-    assert stored.chapters == site and stored.site_chapters == site
+    assert stored.chapters == site and stored.video_chapters == site
     assert stored.artifact_size_bytes == media.stat().st_size
     # Nothing left to write.
     assert _plan(session, episode.id) == []
@@ -213,7 +213,7 @@ def test_chapters_are_not_written_where_they_would_not_line_up(session, tmp_path
     site = [{"title": "Start", "start": 0.0, "end": 3.0}, {"title": "Rest", "start": 3.0, "end": 60.0}]
     # The file is 8 s long, while the video is a minute and nothing was cut.
     episode = _episode(session, duration=60.0, site_chapters=site)
-    _download(session, episode, media, site_chapters=[])
+    _download(session, episode, media, video_chapters=[])
 
     assert _plan(session, episode.id) == []
 
@@ -223,7 +223,7 @@ def test_a_profile_that_keeps_no_chapters_gets_none(session, tmp_path):
     media = _sound(tmp_path)
     site = [{"title": "Start", "start": 0.0, "end": 8.0}]
     episode = _episode(session, site_chapters=site)
-    _download(session, episode, media, keep_chapters=False, site_chapters=[])
+    _download(session, episode, media, keep_chapters=False, video_chapters=[])
 
     assert _plan(session, episode.id) == []
 
@@ -237,7 +237,7 @@ def test_a_download_from_before_vodloft_kept_the_site_s_chapters_is_only_written
 
     # The file has them already: VODLoft only remembers what the Site has.
     rewrites = _plan(session, episode.id)
-    assert [(rewrite.chapters, rewrite.site_chapters) for rewrite in rewrites] == [(None, site)]
+    assert [(rewrite.chapters, rewrite.video_chapters) for rewrite in rewrites] == [(None, site)]
     assert not rewrites[0].writes_media
 
 
@@ -249,7 +249,7 @@ def test_new_tags_and_chapters_go_into_the_file_at_once(session, tmp_path):
     media = _sound(tmp_path)
     site = [{"title": "Start", "start": 0.0, "end": 8.0}]
     episode = _episode(session, site_chapters=site)
-    _download(session, episode, media, site_chapters=[], tags_fingerprint=NO_METADATA, profile={"metadata_mode": "embed"})
+    _download(session, episode, media, video_chapters=[], tags_fingerprint=NO_METADATA, profile={"metadata_mode": "embed"})
 
     (rewrite,) = _plan(session, episode.id)
     assert rewrite.tags and rewrite.chapters
@@ -381,7 +381,7 @@ def test_refresh_info_writes_into_the_files_of_the_chosen_profile(session, tmp_p
     media = _sound(tmp_path)
     site = [{"title": "Start", "start": 0.0, "end": 8.0}]
     episode = _episode(session, site_chapters=site)
-    download = _download(session, episode, media, site_chapters=[])
+    download = _download(session, episode, media, video_chapters=[])
 
     other = service.refresh_episode_now(
         session, episode.id, write_files=True, local_media_profile_id=download.local_media_profile_id + 1,
@@ -436,3 +436,127 @@ def test_a_refresh_keeps_the_site_s_chapters_on_the_video(session):
     assert not apply_refreshed_details(episode, details)
     assert not apply_refreshed_details(episode, VideoDetails(slug="abc", url=episode.sharing_url, title="Stream"))
     assert episode.site_chapters == [{"title": "Start", "start": 0.0, "end": 8.0}]
+
+
+# ---------- Chapters set by hand ----------
+def test_chapters_set_by_hand_are_stored_in_order_and_end_where_the_next_starts():
+    from backend.services.episode_chapters import chapters_to_store
+
+    assert chapters_to_store([("Two", 3), ("One", 0)], 8.0) == [
+        {"title": "One", "start": 0.0, "end": 3.0}, {"title": "Two", "start": 3.0, "end": 8.0},
+    ]
+
+
+@pytest.mark.parametrize("chapters, index", [([("One", 0), ("Two", 0)], 1), ([("One", 0), ("Late", 9)], 1)])
+def test_chapters_set_by_hand_are_refused_under_the_start_that_clashes(chapters, index):
+    from backend.services.episode_chapters import chapters_to_store
+    from backend.services.errors import ServiceError
+
+    with pytest.raises(ServiceError) as refused:
+        chapters_to_store(chapters, 8.0)
+    assert refused.value.field == ("chapters", index, "start")
+
+
+def _second_copy(s, episode):
+    """The same video in another season of its collection."""
+    from backend.db.models import Episode, Season
+
+    season = Season(collection=episode.collection, index=2, slug="show-s2", name="Two", season_number=2)
+    s.add(season)
+    copy = Episode(
+        source_key="ytdlp", uuid="ep-2", type="episode", collection=episode.collection, season=season, index=2,
+        episode_identifier="2026-12-18_2", slug="abc-2", title=episode.title, description="", duration=episode.duration,
+        publish_status="published_final", sharing_url=episode.sharing_url, published_date=episode.published_date,
+        site_chapters=episode.site_chapters, source_slug=episode.source_slug,
+    )
+    s.add(copy)
+    s.flush()
+    return copy
+
+
+def _set(session, slug, chapters, monkeypatch):
+    import backend.services.episode_chapters as episode_chapters
+
+    queued = []
+    monkeypatch.setattr(episode_chapters, "queue_task_after_commit", lambda s, **kwargs: queued.append(kwargs))
+    episode_chapters.set_episode_chapters(session, slug, chapters)
+    session.commit()
+    return queued
+
+
+def test_chapters_set_by_hand_go_to_every_copy_of_the_video_and_mark_its_files(session, tmp_path, monkeypatch):
+    from backend.services.episode_chapters import episode_chapters
+
+    site = [{"title": "Start", "start": 0.0, "end": 8.0}]
+    episode = _episode(session, site_chapters=site)
+    episode.source_slug = "abc"
+    copy = _second_copy(session, episode)
+    media = tmp_path / "episode.m4a"
+    media.write_bytes(b"sound")
+    _download(session, copy, media, chapters=site, video_chapters=site)
+
+    queued = _set(session, "abc", [("Intro", 0), ("Talk", 2.5)], monkeypatch)
+
+    mine = [{"title": "Intro", "start": 0.0, "end": 2.5}, {"title": "Talk", "start": 2.5, "end": 8.0}]
+    assert episode.custom_chapters == mine and copy.custom_chapters == mine
+    # Only the copy has a file to write.
+    assert copy.files_outdated and not episode.files_outdated
+    assert [kwargs["def_key"] for kwargs in queued] == ["update_outdated_files"]
+    shown = episode_chapters(session, "abc-2")
+    assert shown.edited and shown.chapters == mine and shown.site_chapters == site and shown.downloads == 1
+
+    # The Site's chapters again follow the Site.
+    _set(session, "abc", [("Start", 0)], monkeypatch)
+    assert episode.custom_chapters is None and copy.custom_chapters is None
+
+
+@needs_ffmpeg
+def test_a_file_gets_the_chapters_set_by_hand_and_a_site_change_leaves_them(session, tmp_path, monkeypatch):
+    from backend.services.episode_chapters import preview_chapter_files
+    from downloader.ffmpeg import media_chapters
+    from sources import Chapter, VideoDetails
+    from task_manager.tasks.helpers import refreshed_metadata
+
+    media = _sound(tmp_path)
+    site = [{"title": "Start", "start": 0.0, "end": 8.0}]
+    episode = _episode(session, site_chapters=site)
+    episode.source_slug = "abc"
+    _download(session, episode, media, chapters=site, video_chapters=site)
+
+    preview = preview_chapter_files(session, "abc", [("Intro", 0), ("Talk", 4)])
+    assert [(profile.name, profile.files) for profile in preview.written] == [("Audio", 1)] and preview.unchanged == 0
+    _set(session, "abc", [("Intro", 0), ("Talk", 4)], monkeypatch)
+    (rewrite,) = _plan(session, episode.id)
+    _write(rewrite)
+    assert media_chapters(str(media)) == (_chapter("Intro", 0, 4), _chapter("Talk", 4, 8))
+    assert _plan(session, episode.id) == []
+
+    # The Site changes its chapters: the video keeps them, but the file keeps the ones set by hand.
+    monkeypatch.setattr(refreshed_metadata, "queue_task_after_commit", lambda s, **kwargs: None)
+    episode.files_outdated = False
+    details = VideoDetails(slug="abc", url=episode.sharing_url, title="Stream", chapters=(Chapter("New", 0.0, 8.0),))
+    assert refreshed_metadata.apply_refreshed_details(episode, details)
+    assert episode.site_chapters == [{"title": "New", "start": 0.0, "end": 8.0}] and not episode.files_outdated
+    assert _plan(session, episode.id) == []
+
+    # Removing every chapter removes them from the file too.
+    _set(session, "abc", [], monkeypatch)
+    (rewrite,) = _plan(session, episode.id)
+    _write(rewrite)
+    assert media_chapters(str(media)) == ()
+
+
+def test_files_keep_their_chapters_where_vodloft_may_not_write_into_them(session, tmp_path, monkeypatch):
+    from backend.services import episode_chapters
+    from config.settings.submodels import FileChanges
+
+    monkeypatch.setattr(episode_chapters, "file_changes", lambda: FileChanges.ALLOW_RETENTION)
+    media = tmp_path / "episode.m4a"
+    media.write_bytes(b"sound")
+    episode = _episode(session, site_chapters=[])
+    episode.source_slug = "abc"
+    _download(session, episode, media, video_chapters=[])
+
+    preview = episode_chapters.preview_chapter_files(session, "abc", [("Intro", 0)])
+    assert preview.may_not_write and preview.unchanged == 1 and preview.written == []
+    assert _set(session, "abc", [("Intro", 0)], monkeypatch) == []

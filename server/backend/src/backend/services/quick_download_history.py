@@ -56,7 +56,7 @@ def record_started(request, *, source_name: str, session: Session | None = None)
     def work(s: Session) -> None:
         s.add(QuickDownloadHistory(
             quick_download_id=request.id, title=request.title, source_key=request.source_key,
-            source_name=source_name, url=request.url, format=request.choice.label,
+            source_name=source_name, url=request.url, format=request.label,
             choice=asdict(request.choice), outcome=WORKING, owner=request.owner,
         ))
     _write(session, work)

@@ -1,4 +1,6 @@
 import {useState} from 'react'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import {useQueryClient} from '@tanstack/react-query'
 
 import {updateSourceProgram, useSourceProgram} from '../../lib/queries'
@@ -64,9 +66,11 @@ export default function SourceProgramCard({source}: {source: SourceRead}) {
                 {updateError && <p className="source-setting-error" role="alert">{updateError}</p>}
                 {updateResult && <p className="source-setting-result" role="status">{updateResult}</p>}
             </div>
+            <Locked reason={demoLock('ytdlp')} as="span" placement="below">
             <button className="btn" type="button" onClick={() => void update()} disabled={updating}>
                 {updating ? 'Updating…' : 'Update now'}
             </button>
+            </Locked>
         </div>
     )
 }

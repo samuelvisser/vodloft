@@ -58,6 +58,26 @@ When a user is **disabled**, they are signed out everywhere and their feeds stop
 - An administrator can **Reset password** to a new one-time password, and **Sign out everywhere**.
 - After several wrong passwords, VODLoft makes the next attempt wait a little longer each time, per username and per address.
 
+## Single sign-on
+
+If you already run an identity provider such as Authentik, Authelia, Keycloak or Pocket ID, users can sign in to VODLoft with the account they use for your other apps. VODLoft speaks OpenID Connect.
+
+1. Open VODLoft at the address its users use, go to **Settings → Users → Single sign-on** and copy the **Redirect URI**.
+2. At your provider, create an OpenID Connect application for VODLoft (a *confidential* client) with that redirect URI.
+3. Back in VODLoft, enter the provider's name, its **issuer address**, and the **client ID** and **client secret** it gave you. **Check** tests whether VODLoft can reach the provider. Switch on **Sign in through the provider** and save.
+
+The sign-in page now shows a **Sign in with …** button. Signing in at the provider is not enough on its own: VODLoft still needs a user for that person. There are three ways to get one:
+
+- **Users link themselves.** A user signs in with their password once, opens their account page and clicks **Link to …**.
+- **Create a user at their first sign-in.** Anyone your provider lets into the VODLoft application gets a user with the template you choose (never Administrator). They have no password of their own; you can give them one later.
+- **Link existing users by username.** A first sign-in links the user with the same username. Only use this when people cannot pick their own username at the provider.
+
+Anyone else who signs in at the provider is told to ask you to add them.
+
+Switch off **Users may also sign in with a password** to make single sign-on the only way in for everyone but administrators. Administrators keep their password, so a provider that is down never locks you out.
+
+In **Settings → Users**, a linked user shows **Single sign-on**. **Unlink single sign-on** stops them signing in through the provider; a user without a password needs one first.
+
 ## Locked out
 
 If no administrator can sign in any more:

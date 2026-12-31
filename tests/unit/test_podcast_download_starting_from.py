@@ -162,7 +162,7 @@ def test_starting_from_never_deletes_older_downloads(db_session, tmp_path):
     from backend.db.models.media_download import EpisodeMediaDownload
     from backend.types.download_profile_types import MediaDownloadArtifactStatus
     from backend.types.media_types import MediaType
-    from task_manager.tasks.workers.download_profile_worker._helpers import cleanup_older_episodes
+    from conftest import remove_older_episodes
 
     collection = _make_collection(db_session)
     season = _make_season(db_session, collection)
@@ -194,7 +194,7 @@ def test_starting_from_never_deletes_older_downloads(db_session, tmp_path):
     db_session.add(existing)
     db_session.commit()
 
-    assert cleanup_older_episodes(db_session, profile).removed == 0
+    assert remove_older_episodes(db_session, profile) == 0
     assert existing_file.exists()
     assert db_session.get(EpisodeMediaDownload, existing.id) is existing
 

@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import logging
 import threading
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from collections.abc import Callable, Sequence
+from pathlib import Path
 from typing import Optional
 
 from sqlalchemy import case, event, exists, func, select
@@ -17,8 +19,10 @@ from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.episode_types import EpisodePublishStatus
 from backend.types.media_download_history_types import MediaDownloadHistoryAction
 from backend.types.media_types import MediaType
+from backend.services.download_options import ensure_allowed, file_changes
+from backend.services.download_ownership import KeptFilesError, refused_change
 from backend.services.episode_download_delay import episode_download_delay_ready_at
-from backend.services.health import disk_almost_full, disk_space
+from backend.services.health import DiskSpace, disk_almost_full, disk_space
 from backend.services.media_access import media_site_key
 from backend.services.site_settings import site_setting
 from backend.services.throttle_guard import last_throttled, site_paused
@@ -53,8 +57,10 @@ from task_manager.scheduler.operations import (
     operation_admission_wait_state,
     operation_target_needs_dispatch,
     refresh_operation,
+    refresh_operations,
     set_operation_admission_wait,
 )
+from task_manager.after_commit import call_after_commit
 from task_manager.scheduler.transactional import queue_task_after_commit
 from task_manager.scheduler.types import (
     OperationDependencyCancelPolicy,
@@ -83,6 +89,10 @@ _DOWNLOAD_TASK_KEYS = ("download_episode", "download_movie")
 # Quick downloads share the transfer slots without being media downloads.
 _TRANSFER_TASK_KEYS = (*_DOWNLOAD_TASK_KEYS, "quick_download")
 _DELAY_DISPATCH_JOB_PREFIX = "media-download-delay"
+# How many queued downloads the dispatcher reads at a time.
+_QUEUE_BATCH = 200
+# Says that dispatch_queued_media_download_operations reads the disk itself.
+_READ_THE_DISK = object()
 _ACTIVE_OPERATION_STATUSES = (
     OperationStatus.QUEUED.value,
     OperationStatus.RUNNING.value,
@@ -144,38 +154,101 @@ def _release_download_dispatch_lock(session: Session, transaction) -> None:
     _DOWNLOAD_DISPATCH_LOCK.release()
 
 
-def prepare_media_download_artifact(
-    session: Session,
-    download: MediaDownloadBase,
-    *,
-    remove_existing_artifacts: bool = True,
-    strict_cleanup: bool = False,
+@dataclass(frozen=True)
+class ArtifactRemoval:
+    """The files of a download to remove, outside any transaction."""
+    file_path: str
+    sidecar_paths: tuple[str, ...] = ()
+    # Only an attempt's temporary files: the download does not own the media file at its path.
+    keep_media_file: bool = False
+
+    @property
+    def paths(self) -> tuple[Path, ...]:
+        return Path(self.file_path), *(Path(path) for path in self.sidecar_paths)
+
+    def remove(self, *, raise_on_error: bool = False) -> None:
+        ensure_allowed(file_changes().deletes, "delete", self.file_path)
+        remove_download_artifacts(
+            self.file_path,
+            sidecar_paths=self.sidecar_paths,
+            keep_media_file=self.keep_media_file,
+            raise_on_error=raise_on_error,
+        )
+
+
+def prepare_media_download_artifact(session: Session, download: MediaDownloadBase) -> None:
+    """Prepare domain state for an attempt without encoding any execution state.
+
+    The download's files go once the transaction commits, not while it holds the writer. Where VODLoft may not
+    delete files (Download only): a download whose file is still there is refused, as its new file would replace it, and what an
+    earlier attempt left stays where it is."""
+    previous_status = download.artifact_status
+    removal = artifact_removal(session, download)
+    if removal is not None and not file_changes().deletes:
+        if not removal.keep_media_file and Path(removal.file_path).exists():
+            raise KeptFilesError(removal.file_path)
+        removal = None
+    _forget_media_download_artifact(session, download, removal, previous_status=previous_status)
+    if removal is not None:
+        call_after_commit(session, removal.remove)
+
+
+def delete_media_download_artifact(media_download_id: int, *, suppress_automatic_retry: bool = False) -> bool:
+    """Delete a download's files and record that it has none any more. Returns False when the download is gone.
+
+    The files go first, outside any transaction: when one cannot be deleted this raises the ``OSError``, and the
+    download keeps its file in VODLoft too. Its active work must have been stopped."""
+    def find(session: Session) -> tuple[ArtifactRemoval | None, str] | None:
+        download = session.get(MediaDownloadBase, media_download_id)
+        if download is None:
+            return None
+        previous_status = download.artifact_status
+        return artifact_removal(session, download), previous_status
+
+    found = run_write_transaction(find)
+    if found is None:
+        return False
+    removal, previous_status = found
+    if removal is not None and file_changes().deletes:
+        delete_download_files(media_download_id, removal)
+
+    def forget(session: Session) -> bool:
+        download = session.get(MediaDownloadBase, media_download_id)
+        if download is None:
+            return False
+        _forget_media_download_artifact(session, download, removal, previous_status=previous_status)
+        download.automatic_retry_suppressed = suppress_automatic_retry
+        return True
+
+    return run_write_transaction(forget)
+
+
+def delete_download_files(media_download_id: int, removal: ArtifactRemoval) -> None:
+    """Remove the files of a download that is still recorded. When one cannot be removed, the
+    ``OSError`` goes to the caller, which keeps the download; a ``FilesRefusedError`` when VODLoft may not remove it. Runs outside any transaction.
+
+    Callers ask ``file_changes().deletes`` first: where VODLoft may not delete files, the download only goes from its
+    database and its files stay."""
+    try:
+        removal.remove(raise_on_error=True)
+    except OSError as exc:
+        refusal = refused_change({media_download_id: removal.paths}, exc, action="delete")
+        if refusal is not None:
+            raise refusal from exc
+        raise
+
+
+def _forget_media_download_artifact(
+    session: Session, download: MediaDownloadBase, removal: ArtifactRemoval | None, *, previous_status: str,
 ) -> None:
-    """Prepare domain state for an attempt without encoding any execution state."""
-    if remove_existing_artifacts:
-        resolved_path = None
-        if download.artifact_status != MediaDownloadArtifactStatus.ABSENT.value:
-            resolved_path = resolve_media_download_file(session, download)
-        artifact_status_before_removal = download.artifact_status
-        if resolved_path is not None:
-            removed_path = str(resolved_path)
-            remove_download_artifacts(
-                removed_path,
-                sidecar_paths=tuple(asset.path for asset in download.assets),
-                raise_on_error=strict_cleanup,
-            )
-        else:
-            remove_attempt_leftovers(session, download, strict_cleanup=strict_cleanup)
-        if resolved_path is not None:
-            record_media_download_history(
-                session,
-                download.id,
-                MediaDownloadHistoryAction.ARTIFACT_REMOVED,
-                metadata={
-                    "file_path": removed_path,
-                    "previous_artifact_status": artifact_status_before_removal,
-                },
-            )
+    """Record that the download has no file any more."""
+    if removal is not None and not removal.keep_media_file:
+        record_media_download_history(
+            session,
+            download.id,
+            MediaDownloadHistoryAction.ARTIFACT_REMOVED,
+            metadata={"file_path": removal.file_path, "previous_artifact_status": previous_status},
+        )
 
     download.artifact_status = MediaDownloadArtifactStatus.ABSENT.value
     download.artifact_error = None
@@ -192,8 +265,33 @@ def prepare_media_download_artifact(
         download.downloaded_publish_status = None
 
 
-def remove_attempt_leftovers(session: Session, download: MediaDownloadBase, *, strict_cleanup: bool = False) -> None:
-    """Remove what an earlier attempt of a download without a file of its own left behind.
+def artifact_removal(session: Session, download: MediaDownloadBase) -> ArtifactRemoval | None:
+    """The files of a download, found through any rename since, that go when it gives up its file: its own
+    media file and sidecars, or only what an earlier attempt left behind when it has no file of its own."""
+    resolved_path = None
+    if download.artifact_status != MediaDownloadArtifactStatus.ABSENT.value:
+        resolved_path = resolve_media_download_file(session, download)
+    if resolved_path is None:
+        return attempt_leftovers(session, download)
+    return ArtifactRemoval(str(resolved_path), tuple(asset.path for asset in download.assets))
+
+
+def files_still_there(session: Session, download: MediaDownloadBase) -> bool:
+    """Whether the download's own media file is still on disk, which downloading it again would replace."""
+    removal = artifact_removal(session, download)
+    return removal is not None and not removal.keep_media_file and Path(removal.file_path).exists()
+
+
+def remove_attempt_leftovers(session: Session, download: MediaDownloadBase) -> None:
+    """Remove what an earlier attempt of a download without a file of its own left behind, once the
+    transaction commits. Where VODLoft may not delete files (Download only) that stays where it is."""
+    removal = attempt_leftovers(session, download)
+    if removal is not None and file_changes().deletes:
+        call_after_commit(session, removal.remove)
+
+
+def attempt_leftovers(session: Session, download: MediaDownloadBase) -> ArtifactRemoval | None:
+    """What an earlier attempt of a download without a file of its own left behind.
 
     Such a download (absent, or missing its file) still records the path it last had, but no longer owns
     what is there: another download that rendered the same name may have taken it since. So its media file
@@ -201,12 +299,11 @@ def remove_attempt_leftovers(session: Session, download: MediaDownloadBase, *, s
     records the same path.
     """
     if not download.file_path or _path_recorded_by_another_download(session, download):
-        return
-    remove_download_artifacts(
+        return None
+    return ArtifactRemoval(
         download.file_path,
-        sidecar_paths=tuple(asset.path for asset in download.assets),
+        tuple(asset.path for asset in download.assets),
         keep_media_file=True,
-        raise_on_error=strict_cleanup,
     )
 
 
@@ -1257,12 +1354,11 @@ def get_media_download_queue_positions(session: Session) -> dict[int, int]:
     }
 
 
-def _schedule_delayed_media_download_dispatch(
-        operation_id: str,
-        *,
-        run_at: datetime,
-) -> None:
-    """Wake the constrained download queue when one admission wait expires."""
+def _schedule_delayed_media_download_dispatch(*, run_at: datetime) -> None:
+    """Wake the constrained download queue when admission waits expire.
+
+    One job for every wait that ends at the same moment, such as all downloads of a Site that throttles:
+    the dispatch it runs takes all of them."""
     from apscheduler.triggers.date import DateTrigger
     from task_manager.scheduler.scheduler import start_scheduler
 
@@ -1270,8 +1366,7 @@ def _schedule_delayed_media_download_dispatch(
     scheduler.add_job(
         on_media_download_task_terminal,
         trigger=DateTrigger(run_date=run_at),
-        kwargs={"operation_ids": (operation_id,)},
-        id=f"{_DELAY_DISPATCH_JOB_PREFIX}-{operation_id}",
+        id=f"{_DELAY_DISPATCH_JOB_PREFIX}-{run_at.timestamp():.0f}",
         replace_existing=True,
         coalesce=True,
         max_instances=1,
@@ -1279,7 +1374,7 @@ def _schedule_delayed_media_download_dispatch(
     )
 
 
-def _refresh_waiting_media_download_operations(session: Session) -> None:
+def _refresh_waiting_media_download_operations(session: Session, disk: DiskSpace | None) -> None:
     """Refresh admission waits and recreate their wakeups after restarts."""
     waiting = list(
         session.scalars(
@@ -1312,7 +1407,7 @@ def _refresh_waiting_media_download_operations(session: Session) -> None:
         if (state := wait_states[operation.id]) is not None and state["reason"] == MEDIA_DOWNLOAD_DISK_SPACE_REASON
     ]
     if disk_waits:
-        if not disk_almost_full(disk_space()):
+        if not disk_almost_full(disk):
             for operation in disk_waits:
                 clear_operation_admission_wait(operation)
                 refresh_operation(session, operation.id)
@@ -1320,6 +1415,7 @@ def _refresh_waiting_media_download_operations(session: Session) -> None:
         else:
             _schedule_disk_space_check()
 
+    wake_times: set[datetime] = set()
     for operation in waiting:
         wait_state = wait_states[operation.id]
         if wait_state is None:
@@ -1347,16 +1443,16 @@ def _refresh_waiting_media_download_operations(session: Session) -> None:
 
         until = wait_state.get("until")
         if isinstance(until, (int, float)) and not isinstance(until, bool):
-            _schedule_delayed_media_download_dispatch(
-                operation.id,
-                run_at=datetime.fromtimestamp(float(until), tz=timezone.utc),
-            )
+            wake_times.add(datetime.fromtimestamp(float(until), tz=timezone.utc))
+    for run_at in wake_times:
+        _schedule_delayed_media_download_dispatch(run_at=run_at)
 
 
 def dispatch_queued_media_download_operations(
     session: Session,
     *,
     budget: int | None = None,
+    disk: DiskSpace | None | object = _READ_THE_DISK,
 ) -> int:
     """Reserve queued media.download operations up to the global download limit.
 
@@ -1364,14 +1460,19 @@ def dispatch_queued_media_download_operations(
     budget read and every TaskRun reservation stay serialized until the caller's
     transaction commits. The optional budget is only an additional upper bound;
     it can never override maxConcurrentDownloads.
+
+    ``disk`` is the download folder's ``disk_space()``, read before the transaction by a caller that
+    opens one for the dispatch alone: a disk that is slow to answer then holds no other writer up.
     """
+    if disk is _READ_THE_DISK:
+        # Still before this dispatch takes the writer's turn.
+        disk = disk_space()
     _hold_download_dispatch_lock_until_transaction_end(session)
-    _refresh_waiting_media_download_operations(session)
+    _refresh_waiting_media_download_operations(session, disk)
     # Downloads wait exactly while the "disk is almost full" alert is open, so the alert follows the disk here too.
     # Before the budget: downloads held for room keep their slots, and the queue behind them must say why it waits.
     from backend.services.notifications.checks import disk_check
 
-    disk = disk_space()
     disk_check(session, disk)
     if disk_almost_full(disk):
         _wait_for_disk_space(session)
@@ -1394,22 +1495,34 @@ def dispatch_queued_media_download_operations(
     dispatched = 0
     now = datetime.now(timezone.utc)
     daily_starts = _DailyStarts(session, now)
+    wake_times: set[datetime] = set()
     while dispatched < effective_budget:
+        # More than the free slots at a time: a Site that throttles can hold thousands of them back.
         operations = _ordered_queued_media_download_operations(
             session,
-            limit=effective_budget - dispatched,
+            limit=max(effective_budget - dispatched, _QUEUE_BATCH),
         )
         progressed = False
+        waiting: list[str] = []
         for operation in operations:
-            # An operation that starts waiting leaves the queue, so the next round takes another one.
-            if _wait_for_throttled_site(session, operation, now) or daily_starts.wait(operation):
+            if dispatched >= effective_budget:
+                break
+            until = _wait_for_throttled_site(session, operation, now) or daily_starts.wait(operation)
+            if until is not None:
+                waiting.append(operation.id)
+                wake_times.add(until)
                 progressed = True
             elif _reserve_target_dispatch(session, operation):
                 daily_starts.started(operation)
                 dispatched += 1
                 progressed = True
+        # The refresh makes them wait, so they leave the queue and the next round takes others. Once a round, so
+        # a bulk action's parent is refreshed once rather than for each of its downloads.
+        refresh_operations(session, waiting)
         if not progressed:
             break
+    for run_at in wake_times:
+        _schedule_delayed_media_download_dispatch(run_at=run_at)
     return quick + dispatched
 
 
@@ -1448,8 +1561,9 @@ def _schedule_disk_space_check() -> None:
 
 def _check_disk_space() -> None:
     """Let the downloads that wait for room go once there is room; until then only look again later."""
-    if not disk_almost_full(disk_space()):
-        on_media_download_task_terminal()
+    disk = disk_space()
+    if not disk_almost_full(disk):
+        _dispatch(disk=disk)
         return
     with get_session() as session:
         waiting = session.scalar(select(exists().where(
@@ -1460,23 +1574,21 @@ def _check_disk_space() -> None:
         _schedule_disk_space_check()
 
 
-def _wait_for_throttled_site(session: Session, operation: TaskOperation, now: datetime) -> bool:
-    """Hold an automatic download back while its Site throttles downloads; a download asked for in the
-    UI starts anyway."""
+def _wait_for_throttled_site(session: Session, operation: TaskOperation, now: datetime) -> datetime | None:
+    """Hold an automatic download back while its Site throttles downloads, and say until when; a download
+    asked for in the UI starts anyway. The caller refreshes the operation and schedules its wakeup."""
     if operation.source != OperationSource.SYSTEM.value or not isinstance(operation.resource_id, int):
-        return False
+        return None
     site = site_paused(session, operation.resource_id, now)
     if site is None:
-        return False
+        return None
     set_operation_admission_wait(
         operation,
         reason=MEDIA_DOWNLOAD_SITE_THROTTLED_REASON,
         message=f"{site.name} held back its better resolutions, so its downloads wait a while",
         until=site.downloads_paused_until,
     )
-    refresh_operation(session, operation.id)
-    _schedule_delayed_media_download_dispatch(operation.id, run_at=site.downloads_paused_until)
-    return True
+    return site.downloads_paused_until
 
 
 class _DailyStarts:
@@ -1515,17 +1627,18 @@ class _DailyStarts:
                     self._by_site.setdefault(site_key, []).append(started)
         return self._by_site
 
-    def wait(self, operation: TaskOperation) -> bool:
-        """Hold the operation back while its Site already started its daily number of automatic downloads."""
+    def wait(self, operation: TaskOperation) -> datetime | None:
+        """Hold the operation back while its Site already started its daily number of automatic downloads,
+        and say until when. The caller refreshes the operation and schedules its wakeup."""
         if operation.source != OperationSource.SYSTEM.value or not isinstance(operation.resource_id, int):
-            return False
+            return None
         site_key = self._site_key(operation)
         limit = site_setting(site_key, SiteSetting.DAILY_DOWNLOAD_LIMIT) if site_key else 0
         if not limit:
-            return False
+            return None
         starts = sorted(self._starts().get(site_key, ()))
         if len(starts) < limit:
-            return False
+            return None
         # The next one starts when enough of the oldest downloads are more than a day old.
         until = starts[len(starts) - limit] + _DAILY_LIMIT_WINDOW
         site = self._session.get(Site, site_key)
@@ -1536,9 +1649,7 @@ class _DailyStarts:
             message=f"{name} started its {limit} automatic {'download' if limit == 1 else 'downloads'} for today",
             until=until,
         )
-        refresh_operation(self._session, operation.id)
-        _schedule_delayed_media_download_dispatch(operation.id, run_at=until)
-        return True
+        return until
 
     def started(self, operation: TaskOperation) -> None:
         """Count a download the dispatcher just started."""
@@ -1569,11 +1680,15 @@ def on_media_download_task_terminal(
     **_,
 ) -> None:
     """Finalize pending episode replacements, then fill newly freed download slots."""
+    _dispatch(resource_type=resource_type, resource_id=resource_id, disk=disk_space())
+
+
+def _dispatch(*, disk: DiskSpace | None, resource_type: str | None = None, resource_id: int | None = None) -> None:
     def work(session):
         if resource_type == ResourceType.MEDIA_DOWNLOAD.value and resource_id is not None:
             queue_episode_redownload_if_ready(session, resource_id)
             queue_throttled_download_again(session, resource_id)
-        dispatch_queued_media_download_operations(session)
+        dispatch_queued_media_download_operations(session, disk=disk)
 
     try:
         run_write_transaction(work)

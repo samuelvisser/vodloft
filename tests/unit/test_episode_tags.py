@@ -69,8 +69,8 @@ def test_each_site_declares_its_tags_with_the_main_one_first():
         ("ep", "Video", True), ("short", "Short", False), ("livestream", "Livestream", True),
     ]
     assert [tag.label for tag in ytdlp.episode_tags_for("https://vimeo.com/channels/a")] == ["Video"]
-    assert [tag.label for tag in get_source("npo").episode_tags_for(None)] == ["Episode"]
-    for source in (daily_wire, ytdlp, get_source("npo")):
+    assert [tag.label for tag in ytdlp.episode_tags_for("https://npo.nl/start/serie/een-huis-vol")] == ["Episode"]
+    for source in (daily_wire, ytdlp):
         tags = source.episode_tags_for(None)
         assert tags[0].main and tags[0].key == MAIN_TAG
 

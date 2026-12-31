@@ -1,12 +1,19 @@
 import {ChangeEvent, useRef, useState} from 'react'
+import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
+import {faIcon} from '../../icons/faIcon'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import {useQueryClient} from '@tanstack/react-query'
 import {useSearchParams} from 'react-router-dom'
 import {useForm} from 'react-hook-form'
 import {z} from 'zod'
 import {zodResolver} from '@hookform/resolvers/zod'
 
+import FileDropZone from '../common/FileDropZone'
+import Instructions from '../common/Instructions'
 import {saveSiteCookies, useSiteAuthentication, useSourceApi} from '../../lib/queries'
 import {apiFetch} from '../../lib/api'
+import BrowserExtensionSteps from '../BrowserExtension/BrowserExtensionSteps'
 import {SiteAuthenticationReadSchema, type SiteAuthenticationRead} from '../../types/schemas/source'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
 import SourceSection from './SourceSection'
@@ -42,6 +49,20 @@ function CookiesFileButton({label, ariaLabel, disabled, onFile}: {
                 {label}
             </button>
         </>
+    )
+}
+
+/** How to send a site's cookies with VODLoft's browser extension. */
+function CookieExtensionSteps({site}: {site: SiteAuthenticationRead}) {
+    return (
+        <BrowserExtensionSteps summary="Optional: Send cookies from your browser" className="site-cookies-extension">
+            <li>
+                <span>
+                    Open a page of {site.name} while you are signed in there, click the VODLoft icon, open Actions and
+                    choose Send cookies to VODLoft. Your browser asks you once to let the extension read sites&apos; cookies.
+                </span>
+            </li>
+        </BrowserExtensionSteps>
     )
 }
 
@@ -105,44 +126,31 @@ function PasteCookiesForm({site, onSaved, onClose}: {
 
 /** Browser extensions that export the cookies of one site as a cookies.txt file, the ones yt-dlp recommends. */
 const COOKIE_EXTENSIONS = [
-    {browser: 'Chrome or Edge', url: 'https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc'},
-    {browser: 'Firefox', url: 'https://addons.mozilla.org/firefox/addon/cookies-txt/'},
+    {label: 'Chrome or Edge', url: 'https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc'},
+    {label: 'Firefox', url: 'https://addons.mozilla.org/firefox/addon/cookies-txt/'},
 ]
 
 /** How to export a cookies.txt file for one Site, folded away until asked for. */
 function CookiesGuide({site}: {site: SiteAuthenticationRead}) {
     const domain = site.domains[0] ?? site.name
     return (
-        <details className="youtube-api-guide">
-            <summary>How do I get cookies?</summary>
-            <ol>
-                <li>
-                    <span>Install a browser extension that exports cookies as a cookies.txt file.</span>
-                    {COOKIE_EXTENSIONS.map((extension) => (
-                        <a key={extension.url} className="btn" href={extension.url} target="_blank" rel="noreferrer">
-                            {extension.browser}
-                        </a>
-                    ))}
-                </li>
-                <li>
-                    <span>
-                        Open a private window, allow the extension there, and sign in on {domain}. A private window keeps
-                        these cookies apart from your everyday browsing.
-                    </span>
-                </li>
-                <li><span>While {domain} is open, export its cookies with the extension. Only this site's cookies are needed.</span></li>
-                <li>
-                    <span>
-                        Close the private window without signing out, since signing out makes the cookies stop working.
-                        Then choose the file above, or paste its text.
-                    </span>
-                </li>
-            </ol>
-            <p>
-                Cookies work like a password for your account, so keep the file to yourself. They stop working after a
-                while, or when you sign out on {domain}: then export new ones and replace the file.
-            </p>
-        </details>
+        <Instructions
+            title="How do I get cookies?"
+            steps={[
+                {text: 'Install a browser extension that exports cookies as a cookies.txt file.', links: COOKIE_EXTENSIONS},
+                {
+                    text: `Open a private window, allow the extension there, and sign in on ${domain}. A private window keeps `
+                        + 'these cookies apart from your everyday browsing.',
+                },
+                {text: `While ${domain} is open, export its cookies with the extension. Only this site's cookies are needed.`},
+                {
+                    text: 'Close the private window without signing out, since signing out makes the cookies stop working. '
+                        + 'Then choose the file above, or paste its text.',
+                },
+            ]}
+            note={`Cookies work like a password for your account, so keep the file to yourself. They stop working after a while, `
+                + `or when you sign out on ${domain}: then export new ones and replace the file.`}
+        />
     )
 }
 
@@ -164,17 +172,33 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
         }
     }
 
+    const drop = async (files: File[]) => {
+        if (files.length > 1) {
+            setError('Drop one cookies file at a time')
+            return
+        }
+        await save(await files[0].text())
+    }
+
     const domain = site.domains[0]
+    const problem = site.cookiesStatus?.ok === false
+    const saved = site.hasCookies ? (problem ? ' is-problem' : ' is-saved') : ''
     return (
-        <div className="source-setting">
+        <div className={`source-setting site-cookies${saved}`}>
             <div className="source-setting-copy">
                 <h4>
+                    {site.hasCookies && (
+                        <FontAwesomeIcon
+                            className="site-cookies__mark" icon={faIcon('fass', problem ? 'triangle-exclamation' : 'circle-check')}
+                            aria-hidden="true"
+                        />
+                    )}
                     Cookies file{' '}
-                    {site.cookiesStatus && (
+                    {site.cookiesStatus ? (
                         <span className={`youtube-api-state ${site.cookiesStatus.ok ? 'is-ok' : 'is-problem'}`}>
                             {site.cookiesStatus.label}
                         </span>
-                    )}
+                    ) : site.hasCookies && <span className="youtube-api-state is-ok">Saved</span>}
                 </h4>
                 <p>
                     {site.cookiesHelp ?? (
@@ -188,26 +212,33 @@ function SiteCookies({site, onSaved}: {site: SiteAuthenticationRead; onSaved: (s
                     it for every lookup and download on {site.name}.
                 </p>
                 <p>
-                    You can also paste the cookies instead of choosing a file.
+                    You can also drop the file here, paste the cookies, or send them from your browser in one click
+                    with VODLoft&apos;s browser extension.
                 </p>
                 {site.hasCookies && <p>The cookies file has {cookieCount(site.cookieCount)} for {site.name}.</p>}
                 {site.cookiesStatus?.detail && (
                     <p className={site.cookiesStatus.ok ? 'youtube-api-ok' : 'source-setting-error'}>{site.cookiesStatus.detail}</p>
                 )}
                 {error && <p className="source-setting-error" role="alert">{error}</p>}
+                <CookieExtensionSteps site={site}/>
                 {pasting && <PasteCookiesForm site={site} onSaved={onSaved} onClose={() => setPasting(false)}/>}
                 <CookiesGuide site={site}/>
             </div>
-            <div className="source-setting-actions">
-                <CookiesFileButton
-                    label={site.hasCookies ? 'Replace file' : 'Choose file'} ariaLabel={`Cookies file for ${site.name}`}
-                    disabled={saving} onFile={(content) => void save(content)}
-                />
-                {!pasting && (
-                    <button className="btn" type="button" onClick={() => setPasting(true)} disabled={saving}>
-                        Paste cookies
-                    </button>
-                )}
+            <div className="source-setting-actions site-cookies-actions">
+                <FileDropZone
+                    className="site-cookies-drop" disabled={saving} onFiles={(files) => void drop(files)}
+                    hint={site.hasCookies ? 'or drop a new cookies.txt here' : 'or drop the cookies.txt file here'}
+                >
+                    <CookiesFileButton
+                        label={site.hasCookies ? 'Replace file' : 'Choose file'} ariaLabel={`Cookies file for ${site.name}`}
+                        disabled={saving} onFile={(content) => void save(content)}
+                    />
+                    {!pasting && (
+                        <button className="btn" type="button" onClick={() => setPasting(true)} disabled={saving}>
+                            Paste cookies
+                        </button>
+                    )}
+                </FileDropZone>
                 {site.hasCookies && (
                     <button className="btn" type="button" onClick={() => void save(null)} disabled={saving}>
                         Remove
@@ -266,10 +297,12 @@ function SiteAuthenticationRow({site, onSaved, alone, wanted}: {
             removable={site.removable} alone={alone} wanted={wanted}
             bodyClassName="source-section__body site-authentication__body"
         >
+            <Locked reason={demoLock('signIns')}>
             {ApiKey ? <ApiKey/> : null}
             {site.accountSignIn ? <SiteAccountSettings site={site} onSaved={onSaved}/> : null}
             {site.siteApi ? <SiteApiSettings site={site} onSaved={onSaved}/> : null}
             {takesCookies ? <SiteCookies site={site} onSaved={onSaved}/> : null}
+            </Locked>
             {!ApiKey && !site.accountSignIn && !site.siteApi && !takesCookies ? <p className="settings-field__help">VODLoft can't sign in on {site.name}.</p> : null}
         </SiteRow>
     )

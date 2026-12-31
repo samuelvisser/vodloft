@@ -3,6 +3,7 @@ import PageSubtitle from '../components/common/PageSubtitle'
 import { Link } from 'react-router-dom'
 import { allows, getAccess } from '../lib/access'
 import StreamAccessCard from '../components/Account/StreamAccessCard'
+import SingleSignOnCard from '../components/Account/SingleSignOnCard'
 import {useDocumentTitle} from '../lib/useDocumentTitle'
 
 /** The signed-in user's own account: who they are, and changing their password. */
@@ -22,11 +23,14 @@ export default function AccountPage() {
         <p>Get a push message on your phone or computer when your Quick downloads finish or new episodes arrive. <Link to="/account/notifications">Set up notifications</Link></p>
       </div>
       {allows(access, 'stream_profiles') && <StreamAccessCard />}
+      {user && <SingleSignOnCard linkedAs={user.singleSignOn} hasPassword={user.hasPassword} />}
       {user ? (
-        <div className="account-card">
-          <h2>Password</h2>
-          <ChangePasswordForm />
-        </div>
+        user.hasPassword && (
+          <div className="account-card">
+            <h2>Password</h2>
+            <ChangePasswordForm />
+          </div>
+        )
       ) : (
         <p>
           {access?.recovery

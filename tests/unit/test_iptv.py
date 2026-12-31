@@ -4,6 +4,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from xml.etree import ElementTree as ET
 
+from conftest import stream_site
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
@@ -58,16 +59,21 @@ def _episode(session, collection, number, *, at, minutes=30.0, status="published
 
 
 def _channel(session, collection, *, number=1, token=None, owner=None, live=True, preferred_format="format_1080p", **values):
+    """A profile of one collection, and so its one channel."""
     from backend.db.models import IptvStreamProfile
+    from backend.services.iptv import profile_channels
 
     profile = IptvStreamProfile(
         collection=collection, enable_profile=True, token=token or f"{collection.slug}-token",
-        use_downloads=False, use_source_stream=True, preferred_format=preferred_format, prefer_exact_match=False,
-        ep_id_type_list=["ep"], stream_live_episodes=live, channel_number=number, owner_user_id=owner, **values,
+        sites=[stream_site(
+            session, collection, use_downloads=False, use_source_stream=True, preferred_format=preferred_format,
+            stream_live_episodes=live,
+        )],
+        channel_number=number, owner_user_id=owner, **values,
     )
     session.add(profile)
     session.flush()
-    return profile
+    return profile_channels(profile)[0]
 
 
 def _slots(programmes):
@@ -135,7 +141,7 @@ def test_a_live_episode_runs_past_now_and_the_channel_plays_it_live(db_session):
 
     assert (playing.episode.index, playing.live) == (2, True)
     assert playing.stop >= NOW + timedelta(minutes=30)
-    assert iptv.media_name(db_session, profile, playing.episode) == "video.m3u8"
+    assert iptv.media_name(db_session, profile.profile, playing.episode) == "video.m3u8"
 
 
 def test_a_scheduled_episode_is_upcoming_and_the_loop_stops_for_it(db_session):
@@ -160,7 +166,7 @@ def test_an_audio_channel_plays_the_episode_audio(db_session):
     _episode(db_session, collection, 1, at=NOW - timedelta(minutes=10))
     profile = _channel(db_session, collection, preferred_format="format_audio_only", live=False)
 
-    assert media_name(db_session, profile, playing_now(db_session, profile, NOW).episode) == "audio.m4a"
+    assert media_name(db_session, profile.profile, playing_now(db_session, profile, NOW).episode) == "audio.m4a"
 
 
 def test_a_channel_token_opens_that_channel_and_a_user_token_all_of_theirs(db_session):
@@ -207,16 +213,17 @@ def test_the_install_token_opens_every_channel_only_without_user_accounts(db_ses
 def test_the_playlist_lists_each_channel_with_its_number_group_logo_and_addresses(db_session):
     from backend.api.endpoints.iptv.service import render_playlist
 
-    profile = _channel(db_session, _collection(db_session), number=12, overwrite_collection_title='The "Show"')
+    profile = _channel(db_session, _collection(db_session), number=12, title='The "Show"')
 
     playlist = render_playlist([profile], base_url="https://vodloft.test", guide_url="https://vodloft.test/iptv/t/guide.xml")
 
     assert playlist.splitlines() == [
         '#EXTM3U url-tvg="https://vodloft.test/iptv/t/guide.xml" x-tvg-url="https://vodloft.test/iptv/t/guide.xml"',
-        f'#EXTINF:-1 tvg-id="vodloft-{profile.id}" tvg-name="The \'Show\'" tvg-logo="https://images.test/show.jpg" '
+        f'#EXTINF:-1 tvg-id="vodloft-{profile.profile.id}-{profile.collection.id}" tvg-name="The \'Show\'" '
+        'tvg-logo="https://images.test/show.jpg" '
         'tvg-chno="12" group-title="The Daily Wire" catchup="default" catchup-days="7" '
-        'catchup-source="https://vodloft.test/iptv/show-token/catchup.m3u8?utc={utc}&lutc={lutc}",The "Show"',
-        "https://vodloft.test/iptv/show-token/channel.m3u8",
+        'catchup-source="https://vodloft.test/iptv/show-token/channels/show/catchup.m3u8?utc={utc}&lutc={lutc}",The "Show"',
+        "https://vodloft.test/iptv/show-token/channels/show/channel.m3u8",
     ]
 
 
@@ -230,7 +237,7 @@ def test_the_guide_is_xmltv_with_the_channels_and_their_programmes(db_session):
     tv = ET.fromstring(render_guide(db_session, [profile], NOW, base_url="https://vodloft.test"))
 
     channel = tv.find("channel")
-    assert channel.get("id") == f"vodloft-{profile.id}"
+    assert channel.get("id") == profile.id
     assert [name.text for name in channel.findall("display-name")] == ["The Show", "4"]
     first, repeat = tv.findall("programme")[:2]
     assert (first.get("start"), first.get("stop")) == ("20261116191000 +0000", "20261116194000 +0000")
@@ -243,13 +250,16 @@ def test_the_guide_is_xmltv_with_the_channels_and_their_programmes(db_session):
 def test_a_new_channel_takes_the_next_free_number_of_its_owner(db_session):
     from backend.api.endpoints.iptv_stream_profiles.service import create_stream_profile_iptv
     from backend.api.models.iptv_stream_profile import IptvStreamProfileAPICreate
+    from backend.api.models.stream_profile_site import StreamSiteSettingsRead
     from backend.security.access import Access
 
     _channel(db_session, _collection(db_session, "first"), number=5)
     collection = _collection(db_session, "second")
+    site = StreamSiteSettingsRead.model_validate(stream_site(
+        db_session, collection, use_downloads=False, use_source_stream=True,
+    )).model_dump()
     body = IptvStreamProfileAPICreate(
-        collection_id=collection.id, title=collection.title, enable_profile=True, use_downloads=False,
-        use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, channel_group="  ",
+        collection_ids=[collection.id], title=collection.title, enable_profile=True, sites=[site], channel_group="  ",
     )
 
     created = create_stream_profile_iptv(db_session, body, Access.full())
@@ -368,7 +378,8 @@ def test_a_channel_only_on_while_live_needs_live_episodes():
 
     with pytest.raises(ValidationError, match="never listed"):
         IptvStreamProfileAPIUpdate(
-            title="Show", enable_profile=True, use_downloads=False, use_source_stream=True,
-            preferred_format="format_1080p", prefer_exact_match=False, stream_live_episodes=False,
-            between_live_episodes="hide_channel",
+            title="Show", enable_profile=True, collection_ids=[1], between_live_episodes="hide_channel", sites=[{
+                "site_key": "dailywire", "use_downloads": False, "use_source_stream": True,
+                "preferred_format": "format_1080p", "ep_id_type_list": ["ep"], "stream_live_episodes": False,
+            }],
         )

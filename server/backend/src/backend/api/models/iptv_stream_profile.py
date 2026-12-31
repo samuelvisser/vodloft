@@ -5,16 +5,19 @@ from typing import Literal, Optional
 from pydantic import Field, computed_field, field_validator, model_validator
 
 from backend.api.models.stream_profile_fields import StreamProfileFieldsIn, StreamProfileFieldsOut
+from backend.api.models.stream_profile_site import IptvStreamSiteSettingsIn
 from backend.services.errors import FieldValueError
 from backend.types.stream_profile_types import IptvBetweenLiveEpisodes, StreamProfileType
 
 
 # ---------- Strict input (create/update) ----------
 class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
+    sites: list[IptvStreamSiteSettingsIn]
     channel_number: Optional[int] = Field(
-        default=None, ge=1, le=99999, description="Empty takes the number after the owner's highest channel",
+        default=None, ge=1, le=99999,
+        description="The first channel's number, the others' on from it; empty takes the number after the owner's highest channel",
     )
-    channel_group: Optional[str] = Field(default=None, description="Empty uses the collection's Site name")
+    channel_group: Optional[str] = Field(default=None, description="Empty uses each collection's Site name")
     between_live_episodes: IptvBetweenLiveEpisodes = IptvBetweenLiveEpisodes.NEWEST_EPISODE
     catch_up_days: int = Field(default=7, ge=1, le=30)
     list_episodes: bool = False
@@ -26,14 +29,9 @@ class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
         return value or None
 
     @model_validator(mode="after")
-    def _live_needs_video(self):
-        if self.stream_live_episodes and self.audio_only:
-            raise ValueError("Live episode streaming requires a video preferred format")
-        return self
-
-    @model_validator(mode="after")
     def _hidden_channel_needs_live_episodes(self):
-        if self.between_live_episodes == IptvBetweenLiveEpisodes.HIDE_CHANNEL and not self.stream_live_episodes:
+        live = any(site.stream_live_episodes for site in self.sites)
+        if self.between_live_episodes == IptvBetweenLiveEpisodes.HIDE_CHANNEL and not live:
             raise FieldValueError(
                 "between_live_episodes",
                 "A channel that is only listed while live needs Stream live episodes, or it is never listed",
@@ -43,8 +41,6 @@ class _IptvStreamProfileAPIBaseIn(StreamProfileFieldsIn):
 
 class IptvStreamProfileAPICreate(_IptvStreamProfileAPIBaseIn):
     """Request body for creating an IPTV stream profile."""
-
-    collection_id: int
 
 
 class IptvStreamProfileAPIUpdate(_IptvStreamProfileAPIBaseIn):
@@ -57,6 +53,7 @@ class IptvStreamProfileAPIRead(StreamProfileFieldsOut):
 
     type: Literal["iptv"] = StreamProfileType.IPTV.value
     channel_number: int
+    """The number of the first channel; each next collection's channel takes the next number."""
     channel_group: Optional[str]
     between_live_episodes: IptvBetweenLiveEpisodes
     catch_up_days: int

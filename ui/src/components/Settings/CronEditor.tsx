@@ -19,6 +19,7 @@ import {
     useStartOperation,
 } from '../../lib/operations'
 import NumberInput from '../common/NumberInput'
+import Locked from '../common/Locked'
 import './CronEditor.css'
 import {apiUrl} from '../../lib/api'
 
@@ -381,6 +382,7 @@ export default function CronEditor({
                     ) : null}
                     {onEnabledChange ? <div className="cron-editor__enabled">
                         <span id={enabledLabelId}>Enabled</span>
+                        <Locked as="span" placement="below">
                         <Switch
                             id={`${id}-enabled`}
                             checked={enabled ?? true}
@@ -395,9 +397,11 @@ export default function CronEditor({
                             handleDiameter={14}
                             aria-labelledby={enabledLabelId}
                         />
+                        </Locked>
                     </div> : null}
                 </div>
             </div>
+            <Locked>
             <div className="cron-editor__card">
                 <div className="cron-editor__presets" role="group" aria-label={`${label} schedule type`}>
                     {MODES.map((option) => (
@@ -552,6 +556,7 @@ export default function CronEditor({
                     <div className="settings-field__help">{help}</div>
                 </div>
             </div>
+            </Locked>
             {enabledEnvironmentVariable ? (
                 <div className="settings-field__environment-note">
                     The enable setting is managed by environment variable <code>{enabledEnvironmentVariable}</code>. Change or remove that environment override and restart VODLoft to edit it here.

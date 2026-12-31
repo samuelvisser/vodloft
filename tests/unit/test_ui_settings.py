@@ -569,3 +569,98 @@ def test_a_site_setting_is_its_own_value_or_default():
     with pytest.raises(ValidationError):
         SiteSettingValues(upgrade_after_days=0)
     assert SiteSettingValues(upgrade_check="default").upgrade_check == "default"
+
+
+def test_a_commented_setting_is_uncommented_when_the_ui_saves_it(tmp_path, monkeypatch):
+    from backend.api.endpoints.settings.service import save_ui_settings
+    from backend.api.models.settings import SettingsAPIUpdate, SettingsValues
+
+    default = Path(__file__).resolve().parents[2] / "config" / "config.yml.default"
+    config_path = tmp_path / "config.yml"
+    config_path.write_text(default.read_text(encoding="utf-8"), encoding="utf-8")
+    settings = _point_settings_at(config_path, monkeypatch)
+
+    values = SettingsValues.from_app_settings(settings)
+    values.download_settings.download_mode = "direct"
+    save_ui_settings(SettingsAPIUpdate(values=values, changed_fields=["downloadSettings.downloadMode"]))
+
+    text = config_path.read_text(encoding="utf-8")
+    assert "  # Stage downloads locally before publishing the completed media: direct or temporary.\n" \
+        "  downloadMode: \"direct\"\n  #\n" in text
+    assert "# downloadMode" not in text
+    assert text.count("downloadMode") == 1
+    assert "  # thumbnailMode: embed\n" in text
+    assert yaml.safe_load(text)["downloadSettings"] == {"downloadRoot": "/downloads", "downloadMode": "direct"}
+
+
+def test_commented_settings_are_uncommented_at_their_own_level_with_their_examples(tmp_path, monkeypatch):
+    from backend.api.endpoints.settings.service import save_ui_settings
+    from backend.api.models.settings import SettingsAPIUpdate, SettingsValues
+
+    config_path = tmp_path / "config.yml"
+    config_path.write_text(
+        "# logLevel: INFO\n"
+        "downloadSettings:\n"
+        "  downloadRoot: /downloads\n"
+        "# downloadMode: temporary\n"
+        "  # thumbnailMode: embed\n"
+        "  # About logLevel: not a setting of this section.\n"
+        "  # logLevel: WARNING\n"
+        "otherSection:\n"
+        "  # metadataMode: embed\n",
+        encoding="utf-8",
+    )
+    settings = _point_settings_at(config_path, monkeypatch)
+
+    values = SettingsValues.from_app_settings(settings)
+    values.log_level = "DEBUG"
+    values.download_settings.download_mode = "direct"
+    values.download_settings.thumbnail_mode = "sidecar"
+    values.download_settings.metadata_mode = "nfo"
+    save_ui_settings(SettingsAPIUpdate(values=values, changed_fields=[
+        "logLevel",
+        "downloadSettings.downloadMode",
+        "downloadSettings.thumbnailMode",
+        "downloadSettings.metadataMode",
+    ]))
+
+    text = config_path.read_text(encoding="utf-8")
+    assert text.startswith(
+        "logLevel: \"DEBUG\"\ndownloadSettings:\n  downloadRoot: /downloads\n"
+        "# downloadMode: temporary\n  thumbnailMode: \"sidecar\"\n"
+    )
+    assert "  # logLevel: WARNING\n" in text
+    assert "otherSection:\n  # metadataMode: embed\n" in text
+    assert yaml.safe_load(text)["downloadSettings"] == {
+        "downloadRoot": "/downloads",
+        "thumbnailMode": "sidecar",
+        "downloadMode": "direct",
+        "metadataMode": "nfo",
+    }
+
+
+def test_a_commented_block_example_goes_when_its_setting_is_saved(tmp_path, monkeypatch):
+    from backend.api.endpoints.settings.service import get_ui_settings, save_ui_settings
+    from backend.api.models.settings import SettingsAPIUpdate
+    from config.settings.site_settings import SiteSettingValues
+
+    config_path = tmp_path / "config.yml"
+    config_path.write_text(
+        "# siteSettings:\n"
+        "#   youtube:\n"
+        "#     metadataRefresh: 1h\n"
+        "# Kept: it is not part of the example.\n"
+        "logLevel: INFO\n",
+        encoding="utf-8",
+    )
+    _point_settings_at(config_path, monkeypatch)
+
+    values = get_ui_settings().values.model_copy(deep=True)
+    values.site_settings = {"dailywire": SiteSettingValues(metadata_refresh="OFF")}
+    save_ui_settings(SettingsAPIUpdate(values=values, changed_fields=["siteSettings"]))
+
+    text = config_path.read_text(encoding="utf-8")
+    assert text.startswith("siteSettings:\n  dailywire:\n")
+    assert "#   youtube" not in text
+    assert "# Kept: it is not part of the example.\nlogLevel: INFO\n" in text
+    assert yaml.safe_load(text)["siteSettings"] == {"dailywire": {"metadataRefresh": "off"}}

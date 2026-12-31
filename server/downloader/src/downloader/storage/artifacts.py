@@ -36,52 +36,50 @@ def remove_download_artifacts(
 
     ``keep_media_file`` removes only the temporary forms, for a download that
     no longer owns the media file (or finished HLS bundle) at its path.
-    """
-    if file_path:
-        base_path = Path(file_path)
-        if base_path.suffix != ".ext":
-            paths = (
-                *(() if keep_media_file else (base_path,)),
-                Path(file_path + ".part"),
-                Path(file_path + ".rawts"),
-                Path(file_path + ".rawts.part"),
-                Path(file_path + ".thumbnail.part"),
-                Path(file_path + ".metadata.part"),
-            )
-            for path in paths:
-                try:
-                    path.unlink(missing_ok=True)
-                except OSError:
-                    if raise_on_error:
-                        raise
-                    # An in-flight writer can briefly keep a file open on some hosts.
-                    # The worker calls this helper again after observing cancellation.
-                    logger.warning("Could not remove canceled download artifact '%s'", path, exc_info=True)
 
-            if base_path.suffix.lower() == ".m3u8":
-                asset_root = hls_asset_root(base_path)
-                directories = (
-                    *(() if keep_media_file else ((asset_root, hls_asset_marker(base_path)),)),
-                    (
-                        Path(f"{asset_root}.part"),
-                        Path(f"{asset_root}.part") / ".vodloft-hls-bundle",
-                    ),
-                )
-                for directory, marker in directories:
-                    if not marker.is_file():
-                        continue
-                    try:
-                        shutil.rmtree(directory)
-                    except FileNotFoundError:
-                        pass
-                    except OSError:
-                        if raise_on_error:
-                            raise
-                        logger.warning(
-                            "Could not remove HLS download assets '%s'",
-                            directory,
-                            exc_info=True,
-                        )
+    The media file goes last: when a removal fails part of the way, the download still has its file.
+    """
+
+    def unlink(path: Path, label: str) -> None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            if raise_on_error:
+                raise
+            # An in-flight writer can briefly keep a file open on some hosts.
+            # The worker calls this helper again after observing cancellation.
+            logger.warning("Could not remove %s '%s'", label, path, exc_info=True)
+
+    def remove_folder(directory: Path, label: str) -> None:
+        try:
+            shutil.rmtree(directory)
+        except FileNotFoundError:
+            pass
+        except OSError:
+            if raise_on_error:
+                raise
+            logger.warning("Could not remove %s '%s'", label, directory, exc_info=True)
+
+    def remove_bundle(directory: Path, marker: Path) -> None:
+        if marker.is_file():
+            remove_folder(directory, "HLS download assets")
+
+    base_path = Path(file_path) if file_path else None
+    # An unresolved ``.ext`` path names no file of this download.
+    owns_path = base_path is not None and base_path.suffix != ".ext"
+    is_hls = owns_path and base_path.suffix.lower() == ".m3u8"
+
+    if owns_path:
+        # A video converted to sound downloads to .rawmedia first.
+        for suffix in (
+            ".part", ".rawts", ".rawts.part", ".thumbnail.part", ".metadata.part", ".rawmedia", ".rawmedia.part",
+        ):
+            unlink(Path(file_path + suffix), "canceled download artifact")
+        # The folder yt-dlp downloads in.
+        remove_folder(Path(file_path + ".ytdlp"), "yt-dlp's download folder")
+        if is_hls:
+            asset_root = hls_asset_root(base_path)
+            remove_bundle(Path(f"{asset_root}.part"), Path(f"{asset_root}.part") / ".vodloft-hls-bundle")
 
     for sidecar_path, label in (
         (thumbnail_path, "thumbnail"),
@@ -91,9 +89,10 @@ def remove_download_artifacts(
         if not sidecar_path:
             continue
         for path in (Path(sidecar_path), Path(sidecar_path + ".part")):
-            try:
-                path.unlink(missing_ok=True)
-            except OSError:
-                if raise_on_error:
-                    raise
-                logger.warning("Could not remove %s artifact '%s'", label, path, exc_info=True)
+            unlink(path, f"{label} artifact")
+
+    if owns_path and not keep_media_file:
+        if is_hls:
+            asset_root = hls_asset_root(base_path)
+            remove_bundle(asset_root, hls_asset_marker(base_path))
+        unlink(base_path, "download")

@@ -7,7 +7,7 @@ from pydantic import AliasPath, Field
 
 from backend.api.models.base import RequestBase, ResponseBase, response_model_config
 from backend.api.models.operations import TaskOperationAccepted, TaskOperationRead
-from backend.api.models.source import ResolvedLinkAPIRead
+from backend.api.models.source import NamesAPIRead, ResolvedLinkAPIRead
 
 
 class QuickDownloadChoiceAPI(RequestBase):
@@ -56,12 +56,34 @@ class QuickDownloadAudioOptionAPIRead(ResponseBase):
     size_bytes: Optional[int] = None
 
 
+class QuickCollectionExampleAPIRead(ResponseBase):
+    title: str
+    published_at: Optional[datetime] = None
+    duration: Optional[float] = None
+
+
+class QuickCollectionAPIRead(ResponseBase):
+    """A collection's link: its videos download into one ZIP file."""
+
+    media_names: NamesAPIRead
+    """What the collection's Site calls one of its videos, such as a video or a track."""
+    in_list_order: bool
+    """One list, such as a playlist: a number of its videos is the first in its order, not the newest."""
+    max_items: Optional[int] = None
+    """The most videos of one collection the rules in Settings allow."""
+    examples: list[QuickCollectionExampleAPIRead] = Field(default_factory=list)
+    """A few of its newest videos."""
+
+
 class QuickDownloadOptionsAPIRead(ResponseBase):
     """What a link can be quick downloaded as. ``refused`` says why it cannot, with no options."""
 
     model_config = response_model_config(nested_source="options")
 
     link: ResolvedLinkAPIRead
+    title: str
+    """What the download is called: the link's title, or for a video without a title of its own, the one VODLoft
+    makes from its description when the settings say so."""
     refused: Optional[str] = None
     format_choices: bool = False
     """The Source offers qualities, containers and codecs, not only Best MP4 and M4A."""
@@ -71,6 +93,8 @@ class QuickDownloadOptionsAPIRead(ResponseBase):
     videos: list[QuickDownloadVideoOptionAPIRead] = Field(default_factory=list)
     audio: list[QuickDownloadAudioOptionAPIRead] = Field(default_factory=list)
     duration: Optional[float] = None
+    collection: Optional[QuickCollectionAPIRead] = None
+    """For a collection's link: what it holds; its videos go into one ZIP file."""
 
 
 class QuickDownloadAPICreate(RequestBase):
@@ -78,6 +102,8 @@ class QuickDownloadAPICreate(RequestBase):
     # Ask only this Source, when the user picked one of several that claim the link.
     source_key: Optional[str] = None
     choice: QuickDownloadChoiceAPI = Field(default_factory=QuickDownloadChoiceAPI)
+    limit: Optional[int] = Field(default=None, ge=1, le=10_000)
+    """For a collection's link: how many of its videos, the first ones its Site lists; none is all of them."""
 
 
 class QuickDownloadOperationAccepted(TaskOperationAccepted):

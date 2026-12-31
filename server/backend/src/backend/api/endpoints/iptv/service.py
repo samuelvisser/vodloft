@@ -9,9 +9,8 @@ from xml.etree.ElementTree import Element, SubElement, tostring
 
 from sqlalchemy.orm import Session
 
-from backend.db.models import Collection, Episode
-from backend.db.models.stream_profile import IptvStreamProfile
-from backend.services.iptv import Programme, channel_group, channel_name, channel_programmes, media_name
+from backend.db.models import Episode
+from backend.services.iptv import Channel, Programme, channel_group, channel_name, channel_programmes, media_name
 from backend.services.stream_episodes import get_stream_items
 from backend.services.collection_pictures import own_picture_name
 from backend.services.thumbnails import is_own_thumbnail
@@ -28,21 +27,17 @@ _OFF_AIR_SECONDS = 6
 _OFF_AIR_WINDOW = 3
 
 
-def _channel_id(profile: IptvStreamProfile) -> str:
-    return f"vodloft-{profile.id}"
-
-
 def _picture(*candidates: Optional[str]) -> Optional[str]:
     # A thumbnail VODLoft made needs a signed-in browser, which a TV app is not.
     return next((url for url in candidates if url and not is_own_thumbnail(url)), None)
 
 
-def _logo(profile: IptvStreamProfile, base_url: str) -> Optional[str]:
+def channel_logo(channel: Channel, base_url: str) -> Optional[str]:
     """The channel's logo: the collection's picture as the Library shows it. The picture the user gave a custom
     collection is served at the channel's own address, as a TV app can't sign in."""
-    collection = profile.collection
+    collection = channel.collection
     if own_picture_name(collection) is not None:
-        return f"{base_url}/iptv/{profile.token}/{collection.thumbnail_square_path}"
+        return f"{base_url}{channel.path}/{collection.thumbnail_square_path}"
     return _picture(
         collection.thumbnail_square_path, collection.thumbnail_landscape_path, collection.link_image_path,
         collection.logo_image_path,
@@ -59,20 +54,20 @@ def _entry(duration: int, attributes: dict[str, Optional[str]], name: str, url: 
     return [f"#EXTINF:{duration} {listed},{name.replace(chr(10), ' ')}", url]
 
 
-def render_playlist(channels: list[IptvStreamProfile], *, base_url: str, guide_url: str) -> str:
+def render_playlist(channels: list[Channel], *, base_url: str, guide_url: str) -> str:
     """The channels, each with the address apps play an older episode from by the time of its guide slot."""
     lines = [f'#EXTM3U url-tvg="{guide_url}" x-tvg-url="{guide_url}"']
-    for profile in channels:
-        name = channel_name(profile)
-        channel_url = f"{base_url}/iptv/{profile.token}"
+    for channel in channels:
+        name = channel_name(channel)
+        channel_url = f"{base_url}{channel.path}"
         lines += _entry(-1, {
-            "tvg-id": _channel_id(profile),
+            "tvg-id": channel.id,
             "tvg-name": name,
-            "tvg-logo": _logo(profile, base_url),
-            "tvg-chno": str(profile.channel_number),
-            "group-title": channel_group(profile),
+            "tvg-logo": channel_logo(channel, base_url),
+            "tvg-chno": str(channel.number),
+            "group-title": channel_group(channel),
             "catchup": "default",
-            "catchup-days": str(profile.catch_up_days),
+            "catchup-days": str(channel.profile.catch_up_days),
             "catchup-source": f"{channel_url}/catchup.m3u8?utc={{utc}}&lutc={{lutc}}",
         }, name, f"{channel_url}/channel.m3u8")
     return "\n".join(lines) + "\n"
@@ -82,15 +77,16 @@ def _episode_picture(episode: Episode) -> Optional[str]:
     return _picture(episode.thumbnail_landscape_path, episode.thumbnail_square_path, episode.thumbnail_portrait_path)
 
 
-def render_episode_playlist(s: Session, channels: list[IptvStreamProfile], *, base_url: str) -> str:
+def render_episode_playlist(s: Session, channels: list[Channel], *, base_url: str) -> str:
     """Every episode of the channels as an entry of its own, newest first and grouped by channel, for apps
     without a guide."""
     lines = ["#EXTM3U"]
-    for profile in channels:
-        for episode, _download in get_stream_items(s, profile):
+    for channel in channels:
+        profile = channel.profile
+        for episode, _download in get_stream_items(s, profile, [channel.collection]):
             lines += _entry(round(episode.duration) if episode.duration else -1, {
                 "tvg-logo": _episode_picture(episode),
-                "group-title": channel_name(profile),
+                "group-title": channel_name(channel),
             }, episode.title, (
                 f"{base_url}/feeds/iptv/{profile.token}/episodes/{episode.slug}/{media_name(s, profile, episode)}"
             ))
@@ -125,12 +121,12 @@ def _sub_text(parent: Element, tag: str, text: Optional[str], **attributes: str)
         SubElement(parent, tag, attributes).text = text
 
 
-def _append_programme(tv: Element, profile: IptvStreamProfile, programme: Programme) -> None:
+def _append_programme(tv: Element, channel: Channel, programme: Programme) -> None:
     episode = programme.episode
     element = SubElement(tv, "programme", {
         "start": _xmltv_time(programme.start),
         "stop": _xmltv_time(programme.stop),
-        "channel": _channel_id(profile),
+        "channel": channel.id,
     })
     if episode is None:
         _sub_text(element, "title", "Off air", lang="en")
@@ -153,16 +149,16 @@ def _append_programme(tv: Element, profile: IptvStreamProfile, programme: Progra
         SubElement(element, "new")
 
 
-def render_guide(s: Session, channels: list[IptvStreamProfile], now: datetime, *, base_url: str) -> bytes:
+def render_guide(s: Session, channels: list[Channel], now: datetime, *, base_url: str) -> bytes:
     tv = Element("tv", {"generator-info-name": "VODLoft"})
-    for profile in channels:
-        channel = SubElement(tv, "channel", {"id": _channel_id(profile)})
-        _sub_text(channel, "display-name", channel_name(profile))
-        _sub_text(channel, "display-name", str(profile.channel_number))
-        logo = _logo(profile, base_url)
+    for channel in channels:
+        element = SubElement(tv, "channel", {"id": channel.id})
+        _sub_text(element, "display-name", channel_name(channel))
+        _sub_text(element, "display-name", str(channel.number))
+        logo = channel_logo(channel, base_url)
         if logo:
-            SubElement(channel, "icon", {"src": logo})
-    for profile in channels:
-        for programme in channel_programmes(s, profile, now):
-            _append_programme(tv, profile, programme)
+            SubElement(element, "icon", {"src": logo})
+    for channel in channels:
+        for programme in channel_programmes(s, channel, now):
+            _append_programme(tv, channel, programme)
     return tostring(tv, encoding="UTF-8", xml_declaration=True)

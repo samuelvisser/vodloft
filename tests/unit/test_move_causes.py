@@ -199,7 +199,7 @@ def test_the_review_waits_while_vodloft_works_on_the_collection_but_not_for_down
 
     def work(s, c, **kwargs):
         asked.update(kwargs)
-        return CollectionWork(c.title, downloads=False)
+        return CollectionWork(c.title, downloads=False, episodes="Videos")
 
     # Such as deleting the collection's downloads, which changes what moves.
     monkeypatch.setattr(service, "collection_work", work)

@@ -10,7 +10,6 @@ from typing import Any
 # therefore creates circular imports purely from package initialization order.
 _WORKER_EXPORTS = {
     "background_migration_runner": ".workers.background_migration_runner",
-    "debug_ep_details": ".workers.debug_ep_details",
     "download_episode": ".workers.download_episode",
     "download_movie": ".workers.download_movie",
     "refresh_movie_extras": ".workers.refresh_movie_extras",
@@ -27,6 +26,7 @@ _WORKER_EXPORTS = {
     "move_collection_profile_episodes": ".workers.move_collection_profile_episodes",
     "delete_collection_downloads_worker": ".workers.delete_collection_downloads_worker",
     "remove_left_episodes": ".workers.remove_left_episodes",
+    "join_collection_creator": ".workers.join_collection_creator",
     "media_download_bulk_action_worker": ".workers.media_download_bulk_action_worker",
     "media_download_attach_retries": ".workers.media_download_attach_retries",
     "fetch_new_episodes": ".workers.fetch_new_episodes",
@@ -35,7 +35,6 @@ _WORKER_EXPORTS = {
     "import_adopt_files": ".workers.import_run",
     "manage_custom_indexes": ".workers.manage_custom_indexes",
     "file_watcher": ".workers.file_watcher",
-    "trigger_task_worker": ".workers.trigger_task_worker",
     "update_source_programs": ".workers.update_source_programs",
     "quick_check_new_videos": ".workers.quick_check_new_videos",
     "quick_download": ".workers.quick_download",

@@ -49,12 +49,16 @@ export function quickDownloadOwners(quickDownloads: QuickDownloads | undefined):
 export function QuickActiveSummary({operation, ownerName}: {operation: TaskOperationRead; ownerName?: string}) {
     const choice = typeof operation.context?.choice === 'string' ? operation.context.choice : ''
     const sourceKey = typeof operation.context?.source_key === 'string' ? operation.context.source_key : null
+    // A collection's quick download says which of its videos it is on, such as "3 of 12 videos: <title>".
+    const collection = operation.progressMeta?.collection as {label?: unknown} | undefined
+    const part = typeof collection?.label === 'string' ? collection.label : null
     return (
         <>
             <span className="quick-list-what">
                 <SourceBadge sourceKey={sourceKey}/>
                 <span className="quick-list-title">{operation.title}</span>
                 <small className="quick-muted">{[ownerName && `For ${ownerName}`, choice].filter(Boolean).join(' · ')}</small>
+                {part && <small className="quick-muted quick-list-part">{part}</small>}
             </span>
             <span className="quick-list-progress">
                 <DownloadProgressStatus presentation={presentDownloadProgress(undefined, operation)}/>

@@ -177,10 +177,6 @@ def request_local_media_profile_file_rename(
     raise ServiceError("This Local Media Profile type does not support file renaming")
 
 
-# Files a preview shows of each collection, newest first.
-_FILES = 500
-
-
 def preview_file_renames(s: Session, profile: LocalMediaProfileBase, rules: PathRules | None = None) -> ChangePreview:
     """What renaming the profile's downloaded files does, under its own rules or the draft ``rules`` a form is about to
     save: each file that gets another path, by collection, as the rename gives it (``media_destination``). A file
@@ -266,6 +262,6 @@ def renamed_files(
         files = sorted(groups[holder], key=newest, reverse=True)
         renamed.append(RenamedFiles(holder, len(files), [
             MovedFile(download.media.title, str(source), str(destination) if destination is not None else None)
-            for download, source, destination in files[:_FILES]
+            for download, source, destination in files
         ]))
     return renamed

@@ -1,7 +1,8 @@
 """Toasts: how an action someone started ended is an event of theirs, shown once."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 
 
 def _operation(session, *, source: str = "UI", kind: str = "collection.sync", requester: int | None = 7, context=None):
@@ -181,3 +182,61 @@ def test_a_collections_info_refresh_counts_what_it_changed(task_database):
         "New title: 3 episodes", "New thumbnail: 1 episode", "Could not be looked up at their Site: 1 episode",
         "NFO written for 1 file",
     ]
+
+
+def test_a_toast_about_files_vodloft_may_not_change_has_the_access_steps_for_them(task_database):
+    from backend.services.download_ownership import RefusedFile, report_unchangeable
+    from task_manager.scheduler.operations import complete_operation
+
+    session = task_database()
+    _operation(session, kind="collection.delete_downloads")
+    # What Home said before, and what this action ran into.
+    now = datetime.now(UTC)
+    report_unchangeable(session, [
+        RefusedFile(Path("/downloads/Refused.mp4"), "1026:100", False, now, 5),
+        RefusedFile(Path("/downloads/Earlier.mp4"), "1026:100", False, now - timedelta(days=1), 6),
+    ])
+    complete_operation(session, "op-UI-collection.delete_downloads", summary="Deleted", data={
+        "episode_files": 2, "local_media_profiles": 1, "files_kept": 3, "files_refused": 2, "files_refused_adopted": 1,
+    })
+    [event] = [event for event in _events(session) if event.event == "operation_finished"]
+    assert event.title.endswith(
+        "; 1 file could not be deleted. VODLoft has no permission to delete 2 files, 1 of which it adopted"
+    )
+    assert event.data["fileAccess"]["paths"] == ["/downloads/Refused.mp4"]
+    # Who wanted them deleted gets the command for that.
+    assert event.data["fileAccess"]["deletes"] == [5]
+
+
+def _finished(kind: str, status: str, data: dict, *, summary: str = "", error: str | None = None):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(
+        id="op", kind=kind, title="Test Show", status=status, message=None, error=error, progress_current=1,
+        progress_total=1, requested_by_user_id=7, context={}, result={"summary": summary, "data": data},
+    )
+
+
+def test_info_refresh_says_which_files_it_had_no_permission_to_update():
+    from backend.services.operation_toasts import outcome_changes, outcome_words
+
+    refused = _finished("collection.refresh_metadata", "SUCCEEDED", {
+        "files_retagged": 1, "files_failed": 0, "files_refused": 3, "files_refused_adopted": 2,
+    })
+    assert outcome_changes(refused) == [
+        "Tags updated in 1 file", "VODLoft has no permission to update 3 files, 2 of which it adopted",
+    ]
+    episode = _finished("episode.refresh_metadata", "SUCCEEDED", {"files_refused": 1, "files_refused_adopted": 1})
+    assert outcome_changes(episode) == ["VODLoft has no permission to update 1 file it adopted"]
+    assert "nothing changed" not in outcome_words(episode)
+
+
+def test_a_rename_or_new_numbering_says_which_files_kept_their_old_metadata():
+    from backend.services.operation_toasts import outcome_words
+
+    data = {"files_renamed": 2, "files_considered": 2, "files_refused": 1, "files_refused_adopted": 0}
+    assert outcome_words(_finished("collection.rename_files", "PARTIAL", data)) == (
+        "File Rename finished for Test Show: 2 files renamed. VODLoft has no permission to update 1 file"
+    )
+    summary = "Numbered 2 episode(s) again. VODLoft has no permission to update 1 file it adopted"
+    assert outcome_words(_finished("collection.change_identification", "PARTIAL", {}, summary=summary)).endswith(summary)

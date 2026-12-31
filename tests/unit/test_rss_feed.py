@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from conftest import available_artifact
+from conftest import stream_site, available_artifact
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 from backend.security.access import Access
 from sqlalchemy import create_engine
+from sqlalchemy.pool import StaticPool
 from sqlalchemy.orm import Session
 
 
@@ -30,7 +31,10 @@ def db_session():
     import backend.db.models  # noqa: F401
     from backend.db import Base
 
-    engine = create_engine("sqlite+pysqlite:///:memory:")
+    # The feed's routes run in another thread than the test.
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:", connect_args={"check_same_thread": False}, poolclass=StaticPool,
+    )
     session = Session(engine)
     Base.metadata.create_all(engine)
     yield session
@@ -99,7 +103,7 @@ def _make_episode(
     status: str = "published_final",
     when: datetime | None = None,
     episode_identifier: str | None = None,
-    source_number: str | None = None,
+    site_number: str | None = None,
 ):
     from backend.db.models import Episode
 
@@ -112,7 +116,7 @@ def _make_episode(
         season=season,
         index=index,
         episode_identifier=episode_identifier or f"ep.{index}",
-        source_number=source_number,
+        site_number=site_number,
         slug=f"episode-{index}",
         title=f"Episode {index}",
         description="Description",
@@ -173,6 +177,18 @@ def _make_available_download(
     return download
 
 
+def _site_body(session, collection, **values) -> dict:
+    """A request's settings for the collection's Site, recorded so they can be saved; The Daily Wire without one."""
+    from backend.api.models.stream_profile_site import StreamSiteSettingsRead
+    from sources import site_of
+
+    site = stream_site(session, collection, **values) if collection is not None else stream_site(
+        None, None, site=site_of("dailywire"), **values,
+    )
+    body = StreamSiteSettingsRead.model_validate(site).model_dump()
+    return {name: value for name, value in body.items() if name in values or name in ("site_key", "ep_id_type_list")}
+
+
 def _make_rss_profile(
     session: Session,
     collection,
@@ -189,14 +205,12 @@ def _make_rss_profile(
         collection=collection,
         enable_profile=True,
         token="token",
-        use_downloads=use_downloads,
-        use_source_stream=use_source_stream,
-        preferred_format=preferred_format,
-        prefer_exact_match=False,
-        ep_id_type_list=["ep"],
+        sites=[stream_site(
+            session, collection, use_downloads=use_downloads, use_source_stream=use_source_stream,
+            preferred_format=preferred_format,
+            video_output_mode=None if preferred_format == "format_audio_only" else mode,
+        )],
         feed_url="https://vodloft.test/feeds/rss/token/collection.xml",
-        video_output_mode=mode,
-        stream_live_episodes=False,
         live_episode_handoff_ids=[],
         max_items=max_items,
     )
@@ -534,7 +548,7 @@ def test_seasonal_attached_extra_keeps_parent_episode_number(db_session):
         use_downloads=False,
         use_source_stream=True,
     )
-    profile.ep_id_type_list = ["ep-extra"]
+    profile.sites[0].ep_id_type_list = ["ep-extra"]
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
@@ -594,7 +608,7 @@ def test_numbered_episodic_bonus_uses_parent_episode_number(db_session):
         use_downloads=False,
         use_source_stream=True,
     )
-    profile.ep_id_type_list = ["ep-extra"]
+    profile.sites[0].ep_id_type_list = ["ep-extra"]
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
 
@@ -619,7 +633,7 @@ def test_date_based_podcast_omits_episode_numbers(db_session):
         season,
         index=91,
         episode_identifier="ep.2026-09-26T09:00:00.000000",
-        source_number="2497.10",
+        site_number="2497.10",
     )
     profile = _make_rss_profile(
         db_session,
@@ -690,14 +704,13 @@ def test_create_stream_profile_generates_plain_stable_feed_url(db_session):
 
     collection = _make_collection(db_session)
     body = RssStreamProfileAPICreate(
-        collection_id=collection.id,
+        collection_ids=[collection.id],
         title=collection.title,
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
-        video_output_mode="audio_hls",
+        sites=[_site_body(
+            db_session, collection,
+            use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+        )],
     )
 
     created = create_stream_profile_rss(db_session, _FakeRequest(), body, Access.full())
@@ -706,7 +719,7 @@ def test_create_stream_profile_generates_plain_stable_feed_url(db_session):
 
     stored = db_session.get(RssStreamProfile, created.id)
     assert stored is not None
-    assert stored.overwrite_collection_title is None
+    assert stored.title is None
     assert created.effective_title == collection.title
     assert created.feed_url.startswith("https://vodloft.test/feeds/rss/")
     assert created.feed_url.endswith("/collection.xml")
@@ -747,21 +760,20 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
         db_session,
         _FakeRequest(),
         RssStreamProfileAPICreate(
-            collection_id=collection.id,
+            collection_ids=[collection.id],
             title=custom_title,
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_hls",
+            sites=[_site_body(
+                db_session, collection,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+            )],
         ),
         Access.full(),
     )
 
     stored = db_session.get(RssStreamProfile, created.id)
     assert stored is not None
-    assert stored.overwrite_collection_title == custom_title
+    assert stored.title == custom_title
     assert created.effective_title == custom_title
     assert f"<title>{custom_title}</title>" in render_rss_feed(
         db_session,
@@ -776,16 +788,16 @@ def test_stream_profile_custom_title_is_persisted_used_and_can_be_cleared(db_ses
         RssStreamProfileAPIUpdate(
             title=collection.title,
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_hls",
+            collection_ids=[collection.id],
             feed_url=created.feed_url,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_hls",
+            )],
         ),
     )
 
-    assert stored.overwrite_collection_title is None
+    assert stored.title is None
     assert updated.effective_title == collection.title
 
 
@@ -793,17 +805,17 @@ def test_api_defaults_to_audio_hls_with_live_streaming_off():
     from backend.api.models.rss_stream_profile import RssStreamProfileAPICreate
 
     profile = RssStreamProfileAPICreate(
-        collection_id=1,
+        collection_ids=[1],
         title="Test Show",
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=True,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
+        sites=[_site_body(
+            None, None,
+            use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False,
+        )],
     )
 
-    assert profile.video_output_mode.value == "audio_hls"
-    assert profile.stream_live_episodes is False
+    assert profile.sites[0].video_output_mode.value == "audio_hls"
+    assert profile.sites[0].stream_live_episodes is False
 
 
 
@@ -814,13 +826,13 @@ def test_stream_profile_rejects_local_hls_as_preferred_format():
 
     with pytest.raises(ValidationError, match="Local Media Profile download format"):
         RssStreamProfileAPICreate(
-            collection_id=1,
+            collection_ids=[1],
             title="Test Show",
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_hls",
-            prefer_exact_match=False,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_hls", prefer_exact_match=False,
+            )],
         )
 
 
@@ -831,15 +843,13 @@ def test_live_streaming_requires_hls_video_output_mode():
 
     with pytest.raises(ValidationError, match="requires an HLS"):
         RssStreamProfileAPICreate(
-            collection_id=1,
+            collection_ids=[1],
             title="Test Show",
             enable_profile=True,
-            use_downloads=True,
-            use_source_stream=True,
-            preferred_format="format_1080p",
-            prefer_exact_match=False,
-            video_output_mode="audio_mp4",
-            stream_live_episodes=True,
+            sites=[_site_body(
+                None, None,
+                use_downloads=True, use_source_stream=True, preferred_format="format_1080p", prefer_exact_match=False, video_output_mode="audio_mp4", stream_live_episodes=True,
+            )],
         )
 
 
@@ -1021,10 +1031,15 @@ def test_a_second_video_of_one_date_on_a_site_without_auxiliary_episodes_is_a_fu
     from backend.types.collection_types import EpisodeIdentifier
 
     collection = _make_collection(db_session, episode_identifier=EpisodeIdentifier.DATE_BASED.value)
+    from backend.db.models import Site
+
+    db_session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
     collection.source_key = "ytdlp"
     collection.sharing_url = "https://www.youtube.com/@creator"
     season = _make_season(db_session, collection)
-    _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode = _make_episode(db_session, collection, season, index=1, episode_identifier="aux.1")
+    episode.source_key, episode.site_key = "ytdlp", "youtube"
+    episode.sharing_url = "https://www.youtube.com/watch?v=aaaaaaaaaaa"
     profile = _make_rss_profile(db_session, collection, mode="mp4", use_downloads=False, use_source_stream=True)
 
     xml = render_rss_feed(db_session, _FakeRequest(), profile).decode()
@@ -1107,3 +1122,36 @@ def test_a_downloaded_episode_s_chapters_reach_podcast_apps(db_session, tmp_path
             {"startTime": 15.5, "endTime": 600.0, "title": "Q&A"},
         ],
     }
+
+
+def test_a_feed_that_requires_signing_in_asks_for_its_user_name_and_password(db_session, monkeypatch):
+    from contextlib import contextmanager
+
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.endpoints.feeds import router as feeds
+
+    profile = _make_rss_profile(db_session, _make_collection(db_session))
+    profile.require_sign_in, profile.sign_in_username, profile.sign_in_password = True, "pod", "pod-password"
+    db_session.flush()
+
+    @contextmanager
+    def session():
+        yield db_session
+
+    monkeypatch.setattr(feeds, "db_session", session)
+    monkeypatch.setattr(feeds, "render_rss_feed", lambda _s, _request, _profile: b"<rss/>")
+    monkeypatch.setattr(feeds, "_save_feed_state", lambda _s: None)
+    app = FastAPI()
+    app.include_router(feeds.router)
+    with TestClient(app) as client:
+        refused = client.get("/feeds/rss/token/collection.xml")
+        assert refused.status_code == 401 and refused.headers["WWW-Authenticate"].startswith("Basic")
+        assert client.get("/feeds/rss/token/collection.xml", auth=("pod", "wrong")).status_code == 401
+        assert client.get("/feeds/rss/token/collection.xml", auth=("other", "pod-password")).status_code == 401
+        signed_in = client.get("/feeds/rss/token/collection.xml", auth=("Pod", "pod-password"))
+        assert (signed_in.status_code, signed_in.content) == (200, b"<rss/>")
+
+        profile.require_sign_in = False
+        assert client.get("/feeds/rss/token/collection.xml").status_code == 200

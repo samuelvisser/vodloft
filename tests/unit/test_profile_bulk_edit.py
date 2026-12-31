@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import pytest
-from conftest import available_artifact, use_database
+from conftest import add_sites, stream_site, available_artifact, use_database
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -48,6 +48,7 @@ def _library(s: Session):
     video = LocalMediaProfile(slug="video", name="Video", preferred_format="format_1080p",
                               output_template="/downloads/video/{{ episode }}.ext")
     collections = [_collection(index, youtube=index >= 2) for index in range(4)]
+    add_sites(s, "dailywire", "youtube")
     s.add_all([audio, video, *collections])
     s.flush()
     for index, collection in enumerate(collections):
@@ -56,8 +57,8 @@ def _library(s: Session):
             download_with_countdown=False, redownload_final=False, delete_older_episodes=False,
         ))
         s.add(RssStreamProfile(
-            collection_id=collection.id, enable_profile=True, use_downloads=True, use_source_stream=False,
-            preferred_format="format_audio_only", prefer_exact_match=False, max_items=50 if index else 100,
+            collection_id=collection.id, enable_profile=True, max_items=50 if index else 100,
+            sites=[stream_site(None, collection, preferred_format="format_audio_only")],
             feed_url=f"https://example.test/feed/{index}",
         ))
     s.commit()
@@ -278,3 +279,30 @@ def test_bulk_endpoints_take_camel_case_and_return_what_happened(session) -> Non
     response = client.post("/download-profiles/bulk/delete", json={"ids": ids})
     assert response.json() == {"done": 2, "skipped": []}
     assert len(client.get("/download-profiles/as-view/ids").json()["ids"]) == 2
+
+
+def test_library_bulk_delete_removes_the_chosen_videos(session) -> None:
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from backend.api.endpoints.videos.router import router as videos
+    from backend.db.models import Video
+
+    add_sites(session, "youtube")
+    clips = [
+        Video(uuid=f"clip-{index}", type="video", source_key="ytdlp", slug=f"clip-{index}", title=f"Clip {index}",
+              duration=0, sharing_url=f"https://www.youtube.com/watch?v=clip{index}", site_key="youtube")
+        for index in range(3)
+    ]
+    session.add_all(clips)
+    session.commit()
+    use_database(session.get_bind())
+    app = FastAPI()
+    app.include_router(videos)
+    client = TestClient(app)
+
+    # An id that is already gone is left out of what was done.
+    response = client.post("/videos/bulk/delete", json={"ids": [clips[0].id, clips[2].id, 999]})
+    assert response.status_code == 200, response.text
+    assert response.json() == {"done": 2, "skipped": []}
+    assert [video["title"] for video in client.get("/videos").json()] == ["Clip 1"]

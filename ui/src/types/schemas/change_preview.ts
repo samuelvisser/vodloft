@@ -18,6 +18,8 @@ export const DownloadProfileChangeSchema = z.object({
     name: z.string(),
     /** Downloads on disk its cleanup would delete, which it would not have before. */
     removed: z.number().default(0),
+    /** Their episodes' titles, newest first. */
+    removedTitles: z.array(z.string()).default([]),
     /** Other downloads on disk its filters would leave out; they stay until someone deletes them. */
     noLongerWanted: z.number().default(0),
     /** Episodes it would download that it does not download now. */
@@ -29,6 +31,10 @@ export type DownloadProfileChange = z.infer<typeof DownloadProfileChangeSchema>
 export const MovedFileSchema = z.object({title: z.string(), fromPath: z.string(), toPath: z.string().nullable().default(null)})
 export type MovedFile = z.infer<typeof MovedFileSchema>
 
+/** A downloaded file that a change deletes. */
+export const DeletedFileSchema = z.object({title: z.string(), path: z.string()})
+export type DeletedFile = z.infer<typeof DeletedFileSchema>
+
 /** The videos of one list that move to another season of their collection. */
 export const MovedPartSchema = z.object({
     /** What they are of, such as the list that holds them in their new season. */
@@ -36,7 +42,7 @@ export const MovedPartSchema = z.object({
     names: NamesSchema,
     count: z.number(),
     toSeason: z.string(),
-    /** The titles of the videos, newest first, up to a few dozen. */
+    /** The titles of the videos, newest first. */
     examples: z.array(z.string()),
     /** Downloaded files that get another path in their new season. */
     filesMoved: z.number().default(0),
@@ -48,7 +54,7 @@ export type MovedPart = z.infer<typeof MovedPartSchema>
 export const RenamedFilesSchema = z.object({collection: z.string(), count: z.number(), files: z.array(MovedFileSchema).default([])})
 export type RenamedFiles = z.infer<typeof RenamedFilesSchema>
 
-/** Videos or episodes a change touches: how many, and the titles of the newest. */
+/** Videos or episodes a change touches: how many, and their titles, newest first. */
 export const VideosSchema = z.object({count: z.number().default(0), examples: z.array(z.string()).default([])})
 export type Videos = z.infer<typeof VideosSchema>
 const noVideos = {count: 0, examples: []}
@@ -73,7 +79,11 @@ export const EffectsSchema = z.object({
     leaving: VideosSchema.default(noVideos),
     /** Episodes that go while their video stays in another season. */
     extra: VideosSchema.default(noVideos),
-    deletedFiles: VideosSchema.extend({profiles: z.array(z.string()).default([])}).default({...noVideos, profiles: []}),
+    deletedFiles: VideosSchema.extend({
+        profiles: z.array(z.string()).default([]),
+        /** Every file, newest first. */
+        files: z.array(DeletedFileSchema).default([]),
+    }).default({...noVideos, profiles: [], files: []}),
 })
 export type Effects = z.infer<typeof EffectsSchema>
 

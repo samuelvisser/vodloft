@@ -147,7 +147,8 @@ def load_session_access(session: Session, user_id: int, session_version: int) ->
 
 def authenticate(session: Session, username: str, password_hash: str) -> Optional[User]:
     user = find_user(session, username) if username.strip() else None
-    if user is None:
+    if user is None or user.password_hash is None:
+        # A user who signs in only through OpenID Connect has no password to check.
         verify_scrypt(password_hash, _UNKNOWN_USER_HASH)
         return None
     if not verify_scrypt(password_hash, user.password_hash):
@@ -162,6 +163,11 @@ def record_sign_in(user: User) -> None:
 
 
 def change_own_password(user: User, current_password_hash: str, new_password_hash: str) -> None:
+    if user.password_hash is None:
+        raise UserError(
+            "You sign in through single sign-on. Ask an administrator for a password if you need one.",
+            field="currentPassword", status_code=409,
+        )
     if not verify_scrypt(current_password_hash, user.password_hash):
         raise UserError("That is not your current password.", field="currentPassword", status_code=400)
     if verify_scrypt(new_password_hash, user.password_hash):
@@ -241,14 +247,15 @@ def create_user(
     session: Session,
     *,
     username: str,
-    password_hash: str,
+    password_hash: Optional[str],
     access: AccessList,
     created_by: Optional[User] = None,
     must_change_password: bool = True,
 ) -> User:
     user = User(
         username=_validate_username(session, username),
-        password_hash=hash_password_scrypt(password_hash),
+        # None: the user signs in only through OpenID Connect.
+        password_hash=None if password_hash is None else hash_password_scrypt(password_hash),
         is_enabled=True,
         must_change_password=must_change_password,
         session_version=1,

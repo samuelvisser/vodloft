@@ -7,7 +7,7 @@ import pytest
 from fastapi import HTTPException
 
 from sources import LiveStream, MediaStream, StreamMethod, site_for
-from sources.ytdlp.source import live_of
+from sources.ytdlp.site_implementations.youtube_streams import live_of
 
 
 def _playlist(format_id, *, height=None, vcodec="avc1.64002A", acodec="none", tbr=None):

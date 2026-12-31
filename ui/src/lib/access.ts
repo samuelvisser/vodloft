@@ -39,6 +39,10 @@ export const AuthMeSchema = z.object({
       username: z.string(),
       templateKey: z.string().nullable(),
       mustChangePassword: z.boolean(),
+      /** False: the user signs in only through single sign-on. */
+      hasPassword: z.boolean(),
+      /** The user's name at the single sign-on provider they are linked to. */
+      singleSignOn: z.string().nullable(),
     })
     .nullable(),
   levels: z.record(z.string(), z.enum(LEVELS)),

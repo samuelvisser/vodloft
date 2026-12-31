@@ -22,8 +22,10 @@ from backend.api.models.quick_download import (
     QuickDownloadPreviewAPIRead,
     QuickDownloadsAPIRead,
 )
+from backend.services.quick_collections import QuickCollection, collection_options, quick_collection
 from backend.services.quick_downloads import (
     QuickChoice,
+    check_collection_rules,
     QuickDownloadRefused,
     QuickDownloadRequest,
     QuickRules,
@@ -37,6 +39,7 @@ from backend.services.quick_downloads import (
     mark_delivered,
     QuickOptions,
     quick_options,
+    quick_title,
     ready_quick_download,
 )
 from backend.api.models.settings import QuickDownloadPreferencesValue, QuickDownloadSettingsForUser
@@ -85,30 +88,35 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
     quick_id = new_quick_download_id()
     try:
         check_quick_downloadable(
-            source, kind, drm_protected=link.drm_protected, access=link.access, url=link.url,
+            source, kind, drm_protected=link.drm_protected, access=link.access, url=link.url, live=link.live,
         )
     except QuickDownloadRefused as exc:
         if link.drm_protected or link.access_locked:
             # Remembered on its own, because the refusal rolls the request back.
             history.record_refused(
-                quick_id=quick_id, title=link.preview.title, source_key=source.id, source_name=source.name,
+                quick_id=quick_id, title=_title(link), source_key=source.id, source_name=source.name,
                 url=link.url, choice=choice, message="Protected by DRM" if link.drm_protected else str(exc),
                 owner=owner_of(access),
             )
         raise
     check_quick_choice(source, choice)
-    request = _request(access, link, quick_id, choice)
-    estimate = None
-    duration = None
-    if rules.max_bytes or rules.max_duration or (rules.fixed_codec and source.has(Feature.FORMAT_CHOICES)):
-        with asking_source(f"{source.name} could not list the formats of this video"):
-            options = quick_options(source, link.url, request)
-        estimate = estimate_choice(options, choice)
-        duration = options.duration
-    check_quick_rules(
-        source, link.url, choice, rules, size_bytes=estimate.size_bytes if estimate else None, duration=duration,
-        codecs=estimate.codecs if estimate else None,
-    )
+    request = _request(access, link, quick_id, choice, limit=body.limit)
+    if kind is LinkKind.COLLECTION:
+        # Its videos are only looked up as it downloads: each one is checked against the rules then.
+        check_collection_rules(rules, body.limit)
+        check_quick_rules(source, link.url, choice, rules)
+    else:
+        estimate = None
+        duration = None
+        if rules.max_bytes or rules.max_duration or (rules.fixed_codec and source.has(Feature.FORMAT_CHOICES)):
+            with asking_source(f"{source.name} could not list the formats of this video", link=(source, link.url)):
+                options = quick_options(source, link.url, request)
+            estimate = estimate_choice(options, choice)
+            duration = options.duration
+        check_quick_rules(
+            source, link.url, choice, rules, size_bytes=estimate.size_bytes if estimate else None, duration=duration,
+            codecs=estimate.codecs if estimate else None,
+        )
 
     def queue(s: Session) -> dict:
         operation = create_quick_download_operation(s, request)
@@ -119,28 +127,40 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
     return run_write_transaction(queue)
 
 
-def _request(access: Access, link: ResolvedLinkAPIRead, quick_id: str, choice: QuickChoice) -> QuickDownloadRequest:
+def _title(link: ResolvedLinkAPIRead) -> str:
+    return quick_title(link.source.id, link.url, link.preview.title, link.preview.description)
+
+
+def _request(
+    access: Access, link: ResolvedLinkAPIRead, quick_id: str, choice: QuickChoice, *, limit: int | None = None,
+) -> QuickDownloadRequest:
+    collection = link.kind == LinkKind.COLLECTION.value
     return QuickDownloadRequest(
         id=quick_id,
         source_key=link.source.id,
         kind=LinkKind(link.kind),
         slug=link.slug,
         url=link.url,
-        title=link.preview.title,
+        title=_title(link),
         description=link.preview.description,
         image_url=link.preview.image_url,
         author_name=link.preview.author_name,
         choice=choice,
         members_only=access.members_only,
         owner=owner_of(access),
+        limit=limit if collection else None,
+        # A playlist or an album keeps its order; a channel's first videos are its newest.
+        in_list_order=collection and get_source(link.source.id).is_list(link.url),
     )
 
 
 @dataclass(frozen=True)
 class _OptionsSource:
     link: ResolvedLinkAPIRead
+    title: str
     refused: str | None = None
     options: QuickOptions | None = None
+    collection: QuickCollection | None = None
 
 
 def quick_download_preview(s: Session, access: Access, body: QuickDownloadOptionsAPIRequest) -> QuickDownloadPreviewAPIRead | None:
@@ -177,15 +197,26 @@ def quick_download_options(s: Session, access: Access, body: QuickDownloadOption
     """Look up the link and what it can be downloaded as, or why it cannot be."""
     link = resolve_link(s, access, link_question(s, access, body.url, body.source_key))
     source = get_source(link.source.id)
+    title = _title(link)
     try:
         check_quick_downloadable(
-            source, LinkKind(link.kind), drm_protected=link.drm_protected, access=link.access, url=link.url,
+            source, LinkKind(link.kind), drm_protected=link.drm_protected, access=link.access, url=link.url, live=link.live,
         )
     except QuickDownloadRefused as exc:
-        return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, refused=str(exc)))
-    with asking_source(f"{source.name} could not list the formats of this video"):
+        return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, title, refused=str(exc)))
+    if link.kind == LinkKind.COLLECTION.value:
+        rules = QuickRules.from_settings()
+        try:
+            check_collection_rules(rules, rules.max_collection_items)
+        except QuickDownloadRefused as exc:
+            return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, title, refused=str(exc)))
+        collection = quick_collection(source, link.url, in_list_order=source.is_list(link.url), rules=rules)
+        return QuickDownloadOptionsAPIRead.model_validate(
+            _OptionsSource(link, title, options=collection_options(source), collection=collection),
+        )
+    with asking_source(f"{source.name} could not list the formats of this video", link=(source, link.url)):
         options = quick_options(source, link.url, _request(access, link, "", QuickChoice()))
-    return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, options=options))
+    return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, title, options=options))
 
 
 def owner_of(access: Access) -> str | None:
@@ -213,7 +244,7 @@ def _my_operations(s: Session, access: Access):
 
 
 def _ready() -> list[QuickFolder]:
-    folders = list_quick_folders(get_settings().download_settings.quick_download_root)
+    folders = list_quick_folders(get_settings().download_settings.quick_download_folder)
     return sorted((f for f in folders if f.manifest is not None), key=lambda f: f.manifest.created_at, reverse=True)
 
 

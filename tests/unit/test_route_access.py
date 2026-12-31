@@ -55,7 +55,8 @@ def test_public_api_paths_are_only_signing_in_public_config_and_health():
     from backend.app import PUBLIC_API_PATHS
 
     assert PUBLIC_API_PATHS == {
-        "/auth/status", "/auth/login", "/auth/logout", "/config/public", "/metrics",
+        "/auth/status", "/auth/login", "/auth/logout", "/auth/oidc/start", "/auth/oidc/callback",
+        "/config/public", "/metrics",
     }
 
 
@@ -158,26 +159,27 @@ class _RequestWith:
         (
             "downloader",
             ["/api/v1/quick-downloads", "/api/v1/quick-downloads/history", "/api/v1/quick-downloads/settings", "/api/v1/auth/me", "/api/v1/pull", "/api/v1/sources"],
-            ["/api/v1/collections", "/api/v1/movies", "/api/v1/videos", "/api/v1/library/counts", "/api/v1/media-downloads", "/api/v1/settings",
+            ["/api/v1/collections", "/api/v1/movies", "/api/v1/videos", "/api/v1/library/counts", "/api/v1/media-downloads/as-view/page", "/api/v1/settings",
              "/api/v1/download-profiles", "/api/v1/local-media-profiles", "/api/v1/rss-stream-profiles",
-             "/api/v1/tasks/runs", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems", "/api/v1/settings/library-defaults"],
+             "/api/v1/tasks/ledger", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems", "/api/v1/settings/library-defaults",
+             "/api/v1/dailywire/user-info"],
         ),
         (
             "viewer",
-            ["/api/v1/collections", "/api/v1/movies", "/api/v1/videos", "/api/v1/library/counts", "/api/v1/media-downloads", "/api/v1/rss-stream-profiles",
+            ["/api/v1/collections", "/api/v1/movies", "/api/v1/videos", "/api/v1/library/counts", "/api/v1/media-downloads/as-view/page", "/api/v1/rss-stream-profiles",
              "/api/v1/settings/library-defaults"],
-            ["/api/v1/quick-downloads", "/api/v1/settings", "/api/v1/tasks/runs", "/api/v1/logs", "/api/v1/users",
+            ["/api/v1/quick-downloads", "/api/v1/settings", "/api/v1/tasks/ledger", "/api/v1/logs", "/api/v1/users",
              "/api/v1/download-profiles"],
         ),
         (
             "library_manager",
-            ["/api/v1/collections", "/api/v1/media-downloads", "/api/v1/download-profiles", "/api/v1/local-media-profiles",
-             "/api/v1/tasks/runs", "/api/v1/quick-downloads"],
-            ["/api/v1/settings", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems"],
+            ["/api/v1/collections", "/api/v1/media-downloads/as-view/page", "/api/v1/download-profiles", "/api/v1/local-media-profiles",
+             "/api/v1/tasks/ledger", "/api/v1/quick-downloads"],
+            ["/api/v1/settings", "/api/v1/logs", "/api/v1/users", "/api/v1/sources/problems", "/api/v1/dailywire/user-info"],
         ),
         (
             "administrator",
-            ["/api/v1/collections", "/api/v1/settings", "/api/v1/logs", "/api/v1/users", "/api/v1/tasks/runs", "/api/v1/quick-downloads"],
+            ["/api/v1/collections", "/api/v1/settings", "/api/v1/logs", "/api/v1/users", "/api/v1/tasks/ledger", "/api/v1/quick-downloads"],
             [],
         ),
     ],
@@ -282,7 +284,7 @@ def test_a_limited_user_is_refused_other_links_with_the_reason(app):
         "currentPasswordHash": password, "newPasswordHash": derive_admin_password_client_value("tim-own-password"),
     })
     for path, body in (
-        ("/api/v1/resolve", {"url": "https://vimeo.com/1"}),
+        ("/api/v1/sources/resolve", {"url": "https://vimeo.com/1"}),
         ("/api/v1/quick-downloads/options", {"url": "https://vimeo.com/1"}),
         ("/api/v1/quick-downloads", {"url": "https://vimeo.com/1", "choice": {}}),
     ):
@@ -290,5 +292,5 @@ def test_a_limited_user_is_refused_other_links_with_the_reason(app):
         assert response.status_code == 403, (path, response.text)
         assert "may not use Vimeo" in response.json()["detail"]
     assert "You may use YouTube and other sites." in tim.post(
-        "/api/v1/resolve", json={"url": "https://vimeo.com/1"},
+        "/api/v1/sources/resolve", json={"url": "https://vimeo.com/1"},
     ).json()["detail"]

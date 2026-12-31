@@ -21,14 +21,13 @@ from jinja2 import Environment, TemplateSyntaxError as JinjaSyntaxError, nodes
 from jinja_analysis import UnsafeEdit, expression_source
 from yt_dlp.postprocessor.metadataparser import MetadataParserPP
 
-from ..contract import CustomIndexPlan, Support
+from ..contract import SUPPORT_ORDER as _ORDER, CustomIndexPlan, Support
 from .grammar import Candidate, Field, Template, TemplateSyntaxError, Text, parse
 from .options import MetadataAction, OptionSet
 from .pinchflat import PSEUDO_FIELD_PREFIX, expand, written_as
 from .report import ConversionReport, PartReport, ReportBuilder
 
 ValueType = Literal["str", "int", "index", "date", "datetime"]
-_ORDER = {"exact": 0, "close": 1, "unsupported": 2}
 _ENVIRONMENT = Environment()
 
 
@@ -45,6 +44,9 @@ class ConversionOptions:
     """Pinchflat's source collection type, such as ``channel`` or ``playlist``."""
     for_playlists: bool = False
     """Whether some Collections that use the template are playlists, whose videos can come from many channels."""
+    per_video: bool = False
+    """Whether the other program downloaded each video by its own link, as Pinchflat does: yt-dlp then wrote its
+    placeholder for the playlist's fields and numbered every download 1."""
     extra_fields: Mapping[str, FieldValue] = field(default_factory=dict)
     """Fields the importer knows a value for, by yt-dlp name."""
     metadata_actions: tuple[MetadataAction, ...] = ()
@@ -112,6 +114,15 @@ _FIELDS: dict[str, FieldValue] = {
     "video_autonumber": FieldValue("'autonumber' | custom_index", "index", always=True, support="close", reason="yt-dlp restarts this on every run; VODLoft keeps numbering from the highest"),
     "extractor": FieldValue("'youtube'", always=True),
     "extractor_key": FieldValue("'Youtube'", always=True),
+}
+
+# What VODLoft fills in that yt-dlp left empty for a program that downloads each video by its own link.
+_PER_VIDEO = "Pinchflat downloads each video on its own, so yt-dlp wrote {} here; VODLoft fills in {}"
+_FILLED_IN = {
+    **dict.fromkeys(("playlist", "playlist_title"), _PER_VIDEO.format("NA", "the Collection's title")),
+    "playlist_id": _PER_VIDEO.format("NA", "the Collection's own id"),
+    **dict.fromkeys(("playlist_index", "playlist_autonumber"), _PER_VIDEO.format("NA", "the video's number in the Collection")),
+    **dict.fromkeys(("autonumber", "video_autonumber"), _PER_VIDEO.format("1 for every video", "a number that counts on")),
 }
 
 # A playlist's videos can come from many channels and a playlist Collection has no author, so each
@@ -289,6 +300,8 @@ class _Converter:
             # A channel Collection's author and id are that channel's, so these are exact.
             own = "author, which is the channel's name" if name == "channel" else "id, which is the channel id"
             return replace(_FIELDS[name], support="exact", reason=f"VODLoft uses the Collection's {own}")
+        if self.options.per_video and name in _FILLED_IN:
+            return replace(_FIELDS[name], support="improved", reason=_FILLED_IN[name])
         if name in _FIELDS:
             if name in {"autonumber", "video_autonumber"} and self.options.autonumber_start != 1:
                 start = self.options.autonumber_start
@@ -381,11 +394,15 @@ class _Converter:
                 value = nodes.CondExpr(value, self.replacement(field_.replacement, value), _const(default))
                 always, value_type = True, "str"
             node = self.conversion(field_, value, value_type, always=always, default=default)
+            if (field_.conversion == "s" and value_type == "index" and field_.width is None and field_.precision is None
+                    and field_.candidates[-1].name in ("playlist_index", "playlist_autonumber")):
+                weaken("close", f"yt-dlp pads it to as many digits as the playlist's size has; VODLoft always pads it "
+                                f"to {self.options.playlist_index_width}")
         except _Unsupported as exc:
             weaken("unsupported", f"left out: {exc.reason}")
             report.add(field_.source, "", support, "; ".join(reasons))
             return None
-        if not always and field_.conversion in "sS" and default:
+        if not always and field_.conversion in "sS" and default and field_.width is None:
             node = nodes.Or(node, _const(default))
         if field_.conversion == "S" and "#" in field_.flags:
             weaken("close", "VODLoft cleans this value with the filename mode of its settings, not always as Restricted")
@@ -521,8 +538,8 @@ class _Converter:
         conversion = field_.conversion
         width, precision, flags = field_.width, field_.precision, field_.flags.replace("#", "")
         name = field_.candidates[-1].name if field_.candidates else ""
-        if conversion in "sS" and value_type == "index" and width is None and precision is None:
-            # yt-dlp pads playlist_index, playlist_autonumber and autonumber with zeros for %s.
+        if conversion == "s" and value_type == "index" and width is None and precision is None:
+            # yt-dlp pads playlist_index, playlist_autonumber and autonumber with zeros for %s, not for %S.
             size = {"playlist_index": self.options.playlist_index_width,
                     "playlist_autonumber": self.options.playlist_index_width,
                     "autonumber": 5}.get(name)
@@ -537,6 +554,9 @@ class _Converter:
             if precision is not None:
                 value = nodes.Getitem(value, nodes.Slice(None, _const(precision), None), "load")
             if width is not None:
+                if not always and default:
+                    # A padded value is never empty, so the placeholder goes in before the padding.
+                    value = nodes.Or(value, _const(default))
                 value = _filter(_const(f"%{flags}{width}s"), "format", value)
             return value
         if conversion in "dif":
@@ -751,7 +771,7 @@ def convert_pinchflat(template: str, options: ConversionOptions | None = None) -
         ytdlp_template = expand(template)
     except TemplateSyntaxError as exc:
         return ConversionReport(template, template, None, errors=(str(exc),))
-    report = convert_ytdlp(ytdlp_template, options, original=template)
+    report = convert_ytdlp(ytdlp_template, replace(options or ConversionOptions(), per_video=True), original=template)
     # Name each part as the person wrote it: Pinchflat's {{ channel }}, not the %(channel)S it stands for.
     aliases = written_as(template)
     parts = []

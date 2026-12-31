@@ -24,6 +24,7 @@ from config.settings.settings import AppSettings
 from config.settings.site_settings import DownloadProfileDefaults, SiteSettingValues
 from config.settings.submodels import (
     DownloadMode,
+    FileChanges,
     SpeedLimitMode,
     FilenameRestrictionMode,
     MetadataMode,
@@ -97,6 +98,7 @@ SettingFieldPath = Literal[
     "downloadSettings.downloadTimeoutSeconds",
     "downloadSettings.downloadRoot",
     "downloadSettings.downloadMode",
+    "downloadSettings.fileChanges",
     "downloadSettings.thumbnailMode",
     "downloadSettings.metadataMode",
     "downloadSettings.downloadCollectionAssets",
@@ -134,6 +136,7 @@ SettingFieldPath = Literal[
     "quickDownload.defaultMp3Bitrate",
     "quickDownload.embedMetadata",
     "quickDownload.embedArtwork",
+    "quickDownload.titlesFromDescription",
     "quickDownload.keepDownloadedMinutes",
     "quickDownload.keepUnclaimedHours",
     "quickDownload.keepFreeGigabytes",
@@ -151,6 +154,8 @@ SettingFieldPath = Literal[
     "quickDownload.blockedSites",
     "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
+    "quickDownload.allowCollections",
+    "quickDownload.maxCollectionVideos",
 ]
 
 UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
@@ -211,6 +216,7 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "downloadSettings.downloadTimeoutSeconds",
     "downloadSettings.downloadRoot",
     "downloadSettings.downloadMode",
+    "downloadSettings.fileChanges",
     "downloadSettings.thumbnailMode",
     "downloadSettings.metadataMode",
     "downloadSettings.downloadCollectionAssets",
@@ -247,6 +253,7 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "quickDownload.defaultMp3Bitrate",
     "quickDownload.embedMetadata",
     "quickDownload.embedArtwork",
+    "quickDownload.titlesFromDescription",
     "quickDownload.keepDownloadedMinutes",
     "quickDownload.keepUnclaimedHours",
     "quickDownload.keepFreeGigabytes",
@@ -264,6 +271,8 @@ UI_SETTING_PATHS: tuple[SettingFieldPath, ...] = (
     "quickDownload.blockedSites",
     "quickDownload.otherSites",
     "quickDownload.lockToDefaults",
+    "quickDownload.allowCollections",
+    "quickDownload.maxCollectionVideos",
 )
 
 
@@ -396,6 +405,7 @@ class DownloadSettingsValue(_SettingsValueModel):
     download_timeout_seconds: int = Field(ge=1)
     download_root: Path
     download_mode: DownloadMode
+    file_changes: FileChanges
     thumbnail_mode: ThumbnailMode
     metadata_mode: MetadataMode
     download_collection_assets: bool
@@ -491,6 +501,7 @@ class QuickDownloadPreferencesValue(_SettingsValueModel):
 
 
 class QuickDownloadSettingsValue(QuickDownloadPreferencesValue):
+    titles_from_description: bool
     keep_downloaded_minutes: int = Field(ge=0)
     keep_unclaimed_hours: int = Field(ge=1)
     keep_free_gigabytes: float = Field(ge=0)
@@ -509,6 +520,8 @@ class QuickDownloadSettingsValue(QuickDownloadPreferencesValue):
     blocked_sites: str
     other_sites: bool
     lock_to_defaults: bool
+    allow_collections: bool
+    max_collection_videos: int = Field(ge=0)
 
 
 class QuickDownloadSettingsForUser(QuickDownloadSettingsValue):
@@ -603,6 +616,12 @@ class SettingsValues(_SettingsValueModel):
             if (own := values.model_dump(mode="json", by_alias=True, exclude_none=True))
         }
         return document
+
+
+class FileChangesAPIUpdate(RequestBase):
+    """What VODLoft may do to downloaded files from now on, as chosen where it says it may not change some of them."""
+
+    file_changes: Literal[FileChanges.DOWNLOAD_ONLY, FileChanges.ALLOW_RETENTION]
 
 
 class SettingsAPIUpdate(RequestBase):
@@ -721,6 +740,8 @@ class LibraryDefaultsAPIRead(ResponseBase):
     """The few settings library pages show next to their own choices, for people without Settings."""
 
     download_mode: DownloadMode
+    file_changes: FileChanges
+    """What VODLoft may do to a file once it is downloaded."""
     thumbnail_mode: ThumbnailMode
     metadata_mode: MetadataMode
     download_collection_assets: bool

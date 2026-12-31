@@ -4,10 +4,12 @@ import {useQueryClient} from '@tanstack/react-query'
 import {Link, useNavigate} from 'react-router-dom'
 import {z} from 'zod'
 
+import {FileAccessInstructions} from '../common/FileAccessInstructions'
 import {faIcon} from '../../icons/faIcon'
 import {can} from '../../lib/access'
 import {groupCreatorSuggestion, putOffAttention, setHealthCheck} from '../../lib/queries'
 import {toast} from '../../lib/toast'
+import {FileAccess} from '../../types/schemas/file_access'
 import type {AttentionRead, Severity} from '../../types/schemas/attention'
 
 type AlertLevel = 'error' | 'info'
@@ -52,14 +54,12 @@ export function AttentionAlert({state}: {state: AttentionRead}) {
 
 const CreatorSuggestionData = z.object({siteKey: z.string(), ref: z.string(), creator: z.string()})
 
-/** Suggests grouping several collections of one creator under the creator, to keep the Library tidy. */
-export function CreatorSuggestionCard({state}: {state: AttentionRead}) {
+/** Answers a state on Home: what is being done, what went wrong, and ``run`` to do it and look again at what needs
+ *  attention. */
+function useAnswer() {
     const queryClient = useQueryClient()
-    const navigate = useNavigate()
     const [busy, setBusy] = useState<string | null>(null)
     const [error, setError] = useState<string | null>(null)
-    const mayAnswer = can('library', 'manage')
-    const suggestion = CreatorSuggestionData.parse(state.data)
 
     const run = async (action: string, work: () => Promise<unknown>, after?: () => void) => {
         setBusy(action)
@@ -79,6 +79,50 @@ export function CreatorSuggestionCard({state}: {state: AttentionRead}) {
             setBusy(null)
         }
     }
+    return {busy, error, run}
+}
+
+function PutOffButtons({state, busy, run}: {state: AttentionRead} & Pick<ReturnType<typeof useAnswer>, 'busy' | 'run'>) {
+    return (
+        <>
+            <button type="button" className="btn btn-secondary" disabled={busy !== null}
+                onClick={() => run('later', () => putOffAttention(state.id, 'later'))}>
+                Later
+            </button>
+            <button type="button" className="btn btn-secondary" disabled={busy !== null}
+                onClick={() => run('dismiss', () => putOffAttention(state.id, 'dismiss'))}>
+                Dismiss
+            </button>
+        </>
+    )
+}
+
+/** Files VODLoft may not change, with the steps that give it access: a problem for its own downloads, a tip for
+ *  adopted files. */
+export function FileAccessCard({state}: {state: AttentionRead}) {
+    const {busy, error, run} = useAnswer()
+    return (
+        <div className={`${alertClass(SEVERITY_LEVELS[state.severity])} health-suggestion`}>
+            <FontAwesomeIcon icon={linkFor(state).icon}/>
+            <span>
+                <strong>{state.title}</strong>
+                <small className="health-suggestion-detail">{state.body}</small>
+                <FileAccessInstructions access={FileAccess.parse(state.data.access)}/>
+                {error && <small className="form-error" role="alert">{error}</small>}
+                {state.mayPutOff && (
+                    <span className="health-suggestion-actions"><PutOffButtons state={state} busy={busy} run={run}/></span>
+                )}
+            </span>
+        </div>
+    )
+}
+
+/** Suggests grouping several collections of one creator under the creator, to keep the Library tidy. */
+export function CreatorSuggestionCard({state}: {state: AttentionRead}) {
+    const navigate = useNavigate()
+    const {busy, error, run} = useAnswer()
+    const mayAnswer = can('library', 'manage')
+    const suggestion = CreatorSuggestionData.parse(state.data)
 
     const group = () => run('group', async () => {
         const slug = await groupCreatorSuggestion(suggestion.siteKey, suggestion.ref)
@@ -98,14 +142,7 @@ export function CreatorSuggestionCard({state}: {state: AttentionRead}) {
                         <button type="button" className="btn btn-primary" disabled={busy !== null} onClick={group}>
                             {busy === 'group' ? 'Grouping…' : 'Group'}
                         </button>
-                        <button type="button" className="btn btn-secondary" disabled={busy !== null}
-                            onClick={() => run('later', () => putOffAttention(state.id, 'later'))}>
-                            Later
-                        </button>
-                        <button type="button" className="btn btn-secondary" disabled={busy !== null}
-                            onClick={() => run('dismiss', () => putOffAttention(state.id, 'dismiss'))}>
-                            Dismiss
-                        </button>
+                        <PutOffButtons state={state} busy={busy} run={run}/>
                         <button type="button" className="health-suggestion-never" disabled={busy !== null}
                             onClick={() => run('never', () => setHealthCheck('creators', false), () => toast(
                                 'VODLoft no longer suggests grouping creators. Turn it on again under Settings › Automation.',

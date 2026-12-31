@@ -68,6 +68,10 @@ class MediaItemBase(Base):
         JSON, nullable=True,
         comment="The video's chapters at its Site, as VODLoft last looked it up; None when it does not know them",
     )
+    custom_chapters: Mapped[Optional[list[dict]]] = mapped_column(
+        JSON, nullable=True,
+        comment="The chapters set by hand in VODLoft, which the video has instead of its Site's; None follows the Site",
+    )
     files_outdated: Mapped[bool] = mapped_column(
         nullable=False, default=False, server_default=false(),
         comment="Its downloaded files may hold older information than VODLoft has now, until they are updated",
@@ -82,6 +86,11 @@ class MediaItemBase(Base):
     downloads: Mapped[List["MediaDownloadBase"]] = relationship(
         back_populates="media", cascade="all, delete-orphan"
     )
+
+    @property
+    def chapters_in_use(self) -> Optional[list[dict]]:
+        """The chapters the video has in VODLoft: the ones set by hand, or else its Site's; None when it knows none."""
+        return self.custom_chapters if self.custom_chapters is not None else self.site_chapters
 
     @hybrid_property
     def removed_by_retention(self) -> bool:

@@ -26,6 +26,7 @@ dependencies = [
     "jinja-analysis",
     "regex>=2026.11.25",
     "apprise>=2.3.0,<3",
+    "pyjwt[crypto]>=2.15.1",
 ]
 
 [project.scripts]

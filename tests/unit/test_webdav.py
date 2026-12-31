@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 
 import pytest
-from conftest import available_artifact
+from conftest import stream_site, available_artifact
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -86,16 +86,20 @@ def _download(session, episode, tmp_path, *, preferred_format="format_1080p", su
 
 def _share(session, collection, *, token=None, **values):
     from backend.db.models import WebdavStreamProfile
+    from backend.services.webdav import Show
 
     profile = WebdavStreamProfile(
         collection=collection, enable_profile=True, token=token or f"{collection.slug}-token",
-        use_downloads=values.pop("use_downloads", True), use_source_stream=values.pop("use_source_stream", False),
-        preferred_format=values.pop("preferred_format", "format_1080p"),
-        prefer_exact_match=False, ep_id_type_list=["ep"], stream_live_episodes=False, **values,
+        sites=[stream_site(
+            session, collection, use_downloads=values.pop("use_downloads", True),
+            use_source_stream=values.pop("use_source_stream", False),
+            preferred_format=values.pop("preferred_format", "format_1080p"),
+        )],
+        **values,
     )
     session.add(profile)
     session.flush()
-    return profile
+    return Show(profile, collection)
 
 
 def _tree(node, prefix=""):
@@ -140,7 +144,7 @@ def test_a_show_by_year_names_episodes_by_date_and_can_leave_out_metadata(db_ses
     collection = _collection(db_session)
     _download(db_session, _episode(db_session, collection, 1, at=datetime(2025, 12, 31, tzinfo=timezone.utc)), tmp_path)
     _download(db_session, _episode(db_session, collection, 2, at=datetime(2026, 1, 2, tzinfo=timezone.utc)), tmp_path)
-    profile = _share(db_session, collection, overwrite_collection_title="News", season_folders="year", metadata_files="none")
+    profile = _share(db_session, collection, title="News", season_folders="year", metadata_files="none")
 
     assert _tree(show_folder(db_session, profile)) == [
         "Season 2025/",
@@ -186,7 +190,7 @@ def test_a_show_by_season_numbers_specials_by_their_extra_index_and_keeps_traile
     short.episode_identifier = "short.4"
     _download(db_session, short, tmp_path)
     profile = _share(db_session, collection)
-    profile.ep_id_type_list = ["ep", "aux", "trailer", "short"]
+    profile.profile.sites[0].ep_id_type_list = ["ep", "aux", "trailer", "short"]
     number_extras(db_session, collection.id)
     db_session.expire_all()
 
@@ -230,7 +234,7 @@ def test_the_extras_of_an_episode_are_listed_in_the_shows_folders_or_beside_it(
         extra.episode_identifier = identifier
         _download(db_session, extra, tmp_path)
     profile = _share(db_session, collection, metadata_files="none", episode_extras=episode_extras)
-    profile.ep_id_type_list = ["ep", "ep-extra"]
+    profile.profile.sites[0].ep_id_type_list = ["ep", "ep-extra"]
 
     assert _tree(show_folder(db_session, profile)) == expected
 
@@ -249,13 +253,12 @@ def test_a_share_only_lists_downloads_and_cannot_stream_from_the_site(db_session
     assert _tree(webdav.show_folder(db_session, profile)) == [
         "Season 01/", "Season 01/The Show - S01E01 - Episode 1： A⧸B.mp4",
     ]
-    fields = {
-        "title": "The Show", "enableProfile": True, "preferredFormat": "format_1080p", "preferExactMatch": False,
-    }
+    site = {"siteKey": "dailywire", "preferredFormat": "format_1080p", "epIdTypeList": ["ep"]}
+    fields = {"title": "The Show", "enableProfile": True, "collectionIds": [1], "sites": [site]}
     saved = WebdavStreamProfileAPIUpdate.model_validate(fields)
-    assert (saved.use_downloads, saved.use_source_stream) == (True, False)
+    assert (saved.sites[0].use_downloads, saved.sites[0].use_source_stream) == (True, False)
     with pytest.raises(ValidationError):
-        WebdavStreamProfileAPIUpdate.model_validate({**fields, "useSourceStream": True})
+        WebdavStreamProfileAPIUpdate.model_validate({**fields, "sites": [{**site, "useSourceStream": True}]})
 
 
 def test_a_user_token_opens_all_their_shows_and_names_that_clash_are_numbered(db_session, tmp_path):
@@ -265,8 +268,8 @@ def test_a_user_token_opens_all_their_shows_and_names_that_clash_are_numbered(db
     owner = User(username="owner", password_hash="x", stream_token="owner-token")
     db_session.add(owner)
     db_session.flush()
-    first = _share(db_session, _collection(db_session, "first"), owner_user_id=owner.id, overwrite_collection_title="Show")
-    second = _share(db_session, _collection(db_session, "second"), owner_user_id=owner.id, overwrite_collection_title="Show")
+    first = _share(db_session, _collection(db_session, "first"), owner_user_id=owner.id, title="Show")
+    second = _share(db_session, _collection(db_session, "second"), owner_user_id=owner.id, title="Show")
     _download(db_session, _episode(db_session, second.collection, 1, at=datetime(2026, 3, 1, tzinfo=timezone.utc)), tmp_path)
 
     shows = shows_for_token(db_session, "owner-token")
@@ -277,6 +280,39 @@ def test_a_user_token_opens_all_their_shows_and_names_that_clash_are_numbered(db
     found = find(db_session, shows, ["show (2)", "season 01", "show - s01e01 - episode 1： a⧸b.mp4"])
     assert isinstance(found, ShareFile) and found.path.read_bytes() == b"0123456789"
     assert find(db_session, shows, ["Show", "Missing"]) is None
+
+
+def test_a_share_signs_in_with_its_user_name_and_password_and_only_opens_by_address_when_allowed(db_session):
+    from backend.db.models import Settings
+    from backend.db.models.user import User
+    from backend.services.errors import NotFoundError
+    from backend.services.webdav import shows_for_sign_in, shows_for_token
+
+    owner = User(username="Owner", password_hash="x", stream_token="owner-token")
+    db_session.add(owner)
+    db_session.flush()
+    signed = _share(
+        db_session, _collection(db_session, "signed"), owner_user_id=owner.id,
+        require_sign_in=True, sign_in_username="tv", sign_in_password="tv-password",
+    )
+    by_address = _share(db_session, _collection(db_session, "open"), owner_user_id=owner.id)
+
+    assert shows_for_sign_in(db_session, " TV ", "tv-password") == [signed]
+    assert shows_for_sign_in(db_session, "vodloft", by_address.profile.sign_in_password) == [by_address]
+    assert shows_for_sign_in(db_session, "owner", "owner-token") == [signed, by_address]
+    assert shows_for_token(db_session, "open-token") == [by_address]
+    for username, password in (("someone", "tv-password"), ("tv", "signed-token"), ("tv", "owner-token")):
+        with pytest.raises(NotFoundError):
+            shows_for_sign_in(db_session, username, password)
+    with pytest.raises(NotFoundError):
+        shows_for_token(db_session, "signed-token")
+
+    # An install without user accounts signs in to its own share as "vodloft".
+    db_session.add(Settings(stream_token="install-token", user_accounts_enabled=False))
+    db_session.flush()
+    assert shows_for_sign_in(db_session, "vodloft", "install-token") == [signed, by_address]
+    with pytest.raises(NotFoundError):
+        shows_for_sign_in(db_session, "owner", "install-token")
 
 
 def test_propfind_lists_a_folder_and_what_it_holds(db_session, tmp_path):
@@ -309,6 +345,10 @@ def test_the_share_answers_webdav_reads_with_byte_ranges_and_refuses_changes(db_
     collection = _collection(db_session)
     _download(db_session, _episode(db_session, collection, 1, at=datetime(2026, 3, 1, tzinfo=timezone.utc)), tmp_path)
     _share(db_session, collection)
+    _share(
+        db_session, _collection(db_session, "other"), title="Other",
+        require_sign_in=True, sign_in_username="tv", sign_in_password="tv-password",
+    )
 
     @contextmanager
     def session():
@@ -331,4 +371,17 @@ def test_the_share_answers_webdav_reads_with_byte_ranges_and_refuses_changes(db_
         nfo = client.get("/webdav/show-token/The%20Show/tvshow.nfo")
         assert nfo.status_code == 200 and b"<tvshow>" in nfo.content
         assert client.put(file_url, content=b"x").status_code == 405
-        assert client.request("PROPFIND", "/webdav/unknown/").status_code == 404
+        unknown = client.request("PROPFIND", "/webdav/unknown/")
+        assert unknown.status_code == 401 and unknown.headers["WWW-Authenticate"].startswith("Basic")
+        assert client.request("PROPFIND", "/webdav/").status_code == 401
+        assert client.options("/webdav/").status_code == 200
+
+        # A share that signs in answers at /webdav/ with its user name and password, never by its address.
+        assert client.request("PROPFIND", "/webdav/other-token/").status_code == 401
+        signed_in = client.request("PROPFIND", "/webdav/", headers={"Depth": "1"}, auth=("tv", "tv-password"))
+        assert signed_in.status_code == 207
+        assert "<D:href>/webdav/Other/</D:href>" in signed_in.text
+        assert client.request("PROPFIND", "/webdav/", auth=("tv", "wrong")).status_code == 401
+        assert client.request("PROPFIND", "/webdav/Other/", auth=("tv", "tv-password")).status_code == 207
+        # A secret address opens its share whatever a player signs in with.
+        assert client.request("PROPFIND", "/webdav/show-token/", auth=("x", "y")).status_code == 207

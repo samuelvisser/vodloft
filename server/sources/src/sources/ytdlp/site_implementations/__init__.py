@@ -7,21 +7,31 @@ from .artists import BandcampImplementation, SoundCloudImplementation
 from .curiositystream import CuriosityStreamImplementation
 from .dailymotion import DailymotionImplementation
 from .dropout import DropoutImplementation
+from .facebook import FacebookImplementation
 from .kick import KickImplementation
 from .nebula import NebulaImplementation
 from .niconico import NiconicoImplementation
+from .npo import NpoImplementation
 from .odysee import OdyseeImplementation
-from .other_sites import OtherSitesImplementation, Read
+from .other_sites import OtherSitesImplementation, YtDlp
 from .patreon import PatreonImplementation
 from .peertube import PeerTubeImplementation
+from .rumble import RumbleImplementation
 from .tiktok import TikTokImplementation
 from .twitch import TwitchImplementation
+from .vimeo import VimeoImplementation
 from .youtube import YouTubeImplementation
 
 IMPLEMENTATIONS: dict[str, type[OtherSitesImplementation]] = {implementation.key: implementation for implementation in (
     YouTubeImplementation, TwitchImplementation, TikTokImplementation, SoundCloudImplementation, BandcampImplementation,
     NebulaImplementation, CuriosityStreamImplementation, DropoutImplementation, NiconicoImplementation,
     DailymotionImplementation, KickImplementation, OdyseeImplementation, PeerTubeImplementation, PatreonImplementation,
+    NpoImplementation, VimeoImplementation, FacebookImplementation, RumbleImplementation,
 )}
 
-__all__ = ["IMPLEMENTATIONS", "OtherSitesImplementation", "Read"]
+# The extractors whose video ids are slugs as they are (``own_slugs``).
+OWN_SLUG_EXTRACTORS = tuple(
+    implementation.own_slugs for implementation in IMPLEMENTATIONS.values() if implementation.own_slugs
+)
+
+__all__ = ["IMPLEMENTATIONS", "OWN_SLUG_EXTRACTORS", "OtherSitesImplementation", "YtDlp"]

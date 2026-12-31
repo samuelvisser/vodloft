@@ -144,7 +144,7 @@ def test_a_daily_wire_host_link_is_recognised(monkeypatch):
 
 def _resolve(client, body):
     """The last line /resolve sends: the link it found, or what went wrong."""
-    response = client.post("/api/v1/resolve", json=body)
+    response = client.post("/api/v1/sources/resolve", json=body)
     assert response.status_code == 200, response.text
     return json.loads(response.text.strip().splitlines()[-1])
 
@@ -156,9 +156,10 @@ def _resolved(client, body):
 
 
 def test_resolve_stops_at_the_first_source_that_recognises_the_link(client):
-    lines = [json.loads(line) for line in client.post("/api/v1/resolve", json={"url": "stub.example/watch/clip-1"}).text.splitlines()]
-    # The plan of the lookup comes first, as it goes, then the link.
-    assert lines[0]["plan"]["stages"][0]["label"] == "Finding the service the link comes from"
+    lines = [json.loads(line) for line in client.post("/api/v1/sources/resolve", json={"url": "stub.example/watch/clip-1"}).text.splitlines()]
+    # The Site it asks comes first, then the plan of the lookup, as it goes, then the link.
+    assert lines[0] == {"site": "Stub"}
+    assert lines[1]["plan"]["stages"][0]["label"] == "Finding the service the link comes from"
     assert lines[-2]["plan"]["stages"][-1]["id"] == "check_library"
     body = lines[-1]["link"]
     # A Source that names no kinds itself gets VODLoft's own name for each.
@@ -177,7 +178,7 @@ def test_resolve_stops_at_the_first_source_that_recognises_the_link(client):
 
 def test_resolve_explains_an_unrecognised_link(client, monkeypatch):
     monkeypatch.setattr(registry, "_sources", {"stub": StubSource()})
-    response = client.post("/api/v1/resolve", json={"url": "https://nothing.example/x"})
+    response = client.post("/api/v1/sources/resolve", json={"url": "https://nothing.example/x"})
     assert response.status_code == 422
     assert "No Source recognises" in response.json()["detail"]
 
@@ -269,7 +270,7 @@ def test_movie_and_episode_responses_send_every_field(stub_sources):
         "download_delay_passed": True, "download_delay_ready_at": None, "title": "E", "description": None,
         "duration": 1.0, "uuid": "u", "slug": "e", "background_image_path": None,
         "thumbnail_landscape_path": None, "thumbnail_portrait_path": None, "thumbnail_square_path": None,
-        "episode_identifier": "ep.1", "source_number": None, "episode_type": None,
+        "episode_identifier": "ep.1", "site_number": None, "episode_type": None,
         "episode_extra_type": None, "episode_number": None, "episode_sub_number": None, "episode_label": "1",
         "created_at": now, "updated_at": now, "source_key": "stub",
     }).model_dump(by_alias=True)
@@ -303,7 +304,7 @@ def test_a_preferred_source_is_asked_first(client, stub_sources):
 
     picked = _resolved(client, {"url": "https://stub.example/watch/clip-1", "sourceKey": "catch_all"})
     assert picked["source"]["id"] == "catch_all"
-    assert client.post("/api/v1/resolve", json={"url": "https://stub.example/x", "sourceKey": "nope"}).status_code == 422
+    assert client.post("/api/v1/sources/resolve", json={"url": "https://stub.example/x", "sourceKey": "nope"}).status_code == 422
 
 
 def test_the_preferred_source_per_site_is_saved(client):
@@ -379,7 +380,7 @@ def test_a_quick_first_look_comes_before_the_link(client, monkeypatch):
 
     monkeypatch.setattr(stub, "preview", preview)
     monkeypatch.setattr(stub, "resolve", resolve)
-    lines = [json.loads(line) for line in client.post("/api/v1/resolve", json={"url": "https://stub.example/watch/clip-1"}).text.splitlines()]
+    lines = [json.loads(line) for line in client.post("/api/v1/sources/resolve", json={"url": "https://stub.example/watch/clip-1"}).text.splitlines()]
     first_look = next(line["preview"] for line in lines if "preview" in line)
     # What the link is, so Add media can go on with it before the full lookup is done.
     assert first_look.pop("source")["id"] == "stub"
@@ -389,3 +390,51 @@ def test_a_quick_first_look_comes_before_the_link(client, monkeypatch):
     }
     assert next(index for index, line in enumerate(lines) if "preview" in line) < len(lines) - 1
     assert lines[-1]["link"]["preview"]["title"] == "Full title"
+
+
+def test_a_link_only_signed_in_users_may_see_says_where_to_sign_in(client, session, monkeypatch, site_cookies_directory):
+    from backend.db.models import Site as SiteRecord
+    from sources import cookies
+
+    def refused(url, plan=None):
+        raise RuntimeError("ERROR: [Stub] x: Account authentication is required. Use --cookies-from-browser or --cookies")
+
+    stub = registry.get_source("stub")
+    monkeypatch.setattr(stub, "resolve", refused)
+    monkeypatch.setattr(stub, "needs_cookies", lambda error: "--cookies" in error)
+    answer = _resolve(client, {"url": "https://stub.example/watch/x"})
+    assert answer == {
+        "error": "Stub only shows this link to someone who is signed in, and VODLoft is not signed in on Stub.",
+        "signIn": {"siteKey": "stub", "siteName": "Stub"},
+    }
+    # The Site is added, so its sign-in shows under Settings › Sites, where the message links to.
+    assert session.get(SiteRecord, "stub") is not None
+
+    # With a sign-in the Site turned down, the message says the sign-in may have run out.
+    cookies.store_site_cookies("stub", ["stub.example\tTRUE\t/\tTRUE\t0\tsession\tabc"])
+    answer = _resolve(client, {"url": "https://stub.example/watch/x"})
+    assert answer["error"] == "Stub did not accept VODLoft's sign-in for this link. The sign-in may have run out."
+    assert answer["signIn"] == {"siteKey": "stub", "siteName": "Stub"}
+
+    # Any other failure stays as it was, without a Site to sign in on.
+    monkeypatch.setattr(stub, "needs_cookies", lambda error: False)
+    answer = _resolve(client, {"url": "https://stub.example/watch/x"})
+    assert "Stub Video could not look up this link" in answer["error"]
+    assert "signIn" not in answer
+
+
+def test_a_refused_sign_in_is_named_for_any_yt_dlp_site():
+    from sources.ytdlp.source import YtDlpSource
+
+    source = YtDlpSource.__new__(YtDlpSource)
+    # yt-dlp's own way of asking for a sign-in, which Reddit, Instagram and the rest share.
+    assert source.needs_cookies(
+        "ERROR: [Reddit] 1yvlc8x: Account authentication is required. Use --cookies-from-browser or --cookies for the"
+        " authentication. See  https://github.com/yt-dlp/yt-dlp/wiki/FAQ#how-do-i-pass-cookies-to-yt-dlp  for how to"
+        " manually pass cookies"
+    )
+    assert source.needs_cookies(
+        "ERROR: [Nebula] x: This video is only available for registered users. Use --username and --password, "
+        "--netrc-cmd, or --netrc (nebula) to provide account credentials"
+    )
+    assert not source.needs_cookies("ERROR: [Reddit] x: Your IP address is unable to access the Reddit API")

@@ -14,10 +14,10 @@ from backend.app import db_session
 from backend.db.models import Episode
 from backend.services.collection_pictures import own_picture_name
 from backend.services.errors import NotFoundError
-from backend.services.iptv import catch_up_programme, channels_for_token, listed_channels, media_name, playing_now
-from backend.services.stream_episodes import get_stream_profile_by_token
+from backend.services.iptv import (
+    catch_up_programme, channel_of, channels_for_token, listed_channels, media_name, playing_now,
+)
 from backend.services.thumbnails import thumbnail_file
-from backend.types.stream_profile_types import StreamProfileType
 from backend.utils.feed_urls import request_base_url
 from .service import OFF_AIR_SEGMENT, render_episode_playlist, render_guide, render_off_air, render_playlist
 
@@ -62,12 +62,12 @@ def iptv_playlist(token: str, request: Request):
     return _response(playlist.encode(), "audio/x-mpegurl; charset=utf-8", head_only=request.method == "HEAD")
 
 
-@router.api_route("/{token}/thumbnails/{name}", methods=["GET", "HEAD"])
-def iptv_logo(token: str, name: str):
+@router.api_route("/{token}/channels/{collection_slug}/thumbnails/{name}", methods=["GET", "HEAD"])
+def iptv_logo(token: str, collection_slug: str, name: str):
     """The picture the user gave a channel's custom collection, its logo in IPTV apps."""
     with db_session() as s:
-        profile = get_stream_profile_by_token(s, token, StreamProfileType.IPTV)
-        shown = own_picture_name(profile.collection) == name
+        channel = channel_of(s, token, collection_slug)
+        shown = own_picture_name(channel.collection) == name
         s.rollback()
     path = thumbnail_file(name) if shown else None
     if path is None:
@@ -88,49 +88,50 @@ def iptv_guide(token: str, request: Request):
 def iptv_episode_playlist(token: str, request: Request):
     """Every episode of the channels that list their episodes on their own."""
     with db_session() as s:
-        channels = [channel for channel in channels_for_token(s, token) if channel.list_episodes]
+        channels = [channel for channel in channels_for_token(s, token) if channel.profile.list_episodes]
         if not channels:
             raise NotFoundError("Episode playlist")
         playlist = render_episode_playlist(s, channels, base_url=request_base_url(request))
     return _response(playlist.encode(), "audio/x-mpegurl; charset=utf-8", head_only=request.method == "HEAD")
 
 
-@router.api_route("/{token}/channel.m3u8", methods=["GET", "HEAD"])
-def iptv_channel(token: str, request: Request):
+@router.api_route("/{token}/channels/{collection_slug}/channel.m3u8", methods=["GET", "HEAD"])
+def iptv_channel(token: str, collection_slug: str, request: Request):
     """What the channel plays now, as a redirect to that episode's media address or to the off-air screen."""
     with db_session() as s:
-        profile = get_stream_profile_by_token(s, token, StreamProfileType.IPTV)
-        programme = playing_now(s, profile, datetime.now(timezone.utc))
+        channel = channel_of(s, token, collection_slug)
+        programme = playing_now(s, channel, datetime.now(timezone.utc))
         if programme is None:
             raise HTTPException(status_code=404, detail="The channel has nothing on now")
         if programme.episode is None:
-            return _redirect(f"{request_base_url(request)}/iptv/{token}/off-air.m3u8")
-        return _episode_media(request, s, token, profile, programme.episode)
+            return _redirect(f"{request_base_url(request)}{channel.path}/off-air.m3u8")
+        return _episode_media(request, s, token, channel.profile, programme.episode)
 
 
-@router.api_route("/{token}/catchup.m3u8", methods=["GET", "HEAD"])
+@router.api_route("/{token}/channels/{collection_slug}/catchup.m3u8", methods=["GET", "HEAD"])
 def iptv_catch_up(
     token: str,
+    collection_slug: str,
     request: Request,
     utc: int = Query(description="The start of the guide slot to play again, in seconds since 1970 (UTC)"),
 ):
     """The episode the guide had on at ``utc``, as a redirect to its media address."""
     now = datetime.now(timezone.utc)
     with db_session() as s:
-        profile = get_stream_profile_by_token(s, token, StreamProfileType.IPTV)
-        programme = catch_up_programme(s, profile, datetime.fromtimestamp(utc, timezone.utc), now)
+        channel = channel_of(s, token, collection_slug)
+        programme = catch_up_programme(s, channel, datetime.fromtimestamp(utc, timezone.utc), now)
         if programme is None:
             raise HTTPException(status_code=404, detail="The channel had no episode on then that can be played again")
-        return _episode_media(request, s, token, profile, programme.episode)
+        return _episode_media(request, s, token, channel.profile, programme.episode)
 
 
-@router.api_route("/{token}/off-air.m3u8", methods=["GET", "HEAD"])
-def iptv_off_air(token: str, request: Request):
+@router.api_route("/{token}/channels/{collection_slug}/off-air.m3u8", methods=["GET", "HEAD"])
+def iptv_off_air(token: str, collection_slug: str, request: Request):
     """The off-air screen, until the channel has something on again."""
     now = datetime.now(timezone.utc)
     with db_session() as s:
-        profile = get_stream_profile_by_token(s, token, StreamProfileType.IPTV)
-        programme = playing_now(s, profile, now)
+        channel = channel_of(s, token, collection_slug)
+        programme = playing_now(s, channel, now)
     playlist = render_off_air(
         now,
         segment_url=f"{request_base_url(request)}/iptv/off-air.ts",

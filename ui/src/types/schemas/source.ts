@@ -22,7 +22,6 @@ export const SourceFeature = {
     OPTIONAL_COOKIES: 'optional_cookies',
     API_KEY: 'api_key',
     SITE_API: 'site_api',
-    OWN_SEASONS: 'own_seasons',
     QUICK_CHECK: 'quick_check',
     CATALOGUE_REFRESH: 'catalogue_refresh',
     FORMAT_CHOICES: 'format_choices',
@@ -177,6 +176,8 @@ export const ResolvedLinkReadSchema = z.object({
     siteKey: z.string(),
     siteName: z.string(),
     drmProtected: z.boolean(),
+    /** A stream that is live right now: it can only be downloaded once the stream has ended. */
+    live: z.boolean().optional().default(false),
     access: z.string().nullable().optional().default(null),
     accessLabel: z.string().nullable().optional().default(null),
     accessDescription: z.string().nullable().optional().default(null),
@@ -450,6 +451,8 @@ export const SiteChoiceReadSchema = z.object({
     picked: z.boolean(),
     icon: z.string().nullable(),
     initials: z.string(),
+    /** The Site gives its videos, or some of them, no title of their own, so VODLoft names them from their description. */
+    untitledVideos: z.boolean(),
 })
 export type SiteChoiceRead = z.infer<typeof SiteChoiceReadSchema>
 
@@ -479,6 +482,10 @@ export const CollectionDetailsReadSchema = z.object({
     listType: z.string().nullable().default(null),
     /** The collection's Site numbers its episodes itself, such as The Daily Wire, so it is best numbered by them. */
     showNumbers: z.boolean().default(false),
+    /** In what order the collection's Site lists a collection of one list, as its contract says: in an order of its own, such as a YouTube playlist, or in none VODLoft trusts. */
+    /** The link is a playlist, as its Site tells or, on a Site that doesn't, by the word playlist in it. */
+    playlist: z.boolean().default(false),
+    listOrder: z.enum(['newest_first', 'oldest_first', 'none']).default('none'),
     /** The membership level to list the collection with unless the user picks another. */
     membershipLevel: z.string(),
     /** The levels the user can pick from, at a Source with membership levels; empty at the others. */

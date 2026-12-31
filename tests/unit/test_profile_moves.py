@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from conftest import add_sites
 from fastapi import HTTPException
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
@@ -131,6 +132,7 @@ def test_the_preview_says_whether_the_collections_type_and_site_are_ones_the_tar
     from backend.services.profile_moves import plan_profile_move
 
     session, collection, source, target, *_ = library
+    add_sites(session, "youtube")
     collection.site_key = "youtube"
     target.collection_scope = scope
     target.include_upcoming_sites = False
@@ -324,3 +326,24 @@ def test_a_frame_vodloft_took_from_the_video_becomes_the_thumbnail_beside_it(lib
     media = Path(download.file_path)
     assert media.with_name(f"{media.stem}.jpg").read_bytes() == b"frame"
     assert [(asset.kind, asset.suffix) for asset in download.assets] == [("thumbnail", ".jpg")]
+
+
+def test_a_download_whose_file_may_not_move_stays_with_its_own_profile(library, monkeypatch):
+    from backend.db.models.media_download import EpisodeMediaDownload
+    from backend.services.profile_moves import move_collection_downloads, plan_profile_move
+    from config import get_settings
+    from config.settings.submodels import FileChanges
+
+    session, collection, source, target, episodes, downloads, root = library
+    monkeypatch.setattr(get_settings().download_settings, "file_changes", FileChanges("allow_retention"))
+
+    (plan,) = plan_profile_move(session, source, target)
+    assert {item.outcome.value for item in plan.episodes} == {"not_allowed"}
+
+    result = move_collection_downloads(
+        source_id=source.id, target_id=target.id, collection_id=collection.id, move_download_profile=False,
+    )
+    session.expire_all()
+    assert (result.moved, result.skipped) == (0, 4)
+    stayed = session.get(EpisodeMediaDownload, downloads[0].id)
+    assert stayed.local_media_profile_id == source.id and Path(stayed.file_path).exists()

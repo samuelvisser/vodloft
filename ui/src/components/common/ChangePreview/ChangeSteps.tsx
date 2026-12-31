@@ -1,10 +1,10 @@
-import {createContext, useCallback, useContext, useId, useState, type ReactNode} from 'react'
+import {createContext, Fragment, useCallback, useContext, useId, useState, type ReactNode} from 'react'
 import type {IconProp} from '@fortawesome/fontawesome-svg-core'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 
 import {faIcon} from '../../../icons/faIcon'
 import {useLoadMoreOnScroll} from '../../../lib/useLoadMoreOnScroll'
-import type {IdentificationChange, ProfileFilesChange} from '../../../types/schemas/change_preview'
+import type {DeletedFile, IdentificationChange, ProfileFilesChange} from '../../../types/schemas/change_preview'
 import './ChangePreview.css'
 
 /** The parts of every review that says what a save does: one framed row per thing it does, and the episodes it
@@ -12,60 +12,83 @@ import './ChangePreview.css'
  * ``ChangePreview.css`` styles. */
 
 
-// Shown before the list is opened up.
-const EXAMPLES = 3
-// Rows added each time the end of the opened list scrolls into view.
-const PAGE = 50
+// Items an opened step shows at first, and how many more each time the end of its list scrolls into view.
+const FIRST = 5
+const PAGE = 25
 
-/** A few episodes by their titles, which open up into a list of all of them, as ``ChangeList`` does. */
-export function TitleList({titles, total}: {titles: string[], total: number}) {
-    return <ChangeList changes={titles.map((title) => ({title, before: '', after: ''}))} total={total} titlesOnly/>
+/** What a step lists when it is opened, such as the files it moves: one ``<li>`` per item, rendered only once it is
+ * shown, so a list of thousands opens at once. */
+export type StepItems = {
+    count: number
+    render: (index: number) => ReactNode
+    /** A class for the list, such as the one that lines up renumbered episodes' numbers. */
+    className?: string
 }
 
-/** A few renumbered episodes, which open up into a list of all of them that renders more as it scrolls. */
-export function ChangeList({changes, total = changes.length, titlesOnly = false}: {
-    changes: IdentificationChange[]
-    /** How many there are, when ``changes`` holds only the first of them. */
-    total?: number
-    titlesOnly?: boolean
-}) {
-    const [shown, setShown] = useState(EXAMPLES)
-    const all = shown > EXAMPLES
-    const more = useCallback(() => setShown((current) => Math.min(changes.length, current + PAGE)), [changes.length])
-    const {rootRef, endRef} = useLoadMoreOnScroll<HTMLUListElement, HTMLLIElement>(all && shown < changes.length, more)
+/** Episodes by their titles. */
+export function titleItems(titles: string[]): StepItems {
+    return {
+        count: titles.length,
+        render: (index) => <li className="change-preview-item">{titles[index]}</li>,
+    }
+}
+
+/** Episodes that get a new number: old number, new number, title. */
+export function changeItems(changes: IdentificationChange[]): StepItems {
+    return {
+        count: changes.length,
+        className: 'change-preview-examples',
+        render: (index) => {
+            const change = changes[index]
+            return (
+                <li>
+                    <span className="change-preview-before">{change.before}</span>
+                    <span className="change-preview-arrow" aria-label="becomes">→</span>
+                    <b className="change-preview-after">{change.after}</b>
+                    <span className="change-preview-title">{change.title}</span>
+                </li>
+            )
+        },
+    }
+}
+
+/** Files a step deletes: each episode's title, with its file's path. */
+export function deletedFileItems(files: DeletedFile[]): StepItems {
+    return {
+        count: files.length,
+        render: (index) => (
+            <li className="change-preview-item is-file">
+                <b>{files[index].title}</b>
+                <code>{files[index].path}</code>
+            </li>
+        ),
+    }
+}
+
+/** An opened step's items: the first few, a button to show the others, which then scroll and render more as their end
+ * comes into view. Closing the step hides them all again. */
+function StepList({items}: {items: StepItems}) {
+    const [shown, setShown] = useState(Math.min(FIRST, items.count))
+    const all = shown > FIRST
+    const more = useCallback(() => setShown((current) => Math.min(items.count, current + PAGE)), [items.count])
+    const {rootRef, endRef} = useLoadMoreOnScroll<HTMLUListElement, HTMLLIElement>(all && shown < items.count, more)
     return (
         <>
-            <ul ref={rootRef} className={`change-preview-examples${all ? ' is-all' : ''}`}>
-                {changes.slice(0, shown).map((change, index) => (
-                    <li key={index} className={titlesOnly ? 'is-title-only' : undefined}>
-                        {!titlesOnly && (
-                            <>
-                                <span className="change-preview-before">{change.before}</span>
-                                <span className="change-preview-arrow" aria-label="becomes">→</span>
-                                <b className="change-preview-after">{change.after}</b>
-                            </>
-                        )}
-                        <span className="change-preview-title">{change.title}</span>
-                    </li>
-                ))}
-                {all && shown < changes.length && (
+            <ul ref={rootRef} className={`change-preview-items${items.className ? ` ${items.className}` : ''}${all ? ' is-all' : ''}`}>
+                {Array.from({length: shown}, (_, index) => <Fragment key={index}>{items.render(index)}</Fragment>)}
+                {all && shown < items.count && (
                     <li ref={endRef} className="change-preview-end" role="status">
                         <FontAwesomeIcon icon={faIcon('fass', 'spinner')} spin aria-hidden="true"/>
                         Loading more…
                     </li>
                 )}
             </ul>
-            {total > EXAMPLES && (all ? (
-                <button type="button" className="change-preview-show-fewer" aria-expanded={true} onClick={() => setShown(EXAMPLES)}>
-                    Show fewer
-                    <FontAwesomeIcon icon={faIcon('fass', 'chevron-up')}/>
-                </button>
-            ) : (
-                <button type="button" className="btn change-preview-show-all" aria-expanded={false} onClick={more}>
-                    {total > changes.length ? `Show the newest ${changes.length.toLocaleString()}` : `Show all ${total.toLocaleString()}`}
+            {!all && items.count > FIRST && (
+                <button type="button" className="btn change-preview-show-all" onClick={more}>
+                    Show the other {(items.count - FIRST).toLocaleString()}
                     <FontAwesomeIcon icon={faIcon('fass', 'chevron-down')}/>
                 </button>
-            ))}
+            )}
         </>
     )
 }
@@ -90,36 +113,43 @@ export function Steps({children}: {children: ReactNode}) {
     return <ul className="change-preview-steps">{children}</ul>
 }
 
-/** One thing the change does: an icon, what it is, and how many it touches. */
-export function Step({icon, headline, detail, value, danger = false, children}: {
+/** One thing the change does: an icon, what it is, and how many it touches. A step with ``items`` opens to list them,
+ * and shows only its count until then. */
+export function Step({icon, headline, detail, value, danger = false, items}: {
     /** How many it touches, or a word where that is not known yet, such as After. */
-    icon: IconProp; headline: string; detail: ReactNode; value: number | string; danger?: boolean; children?: ReactNode
+    icon: IconProp; headline: string; detail: ReactNode; value: number | string; danger?: boolean; items?: StepItems
 }) {
-    const folds = useContext(FoldSteps) && (!!detail || !!children)
-    const [open, setOpen] = useState(danger)
+    const listed = !!items && items.count > 0
+    const folds = useContext(FoldSteps) && !!detail
+    const opens = listed || folds
+    const [open, setOpen] = useState(false)
     const moreId = useId()
-    const folded = folds && !open
     const text = (
         <>
             <span className="change-preview-step-icon" aria-hidden="true"><FontAwesomeIcon icon={icon}/></span>
             <span className="change-preview-step-text">
                 <b>{headline}</b>
-                {!folded && detail && <span>{detail}</span>}
+                {!(folds && !open) && detail && <span>{detail}</span>}
             </span>
             <span className={`change-preview-step-count${typeof value === 'string' ? ' is-text' : ''}`}>
                 {typeof value === 'number' ? value.toLocaleString() : value}
             </span>
+            {opens && (
+                <span className="change-preview-step-chevron" aria-hidden="true">
+                    <FontAwesomeIcon icon={open ? faIcon('fass', 'chevron-up') : faIcon('fass', 'chevron-down')}/>
+                </span>
+            )}
         </>
     )
     return (
-        <li className={`change-preview-step${danger ? ' is-danger' : ''}${folds ? ' is-foldable' : ''}`}>
-            {folds ? (
-                <button type="button" className="change-preview-step-fold" aria-expanded={open} aria-controls={moreId}
-                        onClick={() => setOpen((current) => !current)}>
+        <li className={`change-preview-step${danger ? ' is-danger' : ''}${opens ? ' opens' : ''}`}>
+            {opens ? (
+                <button type="button" className="change-preview-step-head" aria-expanded={open}
+                        aria-controls={listed ? moreId : undefined} onClick={() => setOpen((current) => !current)}>
                     {text}
                 </button>
-            ) : text}
-            {children && !folded && <div id={moreId} className="change-preview-step-more">{children}</div>}
+            ) : <div className="change-preview-step-head">{text}</div>}
+            {open && listed && <div id={moreId} className="change-preview-step-more"><StepList items={items}/></div>}
         </li>
     )
 }

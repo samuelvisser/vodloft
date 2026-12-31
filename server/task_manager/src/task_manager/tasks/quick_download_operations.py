@@ -63,7 +63,7 @@ def create_quick_download_operation(session: Session, request: QuickDownloadRequ
             "quick_download_id": request.id,
             "source_key": request.source_key,
             "url": request.url,
-            "choice": request.choice.label,
+            "choice": request.label,
             "kind": request.choice.kind,
         },
     )

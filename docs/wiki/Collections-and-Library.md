@@ -120,6 +120,12 @@ The list of seasons shows what saving will do as soon as you change something in
 
 Saving takes two steps. **Review what changes** first lists everything saving does: new seasons, videos that move to another season and the files that get a new path, videos that get downloaded or leave the collection, and downloaded files that will be deleted. **Number the episodes again** there chooses whether the seasons that change are numbered again or keep their numbers. Nothing changes until you agree, and **Back** returns to the seasons.
 
+### Specials
+
+A season can be **Specials**: season 0, where media servers such as Jellyfin and Plex list a show's specials. Open a season in the Seasons window and switch **Specials (season 0)** on or off. Its episodes are then numbered among the collection's other specials, such as YouTube Shorts and trailers, so no two share a number, and saving renames their downloaded files and rewrites their metadata. In VODLoft's own order, specials come last.
+
+A new season named exactly **Extra**, **Extras**, **Special** or **Specials** starts as Specials on every site, and some sites add names of their own: on The Daily Wire, every season with *Extras* in its name. You can switch any of them back. Music collections have no specials.
+
 Renaming a season or giving it another number doesn't rename files you already downloaded. To give them their new names, use **Rename all episode files** in the collection's **Actions** menu. Turn on **Rename season folders too** there to move files into the folder of the season they are in now, with its new number. In a collection with playlist seasons, downloaded videos then also move to the playlist season they belong in now.
 
 ### Playlists and albums as seasons
@@ -193,9 +199,15 @@ The episode page shows its downloads, formats, file sizes, and download history.
 
 **Refresh info** in the **Actions** menu of a collection, or of one episode, looks the episodes up at their site again, so a changed title, description, thumbnail or chapters reach VODLoft. Its **Write new metadata into files** switch, on by default, then also brings the downloaded files up to date, for one Local Media Profile or all of them: their tags, NFO files, artwork and chapters get what VODLoft knows now, as the profile keeps them, and what the profile no longer asks for is removed (for example the NFO files, after you turned them off). Use it after changing a collection's genre or content rating, or a profile's metadata settings or its title and description templates. Turn the switch off to only update VODLoft itself.
 
-The files are not downloaded again: a file that changes is copied once with its new details, so this needs free space for the largest file. On a site whose episodes VODLoft keeps up to date with its daily check instead, such as NPO Start, the action is called **Write new metadata into files** and only does that second part.
+The files are not downloaded again: a file that changes is copied once with its new details, so this needs free space for the largest file. On a site whose episodes VODLoft keeps up to date with its daily check instead, the action is called **Write new metadata into files** and only does that second part.
 
 You rarely need it for new videos: while VODLoft still looks a new video up again in its first days, and in the daily check of a channel, it writes what changed into the files it already downloaded by itself.
+
+### Chapters
+
+An episode's page lists its chapters under **Chapters**, as its site gives them. **Edit chapters** opens the chapter editor, where you can rename, move, add and remove chapters: type where each starts, such as `1:05` or `1:02:30`, and its title; each chapter runs until the next one starts. The second step shows what changes before anything is saved. A video that is in several seasons gets the same chapters in each.
+
+Your chapters replace the site's, also when the site changes its own later. A button in the editor, such as **Use YouTube's chapters**, brings back the site's, and from then on the episode follows the site again. When you save, the downloaded files get the new chapters right away, without downloading them again, as their Local Media Profile keeps chapters. Files whose profile keeps no chapters, or whose format can't hold them (such as FLAC), keep theirs, and so do all files when **Downloaded files** in Settings is set so VODLoft doesn't change them.
 
 ## Movies and extras
 

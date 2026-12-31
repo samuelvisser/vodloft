@@ -101,3 +101,25 @@ def test_a_former_folder_that_holds_the_download_root_stays(tmp_path, config_dir
 
     assert retired_folders.retire_changed_folders(settings) == 0
     assert downloads.is_dir()
+
+
+def test_download_only_moves_the_caches_out_of_the_download_folder_and_back(tmp_path, config_dir, monkeypatch):
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path / "system-temp"))
+    cache, quick = tmp_path / "downloads" / ".vodloft-stream-cache", tmp_path / "downloads" / ".vodloft-quick-downloads"
+    retired_folders.retire_changed_folders(_settings(tmp_path))
+    (cache / "video").mkdir(parents=True)
+    (quick / "ready").mkdir(parents=True)
+
+    # VODLoft uses folders in the system's temporary folder now: the old cache goes, the ready quick download moves.
+    download_only = _settings(tmp_path, file_changes="download_only")
+    assert retired_folders.retire_changed_folders(download_only) == 2
+    assert not cache.exists() and not quick.exists()
+    assert (download_only.quick_download_folder / "ready").is_dir()
+
+    # And back, with the cache in the temporary folder going too.
+    download_only.stream_cache_folder.mkdir(parents=True)
+    assert retired_folders.retire_changed_folders(_settings(tmp_path)) == 2
+    assert (quick / "ready").is_dir()
+    assert not download_only.stream_cache_folder.exists()

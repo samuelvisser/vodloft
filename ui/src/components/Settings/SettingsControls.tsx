@@ -5,6 +5,7 @@ import type {TimeUnit} from '../../utils/TimeInterval'
 import SimpleSelect from '../common/SimpleSelect'
 import type {SelectRegistry} from '../../utils/selectRegistry'
 import NumberInput from '../common/NumberInput'
+import Locked, {useLockedReason} from '../common/Locked'
 
 
 export function SettingsSection({
@@ -18,7 +19,7 @@ export function SettingsSection({
     open,
     onToggle,
 }: {
-    title: string
+    title: ReactNode
     description?: string
     /** Shown under the description, and still visible when the section is closed. */
     summaryExtra?: ReactNode
@@ -83,7 +84,7 @@ function FieldShell({
     return (
         <div className={`settings-field${wide ? ' settings-field--wide' : ''}${environmentVariable ? ' is-environment-managed' : ''}`}>
             <label htmlFor={htmlFor}>{label}</label>
-            {children}
+            <Locked>{children}</Locked>
             {help ? <div className="settings-field__help">{help}</div> : null}
             {environmentVariable ? <EnvironmentManagedNote variable={environmentVariable} /> : null}
         </div>
@@ -102,11 +103,13 @@ export function TextField({
     environmentVariable,
     inputType = 'text',
     autoComplete,
+    disabled,
 }: {
     id: string
     label: string
     value: string
     onChange: (value: string) => void
+    disabled?: boolean
     help?: ReactNode
     error?: string
     placeholder?: string
@@ -125,7 +128,7 @@ export function TextField({
                 value={value}
                 placeholder={placeholder}
                 autoComplete={autoComplete}
-                disabled={Boolean(environmentVariable)}
+                disabled={disabled || Boolean(environmentVariable)}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? errorId : undefined}
                 onChange={(event) => onChange(event.target.value)}
@@ -258,6 +261,7 @@ export function SelectField({
     help,
     error,
     environmentVariable,
+    disabledOptions,
 }: {
     id: string
     label: string
@@ -267,7 +271,10 @@ export function SelectField({
     help?: ReactNode
     error?: string
     environmentVariable?: string
+    /** Choices that may not be picked now, each with why. */
+    disabledOptions?: Partial<Record<string, string>>
 }) {
+    const locked = Boolean(useLockedReason())
     const errorId = `${id}-errors`
     return (
         <FieldShell label={label} htmlFor={id} help={help} environmentVariable={environmentVariable}>
@@ -276,10 +283,11 @@ export function SelectField({
                 className="settings-select"
                 registry={registry}
                 value={value}
-                isDisabled={Boolean(environmentVariable)}
+                isDisabled={Boolean(environmentVariable) || locked}
                 aria-invalid={Boolean(error)}
                 aria-describedby={error ? errorId : undefined}
                 onChange={onChange}
+                disabledOptions={disabledOptions}
             />
             {error ? (
                 <div id={errorId} className="error" role="alert" aria-live="polite">
@@ -307,6 +315,7 @@ export function ToggleField({
     wide?: boolean
     environmentVariable?: string
 }) {
+    const locked = Boolean(useLockedReason())
     const labelId = `${id}-label`
     return (
         <div className={`settings-field settings-toggle-field${wide ? ' settings-field--wide' : ''}${environmentVariable ? ' is-environment-managed' : ''}`}>
@@ -316,17 +325,19 @@ export function ToggleField({
                     {help ? <div className="settings-field__help">{help}</div> : null}
                     {environmentVariable ? <EnvironmentManagedNote variable={environmentVariable} /> : null}
                 </div>
-                <Switch
-                    id={id}
-                    checked={checked}
-                    disabled={Boolean(environmentVariable)}
-                    onChange={onChange}
-                    onColor="#0ea5e9"
-                    offColor="#94a3b8"
-                    uncheckedIcon={false}
-                    checkedIcon={false}
-                    aria-labelledby={labelId}
-                />
+                <Locked as="span" placement="below">
+                    <Switch
+                        id={id}
+                        checked={checked}
+                        disabled={Boolean(environmentVariable) || locked}
+                        onChange={onChange}
+                        onColor="#0ea5e9"
+                        offColor="#94a3b8"
+                        uncheckedIcon={false}
+                        checkedIcon={false}
+                        aria-labelledby={labelId}
+                    />
+                </Locked>
             </div>
         </div>
     )

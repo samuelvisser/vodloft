@@ -16,7 +16,7 @@ def test_daily_wire_is_registered():
     assert isinstance(source, DailyWireSource)
     assert source.name == "The Daily Wire"
     assert all(site.stream_methods == {StreamMethod.FILE, StreamMethod.HLS, StreamMethod.LIVE} for site in source.sites)
-    assert sources.all_sources() == [source, get_source("npo"), get_source("ytdlp")]
+    assert sources.all_sources() == [source, get_source("ytdlp")]
 
 
 def test_ytdlp_claims_every_link_after_the_dedicated_sources():

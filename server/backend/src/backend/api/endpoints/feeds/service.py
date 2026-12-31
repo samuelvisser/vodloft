@@ -10,14 +10,16 @@ from fastapi import Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from backend.services.sites import collection_site, episode_site, main_tag_of_type
+from config.demo import demo_mode
+from backend.services.sites import episode_site, main_tag_of_type
 from backend.services.collection_pictures import own_picture_name
+from backend.services.stream_profile_scope import profile_collections, profile_title, single_collection
+from backend.services.stream_profile_sites import episode_settings, profile_settings
 from backend.services.thumbnails import is_own_thumbnail
-from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
 from backend.db.datetime_types import utc_datetime
-from backend.db.models import Episode, RssStreamProfile
+from backend.db.models import Collection, Episode, RssStreamProfile, StreamProfileSite
 from backend.db.models.media_download import EpisodeMediaDownload
-from backend.services.stream_episodes import StreamEntry, download_kind, get_stream_entries, media_version
+from backend.services.stream_episodes import can_stream_from_source, download_kind, get_stream_entries, media_version
 from backend.types.download_profile_types import EpIdType
 from backend.types.episode_types import EpisodeExtraType, EpisodePublishStatus
 from backend.types.local_media_profile_types import PREFERRED_FORMAT_HEIGHTS, PreferredFormat
@@ -112,8 +114,10 @@ def _append_podcast_item_metadata(
         item: Element,
         episode: Episode,
         *,
-        identifier_type: str,
+        identifier_type: Optional[str],
 ) -> None:
+    """``identifier_type`` is that of the feed's one collection; a feed of several collections numbers no episodes,
+    as each collection has its own numbers."""
     info = episode.episode_identifier_info
 
     if (
@@ -204,11 +208,11 @@ class PodcastChapters(BaseModel):
     chapters: list[PodcastChapter]
 
 
-def enclosure_kind(profile: RssStreamProfile) -> StreamMediaKind:
-    """What a feed's items play: their sound, or their MP4 video."""
+def enclosure_kind(settings: StreamProfileSite) -> StreamMediaKind:
+    """What a feed's items of a Site play, by that Site's settings: their sound, or their MP4 video."""
     if (
-        profile.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
-        or profile.video_output_mode in RSS_AUDIO_PRIMARY_OUTPUT_MODES
+        settings.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
+        or settings.video_output_mode in RSS_AUDIO_PRIMARY_OUTPUT_MODES
     ):
         return "audio"
     return "mp4"
@@ -242,11 +246,14 @@ def _append_item(
         media_base_url: str,
         episode: Episode,
         profile: RssStreamProfile,
+        settings: StreamProfileSite,
         download: Optional[EpisodeMediaDownload] = None,
         local: Optional[dict[StreamMediaKind, Optional[EpisodeMediaDownload]]] = None,
         joined_height: Optional[int] = None,
         video_height: Optional[int] = None,
 ) -> None:
+    """One episode, served as its Site's settings say: an app picks among an item's enclosures per episode, so items
+    of different Sites can serve video differently in one feed."""
     item = SubElement(channel, "item")
     _sub_text(item, "title", episode.title)
 
@@ -275,7 +282,7 @@ def _append_item(
     mp4_url = f"{media_url}/video.mp4?v={media_version(local.get('mp4'))}"
     hls_url = f"{media_url}/video.m3u8"
 
-    kind = enclosure_kind(profile)
+    kind = enclosure_kind(settings)
     if kind == "audio":
         enclosure_url = audio_url
         enclosure_type = "audio/mp4"
@@ -286,8 +293,8 @@ def _append_item(
     # which for audio is at 128 kbit/s, as streamed audio has.
     mp4_size = None
     if (
-        profile.preferred_format != PreferredFormat.FORMAT_AUDIO_ONLY.value
-        and profile.video_output_mode in RSS_MP4_OUTPUT_MODES
+        settings.preferred_format != PreferredFormat.FORMAT_AUDIO_ONLY.value
+        and settings.video_output_mode in RSS_MP4_OUTPUT_MODES
     ):
         mp4_size = _mp4_size(episode, download, joined_height=joined_height, video_height=video_height)
     if enclosure_url != audio_url:
@@ -311,7 +318,7 @@ def _append_item(
     _append_podcast_item_metadata(
         item,
         episode,
-        identifier_type=profile.collection.episode_identifier,
+        identifier_type=collection.episode_identifier if (collection := single_collection(profile)) else None,
     )
 
     # The chapters of the file the enclosure plays; the Site's stream comes without any.
@@ -321,8 +328,8 @@ def _append_item(
             "url": f"{media_url}/chapters.json?v={media_version(played)}", "type": _CHAPTERS_MIME_TYPE,
         })
 
-    if profile.preferred_format != PreferredFormat.FORMAT_AUDIO_ONLY.value:
-        mode = profile.video_output_mode
+    if settings.preferred_format != PreferredFormat.FORMAT_AUDIO_ONLY.value:
+        mode = settings.video_output_mode
         if mode == RssVideoOutputMode.AUDIO_MP4.value:
             _append_alternate_enclosure(
                 item,
@@ -355,39 +362,68 @@ def _append_item(
         SubElement(item, "itunes:image", {"href": image_url})
 
 
-def _joined_mp4_height(profile: RssStreamProfile) -> Optional[int]:
-    """The resolution a feed's MP4 video is joined at from its Site's tracks, when it serves MP4 video
+def _joined_mp4_height(settings: StreamProfileSite, site) -> Optional[int]:
+    """The resolution a feed's MP4 video of a Site is joined at from the Site's tracks, when it serves MP4 video
     that is not downloaded at a resolution the Site has no MP4 file with sound of."""
     if (
-        not profile.use_source_stream
-        or profile.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
-        or profile.video_output_mode not in RSS_MP4_OUTPUT_MODES
+        not settings.use_source_stream
+        or settings.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
+        or settings.video_output_mode not in RSS_MP4_OUTPUT_MODES
     ):
         return None
-    site = collection_site(profile.collection)
-    height = stream_height(site, PREFERRED_FORMAT_HEIGHTS.get(profile.preferred_format))
+    height = stream_height(site, PREFERRED_FORMAT_HEIGHTS.get(settings.preferred_format))
     return height if joins_mp4(site, height) else None
 
 
-def _join_newest_ahead(
-        profile: RssStreamProfile, items: list[StreamEntry], height: int,
-) -> None:
-    """Start joining the MP4 files of the feed's newest episodes that are not downloaded as MP4, so
-    they are ready before anyone plays them."""
-    try:
-        source = get_source(profile.collection.source_key)
-    except UnknownSourceError:
+def _video_height(settings: StreamProfileSite, site) -> Optional[int]:
+    """The resolution a feed's video of a Site is estimated at: the one it streams, or the preferred one."""
+    preferred_height = PREFERRED_FORMAT_HEIGHTS.get(settings.preferred_format)
+    return stream_height(site, preferred_height) or preferred_height
+
+
+def _join_newest_ahead(waiting: list[tuple[Episode, int]]) -> None:
+    """Start joining the MP4 files of the feed's newest episodes that are not downloaded as MP4, each at its
+    height, so they are ready before anyone plays them. The demo streams nothing from a Site, so it joins nothing."""
+    if demo_mode():
         return
-    if not source.has(Feature.PAGE_STREAMS):
-        return
-    use_cookies = uses_cookies(profile.collection)
-    waiting = [
-        entry.episode for entry in items
-        if (entry.download is None or download_kind(entry.download) != "mp4")
-        and entry.episode.publish_status != EpisodePublishStatus.LIVE.value
+    for episode, height in waiting[:NEWEST_EPISODES_JOINED_AHEAD]:
+        try:
+            source = get_source(episode.source_key)
+        except UnknownSourceError:
+            continue
+        if source.has(Feature.PAGE_STREAMS):
+            join_in_background(source, EpisodeRef(
+                episode.uuid, episode.sharing_url, uses_cookies(episode.collection), episode.collection.ytdlp_option_texts,
+            ), height)
+
+
+def _picture_paths(collection: Collection) -> list[str]:
+    """The pictures of a collection a feed can show, square artwork first, as podcast apps want it. A collection
+    without a link of its own takes its link's picture, or the one the user gave it, which the feed serves itself."""
+    return [
+        path for path in (
+            collection.thumbnail_square_path,
+            collection.thumbnail_portrait_path,
+            collection.thumbnail_landscape_path,
+            collection.link_image_path,
+            collection.logo_image_path,
+            collection.author_headshot_path,
+        )
+        if path and (not is_own_thumbnail(path) or path == f"thumbnails/{own_picture_name(collection)}")
     ]
-    for episode in waiting[:NEWEST_EPISODES_JOINED_AHEAD]:
-        join_in_background(source, EpisodeRef(episode.uuid, episode.sharing_url, use_cookies, profile.collection.ytdlp_option_texts), height)
+
+
+def feed_picture_collection(profile: RssStreamProfile) -> Optional[Collection]:
+    """The collection whose picture the feed shows: its one collection, or the first of its collections that has one."""
+    collection = single_collection(profile)
+    if collection is not None:
+        return collection
+    return next((collection for collection in profile_collections(profile) if _picture_paths(collection)), None)
+
+
+def _common(values: list[Optional[str]]) -> Optional[str]:
+    """The value every collection of a feed shares, or None."""
+    return values[0] if values and all(value == values[0] for value in values) else None
 
 
 def render_rss_feed(
@@ -395,8 +431,11 @@ def render_rss_feed(
         request: Request,
         profile: RssStreamProfile,
 ) -> bytes:
-    collection = profile.collection
-    effective_title = RssStreamProfileAPIRead.model_validate(profile).effective_title
+    """The feed as a podcast. A feed of one collection is that collection's show; a feed of several lists all their
+    episodes, newest first, under its own title, with what the collections share."""
+    collection = single_collection(profile)
+    collections = profile_collections(profile)
+    effective_title = profile_title(profile)
     items = get_stream_entries(s, profile)
 
     media_base_url = f"{request_base_url(request)}/feeds/rss/{profile.token}"
@@ -412,15 +451,19 @@ def render_rss_feed(
     )
     channel = SubElement(rss, "channel")
     _sub_text(channel, "title", effective_title)
-    _sub_text(channel, "link", collection.sharing_url)
+    link = collection.sharing_url if collection is not None else None
+    _sub_text(channel, "link", link)
     _sub_text(
         channel,
         "description",
-        _escape_bare_html_ampersands(collection.description or effective_title),
+        _escape_bare_html_ampersands((collection.description if collection is not None else None) or effective_title),
     )
     _sub_text(channel, "language", "en-us")
     _sub_text(channel, "generator", "VODLoft")
-    _sub_text(channel, "itunes:author", collection.author_name)
+    _sub_text(
+        channel, "itunes:author",
+        _common([item.author_name for item in collections]) or effective_title,
+    )
     _sub_text(channel, "itunes:explicit", "false")
     # The items stay newest first, as feeds list them; itunes:type tells podcast apps which way to show
     # them, and a serial show's episodes by season.
@@ -428,9 +471,9 @@ def render_rss_feed(
         channel,
         "itunes:type",
         (
-            "episodic"
-            if collection.episode_order == EpisodeOrder.NEWEST_FIRST.value
-            else "serial"
+            "serial"
+            if collection is not None and collection.episode_order != EpisodeOrder.NEWEST_FIRST.value
+            else "episodic"
         ),
     )
     SubElement(
@@ -446,26 +489,17 @@ def render_rss_feed(
         channel,
         "podcast:medium",
         "podcast"
-        if profile.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value
+        if all(settings.preferred_format == PreferredFormat.FORMAT_AUDIO_ONLY.value for settings in profile_settings(profile))
         else "video",
     )
 
-    # The same picture the Library shows for the collection, square artwork first, as podcast apps want it. A
-    # collection without a link of its own takes its link's picture, or the one the user gave it, which the feed
-    # serves itself: the Library's address of a picture VODLoft keeps needs a signed-in browser, which a podcast app
-    # is not.
+    # The same picture the Library shows for the collection. A picture VODLoft keeps is served by the feed itself:
+    # the Library's address of it needs a signed-in browser, which a podcast app is not.
+    pictured = feed_picture_collection(profile)
     image_url = next(
         (
             (f"{media_base_url}/{path}" if is_own_thumbnail(path) else path)
-            for path in (
-                collection.thumbnail_square_path,
-                collection.thumbnail_portrait_path,
-                collection.thumbnail_landscape_path,
-                collection.link_image_path,
-                collection.logo_image_path,
-                collection.author_headshot_path,
-            )
-            if path and (not is_own_thumbnail(path) or path == f"thumbnails/{own_picture_name(collection)}")
+            for path in (_picture_paths(pictured) if pictured is not None else [])
         ),
         None,
     )
@@ -474,23 +508,32 @@ def render_rss_feed(
         image = SubElement(channel, "image")
         _sub_text(image, "url", image_url)
         _sub_text(image, "title", effective_title)
-        _sub_text(image, "link", collection.sharing_url)
+        _sub_text(image, "link", link)
 
-    joined_height = _joined_mp4_height(profile)
-    preferred_height = PREFERRED_FORMAT_HEIGHTS.get(profile.preferred_format)
-    video_height = stream_height(collection_site(collection), preferred_height) or preferred_height
-    if joined_height is not None:
-        _join_newest_ahead(profile, items, joined_height)
+    joining: list[tuple[Episode, int]] = []
     for entry in items:
+        episode = entry.episode
+        site = episode_site(episode)
+        settings = episode_settings(profile, episode)
+        joined_height = _joined_mp4_height(settings, site)
+        if (
+            joined_height is not None
+            and (entry.download is None or download_kind(entry.download) != "mp4")
+            and episode.publish_status != EpisodePublishStatus.LIVE.value
+            and can_stream_from_source(profile, episode)
+        ):
+            joining.append((episode, joined_height))
         _append_item(
             channel,
             media_base_url=media_base_url,
-            episode=entry.episode,
+            episode=episode,
             profile=profile,
+            settings=settings,
             download=entry.download,
             local=entry.local,
             joined_height=joined_height,
-            video_height=video_height,
+            video_height=_video_height(settings, site),
         )
+    _join_newest_ahead(joining)
 
     return tostring(rss, encoding="UTF-8", xml_declaration=True)

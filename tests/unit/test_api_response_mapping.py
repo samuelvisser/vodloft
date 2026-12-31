@@ -104,31 +104,35 @@ def test_stream_profile_view_uses_relationship_aliases():
 
     profile = SimpleNamespace(
         id=5,
+        scope="collection",
         collection_id=1,
+        chosen_collection_ids=[1],
+        site_key=None,
+        effective_title="Collection",
+        filters=[],
         enable_profile=True,
-        use_downloads=True,
-        use_source_stream=False,
-        preferred_format="audio",
-        prefer_exact_match=False,
-        ep_id_type_list=["ep"],
+        sites=[SimpleNamespace(
+            site_key="dailywire", use_downloads=True, use_source_stream=False, preferred_format="format_audio_only",
+            prefer_exact_match=False, ep_id_type_list=["ep"], video_output_mode=None, stream_live_episodes=False,
+            proxy_source_stream=False,
+        )],
         type="rss",
         created_at=NOW,
         updated_at=NOW,
         collection=SimpleNamespace(title="Collection", slug="collection", source_key="dailywire"),
         feed_url="https://example.test/feed",
-        overwrite_collection_title=None,
-        video_output_mode="audio_mp4",
-        stream_live_episodes=False,
-        proxy_source_stream=False,
+        title=None,
         max_items=200,
+        require_sign_in=False,
+        sign_in_username="vodloft",
+        sign_in_password="password",
     )
 
-    view = StreamProfileAPIReadView.model_validate(
-        SimpleNamespace(profile=profile, implementation=profile)
-    )
+    view = StreamProfileAPIReadView.model_validate(SimpleNamespace(profile=profile, covered_collections=1))
 
     assert view.collection_slug == "collection"
     assert view.stream_profile_impl.feed_url == "https://example.test/feed"
+    assert view.sites[0].site_key == "dailywire"
 
 
 def test_media_download_view_maps_composed_sources_without_manual_serialization():
@@ -226,3 +230,21 @@ def test_task_models_follow_relationship_aliases():
     assert item.wait_state.reason == "request_queue"
     assert item.wait_state.message == "Waiting for a turn to make a request"
     assert item.inputs == {"refresh": True}
+
+
+def test_a_download_its_site_refused_for_lack_of_a_sign_in_names_the_site():
+    from backend.api.endpoints.media_downloads.service import _MediaDownloadViewSource
+    from backend.api.models.media_download import SignInNeededAPIRead
+    from task_manager.scheduler.types import TaskStatus
+
+    def view(status, result):
+        run = SimpleNamespace(status=status, result=result)
+        return _MediaDownloadViewSource(download=SimpleNamespace(), media=None, latest_run=run, queue_position=None)
+
+    needed = {"site_key": "reddit", "site_name": "Reddit", "message": "Reddit only shows this video to someone who is signed in"}
+    found = view(TaskStatus.FAILED, {"summary": needed["message"], "data": {"sign_in": needed}}).sign_in
+    assert SignInNeededAPIRead.model_validate(found).model_dump(by_alias=True) == {"siteKey": "reddit", "siteName": "Reddit"}
+    # Any other failure, or an attempt that did not fail, names no Site.
+    assert view(TaskStatus.FAILED, {"summary": "HTTP Error 404", "data": {}}).sign_in is None
+    assert view(TaskStatus.FAILED, None).sign_in is None
+    assert view(TaskStatus.SUCCEEDED, {"summary": "ok", "data": {"sign_in": needed}}).sign_in is None

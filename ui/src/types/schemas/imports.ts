@@ -1,6 +1,6 @@
 import {z} from 'zod'
 
-export const ImportSupportSchema = z.enum(['exact', 'close', 'unsupported'])
+export const ImportSupportSchema = z.enum(['exact', 'improved', 'close', 'unsupported'])
 export type ImportSupport = z.infer<typeof ImportSupportSchema>
 
 export const ImportWarningSchema = z.looseObject({

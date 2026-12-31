@@ -15,6 +15,7 @@ import {collectionWords} from '../../lib/collectionWords'
 import {Steps} from '../common/ChangePreview/ChangeSteps'
 import type {MovePreview, ReconcileResult} from '../../types/schemas/reconcile'
 import LoadingNote from '../common/LoadingNote'
+import {useFileChangeRules} from '../../lib/fileChanges'
 
 type Props = {
     open: boolean
@@ -30,6 +31,7 @@ type Props = {
  *  now, saying what moves where and what is numbered, renamed and rewritten again. */
 export default function ReconcileDialog({open, path, what, onDismiss, onDone}: Props) {
     const queryClient = useQueryClient()
+    const rules = useFileChangeRules()
     const [renumber, setRenumber] = useState(true)
     const [error, setError] = useState<string | null>(null)
     useEffect(() => {
@@ -82,8 +84,9 @@ export default function ReconcileDialog({open, path, what, onDismiss, onDone}: P
             confirmButton={{label: 'Move', onClick: confirm, className: 'btn btn-primary', disabled: !ready || nothing || !!preview?.noRoom}}
         >
             <p className="help">
-                What is downloaded waits where it is until you move it: moving renames its files into their new place, or
-                downloads it again there when that place downloads it with another Local Media Profile.
+                {rules.moves
+                    ? 'What is downloaded waits where it is until you move it: moving renames its files into their new place, or downloads it again there when that place downloads it with another Local Media Profile.'
+                    : `Moving puts them in their new place in VODLoft. Their downloaded files stay where they are, as VODLoft may not move downloaded files${rules.renames ? '; only a file that keeps its folder is renamed' : ''}.`}
             </p>
             {isLoading && (
                 <LoadingNote>

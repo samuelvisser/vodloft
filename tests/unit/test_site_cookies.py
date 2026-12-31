@@ -77,7 +77,7 @@ def test_lookups_pass_the_sites_cookies_file_to_yt_dlp(monkeypatch):
     cookies.store_site_cookies("twitch", [TWITCH])
     asked = []
 
-    def run_json(*args, cookies=None):
+    def run_json(*args, cookies=None, **_kwargs):
         asked.append((args[-1], cookies))
         return {"id": "1", "title": "A stream", "webpage_url": args[-1], "extractor_key": "TwitchVod"}
 
@@ -251,7 +251,7 @@ def test_every_site_lists_how_it_authenticates(session):
     assert sites["dailywire"].account_sign_in.kind is SignInKind.DEVICE_CODE
     assert sites["dailywire"].account_status.signed_in is False
     assert sites["dailywire"].cookie_source_names == ()
-    assert sites["npo"].cookie_source_names == ("NPO Start", "yt-dlp") and sites["npo"].cookies_help
+    assert sites["npo"].cookie_source_names == ("yt-dlp",) and sites["npo"].cookies_help
     assert (sites["youtube"].cookie_source_names, sites["youtube"].cookie_count) == (("yt-dlp",), 1)
     # yt-dlp's API key is the YouTube Data API key, so it shows on YouTube only.
     assert sites["youtube"].api_key_source_key == "ytdlp"

@@ -165,7 +165,7 @@ class PatreonImplementation(OtherSitesImplementation):
         cookies = sites.cookies_for(_HOME)
         options = {"quiet": True, "no_warnings": True, **({"cookiefile": str(cookies)} if cookies else {})}
         try:
-            with YoutubeDL(options) as ydl:
+            with YoutubeDL(runner.in_process(options)) as ydl:
                 extractor = ydl.get_info_extractor("PatreonCampaign")
                 extractor.initialize()
                 return extractor._call_api(endpoint, endpoint, query=query, note=False)

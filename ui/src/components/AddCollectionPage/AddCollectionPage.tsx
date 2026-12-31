@@ -31,8 +31,6 @@ import {useCreators, useEpisodeTags, useLocalMediaProfiles, useSiteOptions} from
 import {EpisodeTagRead} from "../../types/schemas/source";
 import {CollectionExamplesContext, useCollectionExamplesQuery} from "../../lib/collectionExamples";
 import {apiUrl} from '../../lib/api'
-import {addCollectionToCreator, setCollectionCreator} from '../../lib/queries'
-import {toast} from '../../lib/toast'
 import {BEHIND_LINK} from '../Creator/creatorTargets'
 import {NO_CREATOR, type CreatorChoice} from './CreatorSwitch'
 
@@ -78,7 +76,7 @@ type WizardState = {
 }
 
 // The wizard keeps where the user is in this browser, so a reload or a look elsewhere does not lose it.
-const DRAFT_SCHEMA_VERSION = 'add-collection-wizard-v12'
+const DRAFT_SCHEMA_VERSION = 'add-collection-wizard-v13'
 
 const loadWizardState = () => loadFormDraft<WizardState>(STORAGE_KEY, DRAFT_SCHEMA_VERSION)
 const saveWizardState = (state: WizardState) => saveFormDraft(STORAGE_KEY, DRAFT_SCHEMA_VERSION, state)
@@ -112,11 +110,8 @@ const filterDefaultsKey = (collection?: CollectionCreatePayloadOut, seasons?: Se
     collection ? `${collectionTagsKey(collection)} ${(seasons ?? []).map((season) => season.slug).join(' ')}` : undefined
 )
 
-const defaultStreamProfile = (action?: CollectionAction): Partial<RssStreamProfileBundleIn> => ({
-    ...getZodDefaults(RssStreamProfileBundleSchema),
-    useSourceStream: action === 'stream',
-    preferredFormat: 'format_1080p',
-})
+// Each Site's settings start from what the Site offers once the stream profile step shows them.
+const defaultStreamProfile = (): Partial<RssStreamProfileBundleIn> => getZodDefaults(RssStreamProfileBundleSchema)
 
 export default function AddCollectionPage(props: Props) {
     // Starting over mounts a fresh wizard, so every step begins from its defaults again.
@@ -168,7 +163,7 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
     const [downloadProfileSubmit, setDownloadProfileSubmit] = useState<DownloadProfileBundleOut | undefined>(() => persisted?.downloadProfile.submit)
 
     const [streamProfileInput, setStreamProfileInput] = useState<Partial<RssStreamProfileBundleIn>>(
-        () => persisted?.streamProfile?.input ?? defaultStreamProfile(persisted?.action))
+        () => persisted?.streamProfile?.input ?? defaultStreamProfile())
     const [streamProfileSubmit, setStreamProfileSubmit] = useState<RssStreamProfileBundleOut | undefined>(
         () => persisted?.streamProfile?.submit)
     const [streamEpisodeTypesManuallyChanged, setStreamEpisodeTypesManuallyChanged] = useState(
@@ -291,8 +286,8 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             }
         }
 
-        // The buttons stay disabled from here until the collection's page opens: saving, joining the creator and
-        // refreshing what the Library shows all belong to adding it. Only a failure lets the user try again.
+        // The buttons stay disabled from here until the collection's page opens: saving and refreshing what the
+        // Library shows both belong to adding it. Only a failure lets the user try again.
         if (finishingRef.current) return
         finishingRef.current = true
         setIsFinishing(true)
@@ -308,6 +303,9 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             ...(localMediaProfile ? {localMediaProfile} : {}),
             ...(downloadProfile ? {downloadProfile} : {}),
             ...(streamProfile ? {streamProfile} : {}),
+            // A creator in the Library takes the collection at once. The one behind its link is found in the
+            // background, as asking the Site can take minutes and the collection does not wait for its creator.
+            ...(creator.on ? {creator: creator.target === BEHIND_LINK ? {} : {creatorSlug: creator.target}} : {}),
             ...(downloadProfile && existingFiles.enabled ? {
                 existingFiles: {
                     folder: existingFiles.folder.trim(),
@@ -339,19 +337,8 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             return
         }
 
-        if (creator.on) {
-            // The collection is in the Library already; the creator only groups it, so a failure leaves it as it is.
-            setWizardMessage('Adding the collection to its creator...', 'INFO')
-            try {
-                if (creator.target === BEHIND_LINK) await setCollectionCreator(created.slug, true)
-                else await addCollectionToCreator(created.slug, creator.target)
-            } catch (exc) {
-                toast.error(`The collection was added, but not to the creator: ${exc instanceof Error ? exc.message : String(exc)}`)
-            }
-        }
-        // Refreshed only now that the collection has its creator: the collection's page starts from the cached
-        // Library list, so a list fetched before the creator joined would show the collection without it. The
-        // page opens straight away; what is not on screen refreshes behind it.
+        // The collection's page starts from the cached Library list, so the list is refreshed with the collection in
+        // it. The page opens straight away; what is not on screen refreshes behind it.
         for (const queryKey of [['localMediaProfiles'], ['downloadProfiles'], ['streamProfilesView'], ['collections'],
             ['collectionsView'], ['collection', created.slug], ['seasons'], ['creators'], ['creator']]) {
             void qc.invalidateQueries({queryKey})
@@ -369,10 +356,8 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
             return
         }
         if (collectionAction === 'stream' || collectionAction === 'download-stream') {
-            setStreamProfileInput((current) => ({...defaultStreamProfile(collectionAction), ...current,
-                useDownloads: true,
-                useSourceStream: collectionAction === 'stream',
-            }))
+            // Streaming alone streams from every Site that can; beside a Download Profile, it serves the downloads.
+            setStreamProfileInput((current) => ({...defaultStreamProfile(), ...current, sites: []}))
         }
         setStep(3)
     }
@@ -463,6 +448,7 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
                     collection={collectionSubmit}
                     collectionTitle={collectionSubmit?.title}
                     downloadProfileDefaults={[]}
+                    action="stream"
                     episodeTypesManuallyChanged={streamEpisodeTypesManuallyChanged}
                     onEpisodeTypesManuallyChanged={() => setStreamEpisodeTypesManuallyChanged(true)}
                 />
@@ -538,6 +524,7 @@ function AddCollectionWizard({onCancel, onCreated, initialUrl, initialCreator, o
                     collection={collectionSubmit}
                     collectionTitle={collectionSubmit?.title}
                     downloadProfileDefaults={wizardDownloadProfileDefaults}
+                    action="download-stream"
                     episodeTypesManuallyChanged={streamEpisodeTypesManuallyChanged}
                     onEpisodeTypesManuallyChanged={() => setStreamEpisodeTypesManuallyChanged(true)}
                 />

@@ -1,4 +1,6 @@
 import {sourceControls} from '../../lib/sourceControls'
+import FilesStayNote from '../../components/common/FilesStayNote'
+import {DOWNLOAD_ONLY_REASON, useFileChangeRules} from '../../lib/fileChanges'
 import type {TaskOperationRead} from '../../types/schemas/operation'
 import {showsSeasons} from '../../types/schemas/collection'
 import type {SameVideoEpisode} from '../../types/schemas/episode'
@@ -28,8 +30,9 @@ import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
 import {OperationControlError, type OperationControlAction, useControlOperation, useStartOperation, useStartingOperations} from '../../lib/operations'
 import {preferredFormatLabel} from '../../types/local_media_profile'
 import {getEpisodePreviewTotal, loadEpisodePreviewFromStorage} from '../../lib/cache'
-import SimpleSelect from '../../components/common/SimpleSelect'
+import Select, {type SelectOptions} from '../../components/common/Select'
 import CollectionDownloadAllDialog from './CollectionDownloadAllDialog'
+import {CollectionSearchButton, CollectionSearchField} from './CollectionSearch'
 import {AddToCreatorDialog, RemoveFromCreatorDialog} from './CollectionCreatorDialogs'
 import {createSelectRegistry} from '../../utils/selectRegistry'
 import './CollectionPage.css'
@@ -119,6 +122,13 @@ function useShowLocked(collectionSlug: string | undefined) {
   return [current.shown, update] as const
 }
 
+/** Whether every word of the search is in the title, as the server matches it. */
+function titleMatches(title: string, search: string) {
+  const lower = title.toLowerCase()
+  return search.toLowerCase().split(/\s+/).filter(Boolean).every((word) => lower.includes(word))
+}
+
+const SEARCH_DELAY_MS = 300
 const EPISODE_SKELETON_COUNT = 12
 const OPERATION_WAITING_MESSAGE = 'Operation is waiting, it should resume soon.'
 /** The season picker's entry, and the address's `season`, for every episode together. */
@@ -158,6 +168,28 @@ export default function CollectionPage() {
   const [searchParams, setSearchParams] = useSearchParams()
   const reconciling = searchParams.get('move') === '1'
   const seasonParam = searchParams.get('season')
+  // The search is kept in the address, so going back to the page from an episode shows the same results.
+  const searchParam = searchParams.get('search') ?? ''
+  const [searchState, setSearchState] = useState(() => ({slug: id, text: searchParam, open: searchParam !== ''}))
+  let searchView = searchState
+  if (searchState.slug !== id) {
+    searchView = {slug: id, text: searchParam, open: searchParam !== ''}
+    setSearchState(searchView)
+  }
+  const searchText = searchView.text
+  const searchOpen = searchView.open
+  const search = searchParam.trim()
+  const searching = search !== ''
+  useEffect(() => {
+    if (searchText.trim() === searchParam.trim()) return
+    const timer = window.setTimeout(() => setSearchParams((current) => {
+      const next = new URLSearchParams(current)
+      if (searchText.trim()) next.set('search', searchText.trim())
+      else next.delete('search')
+      return next
+    }, {replace: true}), searchText.trim() ? SEARCH_DELAY_MS : 0)
+    return () => window.clearTimeout(timer)
+  }, [searchText, searchParam, setSearchParams])
   const setReconciling = (open: boolean) => setSearchParams((current) => {
     const next = new URLSearchParams(current)
     if (open) next.set('move', '1')
@@ -170,6 +202,8 @@ export default function CollectionPage() {
   )
   const [deleteDownloadsConfirm, setDeleteDownloadsConfirm] = useState(false)
   const [redownloadAfterDelete, setRedownloadAfterDelete] = useState(false)
+  const fileRules = useFileChangeRules()
+  const rewritesFiles = fileRules.rewrites
   const [downloadAllConfirm, setDownloadAllConfirm] = useState(false)
   const [creatorDialog, setCreatorDialog] = useState<'add' | 'remove' | null>(null)
   const [syncLogOpen, setSyncLogOpen] = useState(false)
@@ -188,11 +222,6 @@ export default function CollectionPage() {
     () => [...(seasonsData ?? [])].sort((a, b) => Number(b.loose) - Number(a.loose) || b.index - a.index),
     [seasonsData],
   )
-  const seasonSections = useMemo(() => {
-    const loose = seasons.filter((season) => season.loose).map((season) => String(season.id))
-    const others = seasons.filter((season) => !season.loose).map((season) => String(season.id))
-    return [[ALL_SEASONS], ...(loose.length && others.length ? [loose, others] : [[...loose, ...others]])]
-  }, [seasons])
   const seasonReg = useMemo(() => {
     const spec: Record<string, {label: string}> = {[ALL_SEASONS]: {label: `All ${words.episode.plural}`}}
     const values: string[] = [ALL_SEASONS]
@@ -203,6 +232,14 @@ export default function CollectionPage() {
     }
     return createSelectRegistry('CollectionSeason', spec, values)
   }, [seasons, words])
+  // Every episode first, then the channel season or Singles, set apart from the seasons of the lists.
+  const seasonOptions = useMemo((): SelectOptions<{value: string; label: string}> => {
+    const option = (season: (typeof seasons)[number]) => seasonReg.options.find((item) => item.value === String(season.id))!
+    const loose = seasons.filter((season) => season.loose).map(option)
+    const others = seasons.filter((season) => !season.loose).map(option)
+    const all = seasonReg.options.filter((item) => item.value === ALL_SEASONS)
+    return [{options: all}, ...(loose.length && others.length ? [{options: loose}, {options: others}] : [{options: [...loose, ...others]}])]
+  }, [seasons, seasonReg])
   // One season at a time, or every episode together: always for a collection that does not show its seasons.
   const bySeason = showingSeasons && selectedSeasonId !== ALL_SEASONS
   // A collection that lists every season's episodes together names each one's season, so that a video in several
@@ -288,6 +325,7 @@ export default function CollectionPage() {
     seasonId: episodeSeasonId,
     episodeTypes,
     hideLocked: !showLocked,
+    search,
     enabled: Boolean(collection) && (!showingSeasons || selectedSeasonId !== null),
   })
 
@@ -303,13 +341,14 @@ export default function CollectionPage() {
     const ofTypes = cachedPreviewEpisodes.filter((episode) => (
       (!typeFiltered || (episode.episodeType !== null && episodeTypeFilter.has(episode.episodeType)))
       && (showLocked || !episode.access || episode.accessGranted)
+      && (!searching || titleMatches(episode.title, search))
     ))
     if (!bySeason) return ofTypes
     if (selectedSeasonId === null) return []
     return ofTypes
       .filter((episode) => episode.seasonId === selectedSeasonId)
       .sort((a, b) => newestFirst ? b.index - a.index : a.index - b.index)
-  }, [cachedPreviewEpisodes, bySeason, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, newestFirst])
+  }, [cachedPreviewEpisodes, bySeason, selectedSeasonId, typeFiltered, episodeTypeFilter, showLocked, searching, search, newestFirst])
   const fetchedEpisodes = useMemo(
     () => episodePagesData?.pages.flatMap((page) => page.items) ?? [],
     [episodePagesData],
@@ -444,7 +483,7 @@ export default function CollectionPage() {
   if (!id) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
+        <div className="view-header"><h1>Collection</h1></div>
         <p>Collection not found.</p>
       </section>
     )
@@ -453,8 +492,8 @@ export default function CollectionPage() {
   if (isLoading && !collection) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
-        <p>Loading show...</p>
+        <div className="view-header"><h1>Collection</h1></div>
+        <p>Loading collection…</p>
       </section>
     )
   }
@@ -462,7 +501,7 @@ export default function CollectionPage() {
   if (!collection) {
     return (
       <section className="view collection-view">
-        <div className="view-header"><h1>Show</h1></div>
+        <div className="view-header"><h1>Collection</h1></div>
         <p>{error instanceof ApiError && error.status === 404 ? 'This collection no longer exists.' : (error as any)?.message ?? 'Collection not found.'}</p>
       </section>
     )
@@ -504,7 +543,7 @@ export default function CollectionPage() {
   const identificationDisabledReason = identificationOperation
     ? `VODLoft is numbering the ${words.episode.plural} of ${nameInText(collection.title)} again and renaming their files.`
     : undefined
-  const fileRenameDisabledReason = fileRenameOperation
+  const fileRenameDisabledReason = !fileRules.renames ? DOWNLOAD_ONLY_REASON : fileRenameOperation
     ? fileRenameOperation.status === 'WAITING'
       ? fileRenameOperation.message || OPERATION_WAITING_MESSAGE
       : `A File Rename operation is running for ${nameInText(collection.title)}.`
@@ -604,7 +643,7 @@ export default function CollectionPage() {
       icon: faIcon('fass', 'circle-user') as [string, string],
       onSelect: () => setCreatorDialog('add'),
     }] : []),
-    ...(refreshesInfo || downloadLocalMediaProfiles.length > 0 ? [{
+    ...(refreshesInfo || (rewritesFiles && downloadLocalMediaProfiles.length > 0) ? [{
       // Without a lookup at the Site, it only writes what VODLoft knows into the files.
       label: refreshesInfo ? `Refresh info from ${openOnName}` : 'Write new metadata into files',
       icon: faIcon('fass', 'clipboard-list') as [string, string],
@@ -696,7 +735,25 @@ export default function CollectionPage() {
             <ActionMenu items={actionItems}/>
               </>
             )}
+            {!searchOpen && (
+              <CollectionSearchButton
+                label={`Search ${words.episode.plural}`}
+                onOpen={() => setSearchState({slug: id, text: '', open: true})}
+              />
+            )}
           </div>
+
+          {searchOpen && (
+            <CollectionSearchField
+              label={`Search ${words.episode.plural}`}
+              value={searchText}
+              onChange={(text) => setSearchState({slug: id, text, open: true})}
+              onClose={() => setSearchState({slug: id, text: '', open: false})}
+              count={searching && displayedTotal && !episodesPlaceholder
+                ? `${displayedTotal} ${displayedTotal === 1 ? countNouns.singular : countNouns.plural}`
+                : undefined}
+            />
+          )}
 
           {can('library', 'manage') && (
             <ExistingFilesBanner
@@ -713,7 +770,7 @@ export default function CollectionPage() {
                 label: 'Indexing',
                 icon: faIcon('fass', 'list'),
                 operation: indexingOperation,
-                status: indexingOperation ? presentIndexingStatus(indexingOperation) ?? undefined : undefined,
+                status: indexingOperation ? presentIndexingStatus(indexingOperation, words.episode) ?? undefined : undefined,
               },
               {
                 label: `Changing ${words.episode.singular} identification`,
@@ -738,7 +795,7 @@ export default function CollectionPage() {
                 icon: faIcon('fass', 'arrows-rotate'),
                 operation: syncOperation,
                 starting: syncStarting,
-                status: syncOperation ? presentScanningStatus(syncOperation) ?? undefined : undefined,
+                status: syncOperation ? presentScanningStatus(syncOperation, words.episode) ?? undefined : undefined,
               },
               ...actionItems,
             ]}
@@ -783,7 +840,10 @@ export default function CollectionPage() {
                       )
                       const what = {rss: 'RSS URL', iptv: 'playlist URL', webdav: 'share URL'}[impl.type]
                       const copied = copiedStreamProfileId === profile.id
-                      const label = `${profile.type.toUpperCase()} ${preferredFormatLabel(profile.preferredFormat)}`
+                      // A profile of several collections is told apart by its name; one of this collection alone by its formats.
+                      const label = profile.scope === 'collection'
+                        ? `${profile.type.toUpperCase()} ${[...new Set(profile.sites.map((site) => preferredFormatLabel(site.preferredFormat)))].join(' / ')}`
+                        : `${profile.type.toUpperCase()} ${profile.effectiveTitle}`
                       return (
                         <div key={`${profile.type}-${profile.id}`} className="collection-profile-chip-group">
                           <Link
@@ -819,13 +879,17 @@ export default function CollectionPage() {
         {showingSeasons && seasons.length > 1 && (
           <div className="collection-season-filter" aria-label={`${words.season.Singular} selection`}>
             <label htmlFor="collection-season">{words.season.Singular}</label>
-            <SimpleSelect
+            <Select<{value: string; label: string}>
               inputId="collection-season"
               className="collection-season-select"
-              registry={seasonReg}
-              sections={seasonSections}
-              value={selectedSeasonId === null ? null : String(selectedSeasonId)}
-              onChange={(value) => {
+              options={seasonOptions}
+              // A long discography or a channel with many playlists is quicker to search than to scroll.
+              isSearchable={seasonReg.values.length > 8}
+              isClearable={false}
+              value={seasonReg.options.find((option) => option.value === String(selectedSeasonId)) ?? null}
+              onChange={(option) => {
+                if (!option) return
+                const value = option.value
                 const season = seasons.find((item) => item.id === Number(value))
                 if (value !== ALL_SEASONS && !season) return
                 setSelectedSeasonId(season ? season.id : ALL_SEASONS)
@@ -866,9 +930,15 @@ export default function CollectionPage() {
 
         {indexingOperation && (showingSeasons
           ? !seasonViewLoading && seasons.length === 0
-          : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden) ? (
+          : !episodesViewLoading && episodePagesData !== undefined && visibleItems.length === 0 && !typeFiltered && !lockedHidden && !searching) ? (
           // Nothing to show yet because the collection is still being listed for the first time.
           <div className="collection-season-empty" role="status">{nameInText(collection.title)} is still indexing. Please come back later.</div>
+        ) : !indexingOperation && firstEpisodePage?.collectionTotal === 0 ? (
+          // Listed, and nothing found: say so, as the Site may have changed in a way the Source can't read yet.
+          <div className="collection-season-empty" role="status">
+            No {words.episode.plural} were found for {nameInText(collection.title)}.
+            {openOnName ? ` If it has ${words.episode.plural} on ${openOnName}, ${sources.name(collection.sourceKey)} may not be able to read ${openOnName} at the moment.` : ''}
+          </div>
         ) : showingSeasons && !seasonViewLoading && seasons.length === 0 ? (
           <div className="collection-season-empty" role="status">No {words.season.plural} are available for {nameInText(collection.title)}.</div>
         ) : episodesViewLoading ? (
@@ -881,9 +951,11 @@ export default function CollectionPage() {
               </div>
             ))}
           </div>
-        ) : (typeFiltered || lockedHidden) && visibleItems.length === 0 && episodePagesData !== undefined ? (
+        ) : (typeFiltered || lockedHidden || searching) && visibleItems.length === 0 && episodePagesData !== undefined && !episodesPlaceholder ? (
           <div className="collection-season-empty" role="status">
-            {typeFiltered
+            {searching
+              ? `No ${typeFiltered ? `${words.episode.plural} of the selected types` : words.episode.plural}${bySeason ? ` in this ${words.season.singular}` : ''} match “${search}”.`
+              : typeFiltered
               ? `No ${lockedHidden ? 'unlocked ' : ''}${words.episode.plural} of the selected types${bySeason ? ` in this ${words.season.singular}` : ''}.`
               : `Every ${words.episode.singular}${bySeason ? ` in this ${words.season.singular}` : ''} is locked. Turn on Locked to show them.`}
           </div>
@@ -1068,22 +1140,24 @@ export default function CollectionPage() {
         <p>
           Delete downloaded {fileWords.episode.singular} files in "{collection.title}".
         </p>
-        <RedownloadSwitch
-          label={`Re-download the deleted ${fileWords.episode.plural}`}
-          checked={redownloadAfterDelete}
-          onChange={setRedownloadAfterDelete}
-          help={redownloadAfterDelete ? (
-            <>
-              VODLoft downloads each deleted {fileWords.episode.singular} again right away.
-              This can take a long time, use significant bandwidth, and is usually not needed.
-            </>
-          ) : (
-            <>
-              When you delete everything, VODLoft first disables any Download Profiles attached to the selected Local Media Profile or Profiles. Re-enable a disabled Download Profile whenever you want VODLoft to download its eligible {fileWords.episode.plural} again.
-              Deleting only older {fileWords.episode.plural} leaves Download Profiles on, so they may download those {fileWords.episode.plural} again.
-            </>
-          )}
-        />
+        {!fileRules.deletes ? <FilesStayNote/> : (
+          <RedownloadSwitch
+            label={`Re-download the deleted ${fileWords.episode.plural}`}
+            checked={redownloadAfterDelete}
+            onChange={setRedownloadAfterDelete}
+            help={redownloadAfterDelete ? (
+              <>
+                VODLoft downloads each deleted {fileWords.episode.singular} again right away.
+                This can take a long time, use significant bandwidth, and is usually not needed.
+              </>
+            ) : (
+              <>
+                When you delete everything, VODLoft first disables any Download Profiles attached to the selected Local Media Profile or Profiles. Re-enable a disabled Download Profile whenever you want VODLoft to download its eligible {fileWords.episode.plural} again.
+                Deleting only older {fileWords.episode.plural} leaves Download Profiles on, so they may download those {fileWords.episode.plural} again.
+              </>
+            )}
+          />
+        )}
       </ActionConfirmDialogue>
 
     </section>

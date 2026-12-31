@@ -160,7 +160,8 @@ def test_refused_access_locks_the_media_without_an_error(library, monkeypatch):
         raise AccessRequiredError('The site only gives this to channel members', 'INSIDER')
     monkeypatch.setattr(download_adapter, 'prepare_download_plan', prepare)
     with factory() as session:
-        session.get(MediaDownloadBase, download_id).media.collection.site_key = 'dailywire'
+        media = session.get(MediaDownloadBase, download_id).media
+        media.collection.site_key = media.site_key = 'dailywire'
         session.commit()
     with factory() as session:
         result = download_adapter.run_download(session, media_download_id=download_id)
@@ -176,3 +177,27 @@ def test_refused_access_locks_the_media_without_an_error(library, monkeypatch):
         assert download.media.drm_protected is False
         assert download.automatic_retry_suppressed is False
         assert MediaDownloadHistoryAction.LOCKED.value in {entry.action for entry in download.history}
+
+
+def test_a_download_its_site_wants_someone_signed_in_for_says_so_with_the_site(library, monkeypatch):
+    from backend.db.models.media_download import MediaDownloadBase
+    from task_manager.tasks import download_adapter
+    factory, (download_id, _) = library
+
+    def prepare(session, _id, tracker):
+        raise RuntimeError(
+            'yt-dlp: [vimeo] 1: The web client only works when logged-in. Use --cookies, --cookies-from-browser, '
+            '--username and --password, --netrc-cmd, or --netrc (vimeo) to provide account credentials'
+        )
+    monkeypatch.setattr(download_adapter, 'prepare_download_plan', prepare)
+    with factory() as session:
+        media = session.get(MediaDownloadBase, download_id).media
+        media.source_key = media.collection.source_key = 'ytdlp'
+        media.collection.site_key = media.site_key = 'vimeo'
+        session.commit()
+    with factory() as session:
+        result = download_adapter.run_download(session, media_download_id=download_id)
+    # Retrying cannot help until someone signs in, so it fails at once, plainly, with the Site to sign in on.
+    assert result.outcome == 'failed'
+    assert result.summary == 'Vimeo only shows this video to someone who is signed in, and VODLoft is not signed in on Vimeo.'
+    assert result.data['sign_in'] == {'site_key': 'vimeo', 'site_name': 'Vimeo', 'message': result.summary}

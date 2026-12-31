@@ -5,6 +5,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useSyncExternalStore,
 } from 'react'
 import {type QueryClient, useQuery} from '@tanstack/react-query'
 import {
@@ -23,7 +24,9 @@ export const FRONTEND_PULLER_SLOW_MS = 5_000
 export const FRONTEND_PULLER_FAST_MS = 1_250
 
 const DEV_BACKEND_VERSION_KEY = 'vodloft.dev.backend-version'
-let reloadRequested = false
+// Once a newer VODLoft is seen, this page keeps saying so until it is loaded again.
+let newVersionReady = false
+const newVersionListeners = new Set<() => void>()
 
 type FrontendPullerContextValue = {
   snapshot: FrontendPullRead | undefined
@@ -46,29 +49,42 @@ class FrontendPullError extends Error {
 
 const FrontendPullerContext = createContext<FrontendPullerContextValue | null>(null)
 
-function reloadIfFrontendIsOutdated(backendAppVersion: string, backendBuildId: string) {
-  if (reloadRequested) return
-
+/** Whether the server runs another VODLoft than this page was built for. In development the running backend is
+ * authoritative: only a change of its version since this tab first saw it counts. */
+function frontendIsOutdated(backendAppVersion: string, backendBuildId: string): boolean {
   if (import.meta.env.DEV) {
     const previousBackendVersion = window.sessionStorage.getItem(DEV_BACKEND_VERSION_KEY)
     if (previousBackendVersion === null) {
       window.sessionStorage.setItem(DEV_BACKEND_VERSION_KEY, backendAppVersion)
-      return
+      return false
     }
-    if (previousBackendVersion === backendAppVersion) return
-
-    // In development the running backend is authoritative.
+    if (previousBackendVersion === backendAppVersion) return false
+    // The page loaded again after this runs the new version, so that one is the version it then compares with.
     window.sessionStorage.setItem(DEV_BACKEND_VERSION_KEY, backendAppVersion)
-  } else if (
-    backendAppVersion === FRONTEND_APP_VERSION
-    // A new build of the same version, such as a test build deployed again, has a build id of its own.
-    && (!backendBuildId || !FRONTEND_BUILD_ID || backendBuildId === FRONTEND_BUILD_ID)
-  ) {
-    return
+    return true
   }
+  return backendAppVersion !== FRONTEND_APP_VERSION
+    // A new build of the same version, such as a test build deployed again, has a build id of its own.
+    || (!!backendBuildId && !!FRONTEND_BUILD_ID && backendBuildId !== FRONTEND_BUILD_ID)
+}
 
-  reloadRequested = true
-  window.location.reload()
+function noteVersion(backendAppVersion: string, backendBuildId: string) {
+  if (newVersionReady || !frontendIsOutdated(backendAppVersion, backendBuildId)) return
+  newVersionReady = true
+  newVersionListeners.forEach((listener) => listener())
+}
+
+function subscribeNewVersion(listener: () => void) {
+  newVersionListeners.add(listener)
+  return () => {
+    newVersionListeners.delete(listener)
+  }
+}
+
+/** Whether a newer VODLoft was deployed since this page was loaded. The page keeps running the one it has, so nothing
+ * you are doing is lost; it offers to load the new one instead (``NewVersionNotice``). */
+export function useNewVersion(): boolean {
+  return useSyncExternalStore(subscribeNewVersion, () => newVersionReady)
 }
 
 async function fetchFrontendPuller(signal?: AbortSignal): Promise<FrontendPullRead> {
@@ -78,7 +94,7 @@ async function fetchFrontendPuller(signal?: AbortSignal): Promise<FrontendPullRe
 
   const payload: unknown = await response.json()
   const {appVersion, buildId} = FrontendPullVersionSchema.parse(payload)
-  reloadIfFrontendIsOutdated(appVersion, buildId)
+  noteVersion(appVersion, buildId)
   return FrontendPullReadSchema.parse(payload)
 }
 

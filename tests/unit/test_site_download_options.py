@@ -31,7 +31,7 @@ def test_the_daily_wire_and_youtube_keep_an_hls_bundle():
     assert site_for("https://www.youtube.com/@channel", "ytdlp").downloads == youtube
     assert site_for("https://vimeo.com/channel", "ytdlp").downloads == DownloadOptions(subtitles=True, quality_choices=True, info_file=True)
     # NPO Start downloads with yt-dlp too, so it has the quality choices and the info file, but it has no subtitles.
-    assert get_source("npo").download_options == DownloadOptions(quality_choices=True, info_file=True)
+    assert site_for("https://npo.nl/start/serie/x", "ytdlp").downloads == DownloadOptions(quality_choices=True, info_file=True)
     # A Site has nothing to choose unless its contract says so.
     assert DownloadOptions().video_heights == VIDEO_HEIGHTS and not DownloadOptions().hls_bundle
     assert not DownloadOptions().quality_choices and not DownloadOptions().subtitles
@@ -80,15 +80,12 @@ def test_each_site_downloads_the_nearest_it_has():
 
 
 def test_a_feed_only_prefers_resolutions_its_site_has():
-    from backend.api.endpoints.stream_profiles.service import ensure_site_can_stream
+    from backend.db.models.stream_profile import RssStreamProfile
+    from backend.services.stream_profile_sites import site_choices
 
-    dailywire = SimpleNamespace(sharing_url="https://www.dailywire.com/show/heights", source_key="dailywire")
-    with pytest.raises(HTTPException, match="has no 4k video"):
-        ensure_site_can_stream(
-            dailywire, use_source_stream=False, stream_live_episodes=False, preferred_format="format_4k", video_output_mode="mp4",
-        )
-    ensure_site_can_stream(
-        dailywire, use_source_stream=True, stream_live_episodes=False, preferred_format="format_1080p", video_output_mode="mp4",
+    dailywire = site_for("https://www.dailywire.com/show/heights", "dailywire")
+    assert site_choices(dailywire, RssStreamProfile).preferred_format == (
+        "format_1080p", "format_720p", "format_audio_only",
     )
 
 

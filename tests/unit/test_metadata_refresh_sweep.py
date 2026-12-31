@@ -1,6 +1,7 @@
 """The metadata refresh sweep looks new uploads up again on their Site's schedule."""
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -335,8 +336,9 @@ def client(session, monkeypatch):  # noqa: F811
 def test_the_settings_list_each_site_with_the_settings_it_shows_and_starts_with(client, session):
     from backend.db.models import Site
 
-    session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"]))
-    session.add(Site(key="generic:vimeo.com", name="vimeo.com", domains=["vimeo.com"]))
+    # In the order VODLoft saw them, as site_record numbers them.
+    session.add(Site(key="youtube", name="YouTube", domains=["youtube.com"], position=1))
+    session.add(Site(key="generic:vimeo.com", name="vimeo.com", domains=["vimeo.com"], position=2))
     session.commit()
 
     body = client.get("/api/v1/settings/sites").json()
@@ -369,7 +371,7 @@ def _dailywire_episode(session, slug: str, published: datetime):
     episode = Episode(
         uuid=f"uuid-{slug}", type="episode", source_key="dailywire", collection=collection, season=season, index=1,
         episode_identifier=f"ep.{slug}", slug=slug, title=slug, publish_status="published_final",
-        metadata_is_final=False, sharing_url=f"https://example.test/{slug}", published_date=published,
+        metadata_is_final=False, sharing_url=f"https://example.test/{slug}", site_key="dailywire", published_date=published,
     )
     session.add(episode)
     session.commit()
@@ -461,21 +463,27 @@ def _refusing(monkeypatch, slug: str) -> None:
     monkeypatch.setattr(runner, "run_json", run_json)
 
 
-def test_with_a_key_ytdlp_says_which_youtube_videos_are_for_members(youtube, lookups, monkeypatch):
+def test_with_a_key_ytdlp_adds_each_youtube_videos_access_and_chapters(youtube, lookups, monkeypatch):
     answers, _ = lookups
-    youtube.videos["v1"] = _video_item("v1")
-    youtube.videos["v2"] = _video_item("v2")
+    for slug in ("v1", "v2", "v3"):
+        youtube.videos[slug] = _video_item(slug)
     answers[("--no-playlist", "https://www.youtube.com/watch?v=v1")] = {
         "id": "v1", "extractor_key": "Youtube", "title": "v1", "availability": "subscriber_only",
     }
     _refusing(monkeypatch, "v2")
+    answers[("--no-playlist", "https://www.youtube.com/watch?v=v3")] = {
+        "id": "v3", "extractor_key": "Youtube", "title": "v3", "availability": "public",
+        "chapters": [{"title": "Intro", "start_time": 0, "end_time": 30}, {"title": "Talk", "start_time": 30, "end_time": 90}],
+    }
 
-    refresh = YtDlpSource().refresh_metadata(_refs("v1", "v2"))
+    refresh = YtDlpSource().refresh_metadata(_refs("v1", "v2", "v3"))
 
-    # The API still gives the details; yt-dlp only adds the access.
+    # The API still gives the details; yt-dlp adds the access and the chapters, which the API has not.
     assert refresh.details["v1"].access == "members" and refresh.details["v1"].description == "About v1"
     assert refresh.details["v2"].access is None
     assert refresh.refused == {"v2": "members"}
+    assert refresh.details["v3"].description == "About v3" and "v3" in refresh.open
+    assert [chapter.title for chapter in refresh.details["v3"].chapters] == ["Intro", "Talk"]
 
 
 def test_without_a_key_a_refused_lookup_says_the_video_is_for_members(lookups, monkeypatch):

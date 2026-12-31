@@ -77,6 +77,11 @@
     white-space: pre;
 }
 
+/* The steps for sending cookies with the browser extension, set apart from the cookies file's explanation. */
+.site-cookies-extension {
+    margin-top: 12px;
+}
+
 /* The sign-in card of a Site where VODLoft signs in with the user's own account, the same on every such Site:
    the Site's icon and name on top, then what signing in gives and its buttons. */
 .site-sign-in {
@@ -135,4 +140,53 @@
     flex-wrap: wrap;
     gap: 8px;
     align-items: center;
+}
+
+/* The cookies file's buttons inside the area a cookies.txt file can be dropped on, with Remove under it. */
+.site-cookies-actions {
+    flex-direction: column;
+    align-items: stretch;
+    flex-shrink: 0;
+}
+
+.site-cookies-drop {
+    padding: 14px;
+}
+
+.site-cookies-actions > .btn {
+    align-self: flex-end;
+}
+
+/* Saved cookies: the whole section is outlined, green while they work and amber once they no longer do. */
+.site-authentication__body > .site-cookies.is-saved,
+.site-authentication__body > .site-cookies.is-problem {
+    margin-top: 18px;
+    padding: 16px;
+    border: 1px solid rgba(34, 197, 94, 0.55);
+    border-radius: 10px;
+    background: rgba(34, 197, 94, 0.06);
+}
+
+.site-authentication__body > .site-cookies.is-problem {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.06);
+}
+
+.site-cookies__mark {
+    margin-right: 6px;
+    color: var(--success, #16a34a);
+}
+
+.site-cookies.is-problem .site-cookies__mark {
+    color: var(--warning, #b45309);
+}
+
+@media (max-width: 640px) {
+    .site-cookies-actions {
+        align-self: stretch;
+    }
+
+    .site-cookies-actions > .btn {
+        align-self: flex-start;
+    }
 }

@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any, Iterable, Literal
 
 from backend.services import quick_download_history
+from backend.services.demo import simulated_in_demo
 from backend.services.playback import resolve_playback
 from backend.services.media_access import link_access
 from backend.utils.filenames import clean_value
@@ -126,6 +127,19 @@ class QuickDownloadRequest:
     """The user who asked may use members-only media with the account signed in under Sources."""
     owner: str | None = None
     """Id of the user who asked, who alone may see and fetch the file; None without user accounts."""
+    limit: int | None = None
+    """For a collection: how many of its videos, the first ones its Site lists; None is all of them."""
+    in_list_order: bool = False
+    """For a collection: it is one list, such as a playlist, so its files are numbered in the list's order."""
+
+    @property
+    def label(self) -> str:
+        """The choice as the lists show it, with how many of a collection's videos."""
+        if self.kind is not LinkKind.COLLECTION:
+            return self.choice.label
+        if self.limit is None:
+            return f"{self.choice.label} · All"
+        return f"{self.choice.label} · {'First' if self.in_list_order else 'Newest'} {self.limit}"
 
     def task_input(self) -> dict[str, Any]:
         return {**asdict(self), "kind": self.kind.value}
@@ -135,23 +149,28 @@ class QuickDownloadRequest:
         return cls(**{**data, "kind": LinkKind(data["kind"]), "choice": QuickChoice(**data.get("choice") or {})})
 
 
+LIVE_REFUSAL = "This video is live right now. It can be downloaded once the stream has ended"
+
+
 class QuickDownloadRefused(ValueError):
     """The link cannot be quick downloaded; the message says why."""
 
 
 def check_quick_downloadable(
-    source: Source, kind: LinkKind, *, drm_protected: bool, access: str | None, url: str,
+    source: Source, kind: LinkKind, *, drm_protected: bool, access: str | None, url: str, live: bool = False,
 ) -> None:
     """Refuse a link before anything starts, with the same rules the download enforces later."""
     if drm_protected:
         raise QuickDownloadRefused(f"{source.name} protects this video with DRM, so VODLoft cannot download it")
+    if live:
+        raise QuickDownloadRefused(LIVE_REFUSAL)
     if access is not None and source.has_access(access) is False:
         found = link_access(source.id, url, access)
         raise QuickDownloadRefused(
             found.description if found else f"{source.name} only gives this video with an access VODLoft does not have"
         )
-    if kind is LinkKind.COLLECTION:
-        raise QuickDownloadRefused("Quick download takes one video, episode or movie, not a whole collection such as a channel")
+    if kind is LinkKind.COLLECTION and not source.has(Feature.EPISODE_LISTS):
+        raise QuickDownloadRefused(f"{source.name} cannot list a collection's videos, so quick download takes one video, episode or movie, not a whole collection")
     if kind is LinkKind.CREATOR:
         raise QuickDownloadRefused("Quick download takes one video, episode or movie, not everything a creator has")
 
@@ -181,6 +200,10 @@ class QuickRules:
     """In seconds."""
     sites: SiteRules = SiteRules()
     lock_to_defaults: bool = False
+    collections: bool = True
+    """Whole collections, such as a channel or a playlist, may be quick downloaded."""
+    max_collection_items: int | None = None
+    """The most videos of one collection a quick download may take."""
 
     @classmethod
     def from_settings(cls) -> QuickRules:
@@ -198,6 +221,8 @@ class QuickRules:
             max_duration=quick.max_duration_minutes * 60 or None,
             sites=SiteRules.of(sites, quick.other_sites),
             lock_to_defaults=quick.lock_to_defaults,
+            collections=quick.allow_collections,
+            max_collection_items=quick.max_collection_videos or None,
         )
 
 
@@ -255,12 +280,31 @@ def check_quick_rules(
         )
 
 
+def check_collection_rules(rules: QuickRules, limit: int | None) -> None:
+    """Refuse a whole collection, or more of its videos, than the rules allow."""
+    if not rules.collections:
+        raise QuickDownloadRefused("Quick download of whole collections is turned off in Settings")
+    if rules.max_collection_items and (limit is None or limit > rules.max_collection_items):
+        raise QuickDownloadRefused(
+            f"The rules in Settings allow at most {rules.max_collection_items} videos of a collection at a time"
+        )
+
+
 def _best_format(rules: QuickRules) -> str:
     """Best without format choices: the highest resolution, held to the quality limit."""
     if rules.max_quality is None:
         return _BEST_VIDEO
     fitting = [name for name, height in FORMAT_HEIGHTS.items() if height <= rules.max_quality]
     return max(fitting, key=FORMAT_HEIGHTS.__getitem__) if fitting else min(FORMAT_HEIGHTS, key=FORMAT_HEIGHTS.__getitem__)
+
+
+def quick_title(source_id: str, url: str, title: str, description: str | None) -> str:
+    """What a quick download of the video at the link, fetched by the Source, is called: the Site's title, or with
+    ``titles_from_description`` on, the title VODLoft gives the video in the library where its Site gives it none of
+    its own, such as an Instagram reel's "Video by <account>" (``Site.media_title``)."""
+    if not get_settings().quick_download.titles_from_description:
+        return title
+    return site_for(url, source_id).media_title(title, description)
 
 
 def quick_file_name(title: str, extension: str) -> str:
@@ -398,11 +442,11 @@ def prepare_quick_download_plan(request: QuickDownloadRequest, folder: Path, tra
     download_settings, quick_settings = settings.download_settings, settings.quick_download
     source = get_source(request.source_key)
     rules = QuickRules.from_settings()
-    resolved = _resolve_source(source, request, tracker, rules)
+    resolved = simulated_in_demo(_resolve_source(source, request, tracker, rules))
     tracker.ensure_active()
     check_quick_rules(source, request.url, request.choice, rules, size_bytes=resolved.expected_bytes)
     ensure_free_space(
-        download_settings.quick_download_root, expected_bytes=resolved.expected_bytes,
+        download_settings.quick_download_folder, expected_bytes=resolved.expected_bytes,
         keep_free_bytes=int(quick_settings.keep_free_gigabytes * _GIGABYTE),
     )
     tracker.preparing("plan_outputs")
@@ -419,10 +463,10 @@ def prepare_quick_download_plan(request: QuickDownloadRequest, folder: Path, tra
     tags = tuple(_metadata(source, request, details).ffmpeg_tags().items()) if request.choice.embed_metadata else ()
     return build_download_plan(
         source=resolved, requested_destination=folder / quick_file_name(request.title, resolved.extension),
-        download_mode="temporary", temporary_root=download_settings.quick_download_root,
+        download_mode="temporary", temporary_root=download_settings.quick_download_folder,
         ffmpeg_path=download_settings.ffmpeg_path, assets=assets, metadata_tags=tags,
         artwork_asset_id=artwork_id, attempt_id=tracker.attempt_id,
-        media_lane=(f"source:{source.id}", streams) if (streams := source.download_streams) else None,
+        media_lane=source.download_lane(request.url),
     )
 
 
@@ -638,13 +682,16 @@ def estimate_choice(options: QuickOptions, choice: QuickChoice) -> ChoiceEstimat
     return ChoiceEstimate(match.size_bytes if match else None, codecs)
 
 
-def ready_manifest(request: QuickDownloadRequest, path: Path, size_bytes: int, *, now: datetime | None = None) -> QuickManifest:
-    """What the folder holds once the file is ready, and how long it waits for someone to fetch it."""
+def ready_manifest(
+    request: QuickDownloadRequest, path: Path, size_bytes: int, *, now: datetime | None = None, format: str | None = None,
+) -> QuickManifest:
+    """What the folder holds once the file is ready, and how long it waits for someone to fetch it. ``format`` says
+    what the file is when the choice alone does not, such as a ZIP of a collection's videos."""
     now = now or datetime.now(timezone.utc)
     source = get_source(request.source_key)
     return QuickManifest(
         id=request.id, title=request.title, file_name=path.name, size_bytes=size_bytes,
-        format=request.choice.label, created_at=now,
+        format=format or request.choice.label, created_at=now,
         expires_at=now + timedelta(hours=get_settings().quick_download.keep_unclaimed_hours),
         owner=request.owner,
         details={"source_key": source.id, "source_name": source.name, "url": request.url, "kind": request.choice.kind},
@@ -652,17 +699,17 @@ def ready_manifest(request: QuickDownloadRequest, path: Path, size_bytes: int, *
 
 
 def quick_folder(quick_id: str) -> Path:
-    return quick_folder_path(get_settings().download_settings.quick_download_root, quick_id)
+    return quick_folder_path(get_settings().download_settings.quick_download_folder, quick_id)
 
 
 def ready_quick_download(quick_id: str) -> QuickFolder | None:
     """A quick download whose file is ready, or None."""
-    found = open_quick_folder(get_settings().download_settings.quick_download_root, quick_id)
+    found = open_quick_folder(get_settings().download_settings.quick_download_folder, quick_id)
     return found if found is not None and found.manifest is not None else None
 
 
 def discard_quick_download(quick_id: str) -> bool:
-    found = open_quick_folder(get_settings().download_settings.quick_download_root, quick_id)
+    found = open_quick_folder(get_settings().download_settings.quick_download_folder, quick_id)
     if found is None:
         return False
     if found.manifest is not None and found.manifest.state == "ready":
@@ -736,7 +783,7 @@ def sweep_quick_downloads(
     quick download can still be running then.
     """
     sweep = sweep_quick_folders(
-        quick_root or get_settings().download_settings.quick_download_root,
+        quick_root or get_settings().download_settings.quick_download_folder,
         now=now or datetime.now(timezone.utc), remove_unfinished=remove_unfinished,
     )
     for manifest in sweep.expired:

@@ -523,7 +523,7 @@ def test_only_a_whole_creator_can_turn_link_seasons_on(source, session):
 
     with pytest.raises(ServiceError) as refused:
         run_write_transaction(lambda s: update_seasons(s, "creator", body))
-    assert refused.value.field == "link_seasons"
+    assert refused.value.field == "linkSeasons"
 
 
 def test_renaming_files_with_season_folders_moves_downloaded_videos_to_their_playlist(source, session):
@@ -678,6 +678,14 @@ def _removing(session) -> list[int]:
     ))
 
 
+def _file_of(session, download_id: int) -> str:
+    from backend.db.models.media_download import MediaDownloadBase
+
+    path = session.get(MediaDownloadBase, download_id).file_path
+    session.rollback()
+    return path
+
+
 def test_a_video_from_outside_with_files_leaves_with_its_files(source, session, monkeypatch):
     from backend.api.endpoints.collections.seasons.service import seasons_view, update_seasons
     from backend.api.models.collection_seasons import CollectionSeasonsAPIUpdate
@@ -691,7 +699,7 @@ def test_a_video_from_outside_with_files_leaves_with_its_files(source, session, 
         lambda s, **kwargs: queued.append(kwargs),
     )
     deleted = []
-    monkeypatch.setattr(worker, "delete_episode_download_artifact", lambda s, download: deleted.append(download.file_path))
+    monkeypatch.setattr(worker, "delete_media_download_artifact", lambda download_id: deleted.append(_file_of(session, download_id)))
     monkeypatch.setattr(worker, "cancel_active_download_attempts", lambda s, downloads, reason: None)
 
     source.videos = [_video("a", 2024)]
@@ -978,7 +986,7 @@ def test_ytdlp_lists_a_playlist_in_its_order_and_a_single_video_as_itself(monkey
         ]},
         "https://www.youtube.com/watch?v=one": {"id": "one", "extractor_key": "Youtube", "webpage_url": "https://www.youtube.com/watch?v=one"},
     }
-    monkeypatch.setattr(runner, "run_json", lambda *args, cookies=None: listings[args[-1]])
+    monkeypatch.setattr(runner, "run_json", lambda *args, cookies=None, **_kwargs: listings[args[-1]])
     source = get_source("ytdlp")
 
     assert [item.slug for item in source.list_items("https://www.youtube.com/playlist?list=PLx")] == ["b2", "a1"]
@@ -1001,7 +1009,7 @@ def test_a_downloaded_video_the_creator_takes_out_of_a_playlist_stays_until_the_
         lambda s, **kwargs: queued.append(kwargs),
     )
     deleted = []
-    monkeypatch.setattr(worker, "delete_episode_download_artifact", lambda s, download: deleted.append(download.file_path))
+    monkeypatch.setattr(worker, "delete_media_download_artifact", lambda download_id: deleted.append(_file_of(session, download_id)))
     monkeypatch.setattr(worker, "cancel_active_download_attempts", lambda s, downloads, reason: None)
 
     source.videos = [_video("a", 2024)]
@@ -1255,6 +1263,16 @@ def test_an_empty_collection_takes_links_the_user_adds(links_source, session):
     _index(session, session.scalar(select(Collection).where(Collection.slug == slug)), source)
     # A video in both goes to the first.
     assert _seasons(session) == [("The Mix", 1, ["x", "y"]), ("More", 2, ["z"])]
+    # The collection is on no Site of its own, but each episode is on its link's Site, which the episode page names.
+    from backend.api.endpoints.episodes.service import get_episode
+    from backend.db.models import Episode
+    from backend.services.sites import episode_site, sites_in_use
+
+    episode = session.scalar(select(Episode).where(Episode.source_slug == "x"))
+    assert (episode.collection.site_key, episode.site_key, episode_site(episode).name) == (None, "seasons", "Seasons")
+    assert get_episode(session, episode.slug).site.name == "Seasons"
+    assert "seasons" in sites_in_use(session)
+    session.rollback()
 
     # Removing a link removes its videos with it.
     more = next(link for link in view.playlists if link.title == "More")
@@ -1274,7 +1292,7 @@ def test_a_collection_without_a_link_can_only_hold_its_playlists(links_source, s
     run_write_transaction(lambda s: add_links_only_collection(s, title="Mix", collection_type=CollectionType.MUSIC))
     with pytest.raises(ServiceError) as refused:
         _update(session, "mix", outside_videos="add")
-    assert refused.value.field == "outside_videos"
+    assert refused.value.field == "outsideVideos"
 
 
 def test_a_custom_collection_can_be_a_podcast_identified_by_date(links_source, session):
@@ -1360,7 +1378,7 @@ def test_a_custom_collection_given_a_link_becomes_a_channel_or_a_list_collection
     )])
     with pytest.raises(ServiceError) as refused:
         _give_link(session, "mix", "https://seasons.example/playlist?list=PLother")
-    assert refused.value.field == "sharing_url"
+    assert refused.value.field == "sharingUrl"
     session.rollback()
     assert collection("mix").kind == "custom"
     session.rollback()
@@ -1846,3 +1864,196 @@ def test_a_season_of_what_is_in_no_list_still_called_videos_is_named_after_what_
 
     session.expire_all()
     assert session.get(Season, loose.id).name == view.channel_season_names.rest == "Not in playlist"
+
+
+def test_a_season_that_is_no_specials_by_its_name_becomes_a_normal_season_again(source, session, monkeypatch):
+    from importlib import import_module
+    from types import SimpleNamespace
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Season
+    from task_manager.scheduler.db import TaskOperation
+
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    source.lists = [_list("PLone", "One"), _list("PLextra", "Extra History")]
+    source.items = {"PLone": ("a",), "PLextra": ("b",)}
+    collection = _collection(session, mode="on")
+    _index(session, collection, source)
+    extra = session.scalars(select(Season).where(Season.name == "Extra History")).one()
+
+    def as_before(s):
+        # How a season with Extra in its name was saved on every Site.
+        season = s.get(Season, extra.id)
+        season.season_type, season.season_number = "extra", 0
+
+    run_write_transaction(as_before)
+    migration = import_module("backend.db.background_migrations.versions.089e4be60b28_extras_seasons_only_on_their_sites")
+
+    # On a Site whose contract makes such a name specials, such as The Daily Wire, it stays specials.
+    monkeypatch.setattr(migration, "collection_specials_names", lambda collection: (r"(?i)\bextras?\b",))
+    assert run_write_transaction(migration._fix) == []
+    monkeypatch.undo()
+
+    assert run_write_transaction(migration._fix) == [collection.id]
+    session.expire_all()
+    season = session.get(Season, extra.id)
+    others = [row.season_number for row in session.scalars(select(Season).where(Season.id != extra.id))]
+    assert (season.season_type, season.name, season.season_number) == ("normal", "Extra History", max(others) + 1)
+    (operation,) = session.scalars(select(TaskOperation).where(TaskOperation.kind == "collection.renumber")).all()
+    assert operation.resource_id == collection.id
+    # Nothing is left to do the next time.
+    assert run_write_transaction(migration._fix) == []
+
+
+def test_numbering_again_after_the_extras_season_went_takes_its_episodes_out_of_the_specials(session, monkeypatch):
+    from importlib import import_module
+    from types import SimpleNamespace
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Episode, Season
+    from backend.services import sites
+    from backend.services.episode_identification import change_identification
+    from backend.types.collection_types import EpisodeIdentifier
+    from sources import registry
+
+    class ExtrasSource(CreatorSource):
+        # Indexed as a Site that makes every season with Extras in its name specials, as every Site did.
+        sites = (Site("seasons", "Seasons", ("seasons.example",), link_seasons=True, specials_names=(r"(?i)\bextras?\b",)),)
+
+    monkeypatch.setattr(registry, "_sources", dict(registry._sources))
+    sites._site_of.cache_clear()
+    source = registry.register(ExtrasSource())
+    source.videos = [_video("a", 2024), _video("b", 2025), _video("c", 2025)]
+    source.lists = [_list("PLone", "One"), _list("PLextra", "Extras Highlights")]
+    source.items = {"PLone": ("a",), "PLextra": ("b", "c")}
+    collection = _collection(session, mode="on")
+    _index(session, collection, source)
+    extra = session.scalars(select(Season).where(Season.name == "Extras Highlights")).one()
+    assert (extra.season_type, extra.season_number) == ("extra", 0)
+
+    migration = import_module("backend.db.background_migrations.versions.089e4be60b28_extras_seasons_only_on_their_sites")
+    monkeypatch.setattr(migration, "collection_specials_names", lambda collection: ())
+    run_write_transaction(migration._fix)
+    run_write_transaction(lambda s: change_identification(
+        s, collection.id, EpisodeIdentifier.SEASONAL, episode_order=None,
+    ))
+    sites._site_of.cache_clear()
+
+    session.expire_all()
+    number = session.get(Season, extra.id).season_number
+    assert number > 0
+    assert sorted(session.scalars(select(Episode.episode_identifier).where(Episode.season_id == extra.id))) == [
+        f"ep.S{number:02d}E01", f"ep.S{number:02d}E02",
+    ]
+
+
+def _specials_body(view, specials: set[str], **settings):
+    from backend.api.models.collection_seasons import CollectionSeasonsAPIUpdate
+
+    return CollectionSeasonsAPIUpdate(
+        seasons=[{"id": x.id, "name": x.name, "specials": x.name in specials} for x in view.seasons],
+        custom_season_order=False, link_seasons="on", loose_videos="one_season", **settings,
+    )
+
+
+def test_the_user_makes_a_season_specials_and_a_normal_season_again(source, session):
+    from backend.api.endpoints.collections.seasons.service import review_seasons, seasons_view, update_seasons
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Episode, Season
+
+    source.videos = [_video("a", 2024), _video("b", 2024, 2), _video("c", 2025), _video("d", 2026)]
+    source.lists = [_list("PLone", "One"), _list("PLbts", "Behind the Scenes"), _list("PLtwo", "Two")]
+    source.items = {"PLone": ("a",), "PLbts": ("b", "c"), "PLtwo": ("d",)}
+    collection = _collection(session)
+    _index(session, collection, source)
+    view = seasons_view(session, "creator")
+    session.rollback()
+    assert {x.name: x.season_type for x in view.seasons}["Behind the Scenes"] == "normal"
+
+    # The review shows it as specials, last, before anything is saved.
+    review = review_seasons(session, "creator", _specials_body(view, {"Behind the Scenes"}))
+    session.rollback()
+    assert [(x.name, x.season_type, x.season_number) for x in review.seasons][-1] == ("Behind the Scenes", "extra", 0)
+
+    run_write_transaction(lambda s: update_seasons(s, "creator", _specials_body(view, {"Behind the Scenes"})))
+
+    session.expire_all()
+    seasons = {season.name: season for season in session.scalars(select(Season))}
+    assert (seasons["Behind the Scenes"].season_type, seasons["Behind the Scenes"].season_number) == ("extra", 0)
+    # The other seasons close up around it, and it goes last.
+    assert [name for name, _number, _episodes in _seasons(session)][-1] == "Behind the Scenes"
+    assert sorted(season.season_number for season in seasons.values() if season.season_type == "normal") == [1, 2]
+    # Its episodes take their numbers among the collection's extras.
+    extras = dict(session.execute(select(Episode.source_slug, Episode.extra_index).where(Episode.source_slug.in_(("b", "c")))).all())
+    assert sorted(extras.values()) == [1, 2]
+
+    view = seasons_view(session, "creator")
+    session.rollback()
+    run_write_transaction(lambda s: update_seasons(s, "creator", _specials_body(view, set())))
+
+    session.expire_all()
+    season = session.scalars(select(Season).where(Season.name == "Behind the Scenes")).one()
+    # Back in VODLoft's order by date.
+    assert (season.season_type, season.season_number) == ("normal", 2)
+    assert [name for name, _number, _episodes in _seasons(session)] == ["One", "Behind the Scenes", "Two"]
+    assert session.scalars(select(Episode.extra_index).where(Episode.season_id == season.id)).all() == [None, None]
+
+
+def test_a_new_season_named_extras_starts_as_specials_on_any_site(source, session):
+    from backend.db.models import Season
+
+    source.videos = [_video("a", 2024), _video("b", 2025), _video("c", 2025, 2)]
+    source.lists = [_list("PLone", "One"), _list("PLextras", "Extras"), _list("PLhist", "Extra History")]
+    source.items = {"PLone": ("a",), "PLextras": ("b",), "PLhist": ("c",)}
+    collection = _collection(session)
+    _index(session, collection, source)
+
+    kinds = {season.name: (season.season_type, season.season_number) for season in session.scalars(select(Season))}
+    assert kinds["Extras"] == ("extra", 0)
+    assert kinds["Extra History"][0] == "normal"
+
+
+def test_an_album_cant_be_specials(source, session):
+    from backend.api.endpoints.collections.seasons.service import seasons_view, update_seasons
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Season
+    from backend.services.errors import ServiceError
+
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    source.lists = [_list("PLone", "One"), _list("PLextras", "Extras")]
+    source.items = {"PLone": ("a",), "PLextras": ("b",)}
+    collection = _collection(session, music=True)
+    _index(session, collection, source)
+    # Music has no specials, not even by name.
+    assert {season.season_type for season in session.scalars(select(Season))} == {"normal"}
+
+    view = seasons_view(session, "creator")
+    session.rollback()
+    with pytest.raises(ServiceError):
+        run_write_transaction(lambda s: update_seasons(s, "creator", _specials_body(view, {"One"})))
+
+
+def test_the_downloaded_files_of_a_season_made_specials_move_into_season_0(source, session, monkeypatch):
+    from backend.api.endpoints.collections.seasons import service
+    from backend.db.core import run_write_transaction
+    from backend.db.models import CollectionLocalMediaProfile
+
+    moved = _files_follow(monkeypatch, service)
+    source.videos = [_video("a", 2024), _video("b", 2025)]
+    source.lists = [_list("PLone", "One"), _list("PLbts", "Behind the Scenes")]
+    source.items = {"PLone": ("a",), "PLbts": ("b",)}
+    collection = _collection(session)
+    _index(session, collection, source)
+    _give_files(session, "b")
+    session.get(CollectionLocalMediaProfile, 1).output_template = (
+        "/downloads/{{ collection_title }}/Season {{ season_number }}/{{ episode_title }}.ext"
+    )
+    session.commit()
+
+    view = service.seasons_view(session, "creator")
+    session.rollback()
+    body = _specials_body(view, {"Behind the Scenes"})
+    review = service.review_seasons(session, "creator", body)
+    session.rollback()
+    # The review says the file moves to season 0, and saving moves it.
+    assert [(change.before, change.after) for change in review.effects.renumbered] == [("S02E01", "S00E01")]
+    run_write_transaction(lambda s: update_seasons_call(service, s, body))
+    assert moved == [True]

@@ -16,7 +16,11 @@ from typing import TYPE_CHECKING, Literal, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from .uploads import UploadFile
 
-Support = Literal["exact", "close", "unsupported"]
+Support = Literal["exact", "improved", "close", "unsupported"]
+"""How well VODLoft keeps something of the other program: exactly; improved, where VODLoft fills in a value the other
+program left empty, so new names differ from the old files without anything being lost; close; or not at all."""
+SUPPORT_ORDER: dict[Support, int] = {"exact": 0, "improved": 1, "close": 2, "unsupported": 3}
+"""Each support level by how much is lost, the least first: what holds parts of each level is as good as its worst."""
 
 
 @dataclass(frozen=True)

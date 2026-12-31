@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 
 import pytest
@@ -114,3 +115,58 @@ def test_a_finished_relocation_leaves_no_journal(tmp_path):
     assert journal.exists()
     transaction.finish()
     assert not journal.exists()
+
+
+def test_a_rename_that_only_changes_letter_case_moves_the_file(tmp_path):
+    from downloader.storage.relocation import PathMove, RelocationTransaction, taken_by_another
+
+    source = tmp_path / "the show" / "episode.mkv"
+    source.parent.mkdir()
+    source.write_bytes(b"media")
+    destination = tmp_path / "the show" / "Episode.mkv"
+    # On a disk that ignores letter case, such as this one on Windows or a Mac, the destination "exists": it is the
+    # source itself. Elsewhere it is free.
+    assert not taken_by_another(destination, {source})
+
+    transaction = RelocationTransaction((PathMove(source, destination),))
+    transaction.execute()
+    transaction.finish()
+
+    assert [path.name for path in destination.parent.iterdir()] == ["Episode.mkv"]
+    assert destination.read_bytes() == b"media"
+
+    other = tmp_path / "the show" / "Other.mkv"
+    other.write_bytes(b"another")
+    assert taken_by_another(other, {destination})
+
+
+def test_a_file_whose_name_is_near_the_limit_is_renamed(tmp_path):
+    # A long title in a script that takes two bytes a letter, within the 255 bytes a name may have.
+    source = tmp_path / ('ж' * 116 + ' [id].mp4')
+    destination = tmp_path / 'season' / ('д' * 116 + ' [id].mp4')
+    assert 230 < len(source.name.encode()) < 255
+    source.write_bytes(b'media')
+
+    RelocationTransaction((PathMove(source, destination),)).execute()
+
+    assert destination.read_bytes() == b'media' and not source.exists()
+    assert _hidden(tmp_path) == []
+
+
+def test_an_unfinished_copy_to_another_disk_is_removed_at_the_next_start(tmp_path, monkeypatch):
+    from downloader.storage.relocation import _portable_path, recover_relocations
+
+    source, destination = tmp_path/'Movie.mp4', tmp_path/'other'/'Movie.mp4'
+    source.write_bytes(b'media')
+    journals = _interrupted(tmp_path, monkeypatch, (PathMove(source, destination),), step=1)
+    # The crash came while the staged file was copied to the destination's disk.
+    journal = journals / 'one.json'
+    journal.write_text(json.dumps({**json.loads(journal.read_text()), 'phase': 'publishing'}))
+    destination.parent.mkdir()
+    _portable_path(destination).write_bytes(b'med')
+
+    assert recover_relocations(journals, lambda context: False) == 1
+
+    assert source.read_bytes() == b'media' and not destination.exists()
+    assert _hidden(tmp_path) == []
+
