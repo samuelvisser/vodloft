@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from sqlalchemy.orm import Session
 
 from backend.db.core import run_write_transaction
-from backend.db.models.media_download import EpisodeMediaDownload
+from backend.services.download_ownership import FilesRefusedError
 from backend.utils.episode_download_scope import EpisodeDownloadScope
 from downloader import DownloadCanceled
 from task_manager.tasks.helpers.download_profiles import (
@@ -13,9 +14,11 @@ from task_manager.tasks.helpers.download_profiles import (
 )
 from task_manager.tasks.helpers.downloads.collection_episode_downloads import (
     cancel_active_download_attempts,
-    delete_episode_download_artifact,
 )
 from task_manager.tasks.helpers.progress import update_progress
+from task_manager.tasks.media_download_operations import delete_media_download_artifact
+
+logger = logging.getLogger(__name__)
 
 
 def run_delete_collection_downloads_worker(
@@ -53,11 +56,14 @@ def run_delete_collection_downloads_worker(
         return {
             **base_result,
             "episode_files": 0,
+            "files_kept": 0,
+            "files_refused": 0,
+            "files_refused_adopted": 0,
             "download_profiles_disabled": disabled_profile_count,
         }
 
     total = len(downloads)
-    update_progress(progress, 1, f"Preparing to delete {total} episode download(s)")
+    update_progress(progress, None, f"Preparing to delete {total} episode download(s)")
 
     # Any automatic work that won the profile lock before the disable is now
     # fully committed and no later profile reconciliation can create more work.
@@ -68,6 +74,7 @@ def run_delete_collection_downloads_worker(
         reason="Deleted by collection download cleanup",
     )
 
+    kept = refused = refused_adopted = 0
     for index, download in enumerate(downloads, start=1):
         if progress is not None and callable(progress) and progress():
             raise DownloadCanceled("Collection download deletion was canceled")
@@ -84,24 +91,29 @@ def run_delete_collection_downloads_worker(
         # into database state that claims they still exist.
         download_id = download.id
         s.rollback()
-        run_write_transaction(lambda w: _delete_artifact(w, download_id))
+        try:
+            delete_media_download_artifact(download_id)
+        except OSError as exc:
+            # It stays in VODLoft, so it can be deleted again; the others go.
+            logger.warning("Could not delete the files of download %s: %s", download_id, exc)
+            kept += 1
+            if isinstance(exc, FilesRefusedError):
+                refused += 1
+                refused_adopted += bool(exc.adopted)
 
         percentage = min(99, max(1, int(index * 100 / total)))
         update_progress(
             progress,
             percentage,
-            f"Deleted {index}/{total} episode file(s)",
+            f"Deleted {index - kept}/{total} episode file(s)",
         )
 
-    update_progress(progress, 100, f"Deleted {total} episode file(s)")
+    update_progress(progress, 100, f"Deleted {total - kept} episode file(s)")
     return {
         **base_result,
-        "episode_files": total,
+        "episode_files": total - kept,
+        "files_kept": kept,
+        "files_refused": refused,
+        "files_refused_adopted": refused_adopted,
         "download_profiles_disabled": disabled_profile_count,
     }
-
-
-def _delete_artifact(s: Session, download_id: int) -> None:
-    download = s.get(EpisodeMediaDownload, download_id)
-    if download is not None:
-        delete_episode_download_artifact(s, download)

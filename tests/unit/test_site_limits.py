@@ -252,3 +252,55 @@ def test_quick_download_requests_carry_the_switch():
 
     request = _members_request(LinkKind.EPISODE, False)
     assert QuickDownloadRequest.from_task_input(request.task_input()).members_only is False
+
+
+
+def _real_ytdlp(monkeypatch, resolve):
+    """The real yt-dlp Source and its Site contracts, answering lookups with ``resolve``."""
+    from contextlib import nullcontext
+
+    from backend.api.endpoints.sources import service
+    from sources.ytdlp.source import YtDlpSource
+
+    monkeypatch.setattr(YtDlpSource, "resolve", resolve)
+    monkeypatch.setattr(service, "ytdlp_call_options", lambda source: nullcontext())
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        # yt-dlp reads single X posts, never an account's posts.
+        ("https://x.com/SomeShow", "VODLoft can add single X posts with a video, but not X accounts."),
+        ("https://www.facebook.com/SomePage", "but not Facebook pages."),
+        ("https://vimeo.com/nothing", "Check that the link is complete."),
+    ],
+)
+def test_a_link_that_finds_nothing_says_what_its_site_can_add(session, monkeypatch, url, expected):
+    from backend.api.endpoints.sources.service import LinkNotRecognisedError
+
+    _real_ytdlp(monkeypatch, lambda self, url, plan=None: None)
+    with pytest.raises(LinkNotRecognisedError) as refused:
+        _resolve(session, Access.full(), url)
+    assert str(refused.value).startswith("VODLoft finds no video, channel or playlist at this link. ")
+    assert str(refused.value).endswith(expected)
+
+
+def _failing_lookup(self, url, plan=None):
+    raise RuntimeError("[instagram:user] someone: Unable to extract data")
+
+
+@pytest.mark.parametrize(
+    ("url", "starts"),
+    [
+        # yt-dlp's reader of Instagram accounts is broken: what Instagram lets VODLoft add comes first.
+        ("https://www.instagram.com/someone/", "VODLoft can add single Instagram posts and reels, but not Instagram accounts. "),
+        ("https://vimeo.com/broken", ""),
+    ],
+)
+def test_a_failed_lookup_says_first_what_its_site_can_add(session, monkeypatch, url, starts):
+    from backend.services.source_requests import SourceRequestError
+
+    _real_ytdlp(monkeypatch, _failing_lookup)
+    with pytest.raises(SourceRequestError) as failed:
+        _resolve(session, Access.full(), url)
+    assert str(failed.value) == f"{starts}yt-dlp could not look up this link: [instagram:user] someone: Unable to extract data"

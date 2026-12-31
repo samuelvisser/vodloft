@@ -154,9 +154,7 @@ def test_a_feed_serves_the_picture_to_podcast_apps(links_source, session, pictur
     slug = _custom_collection(session, links_source)
     session.add(RssStreamProfile(
         collection=session.scalar(select(Collection).where(Collection.slug == slug)), enable_profile=True, token="token",
-        use_downloads=True, use_source_stream=False, preferred_format="format_1080p", prefer_exact_match=False,
-        ep_id_type_list=["ep"], feed_url="https://vodloft.test/feeds/rss/token/mix.xml", video_output_mode="audio_hls",
-        stream_live_episodes=False, live_episode_handoff_ids=[], max_items=0,
+        feed_url="https://vodloft.test/feeds/rss/token/mix.xml", live_episode_handoff_ids=[], max_items=0,
     ))
     session.commit()
     with _client() as client:
@@ -188,8 +186,7 @@ def test_an_iptv_channel_shows_the_picture_as_its_logo(links_source, session, pi
     slug = _custom_collection(session, links_source)
     profile = IptvStreamProfile(
         collection=session.scalar(select(Collection).where(Collection.slug == slug)), enable_profile=True,
-        token="channel", use_downloads=False, use_source_stream=True, preferred_format="format_1080p",
-        prefer_exact_match=False, ep_id_type_list=["ep"], stream_live_episodes=False, channel_number=1,
+        token="channel", channel_number=1,
     )
     session.add(profile)
     session.commit()

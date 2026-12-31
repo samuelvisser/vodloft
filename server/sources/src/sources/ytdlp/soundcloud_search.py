@@ -156,7 +156,7 @@ def _search_api(query: str) -> list[ResolvedLink]:
     cookies = cookies_for(_HOME)
     options = {"quiet": True, "no_warnings": True, **({"cookiefile": str(cookies)} if cookies else {})}
     results: list[ResolvedLink] = []
-    with YoutubeDL(options) as ydl:
+    with YoutubeDL(runner.in_process(options)) as ydl:
         extractor = ydl.get_info_extractor("Soundcloud")
         extractor.initialize()
         for endpoint, limit, to_link in _API_SEARCHES:

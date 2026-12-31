@@ -32,6 +32,12 @@ const BULK_FIELDS: BulkFieldSpec[] = [
     {key: 'streamLiveEpisodes', label: 'Live episodes', kind: 'switch', defaultValue: true},
 ]
 
+/** One value for the whole profile when every Site has it, and "Mixed" when its Sites differ. */
+function acrossSites<T>(profile: StreamProfileReadView, valueOf: (site: StreamProfileReadView['sites'][number]) => T, show: (value: T) => string) {
+    const values = [...new Set(profile.sites.map(valueOf))]
+    return values.length === 1 ? show(values[0]) : values.length ? 'Mixed' : ''
+}
+
 const STREAMS_FROM_OPTIONS = [
     {value: 'downloads', label: 'Downloads'},
     {value: 'source', label: 'Direct from Site'},
@@ -87,7 +93,7 @@ export default function StreamProfilesPage() {
         },
         {
             header: 'Preferred Format',
-            accessor: (p) => PreferredFormatReg.getLabelLoose(p.preferredFormat),
+            accessor: (p) => acrossSites(p, (site) => site.preferredFormat, (format) => PreferredFormatReg.getLabelLoose(format)),
         },
         {
             header: 'Type',
@@ -95,12 +101,12 @@ export default function StreamProfilesPage() {
         },
         {
             header: 'Stream Downloads',
-            accessor: (p) => (p.useDownloads ? '✓' : '✕'),
+            accessor: (p) => acrossSites(p, (site) => site.useDownloads, (on) => (on ? '✓' : '✕')),
             align: 'center',
         },
         {
             header: 'Direct from Site',
-            accessor: (p) => (p.useSourceStream ? '✓' : '✕'),
+            accessor: (p) => acrossSites(p, (site) => site.useSourceStream, (on) => (on ? '✓' : '✕')),
             align: 'center',
         },
         {
@@ -164,7 +170,7 @@ export default function StreamProfilesPage() {
                         <>
                             <span className="mobile-summary-title">{p.streamProfileImpl.effectiveTitle}</span>
                             <span className="mobile-summary-meta">
-                                <span>{PreferredFormatReg.getLabelLoose(p.preferredFormat)}</span>
+                                <span>{acrossSites(p, (site) => site.preferredFormat, (format) => PreferredFormatReg.getLabelLoose(format))}</span>
                                 <span aria-hidden="true">•</span>
                                 <span>{STREAM_PROFILE_TYPES[p.type].label}</span>
                                 <span className={`mobile-summary-status ${p.enableProfile ? 'is-success' : ''}`}>

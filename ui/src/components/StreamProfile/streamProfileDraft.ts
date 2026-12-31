@@ -8,7 +8,7 @@ export type StreamProfileDraft = {
     values: Record<string, unknown>
 }
 
-const DRAFT_SCHEMA_VERSION = 'stream-profile-v1'
+const DRAFT_SCHEMA_VERSION = 'stream-profile-v2'
 
 export function addStreamProfileDraftKey(): string {
     return 'streamProfileDraft:add'

@@ -110,7 +110,7 @@ def test_a_disk_runs_low_when_it_will_be_full_soon_and_is_almost_full_below_five
     assert _level(total, int(free_share * total), days) == level
 
 
-def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(two_disks) -> None:
+def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(two_disks, monkeypatch) -> None:
     import itertools
     from datetime import datetime, timedelta, timezone
 
@@ -207,6 +207,14 @@ def test_a_disk_gets_an_estimate_from_the_episodes_of_the_last_month_that_stay(t
         assert nas == DiskForecast(path="/downloads/nas", days_until_full=None, level="ok")
         assert forecast == DiskForecast(path="/downloads", days_until_full=forecast.days_until_full, level="ok")
         assert 119 <= forecast.days_until_full <= 120
+
+        # Where VODLoft only downloads new files, no retention deletes: all 3.5 TiB of the month stay.
+        from config import get_settings
+        from config.settings.submodels import FileChanges
+
+        monkeypatch.setattr(get_settings().download_settings, "file_changes", FileChanges.DOWNLOAD_ONLY)
+        forecast, _nas = disk_forecasts(session)
+        assert 17 <= forecast.days_until_full <= 18
     finally:
         session.close()
         engine.dispose()

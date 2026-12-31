@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from profile_filters import filter_rows, latest, line
 
-from conftest import available_artifact
+from conftest import stream_site, available_artifact
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -134,14 +134,10 @@ def _rss_profile(
         collection=collection,
         enable_profile=True,
         token="token",
-        use_downloads=True,
-        use_source_stream=use_source_stream,
-        preferred_format="format_1080p",
-        prefer_exact_match=False,
-        ep_id_type_list=["ep"],
+        sites=[stream_site(
+            session, collection, use_source_stream=use_source_stream, video_output_mode=mode, stream_live_episodes=live,
+        )],
         feed_url="https://vodloft.test/feed.xml",
-        video_output_mode=mode,
-        stream_live_episodes=live,
         live_episode_handoff_ids=[],
         max_items=max_items,
     )
@@ -423,14 +419,14 @@ def test_live_mp4_endpoint_never_waits_for_full_mp4_preparation(monkeypatch):
 
     import backend.api.endpoints.feeds.router as feed_router
 
-    profile = SimpleNamespace(
-        preferred_format="format_1080p",
-        media_kinds=("mp4", "hls"),
-    )
+    profile = SimpleNamespace(media_kinds=lambda _settings: ("mp4", "hls"))
     episode = SimpleNamespace(
         publish_status="live",
         slug="episode-1",
         uuid="episode-uuid",
+    )
+    monkeypatch.setattr(
+        feed_router, "episode_settings", lambda _profile, _episode: SimpleNamespace(preferred_format="format_1080p"),
     )
 
     class _Session:

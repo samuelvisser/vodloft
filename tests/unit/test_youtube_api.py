@@ -256,8 +256,8 @@ def test_the_api_key_endpoints(api_client, monkeypatch):
 
     rejected = api_client.put("/api/v1/sources/ytdlp/api/key", json={"key": "bad"})
     assert rejected.status_code == 422
-    assert "does not accept" in rejected.json()["detail"]["message"]
-    assert rejected.json()["detail"]["fixUrl"]
+    assert "does not accept" in rejected.json()["detail"][0]["msg"]
+    assert rejected.json()["detail"][0]["ctx"]["fixUrl"]
 
     saved = api_client.put("/api/v1/sources/ytdlp/api/key", json={"key": "AIzaGOOD"}).json()
     assert saved["keyHint"] == "OOD"

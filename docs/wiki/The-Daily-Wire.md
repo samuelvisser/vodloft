@@ -1,8 +1,8 @@
 # The Daily Wire
 
-This page is only about The Daily Wire. Everything on it shows in VODLoft only while The Daily Wire is one of your sites (see [[Sites#your-sites]]).
+VODLoft has its own built-in support for The Daily Wire, separate from yt-dlp: it talks to The Daily Wire directly. You can sign in with your account, download the members-only episodes your membership covers, follow live episodes, add movies with their extras, browse the catalogue, and make podcast feeds that stream episodes without downloading them.
 
-The Daily Wire's shows are added as collections, and its movies, with their extras such as trailers and featurettes, as movies. Most of it works without an account; you only need to sign in for what your membership includes.
+The Daily Wire's shows are added as collections, and its movies, with their extras such as trailers and featurettes, as movies. Most of it works without an account; you only need to sign in for what your membership includes. Everything on this page shows in VODLoft only while The Daily Wire is one of your sites (see [[Sites#your-sites]]).
 
 ## Signing in
 

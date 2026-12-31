@@ -16,11 +16,17 @@ from backend.api.models.collection_as_bundle import (
     CollectionLocalMediaProfileUseExisting,
     CollectionAPICreateBundle,
 )
-from backend.db.models import Season, Collection, CollectionLocalMediaProfile
+from backend.db.models import Season, Collection, CollectionLocalMediaProfile, Creator
+from backend.operations.collections import CollectionJoinCreatorOperation
+from backend.services.creators import check_has_link, check_joins, join_creator
+from task_manager.scheduler.operation_factory import create_operation
+from task_manager.scheduler.operations import queue_operation_target_dispatch
 from backend.db.models.download_profile import DownloadProfile
 from backend.db.models.stream_profile import RssStreamProfile
+from backend.services.stream_profile_sites import set_profile_sites
+from ...stream_profiles.service import site_rows
 from backend.services.adoption import AdoptionError
-from backend.services.errors import NotFoundError
+from backend.services.errors import NotFoundError, ServiceError
 from backend.services.existing_files import ExistingFilesError, request_scan
 from backend.utils.feed_urls import build_rss_feed_url, request_base_url
 from backend.utils.helpers import generate_stream_profile_token
@@ -28,7 +34,6 @@ from task_manager.scheduler.requester import current_requester
 from backend.utils.season_ordering import number_initial_seasons
 from backend.types.season_types import SeasonOrigin
 
-from ...stream_profiles.service import ensure_site_can_stream
 from ...collection_local_media_profiles.service import create_collection_local_media_profile
 from backend.services.collections import add_collection, index_new_collection
 
@@ -56,11 +61,14 @@ def create_collection_bundle(
     collection = create_database_fields(Collection, payload.collection)
     add_collection(s, collection, added_by_id=added_by_id)
 
-    # The Add Show flow supplies seasons as part of the initial bundle, before the
+    # The Add collection flow supplies seasons as part of the initial bundle, before the
     # fetch-new-episodes worker runs. Normalize them here so their persistent
     # indices are correct from the moment they are first stored.
     seasons: list[Season] = []
-    for season_in, index, season_type, season_number in number_initial_seasons(payload.seasons):
+    from backend.services.sites import collection_specials_names
+
+    specials_names = collection_specials_names(collection)
+    for season_in, index, season_type, season_number in number_initial_seasons(payload.seasons, specials_names=specials_names):
         season = create_database_fields(Season, season_in)
         season.index = index
         season.season_type = season_type.value
@@ -78,7 +86,7 @@ def create_collection_bundle(
     download_profile: Optional[DownloadProfile] = None
     if payload.download_profile is not None:
         if local_media_profile is None:
-            raise ValueError("A local media profile is required when creating a download profile")
+            raise ServiceError("Choose a Local Media Profile to download with", field="localMediaProfile")
 
         download_profile = create_database_fields(
             DownloadProfile,
@@ -92,18 +100,12 @@ def create_collection_bundle(
         download_profile.local_media_profile = local_media_profile
 
     if payload.stream_profile is not None:
-        ensure_site_can_stream(
-            collection, use_source_stream=payload.stream_profile.use_source_stream,
-            stream_live_episodes=payload.stream_profile.stream_live_episodes,
-            preferred_format=payload.stream_profile.preferred_format,
-            video_output_mode=payload.stream_profile.video_output_mode,
-        )
         token = generate_stream_profile_token()
         feed_url = (payload.stream_profile.feed_url or "").strip()
         stream_profile = create_database_fields(
             RssStreamProfile,
             payload.stream_profile,
-            exclude_fields={"collection_id", "feed_url", "title"},
+            exclude_fields={"collection_id", "feed_url", "title", "sites"},
         )
         normalized_title = payload.stream_profile.title.strip()
         stream_profile.overwrite_collection_title = (
@@ -115,6 +117,7 @@ def create_collection_bundle(
             or build_rss_feed_url(request_base_url(request), token=token, collection_slug=collection.slug)
         )
         stream_profile.collection = collection
+        set_profile_sites(stream_profile, collection, site_rows(payload.stream_profile))
         stream_profile.owner_user_id = current_requester.get()
         s.add(stream_profile)
 
@@ -131,4 +134,23 @@ def create_collection_bundle(
         except (ExistingFilesError, AdoptionError) as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
     index_new_collection(s, collection)
+    if payload.creator is not None:
+        join_new_collection_creator(s, collection, payload.creator.creator_slug, added_by_id=added_by_id)
     return CollectionAPIRead.model_validate(collection)
+
+
+def join_new_collection_creator(
+    s: Session, collection: Collection, creator_slug: str | None, *, added_by_id: int | None,
+) -> None:
+    """Group the new collection under the creator in the Library it was added to at once; the creator behind its link
+    is found by an operation, as asking the Site takes a while and the collection does not need its creator."""
+    if creator_slug is not None:
+        creator = s.scalar(select(Creator).where(Creator.slug == creator_slug))
+        if creator is None:
+            raise ServiceError("This creator is not in the Library", field="creator")
+        join_creator(s, collection, creator)
+        return
+    check_has_link(collection)
+    check_joins(collection)
+    operation = create_operation(s, CollectionJoinCreatorOperation(collection, added_by_id=added_by_id))
+    queue_operation_target_dispatch(s, operation.id, operation.targets[0].slot_key)

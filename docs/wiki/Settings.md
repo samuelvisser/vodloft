@@ -458,7 +458,7 @@ These advanced settings control the application key used to protect stored sensi
 | --- | --- | --- | --- |
 | `crypto.secretKey` | `VL_CRYPTO__SECRET_KEY` | unset | Advanced option for supplying key material directly. Prefer a managed secret/file instead of committing this to YAML. |
 | `crypto.secretKeyFile` | `VL_CRYPTO__SECRET_KEY_FILE` | unset | Explicit file containing the application key. |
-| `crypto.defaultSecretFile` | `VL_CRYPTO__DEFAULT_SECRET_FILE` | `<project>/data/wl_secret.key`; Docker seed `/config/wl_secret.key` | Generated-key location used when no explicit key is configured. |
+| `crypto.defaultSecretFile` | `VL_CRYPTO__DEFAULT_SECRET_FILE` | `<project>/data/vodloft_secret.key`; Docker seed `/config/vodloft_secret.key` | Generated-key location used when no explicit key is configured. |
 
 Keep the Docker `/config` directory persistent so the generated key survives container recreation. Changing key files can make previously protected authentication data unreadable.
 

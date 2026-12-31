@@ -44,7 +44,7 @@ def _monitor_fixture():
     record = _episode_record("live-episode")
     episode = Episode(
         source_key="dailywire", uuid=generate_uuid(), type="episode", collection=collection, season=season, index=2,
-        episode_identifier="ep.101", source_number="101.00", slug=record.slug, source_slug=record.slug,
+        episode_identifier="ep.101", site_number="101.00", slug=record.slug, source_slug=record.slug,
         title=record.title, duration=record.duration, publish_status=EpisodePublishStatus.LIVE.value,
         sharing_url=record.sharing_url, published_date=record.published_date,
     )
@@ -59,6 +59,9 @@ def _sweep(monkeypatch, error):
     from task_manager.tasks.workers.monitor_pending_episode import pending_checks
 
     class FakeClient:
+        def __init__(self, *, access_token=None):
+            pass
+
         def get_episode_details(self, slug, *, require_member_exclusive):
             raise error
 

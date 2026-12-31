@@ -1,7 +1,8 @@
 import type {SettingsTabProps} from './SettingsTabTypes'
 import {DurationField, NumberField, SettingsDisclosure, SettingsSection, TextField} from './SettingsControls'
 
-const TMDB_LOGO_URL = 'https://www.themoviedb.org/assets/2/v4/logos/v2/blue_square_2-d537fb228cf3ded904ef09b136fe3fec72548ebc1fea3fbbd1ad9e36364db38b.svg'
+// Bundled, so the settings page asks no other host for it.
+const TMDB_LOGO_URL = '/tmdb-logo.svg'
 
 export default function AdvancedSettingsTab({draft, updateDraft, environmentVariableFor, errorFor}: SettingsTabProps) {
     const tokenEnvironmentVariable = environmentVariableFor('movieMetadata.tmdbReadAccessToken')

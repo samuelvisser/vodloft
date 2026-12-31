@@ -57,7 +57,7 @@ class Numbering:
     @classmethod
     def of_stored(cls, source: Source, identifier: str | None, number_text: str | None, published: datetime) -> "Numbering":
         """What an episode VODLoft has was numbered from: its tag, from its identifier, and its Source's number, from
-        the number the Source wrote (``Episode.source_number``)."""
+        the number the Source wrote (``Episode.site_number``)."""
         number, extra = source.numbers_of(number_text) if number_text else (None, None)
         prefix = (identifier or EpIdType.EP.value).partition(".")[0]
         info = _info(identifier)

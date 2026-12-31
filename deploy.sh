@@ -125,6 +125,21 @@ fi
 
 GIT_REVISION="$(git rev-parse HEAD 2>/dev/null || printf 'unknown')"
 
+# The migration revisions the image brings a database to, stored as its labels (.docker/migration-revisions.py).
+if command -v uv >/dev/null 2>&1; then
+    PYTHON=(uv run --no-project --quiet python)
+elif command -v python3 >/dev/null 2>&1; then
+    PYTHON=(python3)
+else
+    PYTHON=(python)
+fi
+REVISIONS="$("${PYTHON[@]}" .docker/migration-revisions.py)"
+read -r DATABASE_REVISION BACKGROUND_MIGRATION_REVISION <<< "$REVISIONS"
+if [ -z "$DATABASE_REVISION" ] || [ -z "$BACKGROUND_MIGRATION_REVISION" ]; then
+    echo "Could not read the migration revisions (.docker/migration-revisions.py)." >&2
+    exit 1
+fi
+
 FULL_IMAGE="$REGISTRY/$GHCR_USER/$IMAGE_NAME"
 TOKEN_FILE="${GHCR_TOKEN_FILE:-$HOME/.config/vodloft/ghcr_token}"
 NPMRC="ui/.npmrc"
@@ -237,6 +252,8 @@ docker buildx build \
     --build-arg VODLOFT_PRO_ICONS=true \
     --build-arg VODLOFT_VERSION="$IMAGE_VERSION" \
     --build-arg VODLOFT_REVISION="$GIT_REVISION" \
+    --build-arg VODLOFT_DATABASE_REVISION="$DATABASE_REVISION" \
+    --build-arg VODLOFT_BACKGROUND_MIGRATION_REVISION="$BACKGROUND_MIGRATION_REVISION" \
     --secret id=npmrc,src="$NPMRC" \
     "${TAG_ARGS[@]}" \
     --push \

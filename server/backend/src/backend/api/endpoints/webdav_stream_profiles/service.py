@@ -44,7 +44,7 @@ def update_stream_profile_webdav(
         body: WebdavStreamProfileAPIUpdate,
 ) -> WebdavStreamProfileAPIRead:
     item = owned_profile(s, access, WebdavStreamProfile, stream_profile_id)
-    change_profile(item, body)
+    change_profile(item, body, access)
     s.flush()
     return WebdavStreamProfileAPIRead.model_validate(item)
 

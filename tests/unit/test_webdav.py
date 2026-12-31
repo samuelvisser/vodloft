@@ -6,7 +6,7 @@ from datetime import datetime, timezone
 from xml.etree import ElementTree as ET
 
 import pytest
-from conftest import available_artifact
+from conftest import stream_site, available_artifact
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
@@ -89,9 +89,12 @@ def _share(session, collection, *, token=None, **values):
 
     profile = WebdavStreamProfile(
         collection=collection, enable_profile=True, token=token or f"{collection.slug}-token",
-        use_downloads=values.pop("use_downloads", True), use_source_stream=values.pop("use_source_stream", False),
-        preferred_format=values.pop("preferred_format", "format_1080p"),
-        prefer_exact_match=False, ep_id_type_list=["ep"], stream_live_episodes=False, **values,
+        sites=[stream_site(
+            session, collection, use_downloads=values.pop("use_downloads", True),
+            use_source_stream=values.pop("use_source_stream", False),
+            preferred_format=values.pop("preferred_format", "format_1080p"),
+        )],
+        **values,
     )
     session.add(profile)
     session.flush()
@@ -186,7 +189,7 @@ def test_a_show_by_season_numbers_specials_by_their_extra_index_and_keeps_traile
     short.episode_identifier = "short.4"
     _download(db_session, short, tmp_path)
     profile = _share(db_session, collection)
-    profile.ep_id_type_list = ["ep", "aux", "trailer", "short"]
+    profile.sites[0].ep_id_type_list = ["ep", "aux", "trailer", "short"]
     number_extras(db_session, collection.id)
     db_session.expire_all()
 
@@ -230,7 +233,7 @@ def test_the_extras_of_an_episode_are_listed_in_the_shows_folders_or_beside_it(
         extra.episode_identifier = identifier
         _download(db_session, extra, tmp_path)
     profile = _share(db_session, collection, metadata_files="none", episode_extras=episode_extras)
-    profile.ep_id_type_list = ["ep", "ep-extra"]
+    profile.sites[0].ep_id_type_list = ["ep", "ep-extra"]
 
     assert _tree(show_folder(db_session, profile)) == expected
 
@@ -249,13 +252,12 @@ def test_a_share_only_lists_downloads_and_cannot_stream_from_the_site(db_session
     assert _tree(webdav.show_folder(db_session, profile)) == [
         "Season 01/", "Season 01/The Show - S01E01 - Episode 1： A⧸B.mp4",
     ]
-    fields = {
-        "title": "The Show", "enableProfile": True, "preferredFormat": "format_1080p", "preferExactMatch": False,
-    }
+    site = {"siteKey": "dailywire", "preferredFormat": "format_1080p", "epIdTypeList": ["ep"]}
+    fields = {"title": "The Show", "enableProfile": True, "sites": [site]}
     saved = WebdavStreamProfileAPIUpdate.model_validate(fields)
-    assert (saved.use_downloads, saved.use_source_stream) == (True, False)
+    assert (saved.sites[0].use_downloads, saved.sites[0].use_source_stream) == (True, False)
     with pytest.raises(ValidationError):
-        WebdavStreamProfileAPIUpdate.model_validate({**fields, "useSourceStream": True})
+        WebdavStreamProfileAPIUpdate.model_validate({**fields, "sites": [{**site, "useSourceStream": True}]})
 
 
 def test_a_user_token_opens_all_their_shows_and_names_that_clash_are_numbered(db_session, tmp_path):

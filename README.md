@@ -101,14 +101,41 @@ to many more sites, and can import an existing Pinchflat installation for you.
 - Organize your library exactly how you want with configurable naming, directory structures, and powerful Jinja templates.
 - Automatically embed metadata and artwork, generate NFO files, and download collection artwork for media servers such as Jellyfin and Plex.
 - Create private audio or video RSS feeds for your collections and use them in your favorite podcast app.
+- Watch your collections as live TV channels in an IPTV app, or open your downloads as a network drive through WebDAV.
+- Get told when something needs you, on Discord, Telegram, email or a webhook, and have Jellyfin, Emby or Plex pick up new downloads right away.
 - Automatically discover, download, refresh, and clean up media in the background.
 - Configure automatic retention rules to remove older content from your server.
 - Adopt files you already have, or import an existing Pinchflat installation, so nothing is downloaded twice.
 - Grab a single file from a link with Quick download, without adding anything to your library.
 - Share VODLoft with your household through user accounts.
 - Keeps yt-dlp up to date on its own, because sites change often.
-- Built-in support for The Daily Wire and NPO Start on top of yt-dlp. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
+- Built-in support for The Daily Wire, separate from yt-dlp, and for finding NPO Start's programmes. See [Sites](https://github.com/samuelvisser/vodloft/wiki/Sites) for what
   each site can do.
+
+### Best supported sites
+
+VODLoft is more than a front end for yt-dlp. Many popular sites have their own support in VODLoft, made to fit how
+that site works: VODLoft uses the site's own words for its creators, lists and episodes (artists and albums on
+SoundCloud, hosts and shows on The Daily Wire), tells its kinds of video apart (Shorts, livestreams, clips), and knows
+its sign-in, its members-only levels, its video qualities and its search. Two sites go further still: VODLoft talks to
+The Daily Wire directly, separate from yt-dlp, and finds NPO Start's programmes itself before yt-dlp downloads them.
+
+| Site | What VODLoft does for it |
+|---|---|
+| The Daily Wire | Its own built-in support: sign in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
+| NPO Start | Its own built-in support for finding programmes, which yt-dlp then downloads: programmes from the Dutch public broadcasters, search, and NPO Plus programmes with your sign-in |
+| YouTube | Shorts and livestreams told apart, members-only and Premium videos recognised, search, SponsorBlock, feeds that stream without downloading, and much faster checks with a YouTube Data API key |
+| Twitch | Past broadcasts, clips and playlists, sign-in like Twitch's TV app for subscriber-only videos, channel search, and it knows Twitch deletes past broadcasts after 7 to 60 days |
+| SoundCloud and Bandcamp | Music collections of artists, albums, playlists and singles, in sound only. SoundCloud adds search and sign-in |
+| Patreon | Creators' posts and playlists, with each creator's patron tiers |
+| Nebula, CuriosityStream and Dropout | Sign in with your subscription. Nebula adds search |
+| Niconico | Search, members-only and Premium videos, and sign-in |
+| TikTok, Instagram and X | Episodes named after their caption instead of "Video by…", and TikTok accounts as creators |
+| Dailymotion, Kick, Odysee and PeerTube | Search on **Add media** |
+| Floatplane and Rumble | Creators' channels, with Floatplane's subscriber-only videos marked as such |
+
+Every other site yt-dlp supports, well over a thousand, works too, and so does a plain page with one video on it more
+often than not.
 
 ### Good to know
 
@@ -130,10 +157,15 @@ Run the following to get started immediately:
 ```bash
 mkdir vodloft && cd vodloft
 curl -O https://raw.githubusercontent.com/samuelvisser/vodloft/main/.docker/docker-compose.yml
+echo "PUID=$(id -u)" > .env && echo "PGID=$(id -g)" >> .env
 docker compose up -d
 ```
 
+The third line makes VODLoft run as you, so the files it downloads are yours.
+
 Then open http://localhost:5274.
+
+On Debian or Ubuntu you can also install VODLoft with apt, without Docker: see [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#install-on-debian-or-ubuntu).
 
 See **Volumes** and **Useful environment variables** below for persistence and configuration options. Edit the Compose file in place if you want to change anything beyond the defaults.
 
@@ -168,6 +200,8 @@ services:
 * `TZ` -- Container timezone. Defaults to `UTC`.
 * `VL_ADMIN_AUTH__PASSWORD` -- Set this to require a password to access the Web UI. Leave it unset for open access on your local network. Always set this when exposing VODLoft through a reverse proxy.
 * `VL_DATABASE_URL` -- Keep the database in PostgreSQL instead of SQLite, for example `postgresql+psycopg://vodloft:password@postgres/vodloft`. [`.docker/docker-compose.postgresql.yml`](.docker/docker-compose.postgresql.yml) sets this up with a PostgreSQL container. An empty PostgreSQL database is filled from the existing SQLite database on its first start. See [Installation](https://github.com/samuelvisser/vodloft/wiki/Installation#choose-a-database).
+* `PUID`, `PGID` -- Run VODLoft as this user and group, so downloads belong to them. The Compose files take them from `.env`, where the steps above put your own; without them it is `1000`.
+* `UMASK` -- The permissions of new files and folders. Defaults to `022`; `002` lets the group change them too.
 * `API_URL` -- Override the API base URL given to the Web UI. This defaults to the relative `/api`, which works out of the box regardless of which host port you map. The Web UI adds the API version itself (`/api/v1/...`), so leave it out here.
 
 Literally every setting VODLoft provides can be managed by environment variables, too. However, I generally do not advise

@@ -37,9 +37,9 @@ from sqlalchemy.orm import Session
 
 from backend.db.datetime_types import utc_datetime
 from backend.db.core import run_write_transaction
-from backend.db.models import Collection, Episode
+from backend.db.models import Episode
 from backend.services.removed_downloads import back_at_source, left_source
-from backend.services.sites import collection_site
+from backend.services.sites import episode_site
 from backend.services.source_options import ytdlp_call_options
 from backend.services.pending_episodes import (
     PendingMinutes, checks_pending, site_follows_pending, site_pending_minutes,
@@ -150,8 +150,7 @@ class PendingCheckResult:
 def _due(s: Session, now: datetime) -> list[_Pending]:
     checked = [source.id for source in all_sources() if checks_pending(source)]
     rows = s.execute(
-        select(Episode.id, Episode.publish_status, Episode.scheduled_date, Collection.site_key)
-        .join(Collection, Episode.collection_id == Collection.id)
+        select(Episode.id, Episode.publish_status, Episode.scheduled_date, Episode.site_key)
         .where(Episode.source_key.in_(checked), Episode.publish_status.in_(_PENDING))
         .order_by(Episode.id)
     ).all()
@@ -175,7 +174,7 @@ def _pending(episode: Episode) -> _Pending:
         episode.source_slug, episode.sharing_url, membership=collection.membership_level,
         live_ended_at=episode.safe_live_ended, season_name=episode.season.name if episode.season else None,
     )
-    return _Pending(episode.id, episode.source_key, collection.id, ref, collection_site(collection).renames_pending)
+    return _Pending(episode.id, episode.source_key, collection.id, ref, episode_site(episode).renames_pending)
 
 
 def _check(source_key: str, refs: list[ItemRef]) -> ItemRefresh | None:
@@ -197,7 +196,7 @@ def _move_to_published_date(s: Session, episode: Episode, details: VideoDetails,
     if take_site_number(s, episode, details, previous_publish_status=old_status):
         return
     numbering = Numbering.of_stored(
-        get_source(episode.source_key), episode.episode_identifier, episode.source_number, details.published_at,
+        get_source(episode.source_key), episode.episode_identifier, episode.site_number, details.published_at,
     )
     reconcile_episode_identifier(s, episode, numbering)
 

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shutil
 import subprocess
@@ -14,6 +15,8 @@ from typing import Iterable
 
 ROOT = Path(__file__).resolve().parent
 UPGRADE_STEPS_TEMPLATE = ROOT / ".github" / "release-notes" / "upgrade-steps.md"
+CI_WORKFLOW = "ci.yml"
+"""The workflow whose run of a commit must have passed before that commit is published."""
 SEMVER_PATTERN = re.compile(r"^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$")
 # VODLoft itself can also have release candidates, such as 1.0.0rc1 (PEP 440's spelling, which Python packaging
 # keeps as it is). Workspace packages only ever have MAJOR.MINOR.PATCH.
@@ -426,7 +429,7 @@ def prepare_release(args: argparse.Namespace) -> None:
             path.write_bytes(content)
         raise
 
-    print("\nRelease versions prepared. Review the diff, run the test suite, commit, and merge it before publishing tags.")
+    print("\nRelease versions prepared. Review the diff, commit, and merge it before publishing tags; publishing waits until CI passed on main.")
     run("git", "diff", "--stat", capture_output=False)
 
 
@@ -458,6 +461,29 @@ def verify_publish_state(version: str) -> None:
     run("git", "fetch", "origin", branch, "--tags", capture_output=False)
     if git("rev-parse", "HEAD") != git("rev-parse", f"origin/{branch}"):
         raise ReleaseError(f"Local {branch} must exactly match origin/{branch} before publishing a release.")
+
+
+def verify_tests_passed(commit: str) -> None:
+    """Refuse to publish a commit unless its run of the CI workflow passed. Asks GitHub through the GitHub CLI."""
+    if shutil.which("gh") is None:
+        raise ReleaseError(
+            "Install the GitHub CLI (gh) so publishing can check that the tests passed, or pass --skip-tests-check."
+        )
+    runs = json.loads(run(
+        "gh", "run", "list", "--workflow", CI_WORKFLOW, "--commit", commit,
+        "--json", "status,conclusion,url", "--limit", "20",
+    ).stdout or "[]")
+    short = commit[:12]
+    if any(found.get("conclusion") == "success" for found in runs):
+        return
+    running = next((found for found in runs if found.get("status") != "completed"), None)
+    if running is not None:
+        raise ReleaseError(f"The tests of {short} are still running ({running.get('url')}). Publish once they passed.")
+    if runs:
+        raise ReleaseError(f"The tests of {short} did not pass ({runs[0].get('url')}). Fix them before publishing.")
+    raise ReleaseError(
+        f"No run of {CI_WORKFLOW} tested {short}. Push it, or start the workflow on its branch, and publish once it passed."
+    )
 
 
 def tags_to_publish() -> tuple[list[str], str]:
@@ -526,6 +552,10 @@ def push_release_tags(package_tags: list[str], app_release_tag: str) -> None:
 
 def publish_release(args: argparse.Namespace) -> None:
     verify_publish_state(read_project(ROOT / "pyproject.toml", app=True)[1])
+    if args.skip_tests_check:
+        print("Not checking that the tests of this commit passed (--skip-tests-check).")
+    else:
+        verify_tests_passed(git("rev-parse", "HEAD"))
     if not args.skip_container:
         deploy_command()
     package_tags, app_release_tag = tags_to_publish()
@@ -621,6 +651,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Do not run deploy.sh to build/push the GHCR image.",
     )
     publish.add_argument("--yes", action="store_true", help="Skip the final publish confirmation.")
+    publish.add_argument(
+        "--skip-tests-check",
+        action="store_true",
+        help=f"Publish without checking that the {CI_WORKFLOW} run of this commit passed.",
+    )
 
     upgrade_steps = subparsers.add_parser(
         "upgrade-steps",

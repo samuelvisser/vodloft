@@ -1,4 +1,6 @@
 import {zodResolver} from '@hookform/resolvers/zod'
+import {LockedArea} from '../components/common/Locked'
+import {demoLock} from '../lib/publicConfig'
 import {can, type Area} from '../lib/access'
 import {useQueryClient} from '@tanstack/react-query'
 import {useCallback, useEffect, useMemo, useRef, useState} from 'react'
@@ -354,6 +356,8 @@ export default function SettingsPage() {
                     role="tabpanel"
                     aria-labelledby={`settings-tab-${activeTab}`}
                 >
+                    {/* In the demo every setting that is saved to config.yml stays as it is. */}
+                    <LockedArea reason={demoLock('settings')}>
                     {activeTab === 'general' ? <GeneralSettingsTab {...tabProps} /> : null}
                     {activeTab === 'downloads' ? <DownloadsSettingsTab {...tabProps} /> : null}
                     {activeTab === 'quick-download' ? <QuickDownloadSettingsTab {...tabProps} /> : null}
@@ -363,6 +367,7 @@ export default function SettingsPage() {
                     {activeTab === 'users' ? <UsersSettingsTab /> : null}
                     {activeTab === 'import' ? <ImportSettingsTab /> : null}
                     {activeTab === 'advanced' ? <AdvancedSettingsTab {...tabProps} /> : null}
+                    </LockedArea>
                 </div>
 
                 {isDirty ? (

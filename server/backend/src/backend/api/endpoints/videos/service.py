@@ -24,7 +24,7 @@ def video_source(source_key: str) -> Source:
 
 def fetch_video_details(source: Source, url: str) -> VideoDetails:
     """Ask the Source about a video. Call it outside a database transaction."""
-    with asking_source(f"{source.name} could not look up this video"), ytdlp_call_options(source):
+    with asking_source(f"{source.name} could not look up this video", link=(source, url)), ytdlp_call_options(source):
         return source.video_details(url)
 
 

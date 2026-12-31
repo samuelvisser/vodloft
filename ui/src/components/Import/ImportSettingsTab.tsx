@@ -1,4 +1,6 @@
 import {useState} from 'react'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import {useSearchParams} from 'react-router-dom'
 import './Import.css'
 import {SettingsLoading, SettingsSection} from '../Settings/SettingsControls'
@@ -36,7 +38,7 @@ export default function ImportSettingsTab() {
                         if (open) setOpened((current) => current.has(importer.key) ? current : new Set([...current, importer.key]))
                     }}
                 >
-                    {opened.has(importer.key) && <ImportFlow importer={importer}/>}
+                    {opened.has(importer.key) && <Locked reason={demoLock('uploads')}><ImportFlow importer={importer}/></Locked>}
                 </SettingsSection>
             ))}
         </>

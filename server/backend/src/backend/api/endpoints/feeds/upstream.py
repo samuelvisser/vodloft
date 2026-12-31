@@ -79,7 +79,7 @@ class LinkCache(Generic[K, V]):
 
 
 def _stored_path(name: str) -> Path:
-    return Path(get_settings().download_settings.stream_cache_root) / "links" / f"{name}.json"
+    return Path(get_settings().download_settings.stream_cache_folder) / "links" / f"{name}.json"
 
 
 def read_stored(name: str) -> object:

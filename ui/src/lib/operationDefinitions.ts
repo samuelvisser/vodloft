@@ -438,6 +438,15 @@ export const frontendOperationDefinitions = {
       invalidateCollectionFiles(operation, invalidations)
     },
   },
+  'collection.join_creator': {
+    kind: 'collection.join_creator',
+    resourceType: 'collection',
+    label: 'Adding to a creator',
+    invalidate: (operation, invalidations) => {
+      invalidateCollectionEpisodeData(operation, invalidations)
+      invalidations.push(['creators'], ['creator'])
+    },
+  },
   'collection.scan_existing_files': {
     kind: 'collection.scan_existing_files',
     resourceType: 'collection',

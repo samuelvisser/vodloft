@@ -38,12 +38,14 @@ async def delete_collection_downloads_worker(
         )
 
     count = int(result.get("episode_files", 0))
+    kept = int(result.get("files_kept", 0))
     profile_count = int(result.get("local_media_profiles", 0))
     target_title = str(result.get("collection_title") or "collection")
     return TaskResult(
         summary=(
             f"Deleted downloads for {target_title}: "
             f"{count} episode {'file' if count == 1 else 'files'} deleted"
+            + (f", {kept} could not be deleted" if kept else "")
         ),
         data={
             **result,

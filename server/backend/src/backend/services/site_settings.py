@@ -192,7 +192,7 @@ def _sources_of_sites(s: Session) -> dict[str, tuple[bool, bool]]:
     """Every Site with collections or videos, and whether a Source looks its items up again and
     follows its upcoming and live episodes."""
     # Both read their settings through this module.
-    from backend.services.metadata_refresh import refreshes_metadata
+    from backend.services.metadata_refresh import sweeps_metadata
     from backend.services.pending_episodes import follows_pending
 
     rows = s.execute(union(
@@ -202,7 +202,7 @@ def _sources_of_sites(s: Session) -> dict[str, tuple[bool, bool]]:
     found: dict[str, tuple[bool, bool]] = {}
     for site_key, source_key in rows:
         refreshes, follows = found.get(site_key, (False, False))
-        found[site_key] = (refreshes or refreshes_metadata(source_key), follows or follows_pending(source_key))
+        found[site_key] = (refreshes or sweeps_metadata(source_key), follows or follows_pending(source_key))
     return found
 
 

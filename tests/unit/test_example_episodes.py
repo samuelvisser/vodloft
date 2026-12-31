@@ -27,12 +27,16 @@ def newest(monkeypatch):
     return found
 
 
+# A collection is on the Site of its link, which tells what its seasons are, such as The Daily Wire's Extras.
+_LINKS = {"dailywire": "https://www.dailywire.com/show/the-show"}
+
+
 def _collection(source_key="ytdlp", numbering="date_based", seasons=()):
     from backend.services.example_episodes import ExampleCollection, ExampleSeason
     from backend.types.collection_types import EpisodeIdentifier
 
     return ExampleCollection(
-        source_key=source_key, url="https://example.test/show", slug="show", title="The Show", author_name="Host",
+        source_key=source_key, url=_LINKS.get(source_key, "https://example.test/show"), slug="show", title="The Show", author_name="Host",
         type="series", episode_identifier=EpisodeIdentifier(numbering),
         seasons=tuple(ExampleSeason(slug, name) for slug, name in seasons),
     )

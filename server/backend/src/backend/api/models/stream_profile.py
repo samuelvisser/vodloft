@@ -10,6 +10,7 @@ from backend.api.models.pagination import CursorPageRead
 from backend.api.models.iptv_stream_profile import IptvStreamProfileAPIRead
 from backend.api.models.webdav_stream_profile import WebdavStreamProfileAPIRead
 from backend.api.models.rss_stream_profile import RssStreamProfileAPIRead
+from backend.api.models.stream_profile_site import StreamSiteSettingsRead
 from backend.types.stream_profile_types import StreamProfileType
 
 
@@ -26,11 +27,7 @@ class StreamProfileAPIRead(ResponseBase):
     id: int
     collection_id: int
     enable_profile: bool
-    use_downloads: bool
-    use_source_stream: bool
-    preferred_format: str
-    prefer_exact_match: bool
-    ep_id_type_list: list[str]
+    sites: list[StreamSiteSettingsRead]
     type: StreamProfileType
 
     created_at: datetime

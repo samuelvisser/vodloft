@@ -788,6 +788,40 @@ closed_period:
     assert not any(warning.subject == "date_range" for warning in collection.warnings)
 
 
+@pytest.mark.parametrize(("date_range", "keep_files_after", "expected", "support"), [
+    # Kept as long as downloaded: VODLoft deletes what falls out, as ytdl-sub did.
+    ('{after: "today-2weeks"}', "today-2weeks", (14, True), None),
+    # Kept for less time than downloaded: VODLoft keeps what it downloads, more than ytdl-sub kept.
+    ('{after: "today-4weeks"}', "today-2weeks", (28, True), "close"),
+    # Kept for longer than downloaded: deleting what falls out would delete files ytdl-sub kept.
+    ('{after: "today-2weeks"}', "today-4weeks", (14, False), "unsupported"),
+    # Nothing limits the downloads: VODLoft downloads and keeps what ytdl-sub kept.
+    ("{}", "today-3weeks", (21, True), "close"),
+])
+def test_keep_files_after_never_deletes_a_file_ytdl_sub_kept(tmp_path, date_range, keep_files_after, expected, support):
+    config = f"""
+presets:
+  recent:
+    preset:
+      - "Jellyfin TV Show by Date"
+    date_range: {date_range}
+    output_options:
+      keep_files_after: "{keep_files_after}"
+    overrides:
+      tv_show_directory: "/tv_shows"
+"""
+    plan = _plan(_write(tmp_path, """
+recent:
+  "NOVA PBS": "https://www.youtube.com/@novapbs"
+""", config))
+
+    collection = plan.collections[0]
+    profile = collection.download_profile
+    assert (profile["download_days_in_past"], profile["delete_older_episodes"]) == expected
+    supports = {warning.support for warning in collection.warnings if warning.subject == "keep_files_after"}
+    assert supports == ({support} if support else set())
+
+
 def test_an_own_episode_title_and_plot_become_the_profiles_metadata_templates(tmp_path):
     config = """
 presets:
@@ -1150,7 +1184,7 @@ def test_a_collection_of_links_is_named_for_its_links_and_shows_the_first_ones_p
 
 
 def test_an_import_looks_up_the_pictures_of_a_collection_of_links_after_its_write(installation, monkeypatch):
-    from backend.db.models import ImportRun, ImportStep
+    from backend.db.models import ImportRun, ImportStep, LocalMediaProfile
     from backend.services import imports
     from sources import registry
     from sources.contract import CollectionDetails
@@ -1162,9 +1196,11 @@ def test_an_import_looks_up_the_pictures_of_a_collection_of_links_after_its_writ
         ("https://www.youtube.com/watch?v=concert", "youtube", None),
     )
     run = ImportRun(importer=ytdl_sub.IMPORTER.key, status=imports.WAITING, options={}, report=[], counts={})
-    session.add(run)
+    profile = LocalMediaProfile(slug="videos", name="Videos", preferred_format="format_1080p",
+                                output_template="/downloads/{{ title }}.ext")
+    session.add_all([run, profile])
     session.flush()
-    session.add(ImportStep(run_id=run.id, collection_id=collection.id, local_media_profile_id=1,
+    session.add(ImportStep(run_id=run.id, collection_id=collection.id, local_media_profile_id=profile.id,
                            status="waiting", files=[], result={}))
     session.commit()
 

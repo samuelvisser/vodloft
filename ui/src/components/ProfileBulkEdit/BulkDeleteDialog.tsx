@@ -3,7 +3,7 @@ import ConfirmDialog from '../ConfirmDialog/ConfirmDialog'
 import {faIcon} from '../../icons/faIcon'
 import type {BulkResult} from '../../types/schemas/profile_bulk'
 import {SkippedList} from './BulkEditControls'
-import {type BulkEndpoint, bulkDelete, countOf} from './bulkApi'
+import {type BulkEndpoint, bulkDelete, countOf, outcomeUnknown} from './bulkApi'
 
 type BulkDeleteDialogProps = {
     endpoint: BulkEndpoint
@@ -24,7 +24,7 @@ type BulkDeleteDialogProps = {
 /** Deletes the chosen profiles after asking, and lists any that had to stay. */
 export default function BulkDeleteDialog({endpoint, ids, noun, names, note, onClose, onDeleted, remove: removeThem, children}: BulkDeleteDialogProps) {
     const [busy, setBusy] = useState(false)
-    const [failed, setFailed] = useState(false)
+    const [failed, setFailed] = useState<'refused' | 'unknown' | false>(false)
     const [result, setResult] = useState<BulkResult | null>(null)
     const shown = names.slice(0, 5)
 
@@ -36,8 +36,11 @@ export default function BulkDeleteDialog({endpoint, ids, noun, names, note, onCl
             onDeleted()
             if (deleted.skipped.length) setResult(deleted)
             else onClose()
-        } catch {
-            setFailed(true)
+        } catch (error) {
+            const unknown = outcomeUnknown(error)
+            setFailed(unknown ? 'unknown' : 'refused')
+            // Some may have gone: the table shows what is left.
+            if (unknown) onDeleted()
         } finally {
             setBusy(false)
         }
@@ -86,7 +89,12 @@ export default function BulkDeleteDialog({endpoint, ids, noun, names, note, onCl
             {note && <p className="modal-text">{note}</p>}
             {children}
             <p className="modal-text">This can't be undone.</p>
-            {failed && <div className="form-error-card" role="alert">Nothing was deleted. Please try again.</div>}
+            {failed === 'refused' && <div className="form-error-card" role="alert">Nothing was deleted. Please try again.</div>}
+            {failed === 'unknown' && (
+                <div className="form-error-card" role="alert">
+                    No answer from VODLoft, so some may have been deleted. The list shows what is left; try again for the rest.
+                </div>
+            )}
         </ConfirmDialog>
     )
 }

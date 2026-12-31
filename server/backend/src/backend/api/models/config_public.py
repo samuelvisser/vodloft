@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from pydantic import Field
 
 from backend.api.models.base import ResponseBase
@@ -18,6 +20,28 @@ class PublicUserAccounts(ResponseBase):
     enabled: bool = Field(description="Whether everyone signs in with their own username and password")
 
 
+class PublicDemoLocks(ResponseBase):
+    """Why the demo keeps each of these as it is, in the words the API refuses with."""
+    settings: str
+    accounts: str
+    sign_ins: str
+    notifications: str
+    ytdlp: str
+    start_over: str
+    uploads: str
+    logs: str
+    schedules: str
+    output_paths: str
+
+
+class PublicDemo(ResponseBase):
+    """This VODLoft is the public demo, which downloads nothing and starts over every hour."""
+    next_reset: datetime
+    """When it starts over next."""
+    locks: PublicDemoLocks
+    """Why each part a visitor can't change stays as it is, for the controls the UI locks."""
+
+
 class ConfigPublicRead(ResponseBase):
     app_version: str
     login_session: PublicSessionConfig
@@ -25,3 +49,5 @@ class ConfigPublicRead(ResponseBase):
     user_accounts: PublicUserAccounts
     collection_contracts: CollectionContractsAPIRead
     """What each collection type calls its seasons and episodes, which every page names them by."""
+    demo: PublicDemo | None = None
+    """Set when this VODLoft is the public demo."""

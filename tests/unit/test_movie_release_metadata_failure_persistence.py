@@ -56,7 +56,7 @@ def test_failed_lookup_uses_conditional_path_and_creates_download(tmp_path, monk
 
     download = create_movie_download(
         session,
-        index_dailywire_movie(session, movie_data)[0],
+        index_dailywire_movie(session, movie_data, release=movie_service.look_up_release(session, movie_data))[0],
         MediaDownloadAPICreate(local_media_profile_id=profile.id),
     )
     session.commit()

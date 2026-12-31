@@ -70,6 +70,7 @@ export const FilenameRestrictionModeSchema = z.enum(['unrestricted', 'windows', 
 export type FilenameRestrictionMode = z.infer<typeof FilenameRestrictionModeSchema>
 export const DownloadModeSchema = z.enum(['direct', 'temporary'])
 export type DownloadMode = z.infer<typeof DownloadModeSchema>
+export const FileChangesSchema = z.enum(['download_only', 'allow_retention', 'modify_files'])
 export const ThumbnailModeSchema = z.enum(['no_thumbnail', 'embed', 'sidecar', 'embed_and_sidecar'])
 export type ThumbnailMode = z.infer<typeof ThumbnailModeSchema>
 export const MetadataModeSchema = z.enum(['no_metadata', 'embed', 'nfo', 'embed_and_nfo'])
@@ -92,6 +93,7 @@ const DownloadSettingsSchema = z.object({
     downloadTimeoutSeconds: z.number(),
     downloadRoot: z.string(),
     downloadMode: DownloadModeSchema,
+    fileChanges: FileChangesSchema,
     thumbnailMode: ThumbnailModeSchema,
     metadataMode: MetadataModeSchema,
     downloadCollectionAssets: z.boolean(),
@@ -467,6 +469,7 @@ export const SETTINGS_FIELD_PATHS = [
     'downloadSettings.downloadTimeoutSeconds',
     'downloadSettings.downloadRoot',
     'downloadSettings.downloadMode',
+    'downloadSettings.fileChanges',
     'downloadSettings.thumbnailMode',
     'downloadSettings.metadataMode',
     'downloadSettings.downloadCollectionAssets',

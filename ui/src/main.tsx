@@ -8,7 +8,7 @@ import './mobileHeaderScroll.css'
 import './icons/fontAwesome'
 import { queryClient } from './lib/queryClient'
 import { prefetchCoreData } from './lib/queries'
-import { loadCollectionsFromStorage, loadProfilesFromStorage } from './lib/cache'
+import { keepCachedLibraryFor, loadCollectionsFromStorage, loadProfilesFromStorage } from './lib/cache'
 import {
   hydrateCachedSeasonQueries,
   hydrateCurrentCollectionRouteCache,
@@ -20,7 +20,7 @@ import { getPublicConfig, loadPublicConfig } from './lib/publicConfig'
 import { loadCollectionContracts } from './lib/collectionWords'
 import { router } from './router'
 import { registerServiceWorker } from './lib/registerServiceWorker'
-import { can, loadAccess } from './lib/access'
+import { can, getAccess, loadAccess } from './lib/access'
 
 async function bootstrap() {
   // Load app config before anything renders
@@ -43,6 +43,9 @@ async function bootstrap() {
   } catch (error) {
     console.error('[access] Failed to load who is signed in during bootstrap', error)
   }
+  // The stored lists are of whoever saved them: someone else signing in on this browser starts without them.
+  const access = getAccess()
+  if (access) keepCachedLibraryFor(access.user ? `user:${access.user.id}` : 'open')
   const library = can('library')
 
   // Restore cached data synchronously before initial render to prevent flashes.
@@ -57,11 +60,12 @@ async function bootstrap() {
   }
   const cachedProfiles = can('local_media_profiles') ? loadProfilesFromStorage() : null
   if (cachedProfiles) {
-    queryClient.setQueryData(['localMediaProfiles'], cachedProfiles)
+    // As old as can be, as the collections above: the server's list replaces it.
+    queryClient.setQueryData(['localMediaProfiles'], cachedProfiles, {updatedAt: 0})
   }
 
   // A direct reload of a seasonal collection should get its small cached season list before React mounts.
-  // Episode previews are read lazily by ShowPage so startup never parses unrelated episode data.
+  // Episode previews are read lazily by the collection page so startup never parses unrelated episode data.
   if (library) hydrateCurrentCollectionRouteCache(queryClient)
 
   // Persist small season-query results produced by normal foreground refreshes.

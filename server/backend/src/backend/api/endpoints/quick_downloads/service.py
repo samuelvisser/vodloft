@@ -85,7 +85,7 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
     quick_id = new_quick_download_id()
     try:
         check_quick_downloadable(
-            source, kind, drm_protected=link.drm_protected, access=link.access, url=link.url,
+            source, kind, drm_protected=link.drm_protected, access=link.access, url=link.url, live=link.live,
         )
     except QuickDownloadRefused as exc:
         if link.drm_protected or link.access_locked:
@@ -101,7 +101,7 @@ def start_quick_download(access: Access, body: QuickDownloadAPICreate) -> dict:
     estimate = None
     duration = None
     if rules.max_bytes or rules.max_duration or (rules.fixed_codec and source.has(Feature.FORMAT_CHOICES)):
-        with asking_source(f"{source.name} could not list the formats of this video"):
+        with asking_source(f"{source.name} could not list the formats of this video", link=(source, link.url)):
             options = quick_options(source, link.url, request)
         estimate = estimate_choice(options, choice)
         duration = options.duration
@@ -179,11 +179,11 @@ def quick_download_options(s: Session, access: Access, body: QuickDownloadOption
     source = get_source(link.source.id)
     try:
         check_quick_downloadable(
-            source, LinkKind(link.kind), drm_protected=link.drm_protected, access=link.access, url=link.url,
+            source, LinkKind(link.kind), drm_protected=link.drm_protected, access=link.access, url=link.url, live=link.live,
         )
     except QuickDownloadRefused as exc:
         return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, refused=str(exc)))
-    with asking_source(f"{source.name} could not list the formats of this video"):
+    with asking_source(f"{source.name} could not list the formats of this video", link=(source, link.url)):
         options = quick_options(source, link.url, _request(access, link, "", QuickChoice()))
     return QuickDownloadOptionsAPIRead.model_validate(_OptionsSource(link, options=options))
 
@@ -213,7 +213,7 @@ def _my_operations(s: Session, access: Access):
 
 
 def _ready() -> list[QuickFolder]:
-    folders = list_quick_folders(get_settings().download_settings.quick_download_root)
+    folders = list_quick_folders(get_settings().download_settings.quick_download_folder)
     return sorted((f for f in folders if f.manifest is not None), key=lambda f: f.manifest.created_at, reverse=True)
 
 

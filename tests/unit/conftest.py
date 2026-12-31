@@ -55,6 +55,18 @@ def pytest_collection_modifyitems(config, items):
             item.add_marker(skip)
 
 
+def remove_older_episodes(session, profile) -> int:
+    """What a Download Profile's run removes for its date lines: how many downloads."""
+    from task_manager.tasks.workers.download_profile_worker._helpers import expired_downloads, remove_expired_downloads
+
+    use_database(session.get_bind())
+    expired = expired_downloads(session, profile)
+    session.commit()
+    removed = remove_expired_downloads(expired)
+    session.expire_all()
+    return removed
+
+
 @pytest.fixture(autouse=True)
 def drop_postgresql_test_schemas():
     yield
@@ -142,7 +154,7 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Configure scheduler tests with a file-backed, disposable SQLite DB."""
     from backend.db import core
     from backend.db.core import Base
-    from backend.db.models import NotificationEvent, NotificationRule, Settings
+    from backend.db.models import AttentionState, NotificationEvent, NotificationRule, Settings
     from task_manager.scheduler.db import (
         TaskDefinition,
         TaskOperation,
@@ -178,6 +190,8 @@ def task_database(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             # How an action someone started ended is an event of theirs.
             NotificationEvent.__table__,
             NotificationRule.__table__,
+            # What work that stops making progress opens on Home.
+            AttentionState.__table__,
         ],
     )
 
@@ -353,9 +367,38 @@ def pytest_runtest_teardown(item):
         scheduler.shutdown_scheduler(wait=True)
 
 
+def add_sites(session, *keys: str) -> None:
+    """The rows of these Sites, as VODLoft makes them the first time it sees a Site (``site_record``). A test that adds
+    a collection, creator account or video with a ``site_key`` of its own needs them: PostgreSQL checks that key."""
+    from backend.db.models import Site
+
+    for key in keys:
+        if session.get(Site, key) is None:
+            session.add(Site(key=key, name=key, domains=[]))
+    session.flush()
+
+
 def use_database(engine) -> None:
     """Point VODLoft's own sessions, such as the ones ``run_write_transaction`` opens, at a test's engine."""
     from backend.db import core
 
     core._engine = engine
     core._SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+
+def stream_site(session, collection, *, site=None, **settings):
+    """A stream profile's settings on a Site of ``collection`` (its first, unless ``site`` is given), with the Site
+    recorded so the row can be saved. Settings left out take what a test feed usually has."""
+    from backend.db.models import Site, StreamProfileSite
+    from backend.services.sites import collection_sites
+
+    site = site or collection_sites(collection)[0]
+    if session is not None and session.get(Site, site.key) is None:
+        session.add(Site(key=site.key, name=site.name))
+        session.flush()
+    values = {
+        "use_downloads": True, "use_source_stream": False, "stream_live_episodes": False, "proxy_source_stream": True,
+        "prefer_exact_match": False, "preferred_format": "format_1080p", "video_output_mode": None,
+        "ep_id_type_list": ["ep"], **settings,
+    }
+    return StreamProfileSite(site_key=site.key, **values)

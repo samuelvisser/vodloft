@@ -192,7 +192,7 @@ def download_file(
 
 
 _SIZE_SAMPLES = 48
-"""Segments read per rendition. On a 46-minute Daily Wire episode, 48 came within about 3% of
+"""Segments read per rendition. On a 46-minute HLS episode, 48 came within about 3% of
 the real size, where 12 were 15-20% low; the Content-Length of each costs one small request."""
 _SIZE_PARALLEL = 8
 _SIZE_TIMEOUT_S = 5.0

@@ -58,7 +58,9 @@ from backend.services.local_media_profile_chosen import profile_chosen_for_colle
 from backend.services.local_media_profile_sites import profile_offered_for_site
 from backend.services.attention_checks import keep_questions
 from backend.services.removed_downloads import answer_keep_question
-from backend.services.sites import collection_site_key, movie_site_key, video_site_key
+from backend.services.errors import ServiceError
+from backend.services.sign_in_needed import SignInNeeded
+from backend.services.sites import episode_site, episode_site_key, movie_site_key, video_site_key
 from backend.types.local_media_profile_types import LocalMediaProfileType, VideoLocalMediaProfileScope
 from backend.types.media_types import MediaType
 from backend.services.episode_download_delay import episode_download_delay_passed
@@ -77,6 +79,7 @@ from backend.utils.output_template import (
 )
 from sources import get_source
 from task_manager.scheduler.db import TaskRun
+from task_manager.scheduler.types import TaskStatus
 from task_manager.tasks.media_download_operations import (
     get_active_media_download_operation,
     prepare_media_download_artifact,
@@ -98,11 +101,6 @@ def _resolve_episode_download_path(
         media_download=download,
         filename_mode=effective_filename_mode(profile),
     ))
-
-
-def get_media_downloads_list(s: Session) -> list[MediaDownloadAPIRead]:
-    items = s.query(MediaDownloadBase).order_by(MediaDownloadBase.id).all()
-    return [MediaDownloadAPIRead.model_validate(it) for it in items]
 
 
 @dataclass(frozen=True)
@@ -141,6 +139,16 @@ class _MediaDownloadViewSource:
     @property
     def latest_task_is_redownload(self) -> Optional[bool]:
         return _run_is_redownload(self.latest_run)
+
+    @property
+    def sign_in(self) -> SignInNeeded | None:
+        """The Site to sign in on when the latest attempt failed because the Site wants someone signed in."""
+        run = self.latest_run
+        if run is None or run.status != TaskStatus.FAILED or not isinstance(run.result, dict):
+            return None
+        data = run.result.get("data")
+        needed = data.get("sign_in") if isinstance(data, dict) else None
+        return SignInNeeded(**needed) if isinstance(needed, dict) else None
 
 
 def _run_is_redownload(run: TaskRun | None) -> Optional[bool]:
@@ -187,6 +195,7 @@ def _load_media_items_for_view(
                     Episode.title,
                     Episode.episode_identifier,
                     Episode.source_key,
+                    Episode.site_key,
                     Episode.access,
                     Episode.access_refused_at,
                     Episode.removed_from_source,
@@ -282,6 +291,8 @@ def _load_media_items_for_view(
                     Video.site_key,
                     Video.access,
                     Video.access_refused_at,
+                    Video.removed_from_source,
+                    Video.retention_due_at,
                     Video.access_check_at,
                     raiseload=True,
                 ),
@@ -622,10 +633,10 @@ def create_episode_download(s: Session, episode_slug: str, body: EpisodeDownload
     if episode is None:
         raise HTTPException(status_code=404, detail="Episode not found")
     if episode.publish_status == EpisodePublishStatus.SOURCE_PROCESSING.value:
-        raise HTTPException(status_code=422, detail="Episode media is still processing on Daily Wire")
+        raise HTTPException(status_code=422, detail=f"The media is still processing at {episode_site(episode).name}")
     _ensure_downloadable(episode)
 
-    profile = _get_profile(s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION, collection_site_key(episode.collection))
+    profile = _get_profile(s, body.local_media_profile_id, LocalMediaProfileType.COLLECTION, episode_site_key(episode))
     if not profile_chosen_for_collection(profile, episode.collection):
         raise HTTPException(status_code=422, detail=f"Local Media Profile '{profile.name}' is not available for {episode.collection.title}")
     redownload_when_final = (
@@ -898,6 +909,12 @@ def set_media_download_kept(s: Session, media_download_id: int, body: MediaDownl
 
 def answer_keep_questions(s: Session, body: KeepQuestionAnswerAPIRequest) -> KeepQuestionAnswerAPIRead:
     answered = answer_keep_question(s, body.episode_ids, keep=body.keep)
+    if not answered:
+        # Someone answered already, or the downloads are gone: the question the user saw is out of date.
+        raise ServiceError(
+            "These downloads no longer wait for an answer: someone answered already, or their files are gone. Home "
+            "shows what still waits.", status_code=409,
+        )
     s.flush()
     # The question leaves Needs attention with the answer.
     keep_questions(s, datetime.now(timezone.utc))

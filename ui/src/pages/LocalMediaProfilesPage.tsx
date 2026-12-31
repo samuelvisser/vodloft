@@ -1,4 +1,5 @@
 import {useCallback, useMemo, useRef, useState} from 'react'
+import {demoLock} from '../lib/publicConfig'
 import {can} from '../lib/access'
 import type {IconProp} from '@fortawesome/fontawesome-svg-core'
 import {type LocalMediaProfileTableFilters, type LocalMediaProfileTableRow, useLocalMediaProfileSites, useLocalMediaProfileTableSites, useLocalMediaProfilesTable} from '../lib/queries'
@@ -195,7 +196,8 @@ export default function LocalMediaProfilesPage() {
                             reuse them.</p>
                     </PageSubtitle>
                 )}
-                actions={canManage && <ProfileTableActions selection={selection} addTo="/add-local-media-profile" addLabel="Add media profile"/>}
+                actions={canManage && <ProfileTableActions selection={selection} addTo="/add-local-media-profile" addLabel="Add media profile"
+                    addLocked={demoLock('outputPaths')}/>}
             />
 
             <ProfileTableFilters
@@ -246,12 +248,13 @@ export default function LocalMediaProfilesPage() {
                             text: 'Edit',
                             classes: 'btn',
                         },
-                        {
+                        // The demo adds no profiles: a copy would need an output path of its own.
+                        ...(demoLock('outputPaths') ? [] : [{
                             href: `/add-local-media-profile?duplicate=${encodeURIComponent(p.slug)}`,
                             icon: duplicateIcon,
                             text: 'Duplicate',
                             classes: 'btn',
-                        },
+                        }]),
                         {
                             onClick: () => confirmRef.current?.open(p),
                             icon: deleteIcon,

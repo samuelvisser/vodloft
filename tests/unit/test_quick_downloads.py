@@ -31,7 +31,7 @@ class ClipSource(Source):
         kind = LinkKind.COLLECTION if slug.startswith("channel") else LinkKind.VIDEO
         return ResolvedLink(
             kind=kind, slug=slug, url=url, title=f"Clip: {slug}?", image_url="https://img.clips.example/a.jpg",
-            author_name="A Channel", drm_protected=slug.startswith("locked"),
+            author_name="A Channel", drm_protected=slug.startswith("locked"), live=slug.startswith("live"),
         )
 
     def video_details(self, url):
@@ -551,6 +551,7 @@ def test_starting_a_quick_download_queues_one_operation(api):
 @pytest.mark.parametrize(("url", "message"), [
     ("https://clips.example/v/locked-1", "DRM"),
     ("https://clips.example/channel-1", "not a whole collection"),
+    ("https://clips.example/v/live-1", "live right now"),
 ])
 def test_links_that_cannot_be_quick_downloaded_are_refused(api, url, message):
     response = api.client.post("/api/v1/quick-downloads", json={"url": url})

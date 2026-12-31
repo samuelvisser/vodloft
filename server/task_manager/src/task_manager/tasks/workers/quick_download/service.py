@@ -17,7 +17,7 @@ from backend.services.quick_downloads import (
 )
 from backend.services import quick_download_history as history
 from config import get_settings
-from downloader import AccessRequiredError, DownloadCanceled, EncryptedMediaError, FileTooLargeError
+from downloader import AccessRequiredError, DownloadCanceled, EncryptedMediaError, FileTooLargeError, MediaLiveError
 from downloader.capacity import resources
 from downloader.coordinator import execute_download_plan
 from downloader.lifecycle import DownloadTracker
@@ -41,7 +41,7 @@ def _own_folder(quick_id: str, tracker: DownloadTracker) -> Iterator[Path]:
     with _FOLDERS.hold(quick_id, while_waiting=tracker.ensure_active):
         folder = quick_folder(quick_id)
         remove_quick_folder(folder)
-        reserve_quick_folder(get_settings().download_settings.quick_download_root, quick_id)
+        reserve_quick_folder(get_settings().download_settings.quick_download_folder, quick_id)
         yield folder
 
 
@@ -102,6 +102,8 @@ def run_quick_download(request_input: dict[str, Any], *, progress=None) -> TaskR
         if isinstance(exc, EncryptedMediaError):
             return _refused(request, f"{request.title} is protected by DRM and cannot be downloaded", "Protected by DRM")
         if isinstance(exc, AccessRequiredError):
+            return _refused(request, f"{request.title}: {exc}", str(exc))
+        if isinstance(exc, MediaLiveError):
             return _refused(request, f"{request.title}: {exc}", str(exc))
         if isinstance(exc, QuickDownloadRefused):
             return _refused(request, str(exc), str(exc))

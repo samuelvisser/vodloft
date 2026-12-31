@@ -12,6 +12,9 @@
 .vl-progress-icon {margin-right:6px;opacity:.8}
 @media (prefers-reduced-motion:reduce) {.vl-progress-fill {animation:none!important;transition:none!important}.vl-progress-fill.is-indeterminate {width:100%;opacity:.35;animation:vl-progress-pulse 1.6s ease-in-out infinite!important}.download-progress .fa-spin {animation:none}}
 
+/* What the user can do about a failure, under its explanation, such as signing in on its Site. */
+.vl-progress-explanation-action {display:flex;margin-top:8px}
+
 /* The steps of an action's plan, under its explanation. */
 .vl-progress-steps {display:flex;flex-direction:column;gap:4px;margin-top:8px;padding-top:8px;border-top:1px solid var(--divider,#bbb)}
 .vl-progress-step {display:flex;align-items:baseline;gap:6px}

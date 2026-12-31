@@ -440,7 +440,7 @@ def episode_output_template_values(
         "duration_seconds": str(round(episode.duration or 0)),
         "episode_title": episode.title,
         "title": episode.title,
-        "site_number": episode.source_number or "",
+        "site_number": episode.site_number or "",
         "episode_type": ep_info.type or "",
         "episode_extra_type": ep_info.extra_type or "",
         "episode_number": ep_info.episode_number or "",

@@ -6,9 +6,17 @@ from backend.services.download_actions import (
     delete_media_download_artifact_action,
     delete_unavailable_media_download_action,
 )
+from backend.services.download_ownership import FilesRefusedError
 from task_manager.scheduler.registry import task
 from task_manager.scheduler.results import TaskResult
 from task_manager.scheduler.lanes import TaskLane
+
+
+def _refused(action: str, media_download_id: int, exc: FilesRefusedError) -> TaskResult:
+    """Trying again cannot help: VODLoft may not delete the files, and the download keeps them."""
+    return TaskResult(
+        summary=str(exc), outcome="failed", data={"action": action, "media_download_id": media_download_id},
+    )
 
 
 @task(
@@ -51,10 +59,13 @@ async def media_download_bulk_action_worker(
         )
 
     if action == "delete_artifact":
-        deleted = delete_media_download_artifact_action(
-            media_download_id,
-            missing_ok=True,
-        )
+        try:
+            deleted = delete_media_download_artifact_action(
+                media_download_id,
+                missing_ok=True,
+            )
+        except FilesRefusedError as exc:
+            return _refused(action, media_download_id, exc)
         return TaskResult(
             summary=(
                 f"Deleted artifact for download {media_download_id}"
@@ -87,11 +98,14 @@ async def media_download_bulk_action_worker(
         )
 
     if action == "delete_out_of_scope":
-        deleted = delete_media_download_action(
-            media_download_id,
-            missing_ok=True,
-            reason="It was outside its Download Profile's filters.",
-        )
+        try:
+            deleted = delete_media_download_action(
+                media_download_id,
+                missing_ok=True,
+                reason="It was outside its Download Profile's filters.",
+            )
+        except FilesRefusedError as exc:
+            return _refused(action, media_download_id, exc)
         return TaskResult(
             summary=(
                 f"Deleted download {media_download_id}"

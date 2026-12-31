@@ -1,4 +1,6 @@
 import './notifications.css'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import {useState} from 'react'
 import {useQueryClient} from '@tanstack/react-query'
 import toast from '../../lib/toast'
@@ -49,7 +51,9 @@ export default function MessagesActionsSettingsTab() {
                 description="Where messages go, and the media servers, webhooks and scripts that rules can call."
                 bodyClassName="notif-panel-body"
             >
-                <Destinations destinations={destinations.data}/>
+                <Locked reason={demoLock('notifications')}>
+                    <Destinations destinations={destinations.data}/>
+                </Locked>
             </SettingsSection>
             <SettingsSection
                 title="Rules"

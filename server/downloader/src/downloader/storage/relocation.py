@@ -10,10 +10,13 @@ otherwise.
 from __future__ import annotations
 
 import errno
+import hashlib
 import json
 import logging
 import os
 import shutil
+import unicodedata
+from collections.abc import Collection
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -44,8 +47,19 @@ class _Staged:
     published: bool = False
 
 
+# Hidden names of a fixed, short length: a file's own name can be close to the 255 bytes a name may have, so a
+# name made from it plus a suffix would be refused. The journal records which staging file belongs to which file.
 def _private_path(path: Path) -> Path:
-    return path.with_name(f'.{path.name}.vodloft-rename-{uuid4().hex}.tmp')
+    return path.with_name(f'.vodloft-rename-{uuid4().hex}.tmp')
+
+
+def _portable_path(destination: Path) -> Path:
+    """Where a copy to another disk is written before it is published at ``destination``.
+
+    Named after the destination, so recovery after a crash finds an unfinished copy from the journal alone.
+    """
+    digest = hashlib.sha256(str(destination).encode('utf-8', 'surrogateescape')).hexdigest()[:32]
+    return destination.with_name(f'.vodloft-rename-{digest}.copy.tmp')
 
 
 def _write_journal(path: Path, record: dict) -> None:
@@ -62,6 +76,27 @@ def _write_journal(path: Path, record: dict) -> None:
         temporary.unlink(missing_ok=True)
 
 
+def _folded(path: Path) -> str:
+    return unicodedata.normalize("NFC", str(path)).casefold()
+
+
+def taken_by_another(destination: Path, sources: Collection[Path]) -> bool:
+    """Whether a file that is not one of these sources is at ``destination``. On a disk that ignores letter case, such
+    as a Windows or SMB share or a Mac, a destination that differs from a source only in letter case (or in how an
+    accented letter is written) is that source itself, which moves out of the way first."""
+    if destination in sources or not destination.exists():
+        return False
+    folded = _folded(destination)
+    for source in sources:
+        if _folded(source) == folded:
+            try:
+                if os.path.samefile(source, destination):
+                    return False
+            except OSError:
+                pass
+    return True
+
+
 def _move(source: Path, destination: Path, should_cancel: Callable[[], bool]) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
     if should_cancel():
@@ -72,7 +107,7 @@ def _move(source: Path, destination: Path, should_cancel: Callable[[], bool]) ->
     except OSError as exc:
         if exc.errno != errno.EXDEV:
             raise
-    portable = _private_path(destination)
+    portable = _portable_path(destination)
     try:
         if source.is_dir():
             def copy_one(src, dst):
@@ -107,7 +142,8 @@ class RelocationTransaction:
         journal: Path | None = None,
         context: object = None,
     ):
-        self.moves = tuple(move for move in moves if move.source != move.destination)
+        # By their text: Windows paths compare without letter case, and a rename may only change that.
+        self.moves = tuple(move for move in moves if str(move.source) != str(move.destination))
         self.should_cancel = should_cancel
         self.staged: list[_Staged] = []
         self.journal = journal
@@ -139,7 +175,7 @@ class RelocationTransaction:
         for move in self.moves:
             if move.source.is_symlink() or move.destination.is_symlink():
                 raise ValueError('Managed artifacts cannot be symbolic links')
-            if move.destination.exists() and move.destination not in sources:
+            if taken_by_another(move.destination, sources):
                 raise FileExistsError(f'Destination already exists: {move.destination}')
         if not self.moves:
             return
@@ -214,9 +250,8 @@ def _roll_back(record: dict) -> bool:
         # Every source was staged; take back what was published, first all of
         # it, so a destination that is another move's source is free again.
         for source, staging, destination in moves:
-            for leftover in destination.parent.glob(f'.{destination.name}.vodloft-rename-*.tmp'):
-                if leftover in stagings:
-                    continue
+            leftover = _portable_path(destination)
+            if leftover not in stagings and leftover.exists():
                 # A copy to another disk that never finished.
                 shutil.rmtree(leftover) if leftover.is_dir() else leftover.unlink(missing_ok=True)
             if not destination.exists():

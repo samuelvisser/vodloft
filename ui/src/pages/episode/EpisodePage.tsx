@@ -1,4 +1,5 @@
 import {sourceControls} from '../../lib/sourceControls'
+import {useFileChangeRules} from '../../lib/fileChanges'
 import {useState} from 'react'
 import {Link, useLocation, useParams} from 'react-router-dom'
 import toast from '../../lib/toast'
@@ -40,10 +41,13 @@ import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
 import {addLocalMediaProfilePath, preferredFormatLabel} from '../../types/local_media_profile'
 import MetadataRefreshDialogue from '../../components/ActionConfirmDialogue/MetadataRefreshDialogue'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
-import LinkedText from '../../components/common/LinkedText'
+import ClampedDescription from '../../components/common/ClampedDescription'
 import {KeepQuestionNotice} from '../../components/KeepQuestions/KeepQuestions'
 import {nameInText} from '../../lib/nameInText'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
+import {placeholderImage} from '../../lib/placeholderImage'
+import {toImageUrl} from '../../components/Episode/EpisodeCard'
+import CoverPicture from '../../components/common/CoverPicture'
 
 
 const OPERATION_STARTING_MESSAGE = 'This task is starting...'
@@ -111,7 +115,7 @@ function ProfileDownloadRows({episode, downloads, downloadStateKnown, profiles, 
                         confirmSafeDelayDownload={!containsCountdown && !episode.downloadDelayPassed}
                         safeDelayReadyAt={episode.downloadDelayReadyAt}
                         skippedBy={skippedBy}
-                        season={words.season}
+                        words={words}
                         waitsForCountdown={containsCountdown && waitsForCountdown}
                         goneReason={episode.removedBy
                             ? `This ${words.episode.singular} expired on ${episode.removedBy.siteName}, so it can't be downloaded again`
@@ -161,6 +165,7 @@ function EpisodePageSkeleton() {
 }
 
 export default function EpisodePage() {
+    const rewritesFiles = useFileChangeRules().rewrites
     const {id: collectionId, episodeId} = useParams()
     const startOperation = useStartOperation()
     const [metadataRefreshStarting, setMetadataRefreshStarting] = useState(false)
@@ -202,7 +207,7 @@ export default function EpisodePage() {
     const collectionProfiles = profiles?.filter((profile) => (
         isCollectionLocalMediaProfileAvailableFor(profile, collection?.type)
         // A profile limited to other Sites or collections still shows the download it already made.
-        && ((isLocalMediaProfileAvailableForSite(profile, collection?.site?.key) && isLocalMediaProfileChosenFor(profile, collection))
+        && ((isLocalMediaProfileAvailableForSite(profile, episode?.site?.key) && isLocalMediaProfileChosenFor(profile, collection))
             || !!downloads?.some((download) => download.localMediaProfileId === profile.id))
     ))
     const metadataRefreshOperation = useActiveOperation(
@@ -275,10 +280,9 @@ export default function EpisodePage() {
     const downloadStateError = (profiles === undefined ? profilesError : null)
         ?? (!hasDownloadState ? downloadsError : null)
 
-    const coverUrl: string = episode.thumbnailLandscapePath
-        || episode.backgroundImagePath
-        || episode.thumbnailPortraitPath
-        || `https://placehold.co/960x540/png?text=${encodeURIComponent(words.episode.Singular)}+%23${episode.index}`
+    // A picture VODLoft made itself (thumbnails/<name>.jpg) is a path on the API, not an address of its own.
+    const coverUrl = toImageUrl(episode.thumbnailLandscapePath || episode.backgroundImagePath || episode.thumbnailPortraitPath)
+    const coverPlaceholder = placeholderImage(`${words.episode.Singular} #${episode.index}`, 960, 540)
 
     // When the episode was first downloaded, by any profile that still has its file.
     const firstDownloadedAt = (downloads ?? []).reduce<Date | null>((first, download) => {
@@ -287,7 +291,7 @@ export default function EpisodePage() {
             ? download.firstDownloadedAt
             : first
     }, null)
-    const siteLabel = collection.site?.name ?? (episode.sharingUrl ? siteName(episode.sharingUrl) : null) ?? sourceName
+    const siteLabel = episode.site?.name ?? (episode.sharingUrl ? siteName(episode.sharingUrl) : null) ?? sourceName
     const detailsChecked = episode.metadataRefreshedAt
         ? `Details checked ${formatDate(episode.metadataRefreshedAt)}`
         : undefined
@@ -349,11 +353,11 @@ export default function EpisodePage() {
                     ]}/>
                     <div className="episode-title-actions">
                         {episode.sharingUrl && (
-                            <SiteLink className="btn-secondary episode-open-link" url={episode.sharingUrl} siteName={siteLabel} site={collection.site}/>
+                            <SiteLink className="btn-secondary episode-open-link" url={episode.sharingUrl} siteName={siteLabel} site={episode.site}/>
                         )}
                         <ActionMenu
                             items={[
-                                ...(refreshesInfo || refreshProfiles.length > 0 ? [{
+                                ...(refreshesInfo || (rewritesFiles && refreshProfiles.length > 0) ? [{
                                     // Without a lookup at the Site, it only writes what VODLoft knows into the files.
                                     label: refreshesInfo ? `Refresh info from ${siteLabel}` : 'Write new metadata into files',
                                     description: detailsChecked,
@@ -380,7 +384,11 @@ export default function EpisodePage() {
                 </div>
 
                 <div className="episode-cover">
-                    <img src={coverUrl} alt={`${words.episode.Singular} cover`}/>
+                    <CoverPicture
+                        src={coverUrl}
+                        alt={`${words.episode.Singular} cover`}
+                        fallback={<img src={coverPlaceholder} alt={`${words.episode.Singular} cover`}/>}
+                    />
                     {(episode.duration > 0 || isUpcoming) && (
                         <span className="thumb-corner thumb-corner-large">
                             <DurationPill seconds={episode.duration} upcoming={isUpcoming} large/>
@@ -448,7 +456,7 @@ export default function EpisodePage() {
                 {!!episode.description?.trim() && (
                     <section className="episode-description" aria-labelledby="episode-description-title">
                         <h2 id="episode-description-title">Description</h2>
-                        <p><LinkedText text={episode.description}/></p>
+                        <ClampedDescription text={episode.description} lines={10}/>
                     </section>
                 )}
 
@@ -487,7 +495,7 @@ export default function EpisodePage() {
                         {!locked && !downloadStateError && profiles !== undefined && !collectionProfiles?.length && (
                             <p>
                                 {profiles.length ? `No Local Media Profile fits ${nameInText(collection.title)} yet.` : 'No Local Media Profiles configured yet.'}{' '}
-                                <Link to={addLocalMediaProfilePath({collectionType: collection.type, siteKey: collection.site?.key, from: collection.title, collectionId: collection.id, returnTo: `${location.pathname}${location.search}`})}>Add one</Link>
+                                <Link to={addLocalMediaProfilePath({collectionType: collection.type, siteKey: episode.site?.key, from: collection.title, collectionId: collection.id, returnTo: `${location.pathname}${location.search}`})}>Add one</Link>
                                 {' '}to download this {words.episode.singular}.
                             </p>
                         )}

@@ -125,12 +125,26 @@ def download_profile_changes(
         change = DownloadProfileChange(
             name=profile.local_media_profile.name,
             removed=len(removed),
+            removed_titles=_titles([download for download in downloads if download.id in removed]),
             no_longer_wanted=len(out_after - out_before - removed),
             newly_wanted=len(wanted_after - wanted_before - {download.media_item_id for download in downloads}),
         )
         if change.removed or change.no_longer_wanted or change.newly_wanted:
             changes.append(change)
     return changes
+
+
+def _titles(downloads: list[EpisodeMediaDownload]) -> list[str]:
+    """The titles of the downloads' episodes, newest first."""
+    earliest = datetime.min.replace(tzinfo=timezone.utc)
+
+    def published(download: EpisodeMediaDownload) -> datetime:
+        when = download.media.published_date
+        if when is None:
+            return earliest
+        return when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+
+    return [download.media.title for download in sorted(downloads, key=published, reverse=True)]
 
 
 def _judge(

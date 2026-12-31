@@ -33,8 +33,8 @@ logger = logging.getLogger(__name__)
 
 # Episode numbers .01 to .19 belong to an episode; .20 and up are the show's own extra content.
 _SHOW_EXTRA_SEGMENT = 20
-# A show's season of extra content, such as "Extras".
-_EXTRAS_SEASON = re.compile(r"\bextras?\b", re.IGNORECASE)
+# A show's season of extra content, such as "Extras", which VODLoft makes specials (``Site.specials_names``).
+_EXTRAS_SEASON = re.compile(r"(?i)\bextras?\b")
 _TRAILER_TITLE = re.compile(r"\btrailer\b", re.IGNORECASE)
 _PAGE_SIZE = 50
 # A collection's membership level that is whatever the signed-in account has.
@@ -190,8 +190,13 @@ def _membership_plan(membership: str | None) -> str:
 def _looked_up(items: Sequence[ItemRef], *, current: EpisodePublishStatus | None) -> ItemRefresh:
     """Each episode's details, looked up one by one. One The Daily Wire no longer has, or has nothing usable for, such
     as a recording that never finished processing, is removed. One that could not be looked up, such as when its
-    stream could not be read, is left out, to be tried again later."""
-    client = MiddlewareClient()
+    stream could not be read, is left out, to be tried again later.
+
+    Asked with the account's sign-in where there is one, as a listing is, so a members' episode comes with its stream.
+    Without a sign-in, a members' episode without a stream is left out too: The Daily Wire may only keep its stream
+    from someone who is not signed in."""
+    token = _access_token()
+    client = MiddlewareClient(access_token=token)
     details: dict[str, VideoDetails] = {}
     removed: set[str] = set()
     opened: set[str] = set()
@@ -216,7 +221,10 @@ def _looked_up(items: Sequence[ItemRef], *, current: EpisodePublishStatus | None
             logger.warning("Could not read the stream of Daily Wire episode %s", item.slug, exc_info=True)
             continue
         if status is None:
-            removed.add(item.slug)
+            if token is None and detail.is_member_exclusive:
+                logger.info("Not signed in to The Daily Wire, so members' episode %s can't be checked", item.slug)
+            else:
+                removed.add(item.slug)
             continue
         details[item.slug] = _video(
             detail, None, extras=bool(_EXTRAS_SEASON.search(item.season_name or "")), status=status,
@@ -269,6 +277,8 @@ class DailyWireSource(Source):
         creators=True,
         movies=True,
         show_numbers=True,
+        # Its shows keep their extras in a season with Extras in its name, such as Extras or Bonus Extras.
+        specials_names=(_EXTRAS_SEASON.pattern,),
         renames_pending=True,
         pitch="Shows and movies, with your membership",
         creator_names=HOST,

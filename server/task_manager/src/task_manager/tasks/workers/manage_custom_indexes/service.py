@@ -127,7 +127,7 @@ def _reconcile(
 def run_manage_custom_indexes(
     session: Session, *, collection_id: int, local_media_profile_id: int, progress=None,
 ) -> TaskResult:
-    update_progress(progress, 5, "Calculating Episode index ranks")
+    update_progress(progress, None, "Calculating Episode index ranks")
     session.rollback()
 
     def queue_rename(w: Session, result: CustomIndexReconciliationResult) -> None:
@@ -169,7 +169,7 @@ async def run_manage_profile_custom_indexes(
                 auto_rename=False,
             )
         changed += result.assignments_changed
-        update_progress(progress, round(index / max(len(states), 1) * 90), f"Indexed {index}/{len(states)} collections")
+        update_progress(progress, round(index / max(len(states), 1) * 100), f"Indexed {index}/{len(states)} collections")
 
     def queue_rename(w: Session) -> bool:
         profile = w.get(CollectionLocalMediaProfile, local_media_profile_id)

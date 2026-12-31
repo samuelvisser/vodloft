@@ -8,6 +8,8 @@ import {apiUrl} from '../../lib/api'
 import {ApiKeyRejectedError, changeSiteApi} from '../../lib/queries'
 import {SiteAuthenticationReadSchema, type SiteApiRead, type SiteAuthenticationRead} from '../../types/schemas/source'
 import {buildServerAwareSubmit} from '../../utils/buildServerAwareSubmit'
+import Instructions from '../common/Instructions'
+import {siteSteps} from './siteSteps'
 
 type SiteApiValues = {values: Record<string, string>}
 
@@ -149,18 +151,10 @@ export default function SiteApiSettings({site, onSaved}: {site: SiteAuthenticati
                 )}
                 {tested && !problem && !Object.keys(errors).length && <p className="youtube-api-ok" role="status">{site.name} accepts these.</p>}
                 {!setUp && api.steps.length > 0 && (
-                    <details className="youtube-api-guide">
-                        <summary>Get them for free in a few minutes</summary>
-                        <ol>
-                            {api.steps.map((step) => (
-                                <li key={step.text}>
-                                    <span>{step.text}</span>
-                                    {step.url && <a className="btn" href={step.url} target="_blank" rel="noreferrer">{step.button ?? 'Open'}</a>}
-                                </li>
-                            ))}
-                            <li><span>Fill them in above and choose Save and test.</span></li>
-                        </ol>
-                    </details>
+                    <Instructions
+                        title="Get them for free in a few minutes"
+                        steps={[...siteSteps(api.steps), {text: 'Fill them in above and choose Save and test.'}]}
+                    />
                 )}
             </div>
         </div>

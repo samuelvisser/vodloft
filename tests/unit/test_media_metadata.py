@@ -7,7 +7,7 @@ from xml.etree import ElementTree as ET
 import pytest
 
 
-def _episode(*, identifier: str = "numbered"):
+def _episode(*, identifier: str = "numbered", tag: str = "ep", extra_index: int | None = None):
     collection = SimpleNamespace(
         title="The Example Show",
         author_name="Example Host",
@@ -15,7 +15,7 @@ def _episode(*, identifier: str = "numbered"):
         genre="Documentaries",
         content_rating="TV-PG",
     )
-    season = SimpleNamespace(season_number=3)
+    season = SimpleNamespace(season_number=3, season_type="normal")
     episode = SimpleNamespace(
         source_key="dailywire",
         title="An Episode",
@@ -30,6 +30,9 @@ def _episode(*, identifier: str = "numbered"):
         duration=1800.0,
         season=season,
         episode_number="7",
+        episode_identifier=f"{tag}.S03E07",
+        episode_type=tag,
+        extra_index=extra_index,
         index=7,
     )
     return episode, collection
@@ -50,6 +53,16 @@ def test_episode_metadata_keeps_real_season_and_episode_numbers():
     assert metadata.ffmpeg_tags()["dailywire_id"] == "an-episode"
     # The Collection's genre and rating, as ytdl-sub's TV show presets write them into every episode.
     assert (metadata.genres, metadata.content_rating) == (("Documentaries",), "TV-PG")
+
+
+def test_a_special_is_season_0_by_its_extra_index_not_a_main_episodes_number():
+    from backend.services.download_metadata import build_episode_metadata
+
+    episode, collection = _episode(tag="short", extra_index=4)
+    metadata = build_episode_metadata(episode, collection)
+
+    # As the Media Server templates name the file: S00E04, not the S03E07 of the season's main episode 7.
+    assert (metadata.season_number, metadata.episode_number) == (0, 4)
 
 
 def test_date_based_episode_metadata_does_not_invent_numbers():

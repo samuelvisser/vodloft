@@ -6,6 +6,7 @@ import {useLoadMoreOnScroll} from '../../lib/useLoadMoreOnScroll'
 import {formatBytes} from '../../utils/formatting'
 import {formatRunningTime} from '../DownloadProfile/whichEpisodesText'
 import './EpisodeList.css'
+import {collectionWords, type Noun} from '../../lib/collectionWords'
 
 export type EpisodeListRow = {
     id: number
@@ -38,6 +39,8 @@ type EpisodeListProps = {
     /** The rows are being asked for again: an empty list says it is loading, a full one dims until they come. */
     loading?: boolean
     className?: string
+    /** What the collection calls its episodes: tracks in a Music collection. */
+    episode?: Noun
 }
 
 /**
@@ -46,7 +49,7 @@ type EpisodeListProps = {
  * downloads to delete.
  */
 export default function EpisodeList({
-    rows, typeLabel, showSize = false, hasMore, loadingMore, moreFailed, loadMore, loading = false, className,
+    rows, typeLabel, showSize = false, hasMore, loadingMore, moreFailed, loadMore, loading = false, className, episode,
 }: EpisodeListProps) {
     const more = useCallback(() => void loadMore(), [loadMore])
     const {rootRef, endRef} = useLoadMoreOnScroll<HTMLUListElement, HTMLLIElement>(hasMore && !loadingMore && !moreFailed, more)
@@ -58,7 +61,7 @@ export default function EpisodeList({
         >
             {loading && rows.length === 0 && (
                 <li className="episode-list-end" role="status">
-                    <FontAwesomeIcon icon={faIcon('fass', 'spinner')} spin aria-hidden="true"/> Loading episodes…
+                    <FontAwesomeIcon icon={faIcon('fass', 'spinner')} spin aria-hidden="true"/> Loading {(episode ?? collectionWords(null).episode).plural}…
                 </li>
             )}
             {rows.map((row) => {

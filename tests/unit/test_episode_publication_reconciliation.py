@@ -180,6 +180,9 @@ def test_incremental_detail_404_overrides_age_fallback(monkeypatch):
     record = _episode_record("missing-detail", published_at=datetime.now(timezone.utc) - timedelta(hours=10))
 
     class FakeClient:
+        def __init__(self, *, access_token=None):
+            pass
+
         def get_episode_details(self, slug, *, require_member_exclusive):
             raise MiddlewareAPIError("HTTP error 404: episode not found", status_code=404)
 
@@ -253,6 +256,9 @@ def test_metadata_refresh_repairs_wrong_main_episode_identifier(monkeypatch):
     detail = _episode_detail(slug=episode.slug, episode_number="2500.00", publish_status="PUBLISHED")
 
     class FakeClient:
+        def __init__(self, *, access_token=None):
+            pass
+
         def get_episode_details(self, slug, *, require_member_exclusive):
             assert slug == episode.slug
             return detail
@@ -266,7 +272,7 @@ def test_metadata_refresh_repairs_wrong_main_episode_identifier(monkeypatch):
     session.expire_all()
     stored = session.get(type(episode), episode.id)
     assert stored.episode_identifier == "ep.2500"
-    assert stored.source_number == "2500.00"
+    assert stored.site_number == "2500.00"
     session.close()
     engine.dispose()
 

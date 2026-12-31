@@ -6,7 +6,7 @@ from typing import Optional
 
 from fastapi import HTTPException
 from sqlalchemy import func, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from backend.api.models.collection import CollectionAPIReadView
 from backend.db.models import Episode, Collection
@@ -44,6 +44,8 @@ def _collection_view_statement():
             stats.c.max_published_date,
         )
         .outerjoin(stats, stats.c.collection_id == Collection.id)
+        # Each tile shows its creator, and a collection without a link of its own the picture of one of its lists.
+        .options(selectinload(Collection.creator), selectinload(Collection.lists))
     )
 
 

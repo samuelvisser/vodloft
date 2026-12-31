@@ -17,12 +17,15 @@ from backend.db.models import Episode
 from backend.db.models.media_download import MediaDownloadAsset, MediaDownloadBase
 from backend.services.collection_cookies import note_failed_download
 from backend.services.download_metadata import thumbnail_source
+from backend.services.download_options import file_changes
+from backend.services.download_ownership import FilesRefusedError, KeptFilesError, refused_change
 from backend.services.download_plans import prepare_download_plan
 from backend.services.download_relocation import remove_folders_left_empty
 from backend.services.unplayable_formats import downloads_unplayable_formats, tries_unplayable_formats
 from backend.services.media_access import lock_refused, media_access, media_site_key, site_access
 from backend.services.sites import episode_site
 from backend.services.season_moves import follow_new_place
+from backend.services.sign_in_needed import SignInNeeded, download_sign_in
 from backend.services.throttle_guard import record_throttled
 from backend.services.upgrade_check import schedule_first_upgrade_check
 from backend.services.notifications.emitters import episode_downloaded
@@ -37,7 +40,7 @@ from config.network import is_no_internet_error
 from sources import UnknownSourceError, get_source
 from sources.pacing import RequestCanceled, request_context
 from downloader import (
-    AccessRequiredError, DownloadCanceled, EncryptedMediaError, ThrottledError, UnplayableFormatsError, media_chapters, media_duration,
+    AccessRequiredError, DownloadCanceled, EncryptedMediaError, MediaLiveError, ThrottledError, UnplayableFormatsError, media_chapters, media_duration,
 )
 from downloader.capacity import resources
 from downloader.coordinator import DownloadExecution, execute_download_plan
@@ -141,17 +144,23 @@ def _mark_unplayable(session: Session, media_download_id: int) -> bool:
     return True
 
 
-def _refused_access(media_download_id: int, exc: Exception) -> str | None:
-    """The key of the access the Source refused the download for lack of, or None for any other failure.
+def _refused_access(media_download_id: int, exc: Exception) -> tuple[str | None, bool]:
+    """The key of the access the Source refused the download for lack of, or None for any other failure, and whether
+    the Collection just started using the cookies file.
 
     A failure that only asks for signing in is not refused access while the Collection just started
     using the cookies file, because the retry downloads with it.
     """
     if isinstance(exc, AccessRequiredError) and exc.access is not None:
-        return exc.access
+        return exc.access, False
     error = str(exc)
     if run_write_transaction(lambda w: note_failed_download(w, media_download_id, error)):
-        return None
+        return None, True
+    return _refused_key(media_download_id, error), False
+
+
+def _refused_key(media_download_id: int, error: str) -> str | None:
+    """The key of the access the download's Source tells from the error that it lacked, or None."""
     session = get_session()
     try:
         download = session.get(MediaDownloadBase, media_download_id)
@@ -164,6 +173,20 @@ def _refused_access(media_download_id: int, exc: Exception) -> str | None:
         return get_source(source_key).refused_access(error)
     except UnknownSourceError:
         return None
+
+
+def _sign_in_needed(media_download_id: int, exc: Exception) -> SignInNeeded | None:
+    """The Site to sign in on when the download failed because its Site wants someone signed in, or None."""
+    session = get_session()
+    try:
+        download = session.get(MediaDownloadBase, media_download_id)
+        media = download.media if download is not None else None
+        if media is None:
+            return None
+        return download_sign_in(media.source_key, media_site_key(media), str(exc))
+    finally:
+        session.rollback()
+        session.close()
 
 
 def _tell_source_refused(media_download_id: int, access: str) -> None:
@@ -192,7 +215,7 @@ def _lock_media(session: Session, media_download_id: int, access: str) -> str | 
     return found.label if found is not None else "an access VODLoft does not have"
 
 
-def _retire_previous_after_commit(previous: PreviousDownload, execution: DownloadExecution) -> None:
+def _retire_previous_after_commit(media_download_id: int, previous: PreviousDownload, execution: DownloadExecution) -> None:
     """Remove superseded paths only once the new download is fully committed."""
     retained = frozenset((
         execution.result.path,
@@ -202,7 +225,11 @@ def _retire_previous_after_commit(previous: PreviousDownload, execution: Downloa
         path for path in (previous.media.path, *(asset.path for asset in previous.assets))
         if str(path) not in retained and path.exists()
     ]
+    if not file_changes().deletes:
+        # They stay where they are, no longer a download's.
+        return
     retire_superseded_files(previous, retained_paths=retained)
+    refused_change({media_download_id: [path for path in superseded if path.exists()]})
     # A new name can put the download in another folder; the old one goes when nothing at all is left in it.
     remove_folders_left_empty(
         (path.parent for path in superseded if not path.exists()),
@@ -349,6 +376,9 @@ def run_download(
                 file_path, size_bytes, fingerprint = current.file_path, current.artifact_size_bytes, current.artifact_fingerprint
                 assets = tuple((asset.path, asset.size_bytes, asset.fingerprint) for asset in current.assets)
                 session.rollback()
+                if preserving_artifact and not file_changes().deletes and file_path and Path(file_path).exists():
+                    # Its new file would take the place of one VODLoft may not replace.
+                    raise KeptFilesError(file_path)
                 if preserving_artifact:
                     previous = capture_previous_download(
                         file_path, size_bytes=size_bytes, fingerprint=fingerprint, assets=assets,
@@ -425,7 +455,7 @@ def run_download(
                 elif previous is not None:
                     # Changed output paths and local HLS bundles cannot be
                     # replaced as a single file; publish first, retire second.
-                    _retire_previous_after_commit(previous, execution)
+                    _retire_previous_after_commit(media_download_id, previous, execution)
             except Exception:
                 logger.exception(
                     "Completed download %s but could not clean replacement files",
@@ -446,6 +476,12 @@ def run_download(
             **attempt, error=exc, lifecycle=asdict(tracker.snapshot()),
         )
         canceled = isinstance(exc, (DownloadCanceled, RequestCanceled))
+        if previous is not None and not canceled:
+            # The new file could not take the place of the old one. Said of the old files, in place of the system's error.
+            refusal = refused_change(
+                {media_download_id: [previous.media.path, *(asset.path for asset in previous.assets)]}, exc, action="replace",
+            )
+            exc = refusal or exc
         if isinstance(exc, ThrottledError):
             # Not a failure: the download waits for the Site's pause to end and is tried again.
             height = exc.height
@@ -454,10 +490,11 @@ def run_download(
             ))
             return TaskResult(summary=f"{title}: only {height}p was offered, so it is tried again later", outcome="failed")
         refused = None
+        signing_in = False
         if not canceled and not isinstance(exc, EncryptedMediaError):
             try:
                 # A Collection with automatic cookies uses the cookies file from the retry on.
-                refused = _refused_access(media_download_id, exc)
+                refused, signing_in = _refused_access(media_download_id, exc)
             except Exception:
                 logger.exception("Could not tell whether download %s was refused for lack of access", media_download_id)
             if refused:
@@ -507,6 +544,16 @@ def run_download(
             if label is not None:
                 # Retrying cannot help until VODLoft has the access, so the media waits, locked.
                 return TaskResult(summary=f"{title} is locked: {label}", outcome="failed")
+        if isinstance(exc, FilesRefusedError):
+            # Retrying cannot help until VODLoft may change the old files, which it keeps.
+            return TaskResult(summary=str(exc), outcome="failed")
+        if isinstance(exc, MediaLiveError):
+            # Retrying cannot help until the stream has ended; the failed download says why.
+            return TaskResult(summary=str(exc), outcome="failed")
+        needed = None if canceled or refused or signing_in else _sign_in_needed(media_download_id, exc)
+        if needed is not None:
+            # Retrying cannot help until someone signs in on the Site: the download says so, with the Site.
+            return TaskResult(summary=needed.message, data={"sign_in": asdict(needed)}, outcome="failed")
         raise
     finally:
         if execution is not None:

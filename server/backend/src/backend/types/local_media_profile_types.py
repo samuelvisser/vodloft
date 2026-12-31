@@ -212,6 +212,8 @@ class EpisodeMoveOutcome(StrEnum):
     """The download's file is missing."""
     BUSY = "busy"
     """A download is running for the episode."""
+    NOT_ALLOWED = "not_allowed"
+    """The Downloaded files setting does not let VODLoft move its files to the new path."""
 
     @property
     def moves(self) -> bool:

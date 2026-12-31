@@ -14,8 +14,21 @@ function post(endpoint: BulkEndpoint, action: string, body: unknown, signal?: Ab
     })
 }
 
+/** A bulk request VODLoft answered with an error, with the HTTP status it answered with. */
+export class BulkRequestError extends Error {
+    constructor(readonly status: number) {
+        super(`The request failed (${status})`)
+    }
+}
+
+/** Whether a bulk request may have gone ahead although no answer said so: the connection dropped, or a proxy in
+ *  front of VODLoft gave up waiting. */
+export function outcomeUnknown(error: unknown): boolean {
+    return error instanceof TypeError || (error instanceof BulkRequestError && error.status > 500)
+}
+
 async function parsed<T>(response: Response, schema: {parse(value: unknown): T}): Promise<T> {
-    if (!response.ok) throw new Error(`The request failed (${response.status})`)
+    if (!response.ok) throw new BulkRequestError(response.status)
     return schema.parse(await response.json())
 }
 

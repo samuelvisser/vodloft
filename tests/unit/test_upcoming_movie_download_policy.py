@@ -25,7 +25,6 @@ def test_upcoming_movie_allows_extras_but_not_full_movie(tmp_path, monkeypatch):
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
     monkeypatch.setattr(get_settings().download_settings, "download_root", tmp_path)
-    monkeypatch.setattr(movie_service, "ensure_movie_release_metadata", lambda _s, _movie: None)
 
     profile = VideoLocalMediaProfile(
         slug="movies",
@@ -97,7 +96,6 @@ def test_released_movie_downloads_even_when_daily_wire_turns_off_offline_downloa
     Base.metadata.create_all(engine)
     session = sessionmaker(bind=engine)()
     monkeypatch.setattr(get_settings().download_settings, "download_root", tmp_path)
-    monkeypatch.setattr(movie_service, "ensure_movie_release_metadata", lambda _s, _movie: None)
 
     profile = VideoLocalMediaProfile(
         slug="movies",

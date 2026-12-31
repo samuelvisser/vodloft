@@ -254,6 +254,37 @@ def test_replacement_failure_before_staging_preserves_original(
         assert current.downloaded_at == downloaded_at
 
 
+def test_a_refused_replacement_keeps_the_file_and_says_vodloft_has_no_permission(old_download, monkeypatch):
+    from backend.db.models import AttentionState
+    from downloader import coordinator
+    from downloader.storage import replacement
+    from task_manager.tasks import download_adapter
+
+    factory, media_download_id, old, sidecar, _downloaded_at = old_download
+
+    def download(_url, path, **_kwargs):
+        Path(path).write_bytes(b"new raw media")
+        return DownloadResult(path, len(b"new raw media"))
+
+    def refuse(*_args, **_kwargs):
+        raise PermissionError(13, "Permission denied", str(old))
+
+    monkeypatch.setattr(coordinator, "download_file", download)
+    monkeypatch.setattr(coordinator, "embed_media", lambda path, **kwargs: None)
+    monkeypatch.setattr(replacement, "_stage_completed_file", refuse)
+    with factory() as session:
+        result = download_adapter.run_download(
+            session, media_download_id=media_download_id, is_redownload=True, prepare_existing_artifact=True,
+        )
+
+    assert result.outcome == "failed"
+    assert "VODLoft has no permission to replace 2 files" in result.summary
+    assert (old.read_bytes(), sidecar.read_bytes()) == (b"existing complete media", b"<old />")
+    with factory() as session:
+        [state] = session.query(AttentionState).filter_by(kind="downloads_not_ours")
+        assert {file["path"] for file in state.data["files"]} == {str(old), str(sidecar)}
+
+
 def test_retiring_replaced_hls_removes_only_owned_bundle(tmp_path):
     from downloader.storage.replacement import (
         OwnedFile, PreviousDownload, retire_superseded_files,
@@ -705,3 +736,34 @@ def test_startup_recovery_drops_an_unpublished_attempt_it_cannot_finish(
     assert sidecar.read_bytes() == b"<old />"
     assert not list(old.parent.glob(".vodloft-replacement-*.json"))
     assert not list(old.parent.glob(".vodloft-replace-*.part"))
+
+
+def test_a_redownload_leaves_a_file_that_has_a_new_sidecars_name(tmp_path):
+    from downloader.storage import replacement
+    from downloader.storage.identity import inspect_artifact
+
+    old = tmp_path / "library" / "Episode.mp4"
+    old.parent.mkdir()
+    old.write_bytes(b"old media")
+    # The profile writes NFOs now; a media server saved one here before.
+    theirs = old.with_suffix(".nfo")
+    theirs.write_bytes(b"<theirs />")
+    identity = inspect_artifact(old)
+    previous = replacement.capture_previous_download(
+        str(old), size_bytes=identity.size_bytes, fingerprint=identity.fingerprint, assets=(),
+    )
+    media = tmp_path / "new.mp4"
+    media.write_bytes(b"new media")
+    nfo = tmp_path / "new.nfo"
+    nfo.write_bytes(b"<ours />")
+
+    journal, _identity, published = replacement.publish_replacement(
+        media_download_id=1, previous=previous, media_source=media,
+        sidecars=(replacement.ReplacementSidecar("nfo", "nfo", nfo, ".nfo"),),
+        downloaded_bytes=1, format_downloaded="new", downloaded_publish_status=None, should_cancel=lambda: False,
+    )
+
+    assert published == ()
+    assert old.read_bytes() == b"new media"
+    assert theirs.read_bytes() == b"<theirs />"
+    journal.cleanup_committed()

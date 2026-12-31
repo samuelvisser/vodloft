@@ -1,11 +1,10 @@
-from fastapi import APIRouter, status
+from fastapi import APIRouter
 
 from .service import *
 from ...models.season import *
 from backend.app import db_session
 from backend.security.access import Area, Level
 from backend.security.deps import requires
-from backend.db.core import run_write_transaction
 
 router = APIRouter(prefix="/collections/{collection_slug}/seasons", tags=["Seasons"])
 
@@ -20,20 +19,6 @@ def season_list(collection_slug: str):
         return get_seasons_list(s, collection_slug)
 
 
-@router.post("", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=SeasonAPIRead, status_code=status.HTTP_201_CREATED)
-def season_create(body: SeasonAPICreate):
-    """
-    Create a new season for a collection.
-
-    Creates a new season with the provided metadata and associates it with a collection.
-    Returns the created season with a generated slug identifier.
-    """
-    def work(s):
-        return create_season(s, body)
-
-    return run_write_transaction(work)
-
-
 @router.get("/{season_slug}", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=SeasonAPIRead)
 def season_detail(collection_slug: str, season_slug: str):
     """
@@ -44,17 +29,4 @@ def season_detail(collection_slug: str, season_slug: str):
     with db_session() as s:
         return get_season(s, collection_slug, season_slug)
 
-
-@router.patch("/{season_slug}", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=SeasonAPIRead)
-def season_update(collection_slug: str, season_slug: str, body: SeasonAPIUpdate):
-    """
-    Update an existing season's metadata.
-
-    Partially updates season information with the provided fields.
-    Only specified fields will be modified; omitted fields remain unchanged.
-    """
-    def work(s):
-        return update_season(s, collection_slug, season_slug, body)
-
-    return run_write_transaction(work)
 

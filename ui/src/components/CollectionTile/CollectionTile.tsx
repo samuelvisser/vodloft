@@ -1,9 +1,10 @@
 import {Link} from 'react-router-dom'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import {faIcon} from '../../icons/faIcon'
+import CollectionArtPlaceholder from '../CollectionArtPlaceholder/CollectionArtPlaceholder'
 import {toImageUrl} from '../Episode/EpisodeCard'
-import CollectionTileArt from '../CollectionTileArt/CollectionTileArt'
-import SourceBadge from '../Source/SourceBadge'
+import FittedArt from '../common/FittedArt'
+import SiteBadge from '../Site/SiteBadge'
 import {wordsFor} from '../../lib/collectionWords'
 import {useActiveOperation} from '../OperationNotifier/OperationNotifier'
 import CollectionIndexingProgress from '../CollectionIndexingProgress/CollectionIndexingProgress'
@@ -27,7 +28,7 @@ export function TileStats({parts}: {parts: (string | null | undefined)[]}) {
     )
 }
 
-/** A collection as the Library shows it, wherever it is shown: square artwork with its Source, its title, what it is
+/** A collection as the Library shows it, wherever it is shown: square artwork with its Site, its title, what it is
  *  on its Site (never its author), and its episodes and years. */
 export default function CollectionTile({collection, selection}: CollectionTileProps) {
     // The tile is square, so square artwork comes first when a Source has it.
@@ -42,9 +43,9 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
         <>
             <span className="library-tile-art">
                 {image
-                    ? <CollectionTileArt key={image} src={image}/>
-                    : <span className="collection-art-placeholder"><FontAwesomeIcon icon={faIcon('fass', 'podcast')}/></span>}
-                <SourceBadge sourceKey={collection.sourceKey} className="library-tile-source"/>
+                    ? <FittedArt key={image} src={image} frame="square"/>
+                    : <CollectionArtPlaceholder type={collection.type}/>}
+                <SiteBadge site={collection.site} className="library-tile-source"/>
                 {moves > 0 && (
                     <span
                         className="library-tile-moves"
@@ -66,8 +67,8 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
                     )}
                     {collection.id !== undefined && (
                         <CollectionIndexingProgress
-                            collectionId={collection.id} collectionSlug={collection.slug}
-                            pollForStart={collection.episodeCount === 0} className="library-collection-indexing"
+                            collectionId={collection.id} episode={wordsFor(collection).episode}
+                            className="library-collection-indexing"
                         />
                     )}
                 </span>
@@ -76,10 +77,10 @@ export default function CollectionTile({collection, selection}: CollectionTilePr
     )
     if (selection) {
         return (
-            <div className={`library-tile bulk-tile${selection.chosen ? ' is-selected' : ''}`} role="listitem" onClick={selection.onToggle}>
+            <div className={`library-tile bulk-tile${selection.chosen ? ' is-selected' : ''}`} onClick={selection.onToggle}>
                 {content}
             </div>
         )
     }
-    return <Link className="library-tile" to={`/collection/${collection.slug}`} role="listitem">{content}</Link>
+    return <Link className="library-tile" to={`/collection/${collection.slug}`}>{content}</Link>
 }

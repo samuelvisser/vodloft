@@ -17,6 +17,7 @@ from task_manager.scheduler.results import TaskResult
 from task_manager.tasks.helpers.custom_index_readiness import (
     custom_index_pair_lock, pair_is_ready, request_missing_index_repair, wait_for_custom_index_pair,
 )
+from backend.services.download_ownership import FilesRefusedError, refused_files
 from task_manager.tasks.helpers.progress import PlanStep, report_plan, update_progress
 from task_manager.tasks.workers.rename_collection_profile_files.service import run_rename_collection_profile_files
 from task_manager.tasks.helpers.metadata_files import run_rewrite_collection_profile_metadata
@@ -24,7 +25,7 @@ from task_manager.tasks.helpers.metadata_files import run_rewrite_collection_pro
 logger = logging.getLogger(__name__)
 
 _DATA_KEYS = ("files_renamed", "files_unchanged", "files_skipped_existing", "files_retagged", "nfos_written",
-              "files_skipped", "files_failed", "rename_failed")
+              "files_skipped", "files_failed", "files_refused", "files_refused_adopted", "rename_failed")
 
 
 def _plan(collection_id: int, *, renumbering: bool, profile_ids: list[int] | None = None) -> list[StageSpec]:
@@ -82,6 +83,7 @@ async def change_collection_identification(
         plan.add(*_plan(resource_id, renumbering=renumber, profile_ids=added))
 
     totals = dict.fromkeys(_DATA_KEYS, 0)
+    refusals: list[str] = []
     for profile_id in profile_ids:
         try:
             while True:
@@ -95,10 +97,12 @@ async def change_collection_identification(
                             collection_id=resource_id, local_media_profile_id=profile_id,
                             progress=PlanStep(plan, progress, f"rename:{profile_id}"),
                         )
-                    except (OSError, ValueError):
+                    except (OSError, ValueError) as exc:
                         # The episodes have their new numbers already: a file that cannot move, such as one that
                         # went missing, keeps its name, and Rename files can move it later.
                         logger.warning("Could not rename the files of Local Media Profile %s", profile_id, exc_info=True)
+                        if isinstance(exc, FilesRefusedError):
+                            refusals.append(str(exc))
                         renamed = TaskResult(summary="Could not rename the files", data={"rename_failed": 1})
                         plan.fail(f"rename:{profile_id}")
                     plan.complete(f"rename:{profile_id}")
@@ -133,5 +137,10 @@ async def change_collection_identification(
             summary += f"; the files of {totals['rename_failed']} Local Media Profile(s) could not all be renamed"
         if totals["files_failed"]:
             summary += f"; {totals['files_failed']} file(s) kept their old metadata"
+        if totals["files_refused"]:
+            refusals.append(refused_files("update", totals["files_refused"], totals["files_refused_adopted"]))
+        if refusals:
+            summary += f". {' '.join(refusals)}"
     update_progress(progress, 100, summary)
-    return TaskResult(summary=summary, data={"episodes_renumbered": renumbered, **totals})
+    return TaskResult(summary=summary, data={"episodes_renumbered": renumbered, **totals},
+                      outcome="partial" if refusals else "succeeded")

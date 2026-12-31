@@ -28,6 +28,9 @@ def test_a_metadata_refresh_tells_the_level_an_episode_is_for(monkeypatch):
     records = {}
 
     class FakeClient:
+        def __init__(self, *, access_token=None):
+            pass
+
         def get_episode_details(self, slug, *, require_member_exclusive):
             return records[slug]
 

@@ -11,6 +11,10 @@ on:
         required: true
         type: string
 
+env:
+  # Stays at the top of the draft's notes until its Debian packages and apt index are attached.
+  PACKAGES_PENDING: "> **Do not publish yet:** the Debian packages and the apt index are still being built. This line goes away once they are attached to this release."
+
 permissions:
   contents: write
   # The Debian packages take their UI from the release's container image.
@@ -76,8 +80,9 @@ jobs:
             gh release upload "$RELEASE_TAG" .docker/docker-compose.yml --clobber
             exit 0
           fi
-          # 0.x versions are betas and release candidates are tests, so both are marked as pre-releases.
-          if [[ "$RELEASE_TAG" == v0.* || "$RELEASE_TAG" == *rc* ]]; then
+          # 0.x versions are betas, and a release candidate such as v1.0.0rc1 is not the release yet,
+          # so both are marked as pre-releases.
+          if [[ "$RELEASE_TAG" == v0.* || "$RELEASE_TAG" =~ (a|b|rc)[0-9]+$ ]]; then
             channel=--prerelease
           else
             channel=--latest
@@ -85,6 +90,9 @@ jobs:
           # Every release says how to upgrade to exactly this version. GitHub adds its
           # generated notes (the full changelog) after these.
           {
+            # apt reads the newest published release, so a draft published before its packages are attached
+            # breaks apt for everyone. The last job removes this line once they are.
+            printf '%s\n\n' "$PACKAGES_PENDING"
             printf '## Upgrading\n\n'
             python release.py upgrade-steps --version "${RELEASE_TAG#v}"
             # apt's repository is the latest release, which a pre-release never is.
@@ -143,7 +151,7 @@ jobs:
           printf '%s\n' "$APT_SIGNING_KEY" | gpg --batch --import
           gpg --batch --export > ui-build/vodloft-archive-keyring.gpg
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-ui
           path: ui-build
@@ -164,7 +172,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: debian-ui
           path: ui-build
@@ -175,7 +183,7 @@ jobs:
           .debian/build-deb.sh --ui-dir ui-build/ui --build-id "$(cat ui-build/build-id)" \
             --keyring ui-build/vodloft-archive-keyring.gpg --arch "${{ matrix.arch }}" --out dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: debian-package-${{ matrix.arch }}
           path: dist/*.deb
@@ -189,7 +197,7 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: debian-package-*
           merge-multiple: true
@@ -219,3 +227,22 @@ jobs:
           cd apt
           gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber \
             vodloft_*.deb Packages Packages.gz Release InRelease Release.gpg vodloft-archive-keyring.gpg
+
+      - name: Say the release is ready to publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.release.outputs.tag }}
+        shell: bash
+        run: |
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          python - "$RUNNER_TEMP/notes.md" <<'PY'
+          import os
+          import sys
+          from pathlib import Path
+
+          notes = Path(sys.argv[1])
+          pending = os.environ["PACKAGES_PENDING"]
+          text = notes.read_text()
+          notes.write_text(text.replace(pending + "\n\n", "").replace(pending, ""))
+          PY
+          gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"

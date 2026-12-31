@@ -21,9 +21,9 @@ from backend.db.datetime_types import utc_datetime
 from backend.db.models import Collection, Episode
 from backend.db.models.stream_profile import WebdavStreamProfile
 from backend.services.collection_assets import collection_asset_sources
-from backend.services.extra_indexes import is_extra
-from backend.services.download_metadata import build_episode_metadata, build_season_metadata, build_show_metadata
+from backend.services.download_metadata import build_episode_metadata, build_season_metadata, build_show_metadata, is_special
 from backend.services.stream_episodes import get_stream_items
+from backend.services.stream_profile_sites import episode_settings
 from backend.services.stream_tokens import profiles_for_token
 from backend.services.thumbnails import own_thumbnail_file
 from backend.services.video_cache import artwork_cache_path, mark_used
@@ -138,21 +138,11 @@ _OTHER = "Other"
 _SPECIALS_SEASON = MediaServerMetadata(kind="season", title=_SPECIALS, season_number=0)
 
 
-def _is_special(episode: Episode) -> bool:
-    """Whether the episode is a special: an extra, as the Media Server output templates tell, other than a
-    trailer or an episode extra, which are listed in folders of their own."""
-    season = episode.season
-    return (
-        is_extra(season.season_type if season else None, episode.episode_identifier)
-        and episode.episode_type not in (EpIdType.TRAILER, EpIdType.EP_EXTRA)
-    )
-
-
 def _episode_metadata(episode: Episode, by_number: bool) -> MediaServerMetadata:
     """What the episode's NFO file and name say about it. A show numbered by season keeps its specials in
     season 0, numbered by their extra index so that no two share a number."""
     metadata = build_episode_metadata(episode, episode.collection)
-    if not (by_number and _is_special(episode)):
+    if not (by_number and is_special(episode)):
         return metadata
     return replace(metadata, season_number=0, episode_number=episode.extra_index)
 
@@ -208,7 +198,7 @@ def _add_episode_extra(
     the episode is listed; otherwise in the show's Trailers or Other folder, which most media players read."""
     info = episode.episode_identifier_info
     trailer = info.extra_type == EpisodeExtraType.TRAILER
-    extension = _EXTENSIONS[profile.media_kinds[0]]
+    extension = _EXTENSIONS[profile.media_kinds(episode_settings(profile, episode))[0]]
     episode_file = listed.get((info.season_number, info.episode_number)) if profile.episode_extras else None
     if episode_file is not None:
         parent, base = episode_file
@@ -240,7 +230,7 @@ def show_folder(s: Session, profile: WebdavStreamProfile) -> ShareFolder:
         if download is None or not (path := Path(download.file_path)).is_file():
             continue
         modified = _modified(path)
-        extension = _EXTENSIONS[profile.media_kinds[0]]
+        extension = _EXTENSIONS[profile.media_kinds(episode_settings(profile, episode))[0]]
         if episode.episode_type == EpIdType.TRAILER:
             # Plex and Jellyfin play the files in a show's Trailers folder as its trailers, by the name of the file.
             # The trailer's own number keeps the names apart and in order.

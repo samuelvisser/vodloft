@@ -7,6 +7,9 @@ VODLoft alone manages: a hidden ``.vodloft-*`` folder, or the setting's own
 default. Anything else, such as ``/tmp`` or a folder of the user's own, keeps
 its contents and stays where it is. The download root is never touched.
 
+The same goes for a folder VODLoft stops using because of another setting: the Stream Video Cache and quick
+downloads move to the system's temporary folder, and back, with Downloaded files.
+
 Quick downloads and thumbnails move to the new folder first, so a ready file
 or a thumbnail is not lost. Startup runs this while no download runs, so a
 download that was staged in the old temporary folder is reconciled before the
@@ -36,6 +39,14 @@ _MANAGED_FOLDER_SETTINGS = (
 # Settings whose contents should outlive a move.
 _MOVED_CONTENTS = frozenset({"quick_download_root", "thumbnail_root"})
 _MANAGED_NAME_PREFIX = ".vodloft-"
+# Settings whose folder VODLoft does not always use: where it may not delete downloaded files, these are in the
+# system's temporary folder instead (``DownloadSettings.stream_cache_folder``). The one in use is the one that stays.
+_IN_USE = {"stream_cache_root": "stream_cache_folder", "quick_download_root": "quick_download_folder"}
+
+
+def _in_use(download_settings, setting: str) -> Path:
+    """The folder VODLoft uses now for this setting."""
+    return Path(getattr(download_settings, _IN_USE.get(setting, setting)))
 
 
 def _state_path() -> Path:
@@ -86,7 +97,7 @@ def _may_remove(download_settings, setting: str, folder: Path) -> bool:
             return False
     # Nor one that is, holds or sits in a folder VODLoft uses now.
     for current_setting in _MANAGED_FOLDER_SETTINGS:
-        current = Path(getattr(download_settings, current_setting)).resolve()
+        current = _in_use(download_settings, current_setting).resolve()
         if resolved == current or resolved.is_relative_to(current) or current.is_relative_to(resolved):
             logger.info("Left the former %s folder %s in place, because it overlaps %s", setting, folder, current)
             return False
@@ -117,7 +128,7 @@ def _retire(download_settings, setting: str, folder: Path) -> bool:
         # Publish or roll back what an interrupted download left staged there.
         cleanup_abandoned_temporary_downloads(folder, download_settings.download_root)
     if setting in _MOVED_CONTENTS:
-        _move_contents(folder, Path(getattr(download_settings, setting)))
+        _move_contents(folder, _in_use(download_settings, setting))
     try:
         shutil.rmtree(folder)
     except OSError as exc:
@@ -130,7 +141,7 @@ def _retire(download_settings, setting: str, folder: Path) -> bool:
 def retire_changed_folders(download_settings) -> int:
     """Remove the managed folders of settings that changed since the last start. Run it while no download runs."""
     previous = _load_state()
-    current = {setting: str(getattr(download_settings, setting)) for setting in _MANAGED_FOLDER_SETTINGS}
+    current = {setting: str(_in_use(download_settings, setting)) for setting in _MANAGED_FOLDER_SETTINGS}
     removed = 0
     kept: dict[str, str] = {}
     for setting, folder in previous.items():

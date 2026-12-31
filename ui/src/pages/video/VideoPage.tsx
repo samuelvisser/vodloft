@@ -8,6 +8,7 @@ import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import ActionMenu from '../../components/ActionMenu/ActionMenu'
 import ConfirmDialog from '../../components/ConfirmDialog/ConfirmDialog'
 import {toImageUrl} from '../../components/Episode/EpisodeCard'
+import CoverPicture from '../../components/common/CoverPicture'
 import SourceBadge from '../../components/Source/SourceBadge'
 import {VideoDownloadRow} from '../../components/Video/VideoDownloadRow'
 import {faIcon} from '../../icons/faIcon'
@@ -25,7 +26,7 @@ import {apiUrl} from '../../lib/api'
 import DurationPill from '../../components/common/DurationPill'
 import {addLocalMediaProfilePath} from '../../types/local_media_profile'
 import Breadcrumb from '../../components/common/Breadcrumb/Breadcrumb'
-import LinkedText from '../../components/common/LinkedText'
+import ClampedDescription from '../../components/common/ClampedDescription'
 import {useDocumentTitle} from '../../lib/useDocumentTitle'
 
 /** The site a video is on, since one Source can serve many sites. */
@@ -153,9 +154,11 @@ export default function VideoPage() {
                 </div>
 
                 <div className="episode-cover">
-                    {cover
-                        ? <img src={cover} alt="Video thumbnail"/>
-                        : <div className="video-cover-placeholder"><FontAwesomeIcon icon={faIcon('fass', 'film')}/></div>}
+                    <CoverPicture
+                        src={cover}
+                        alt="Video thumbnail"
+                        fallback={<div className="video-cover-placeholder"><FontAwesomeIcon icon={faIcon('fass', 'film')}/></div>}
+                    />
                     {video.duration > 0 && (
                         <span className="thumb-corner thumb-corner-large"><DurationPill seconds={video.duration} large/></span>
                     )}
@@ -202,7 +205,7 @@ export default function VideoPage() {
                 {!!video.description?.trim() && (
                     <section className="episode-description" aria-labelledby="video-description-title">
                         <h2 id="video-description-title">Description</h2>
-                        <p><LinkedText text={video.description}/></p>
+                        <ClampedDescription text={video.description} lines={10}/>
                     </section>
                 )}
 

@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from backend.api.models.source import (
+    DownloadOptionsAPIRead, DownloadProfileDefaultsAPIRead, SiteOptionsAPIRead, UpgradeChecksAPIRead,
     ApiKeyNoteAPIRead, ApiStatusAPIRead, LinkFirstLookAPIRead, ProgramStatusAPIRead, SourceProblemAPIRead, ResolvedLinkAPIRead, ResolvedLinkPreviewAPIRead, SearchResultsAPIRead, CollectionDetailsAPIRead,
     SourceAPIRead, SourceSiteAPIRead,
 )
@@ -24,7 +25,10 @@ from backend.services.link_seasons import seasons_plan
 from backend.services.media_access import access_locked, link_access
 from backend.services.local_media_profile_sites import known_site_keys
 from backend.services.sites import collection_kind, preferred_sources, site_record
-from backend.services.source_requests import asking_source
+from backend.services.site_settings import download_profile_defaults, offered_settings, profile_seasons
+from config.settings.site_settings import SiteSettingGroup
+from backend.services.sign_in_needed import SignInNeededError
+from backend.services.source_requests import SourceRequestError, asking_source
 from config.network import is_no_internet_error
 from progress_plan import PlanTracker, StageSpec
 from backend.services.users import settings_row
@@ -43,6 +47,21 @@ _HIGHEST = MembershipLevel(HIGHEST_LEVEL, "Highest allowed", "Whatever the membe
 
 class LinkNotRecognisedError(LookupError):
     pass
+
+
+def site_options_read(site: Site, source: Source) -> SiteOptionsAPIRead:
+    """What a Site offers its collections beyond the usual choices of the Source that reads them."""
+    return SiteOptionsAPIRead(
+        settings=offered_settings(site, SiteSettingGroup.DOWNLOAD_PROFILE),
+        profile_defaults=DownloadProfileDefaultsAPIRead.model_validate(download_profile_defaults(site)),
+        profile_seasons=profile_seasons(site, source),
+        upgrade_checks=UpgradeChecksAPIRead.model_validate(site.upgrade_checks), site_key=site.key, site_name=site.name,
+        stream_methods=site.stream_methods,
+        stream_video_heights=site.stream_video_heights, stream_file_height=site.stream_file_height,
+        stream_proxy_choice=site.stream_proxy_choice,
+        video_output_help=site.video_output_help,
+        downloads=DownloadOptionsAPIRead.model_validate(site.downloads),
+    )
 
 
 def list_sources(s: Session) -> list[SourceAPIRead]:
@@ -82,7 +101,7 @@ def source_with(source_id: str, feature: Feature) -> Source:
 def lookup_show_details(access: Access, source: Source, url: str) -> CollectionDetailsAPIRead:
     """Look up a collection to add, shaped like the fields of a new collection."""
     access.check_link(source, url)
-    with asking_source(f"{source.name} could not look up this collection"), ytdlp_call_options(source):
+    with asking_source(f"{source.name} could not look up this collection", link=(source, url)), ytdlp_call_options(source):
         details = source.collection_details(url)
     try:
         music = source.music_reason(url, details)
@@ -112,6 +131,8 @@ def lookup_show_details(access: Access, source: Source, url: str) -> CollectionD
         seasons=details.seasons,
         audio_only=site.audio_only,
         show_numbers=site.show_numbers,
+        list_order=site.list_order,
+        playlist=source.is_list(details.url),
         membership_level=(details.membership_level or FREE_LEVEL) if levels else FREE_LEVEL,
         membership_levels=levels,
         kind=collection_kind(details.url, source.id),
@@ -255,6 +276,7 @@ def _to_read(s: Session, source: Source, link: ResolvedLink, candidates: list[So
         site_key=on_site.key,
         site_name=on_site.name,
         drm_protected=link.drm_protected,
+        live=link.live,
         access=link.access,
         access_label=found.label if found is not None else None,
         access_description=found.description if found is not None else None,
@@ -332,16 +354,29 @@ def resolve_link(s: Session, access: Access, question: LinkQuestion, plan: PlanT
             return _to_read(s, source, link, question.allowed)
     if question.one_source:
         raise LinkNotRecognisedError(f"{question.asked[0].name} does not recognise this link")
-    raise LinkNotRecognisedError(
-        "VODLoft finds no video, channel or playlist at this link. Check that the link is complete."
-    )
+    note = _links_note(question.url, question.asked[0]) or "Check that the link is complete."
+    raise LinkNotRecognisedError(f"VODLoft finds no video, channel or playlist at this link. {note}")
+
+
+def _links_note(url: str, source: Source) -> str | None:
+    """What the link's Site lets VODLoft add, for a Site whose Sources only read some of its links, such as X's posts
+    but not its accounts."""
+    return source_site(url, source.id).links_note
 
 
 def _first_resolved(access: Access, question: LinkQuestion, plan: PlanTracker) -> tuple[Source, ResolvedLink] | None:
     """The first Source of the question that resolves the link, with what it found there, as the user may use it."""
     for source in question.asked:
-        with asking_source(f"{source.name} could not look up this link"), ytdlp_call_options(source):
-            link = source.resolve(question.url, plan)
+        try:
+            with asking_source(f"{source.name} could not look up this link", link=(source, question.url)), ytdlp_call_options(source):
+                link = source.resolve(question.url, plan)
+        except SignInNeededError:
+            raise
+        except SourceRequestError as exc:
+            # Such as yt-dlp's broken reader of Instagram accounts: say first what the Site lets VODLoft add.
+            if (note := _links_note(question.url, source)) is None:
+                raise
+            raise SourceRequestError(f"{note} {exc}") from exc
         if link is not None:
             access.check_link(source, link.url)
             return source, link

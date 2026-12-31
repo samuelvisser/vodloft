@@ -30,7 +30,7 @@ class Twitch(OtherSites):
     # A channel's Videos and Clips, and its collections. Twitch calls its playlists collections, which is VODLoft's
     # word for something else, so VODLoft calls them playlists.
     section_types = (
-        YtdlpFeedSectionType("videos", Names("video", "videos"), "videos?filter=all"),
+        YtdlpFeedSectionType("videos", Names("video", "videos"), "videos"),
         YtdlpFeedSectionType("clips", Names("clip", "clips"), "clips?filter=clips&range=all", role=SectionRole.SHORT, episode_tag=CLIP_TAG),
         SectionType(LIST_TYPE, SectionKind.LIST, Names("playlist", "playlists")),
     )

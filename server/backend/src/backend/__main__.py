@@ -65,7 +65,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
     for command_name, help_text in (
         ("init", "Initialize a new or empty database at the latest schema"),
         ("upgrade", "Apply all pending database migrations"),
-        ("current", "Collection the current and latest database revisions"),
+        ("current", "Show the current and latest database revisions"),
         ("history", "Show the Alembic migration history"),
         ("check", "Verify the DB is current and ORM metadata matches migrations"),
         ("seed", "Seed the database with demo data"),
@@ -112,7 +112,7 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         help="Background migration operation",
     )
     for command_name, help_text in (
-        ("current", "Collection the current and latest background migration revisions"),
+        ("current", "Show the current and latest background migration revisions"),
         ("history", "Show the ordered background migration history"),
         ("check", "Verify the background migration chain and stored revision"),
     ):
@@ -133,6 +133,31 @@ def _parse_args(argv: Optional[list[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Also make the user an administrator, to recover from a lockout",
     )
+
+    downloads_parser = subparsers.add_parser("downloads", help="The files in the download folder")
+    _add_database_options(downloads_parser)
+    downloads_subparsers = downloads_parser.add_subparsers(
+        dest="downloads_command", required=True, help="Download folder operation",
+    )
+    give_parser = downloads_subparsers.add_parser(
+        "give-to",
+        help="Give the files VODLoft wrote as another user to this user; the container does this as root",
+    )
+    give_parser.add_argument("--user", type=int, required=True, help="The user VODLoft runs as now")
+    give_parser.add_argument("--group", type=int, required=True, help="The group VODLoft runs as now")
+    give_parser.add_argument("--from-user", type=int, required=True, help="The user VODLoft wrote the files as")
+    downloads_subparsers.add_parser(
+        "check", help="Find the files VODLoft wrote that the user running this cannot change, and show them on Home",
+    )
+
+    demo_parser = subparsers.add_parser("demo", help="The public demo (VL_DEMO_MODE), which starts over every hour")
+    demo_subparsers = demo_parser.add_subparsers(dest="demo_command", required=True)
+    serve_parser = demo_subparsers.add_parser(
+        "serve", help="Run the demo from its starting state, and start it over on every whole hour",
+    )
+    serve_parser.add_argument("--host", default="127.0.0.1", help="Host to bind when running server")
+    serve_parser.add_argument("--port", type=int, default=5001, help="Port to bind when running server")
+    demo_subparsers.add_parser("save", help="Make what the demo holds now the state it starts over from")
 
     subparsers.add_parser("stop", help="Stop all running backend-api processes")
     return parser.parse_args(argv)
@@ -176,6 +201,8 @@ def _reload_startup_marker(supervisor_pid: str) -> Path:
 
 
 _STOP_SIGTERM_TIMEOUT_S = 5.0
+# How many of the downloads VODLoft cannot change are named in the log; Home has the number of all of them.
+_SHOWN_UNCHANGEABLE = 20
 
 
 def _matches_backend_api(cmdline: Optional[list[str]]) -> bool:
@@ -361,6 +388,69 @@ def _handle_background_migration_command(args: argparse.Namespace) -> None:
     )
 
 
+def _handle_downloads_command(args: argparse.Namespace) -> None:
+    from backend.db import get_session
+    from backend.db.core import run_write_transaction
+    from backend.services.download_options import file_changes
+    from backend.services.download_ownership import (
+        RefusedFile, give_downloads_to, report_unchangeable, unchangeable_downloads,
+    )
+
+    _configure_database_for_args(args)
+    require_database_current()
+    root = Path(get_settings().download_settings.download_root).expanduser()
+    if not file_changes().rewrites:
+        # Set not to modify downloaded files, VODLoft needs to change none of them, and gives none away either:
+        # deleting a file and renaming it within its folder need the folder, not the file.
+        print("VODLoft doesn't modify downloaded files, so it needs to own none of them: their owners stay as they are")
+        return
+
+    if args.downloads_command == "give-to":
+        with get_session() as session:
+            try:
+                change = give_downloads_to(
+                    session, root, user=args.user, group=args.group, previous_user=args.from_user,
+                )
+            finally:
+                session.rollback()
+        print(f"Gave {change.files} file(s) and {change.folders} folder(s) VODLoft wrote to user {args.user}")
+        for folder in change.kept_folders:
+            print(f"Kept the owner of {folder}: it holds files VODLoft did not write")
+        return
+
+    with get_session() as session:
+        try:
+            found = unchangeable_downloads(session, root)
+        finally:
+            session.rollback()
+    # Home says so until VODLoft can change them.
+    refused = [RefusedFile.look_at(path) for path in found]
+    run_write_transaction(lambda w: report_unchangeable(w, refused))
+    for path in found[:_SHOWN_UNCHANGEABLE]:
+        print(f"User {os.geteuid()} cannot change {path}", file=sys.stderr)
+    if len(found) > _SHOWN_UNCHANGEABLE:
+        print(f"... and {len(found) - _SHOWN_UNCHANGEABLE} more", file=sys.stderr)
+    if found:
+        sys.exit(1)
+
+
+def _handle_demo_command(args: argparse.Namespace) -> None:
+    from config.demo import DEMO_MODE_VARIABLE, demo_mode
+    from backend.demo_start import DemoError, save_start, serve
+
+    if not demo_mode():
+        print(f"This VODLoft is not the demo: {DEMO_MODE_VARIABLE} is not set", file=sys.stderr)
+        sys.exit(1)
+    try:
+        if args.demo_command == "save":
+            print(f"Saved the demo's starting state in {save_start()}")
+            return
+        sys.exit(serve(args.host, args.port))
+    except DemoError as exc:
+        print(str(exc), file=sys.stderr)
+        sys.exit(1)
+
+
 def _handle_users_command(args: argparse.Namespace) -> None:
     from getpass import getpass
 
@@ -431,6 +521,14 @@ def main(argv: Optional[list[str]] = None) -> None:
 
         if args.command == "users":
             _handle_users_command(args)
+            return
+
+        if args.command == "downloads":
+            _handle_downloads_command(args)
+            return
+
+        if args.command == "demo":
+            _handle_demo_command(args)
             return
 
         if args.command in {"background-migrations", "migrate"}:

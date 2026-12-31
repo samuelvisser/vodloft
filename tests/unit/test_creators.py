@@ -87,9 +87,9 @@ class PlainSource(ListedSource):
 @pytest.fixture(autouse=True)
 def forget_lookups(monkeypatch):
     """Each test looks its creators up afresh."""
-    from backend.api.endpoints.creators import service
+    from backend.services import creator_lookup
 
-    monkeypatch.setattr(service, "_lookups", {})
+    monkeypatch.setattr(creator_lookup, "_lookups", {})
 
 
 @pytest.fixture
@@ -359,3 +359,44 @@ def test_a_creators_own_ytdlp_options_reach_its_collections_before_their_own(cli
             "--impersonate", "chrome", "--proxy", "http://a:1", "--proxy", "http://b:2",
         )
     session.rollback()
+
+
+def test_a_new_collection_joins_the_creator_behind_its_link_in_the_background(client, session):
+    import asyncio
+
+    from backend.api.endpoints.collections.as_bundle.service import join_new_collection_creator
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Collection
+    from task_manager.scheduler.db import TaskOperation
+    from task_manager.tasks.workers.join_collection_creator import join_collection_creator
+
+    collection_id = _add("workshop", ROOT)
+    run_write_transaction(lambda s: join_new_collection_creator(s, s.get(Collection, collection_id), None, added_by_id=None))
+
+    # Adding it does not wait for the Site: the collection is in the Library without its creator.
+    assert _collection(session, "workshop").creator_id is None
+    queued = session.scalar(select(TaskOperation).where(TaskOperation.kind == "collection.join_creator"))
+    assert queued.resource_id == collection_id
+    session.rollback()
+
+    result = asyncio.run(join_collection_creator(resource_id=collection_id))
+
+    assert result.summary == "added to Northwind Workshop, new in your library"
+    assert _collection(session, "workshop").creator.title == "Northwind Workshop"
+    # Run again, such as after a retry, it leaves the collection where it is.
+    assert asyncio.run(join_collection_creator(resource_id=collection_id)).summary == "It is in a creator already, or gone"
+
+
+def test_a_new_collection_joins_a_creator_in_the_library_at_once(client, session):
+    from backend.api.endpoints.collections.as_bundle.service import join_new_collection_creator
+    from backend.db.core import run_write_transaction
+    from backend.db.models import Collection
+    from task_manager.scheduler.db import TaskOperation
+
+    _add("workshop", ROOT)
+    client.post("/api/v1/collections/workshop/creator", json={})
+    cabin = _add("cabin", PLAYLIST)
+    run_write_transaction(lambda s: join_new_collection_creator(s, s.get(Collection, cabin), "workshop", added_by_id=None))
+
+    assert _collection(session, "cabin").creator.slug == "workshop"
+    assert session.scalar(select(TaskOperation).where(TaskOperation.kind == "collection.join_creator")) is None

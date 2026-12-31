@@ -1,4 +1,6 @@
 import './Users.css'
+import Locked from '../common/Locked'
+import {demoLock} from '../../lib/publicConfig'
 import {useState} from 'react'
 import {useForm} from 'react-hook-form'
 import {z} from 'zod'
@@ -58,7 +60,9 @@ export default function UsersSettingsTab() {
                     bodyClassName="users-section"
                 >
                     <div className="users-toolbar">
-                        <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Add user</button>
+                        <Locked reason={demoLock('accounts')} as="span">
+                            <button type="button" className="btn btn-primary" onClick={() => setEditing('new')}>Add user</button>
+                        </Locked>
                     </div>
                     {users.isError && <p role="alert">Could not load users: {users.error.message}</p>}
                     <ul className="users-list">
@@ -138,6 +142,7 @@ function AccountsSwitch({enabled, administrators, environmentPassword}: {enabled
                                     : 'Off: VODLoft asks for no password at all. Turn this on before you open VODLoft to others.'}
                         </div>
                     </div>
+                    <Locked reason={demoLock('accounts')} as="span" placement="below">
                     <Switch
                         id="user-accounts-enabled"
                         checked={enabled || askFirst}
@@ -149,6 +154,7 @@ function AccountsSwitch({enabled, administrators, environmentPassword}: {enabled
                             else setConfirmOff(true)
                         }}
                     />
+                    </Locked>
                 </div>
             </div>
 
@@ -248,6 +254,7 @@ function UserRow({user, options, onEdit}: {user: UserRead, options: AccessOption
                     {user.lastLoginAt ? `Last signed in ${user.lastLoginAt.toLocaleString()}` : 'Never signed in'}
                 </small>
             </div>
+            <Locked reason={demoLock('accounts')} placement="below">
             <div className="users-row__actions">
                 <button type="button" className="btn" onClick={onEdit}>Edit</button>
                 <button type="button" className="btn" onClick={() => setDialog('password')}>Reset password</button>
@@ -267,6 +274,7 @@ function UserRow({user, options, onEdit}: {user: UserRead, options: AccessOption
                 </button>
                 {!me && <button type="button" className="btn btn-danger" onClick={() => setDialog('delete')}>Delete</button>}
             </div>
+            </Locked>
 
             <ConfirmDialog
                 open={dialog === 'password'}

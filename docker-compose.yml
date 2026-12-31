@@ -11,14 +11,14 @@ services:
       # App config, SQLite database, session/keyring secrets. Auto-created
       # and auto-migrated on the first start -- no manual setup needed.
       - ./config:/config
-      # Downloaded shows/podcasts.
+      # Downloaded episodes, videos and movies.
       - ./downloads:/downloads
     environment:
       - TZ=Europe/Amsterdam
-      # Uncomment to run as your own user, so downloads belong to it (`id` shows the numbers),
-      # and to choose the permissions of new files (002 lets the group change them too):
-      # - PUID=1000
-      # - PGID=1000
+      # The user and group VODLoft runs as, so downloads belong to them: the ones in .env, else 1000.
+      - PUID=${PUID:-1000}
+      - PGID=${PGID:-1000}
+      # Uncomment to choose the permissions of new files (002 lets the group change them too):
       # - UMASK=002
       # Uncomment to require a login (leave unset for open/no-auth access):
       # - VL_ADMIN_AUTH__PASSWORD=change-me

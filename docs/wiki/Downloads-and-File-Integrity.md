@@ -63,6 +63,8 @@ The system-wide defaults are:
 
 These are configured under **Settings → Downloads**.
 
+A download that keeps failing, such as a video blocked in your country, waits longer before a Download Profile tries it again by itself: an hour after 3 failed attempts, six hours after 6, and a day after 9 or more. After a week of failing every time, it is no longer tried by itself, and its log says **Automatic retries stopped**. **Retry** on the download tries it right away and starts the count again.
+
 The concurrency limit applies to primary-media transfers. A completed transfer releases its slot while local processing continues; auxiliary downloads and expensive local work have separate bounded capacity.
 
 Higher concurrency is not always faster. Your internet connection, the site, CPU, FFmpeg work, and storage can all become bottlenecks.
@@ -144,6 +146,8 @@ These schedules can be changed in **Settings → Downloads**.
 When a completed file is no longer at its recorded path, VODLoft can recognize some same-folder renames and update the stored path automatically.
 
 It does not treat your entire media library as a general filesystem index. If you manually move a file to another directory, VODLoft may mark the original download as missing.
+
+A Download Profile downloads a missing file again when the folder it was in is still there, such as after you deleted the file. When the folder is gone too, as when the disk with your downloads is not mounted, VODLoft leaves it missing instead of downloading everything again onto another disk. It finds the files once the disk is back. To download such a file again on purpose, use **Retry** on the download.
 
 For reorganizing VODLoft-managed media, change the Local Media Profile output template and use VODLoft's own workflow rather than moving files around externally whenever possible.
 

@@ -274,7 +274,9 @@ def test_scan_matches_adopts_and_releases_the_download_profile(library, monkeypa
     assert by_name["2019-11-08 Why Machines That Bend Are Better.mkv"]["matched_by"] == "Template"
 
     certain = [(item["path"], item["episode"]["id"]) for item in view["files"] if item["confidence"] in ("certain", "likely")]
-    result = existing_files.adopt_matches(session, scan, certain)
+    result = existing_files.adopt_matches(
+        session, scan, certain, existing_files.find_matched_files(path for path, _episode in certain),
+    )
     session.commit()
     assert result == {"adopted": 2, "errors": []}
 
@@ -290,9 +292,14 @@ def test_scan_matches_adopts_and_releases_the_download_profile(library, monkeypa
     assert (history.action, history.event_metadata["matched_by"]) == ("imported", "Expected path")
 
     # Adopting the same match again changes nothing; a second file for the episode is refused.
-    again = existing_files.adopt_matches(session, scan, certain[:1])
+    again = existing_files.adopt_matches(
+        session, scan, certain[:1], existing_files.find_matched_files([certain[0][0]]),
+    )
     assert again["errors"] == []
-    other = existing_files.adopt_matches(session, scan, [(by_name["bonus.mp4"]["path"], episodes[0].id)])
+    bonus = by_name["bonus.mp4"]["path"]
+    other = existing_files.adopt_matches(
+        session, scan, [(bonus, episodes[0].id)], existing_files.find_matched_files([bonus]),
+    )
     assert "already has a file" in other["errors"][0]["error"]
 
     assert existing_files.finish_scan(session, scan) == 1
@@ -413,7 +420,7 @@ def test_an_adopted_file_belongs_to_the_download_profile_and_its_retention(libra
 
     from backend.db.models import EpisodeMediaDownload
     from backend.services.adoption import adopt, find_file
-    from task_manager.tasks.workers.download_profile_worker._helpers import cleanup_older_episodes
+    from conftest import remove_older_episodes
 
     session, _collection, profile, download_profile, episodes, root = library
     with_filters(download_profile, published_days(30))
@@ -427,7 +434,7 @@ def test_an_adopted_file_belongs_to_the_download_profile_and_its_retention(libra
     adopted.download.artifact_status = "missing"
     session.flush()
 
-    assert cleanup_older_episodes(session, download_profile).removed == 1
+    assert remove_older_episodes(session, download_profile) == 1
     assert session.scalars(select(EpisodeMediaDownload)).all() == []
 
 
