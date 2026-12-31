@@ -16,12 +16,14 @@ from .patreon import PatreonImplementation
 from .peertube import PeerTubeImplementation
 from .tiktok import TikTokImplementation
 from .twitch import TwitchImplementation
+from .vimeo import VimeoImplementation
 from .youtube import YouTubeImplementation
 
 IMPLEMENTATIONS: dict[str, type[OtherSitesImplementation]] = {implementation.key: implementation for implementation in (
     YouTubeImplementation, TwitchImplementation, TikTokImplementation, SoundCloudImplementation, BandcampImplementation,
     NebulaImplementation, CuriosityStreamImplementation, DropoutImplementation, NiconicoImplementation,
     DailymotionImplementation, KickImplementation, OdyseeImplementation, PeerTubeImplementation, PatreonImplementation,
+    VimeoImplementation,
 )}
 
 # The extractors whose video ids are slugs as they are (``own_slugs``).
