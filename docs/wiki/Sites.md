@@ -2,6 +2,31 @@
 
 A **site** is a website you add media from, such as YouTube, Twitch, SoundCloud or Vimeo. VODLoft works with YouTube and [well over a thousand other sites](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md), and often with a plain page that has one video on it too. Whatever the site, everything after adding works the same: profiles, file naming, metadata, artwork, NFO files and feeds.
 
+## Best supported sites
+
+VODLoft is more than a front end for yt-dlp. Many popular sites have their own support in VODLoft, made to fit how
+that site works: VODLoft uses the site's own words for its creators, lists and episodes (artists and albums on
+SoundCloud, hosts and shows on The Daily Wire), tells its kinds of video apart (Shorts, livestreams, clips), and knows
+its sign-in, its members-only levels, its video qualities and its search. Two sites go further still: VODLoft talks to
+The Daily Wire directly, separate from yt-dlp, and finds NPO Start's programmes itself before yt-dlp downloads them.
+
+| Site | What VODLoft does for it |
+|---|---|
+| The Daily Wire | Its own built-in support (see [[The-Daily-Wire]]): sign in with your account, members-only episodes your membership covers, live episodes, movies and their extras, browsing the catalogue, and feeds that stream without downloading |
+| NPO Start | Its own built-in support for finding programmes, which yt-dlp then downloads: programmes from the Dutch public broadcasters, search, and NPO Plus programmes with your sign-in |
+| YouTube | Shorts and livestreams told apart, members-only and Premium videos recognised, search, SponsorBlock, feeds that stream without downloading, and much faster checks with a YouTube Data API key |
+| Twitch | Past broadcasts, clips and playlists, sign-in like Twitch's TV app for subscriber-only videos, channel search, and it knows Twitch deletes past broadcasts after 7 to 60 days |
+| SoundCloud and Bandcamp | Music collections of artists, albums, playlists and singles, in sound only. SoundCloud adds search and sign-in |
+| Patreon | Creators' posts and playlists, with each creator's patron tiers |
+| Nebula, CuriosityStream and Dropout | Sign in with your subscription. Nebula adds search |
+| Niconico | Search, members-only and Premium videos, and sign-in |
+| TikTok, Instagram and X | Episodes named after their caption instead of "Video by…", and TikTok accounts as creators |
+| Dailymotion, Kick, Odysee and PeerTube | Search on **Add media** |
+| Floatplane and Rumble | Creators' channels, with Floatplane's subscriber-only videos marked as such |
+
+Every other site yt-dlp supports, well over a thousand, works too, and so does a plain page with one video on it more
+often than not.
+
 ## Your sites
 
 VODLoft keeps a list of the sites you use. You pick them in the [[First-Run-Setup]], and a site is added by itself when you add something from it. **Settings → Sites** lists them under **Authentication**, where you can also add one ahead of time: paste a link to a channel or video on that site and choose **Add site**. A link to a site's home page is often not enough for VODLoft to tell which site it is.
@@ -44,8 +69,9 @@ Paste a link on the **Add media** page. VODLoft finds the site it comes from and
 - A page that plays one video from another site, such as a film's website with a Vimeo player that opens when you click, is recognised by that video, even when the player only appears on a click.
 - A share link, such as `on.soundcloud.com/…` or `youtu.be/…`, works like the full link it stands for.
 
-yt-dlp may sometimes have broken, incomplete or no support for sites. VODLoft can therefore also use it's own implementation for fetching and downloading
-from a site. Today that is dailywire.com and npo.nl. If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
+yt-dlp may sometimes have broken, incomplete or no support for sites. VODLoft therefore has its own built-in support for some sites. Today that is
+The Daily Wire (dailywire.com), which VODLoft fetches and downloads without yt-dlp, and NPO Start (npo.nl), whose programmes VODLoft finds itself and
+then downloads with yt-dlp. If such a site is also supported by yt-dlp, **Look up with** appears and allows you to choose what
 service to use to fetch from this site. **Which Source to ask first** under **Settings → Sites** changes the default for that site. A collection keeps fetching the way it was added.
 
 ## Searching
