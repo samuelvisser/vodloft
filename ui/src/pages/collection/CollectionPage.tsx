@@ -30,7 +30,7 @@ import {frontendOperationDefinitions} from '../../lib/operationDefinitions'
 import {OperationControlError, type OperationControlAction, useControlOperation, useStartOperation, useStartingOperations} from '../../lib/operations'
 import {preferredFormatLabel} from '../../types/local_media_profile'
 import {getEpisodePreviewTotal, loadEpisodePreviewFromStorage} from '../../lib/cache'
-import SimpleSelect from '../../components/common/SimpleSelect'
+import Select, {type SelectOptions} from '../../components/common/Select'
 import CollectionDownloadAllDialog from './CollectionDownloadAllDialog'
 import {CollectionSearchButton, CollectionSearchField} from './CollectionSearch'
 import {AddToCreatorDialog, RemoveFromCreatorDialog} from './CollectionCreatorDialogs'
@@ -222,11 +222,6 @@ export default function CollectionPage() {
     () => [...(seasonsData ?? [])].sort((a, b) => Number(b.loose) - Number(a.loose) || b.index - a.index),
     [seasonsData],
   )
-  const seasonSections = useMemo(() => {
-    const loose = seasons.filter((season) => season.loose).map((season) => String(season.id))
-    const others = seasons.filter((season) => !season.loose).map((season) => String(season.id))
-    return [[ALL_SEASONS], ...(loose.length && others.length ? [loose, others] : [[...loose, ...others]])]
-  }, [seasons])
   const seasonReg = useMemo(() => {
     const spec: Record<string, {label: string}> = {[ALL_SEASONS]: {label: `All ${words.episode.plural}`}}
     const values: string[] = [ALL_SEASONS]
@@ -237,6 +232,14 @@ export default function CollectionPage() {
     }
     return createSelectRegistry('CollectionSeason', spec, values)
   }, [seasons, words])
+  // Every episode first, then the channel season or Singles, set apart from the seasons of the lists.
+  const seasonOptions = useMemo((): SelectOptions<{value: string; label: string}> => {
+    const option = (season: (typeof seasons)[number]) => seasonReg.options.find((item) => item.value === String(season.id))!
+    const loose = seasons.filter((season) => season.loose).map(option)
+    const others = seasons.filter((season) => !season.loose).map(option)
+    const all = seasonReg.options.filter((item) => item.value === ALL_SEASONS)
+    return [{options: all}, ...(loose.length && others.length ? [{options: loose}, {options: others}] : [{options: [...loose, ...others]}])]
+  }, [seasons, seasonReg])
   // One season at a time, or every episode together: always for a collection that does not show its seasons.
   const bySeason = showingSeasons && selectedSeasonId !== ALL_SEASONS
   // A collection that lists every season's episodes together names each one's season, so that a video in several
@@ -876,13 +879,17 @@ export default function CollectionPage() {
         {showingSeasons && seasons.length > 1 && (
           <div className="collection-season-filter" aria-label={`${words.season.Singular} selection`}>
             <label htmlFor="collection-season">{words.season.Singular}</label>
-            <SimpleSelect
+            <Select<{value: string; label: string}>
               inputId="collection-season"
               className="collection-season-select"
-              registry={seasonReg}
-              sections={seasonSections}
-              value={selectedSeasonId === null ? null : String(selectedSeasonId)}
-              onChange={(value) => {
+              options={seasonOptions}
+              // A long discography or a channel with many playlists is quicker to search than to scroll.
+              isSearchable={seasonReg.values.length > 8}
+              isClearable={false}
+              value={seasonReg.options.find((option) => option.value === String(selectedSeasonId)) ?? null}
+              onChange={(option) => {
+                if (!option) return
+                const value = option.value
                 const season = seasons.find((item) => item.id === Number(value))
                 if (value !== ALL_SEASONS && !season) return
                 setSelectedSeasonId(season ? season.id : ALL_SEASONS)
