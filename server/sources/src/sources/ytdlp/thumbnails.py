@@ -1,4 +1,4 @@
-"""Video stills: YouTube's in their widest form, and a frame of the video when there is none.
+"""Video stills: YouTube's in their widest form, and a frame of the video when it has none, on any Site.
 
 yt-dlp often names a video's hqdefault or sddefault still. Those are 4:3 frames, so a 16:9 video gets
 black bars inside the picture. maxresdefault is the 16:9 still, but YouTube only makes it for videos
@@ -29,7 +29,9 @@ logger = logging.getLogger(__name__)
 _STILL = re.compile(
     r"^(?P<base>https?://i\d?\.ytimg\.com/vi(?P<webp>_webp)?/[\w-]{11}/)(?:hq|sd|mq)?default\.(?:jpg|webp)(?:\?.*)?$"
 )
-_ANY_STILL = re.compile(r"^https?://i\d?\.ytimg\.com/vi(?:_webp)?/[\w-]{11}/")
+# What a Site answers for a picture it does not have: YouTube for a still it never made (with a grey placeholder),
+# X for the picture of a video it no longer serves.
+_NOT_THERE = frozenset({404, 410})
 # ffmpeg opens a picture's address only over the web: a site's metadata names the picture, and ffmpeg would otherwise
 # also read a file on the server, or a playlist that names one.
 _WEB_ADDRESS = re.compile(r"^https?://", re.IGNORECASE)
@@ -48,7 +50,7 @@ _checks = ThreadPoolExecutor(16, thread_name_prefix="still-check")
 
 
 def _head(url: str):
-    """YouTube's answer to a HEAD request, over this thread's open connection to it."""
+    """A Site's answer to a HEAD request, over this thread's open connection."""
     session = getattr(_connections, "session", None)
     if session is None:
         session = _connections.session = requests.Session()
@@ -96,20 +98,18 @@ def first_served(urls: Sequence[str | None]) -> str | None:
 
 
 def still_missing(url: str | None) -> bool:
-    """Whether a video has no picture: none at all, or a YouTube still YouTube has not made.
-
-    YouTube answers such a still with a grey placeholder and HTTP 404. Pictures
-    on other sites are taken as they are.
+    """Whether a video has no picture: none at all, or a link to one its Site does not serve, such as a YouTube still
+    YouTube never made. A Site that can't be asked, or refuses a HEAD request, is taken to serve it.
     """
     if not url:
         return True
-    if _ANY_STILL.match(url) is None:
+    if not _WEB_ADDRESS.match(url):
         return False
     try:
         response = _head(url)
     except requests.RequestException:
         return False
-    return response.status_code == 404
+    return response.status_code in _NOT_THERE
 
 
 def as_jpeg(url: str) -> bytes | None:
@@ -136,12 +136,13 @@ def as_jpeg(url: str) -> bytes | None:
     return result.stdout
 
 
-def first_frame(url: str) -> bytes | None:
+def first_frame(url: str, reach: tuple[str, ...] = ()) -> bytes | None:
     """A JPEG of the start of a video, like the still YouTube makes itself.
 
     YouTube refuses a stream URL that ffmpeg opens on its own, so yt-dlp
     downloads only the first seconds. ffmpeg keeps the frame that best
     represents them, so a fade in from black does not become the picture.
+    ``reach`` is what yt-dlp is told on every run for the video's Site.
     """
     ffmpeg = get_settings().download_settings.ffmpeg_path
     ffmpeg_program = shutil.which(ffmpeg)
@@ -154,7 +155,7 @@ def first_frame(url: str) -> bytes | None:
             with runner.signed_in_with(cookies_for(url)) as cookies:
                 result = subprocess.run(
                     [
-                        *runner.command(cookies=cookies), "--no-playlist", "--no-progress",
+                        *runner.command(cookies=cookies), *reach, "--no-playlist", "--no-progress",
                         "--ffmpeg-location", ffmpeg_program,
                         "-f", _FRAME_FORMAT, "--download-sections", f"*0-{_FRAME_SECONDS}",
                         "--merge-output-format", "mp4", "-o", str(clip), "--", url,

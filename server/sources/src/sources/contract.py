@@ -1308,9 +1308,11 @@ class Site:
     link_seasons: bool = False
     """A collection made from a creator's channel can make the channel's lists, such as its playlists, its seasons:
     link seasons, through its Source's ``is_creator_page``, ``season_lists`` and ``list_items``."""
-    pictures_expire: bool = False
-    """The Site's links to its videos' pictures stop working after a while, such as Patreon's signed ones, so VODLoft
-    keeps a copy of each picture itself."""
+    copy_pictures: bool = False
+    """The Site's links to its videos' pictures don't work in VODLoft for long, or at all: they stop working after a
+    while, such as Patreon's and TikTok's signed ones, the Site only lets its own pages show them, such as Instagram
+    and Facebook, or browsers block them on other sites as a tracker's, such as Firefox does X's. VODLoft keeps a copy
+    of each picture itself."""
     show_numbers: bool = False
     """The Site numbers a show's episodes across all its seasons, such as The Daily Wire's 2460, so a Numbered
     collection takes the Site's number as its own rather than counting its episodes."""
@@ -1359,9 +1361,12 @@ class Site:
     go, so it does not ask on Home whether to keep its downloads, and says what deleting a download then means."""
     titles_from_description: bool = False
     """The Site gives its videos no title of their own, such as Instagram's "Video by <account>", but tells what
-    they are about in their description. The episodes of a collection on it are named from their description
-    (``title_from_description``), or keep the Site's title where it has too little; a single video always keeps
-    the Site's title."""
+    they are about in their description. Its videos, a collection's episodes and single videos alike, are named
+    from their description (``title_from_description``), or keep the Site's title where it has too little."""
+    stand_in_titles: re.Pattern[str] | None = None
+    """The titles the Site gives a video that has no title of their own, such as Facebook's "Facebook" for a reel,
+    on a Site whose other videos have real titles. A video with such a title is named from its description like on a
+    Site with ``titles_from_description``; a video with a real title keeps it."""
     pitch: str | None = None
     """What VODLoft adds from the Site, in a few words, such as YouTube's "Channels, playlists, Shorts and live
     streams". Shown where the user picks the Sites they use, such as in onboarding."""
@@ -1396,10 +1401,16 @@ class Site:
         if self.mixed_loose_season is None:
             object.__setattr__(self, "mixed_loose_season", "Singles" if self.audio_only else "Videos")
 
-    def episode_title(self, title: str, description: str | None) -> str:
-        """What a collection's episode is called: the Site's title for its video, or on a Site with
-        ``titles_from_description``, a title made from the video's description where it has enough for one."""
-        if self.titles_from_description:
+    def names_from_description(self, title: str) -> bool:
+        """Whether a video the Site titles so is named from its description: every video on a Site with
+        ``titles_from_description``, and one with a title that only stands in for one (``stand_in_titles``)."""
+        return self.titles_from_description or bool(self.stand_in_titles and self.stand_in_titles.fullmatch(title))
+
+    def media_title(self, title: str, description: str | None) -> str:
+        """What an episode or single video is called: the Site's title for its video, or where the Site names it
+        from its description (``names_from_description``), a title made from the description where it has enough
+        for one."""
+        if self.names_from_description(title):
             return title_from_description(description) or title
         return title
 
@@ -1657,6 +1668,12 @@ class Source(ABC):
         creator up, such as reading each of its feeds or listing its playlists, labelled in words such as "Reading
         the playlists", and runs them, counting how many of how many where a step goes through a known number."""
         raise NotImplementedError(f"{self.name} has no creators")
+
+    def creator_identity(self, ref: str, plan: PlanTracker | None = None) -> CreatorDetails:
+        """Who a creator is, as ``creator_details`` finds them, for a collection that joins them: what the Library
+        keeps of a creator, which leaves out the sections of their page. A Site that opens each of a creator's lists
+        to list them, such as an artist's albums, skips that here, so its details may have no sections."""
+        return self.creator_details(ref, plan)
 
     def creator_of(self, url: str) -> str | None:
         """The creator a collection's link belongs to, as ``creator_details`` takes it, or None when the link is not

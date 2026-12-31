@@ -11,9 +11,10 @@ from .health import router as collection_health_router
 from .sync_log import collection_scans
 from .bulk import change_collections, check_reviews, delete_collections, review_collections, stop_replaced, summarize_collections, sync_collections
 from backend.api.endpoints.creators.service import (
-    CollectionNotFoundError, LookupPlan, add_collection_to_creator, collection_creator_match, collection_link,
-    join_collection_creator, leave_collection_creator, look_up_collection_creator,
+    CollectionNotFoundError, add_collection_to_creator, collection_creator_match, collection_link,
+    join_collection_creator, leave_collection_creator,
 )
+from backend.services.creator_lookup import LookupPlan, look_up_collection_creator
 from backend.api.models.creator import CollectionCreatorJoinAPIIn
 from .service import (
     get_collections_list,

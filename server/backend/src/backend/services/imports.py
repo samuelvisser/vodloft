@@ -1100,7 +1100,7 @@ class _SiteLookups:
         """The details of the creator behind ``url``, or None when it has none."""
         def look_up():
             ref = source.creator_of(url)
-            return None if ref is None else source.creator_details(ref)
+            return None if ref is None else source.creator_identity(ref)
 
         if (source.id, url) not in self._creators:
             self._creators[(source.id, url)] = _attempt(look_up)

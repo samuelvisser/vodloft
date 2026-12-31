@@ -24,14 +24,6 @@ class BitChute(OtherSites):
     pitch = "Channels and videos"
 
 
-class Facebook(OtherSites):
-    key, name = "facebook", "Facebook"
-    initials = "FB"
-    domains = ("facebook.com", "fb.watch")
-    pitch = "Pages and their videos"
-    icon = "fab:facebook"
-
-
 class Reddit(OtherSites):
     key, name = "reddit", "Reddit"
     initials = "RD"
@@ -48,4 +40,4 @@ class Vimeo(OtherSites):
     pitch = "Channels, showcases and videos"
 
 
-NAMED = (BBC, Bilibili, BitChute, Facebook, Reddit, Vimeo)
+NAMED = (BBC, Bilibili, BitChute, Reddit, Vimeo)
