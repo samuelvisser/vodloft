@@ -86,6 +86,8 @@ class EpisodeDraft:
     """The Source's own episode number, such as The Daily Wire's, which its numbering follows."""
     extra_index: int | None = None
     """Its number among the collection's extras (``backend.services.extra_indexes``), when it is one."""
+    chosen_tag: str | None = None
+    """The episode type set by hand, which its numbering keeps instead of its Source's."""
     copy_of: int | None = None
     """For an episode the planner makes of a video in another season: the episode it copies."""
     record: Episode | None = field(default=None, repr=False)
@@ -183,13 +185,14 @@ class SeasonsState:
                 published_date=row.published_date, index=row.index, removed_from_source=row.removed_from_source,
                 left_collection=row.left_collection, has_files=row.id in with_files, went_live_date=row.went_live_date, scheduled_date=row.scheduled_date,
                 created_at=row.created_at, site_number=row.site_number, extra_index=row.extra_index,
+                chosen_tag=row.chosen_tag,
             )
             for row in s.execute(
                 select(
                     Episode.id, Episode.slug, Episode.source_slug, Episode.part_of, Episode.season_id,
                     Episode.from_link_season, Episode.episode_identifier, Episode.published_date, Episode.index,
                     Episode.removed_from_source, Episode.went_live_date, Episode.scheduled_date, Episode.created_at,
-                    Episode.site_number, Episode.left_collection, Episode.extra_index,
+                    Episode.site_number, Episode.left_collection, Episode.extra_index, Episode.chosen_tag,
                 ).where(Episode.collection_id == record.id).order_by(Episode.id)
             )
         }

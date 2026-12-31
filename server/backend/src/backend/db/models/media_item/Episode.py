@@ -106,6 +106,12 @@ class Episode(
         comment="The Site the episode's video is on, which is not always the collection's: a custom collection holds "
                 "links of several Sites. Filled in the background for older episodes",
     )
+    chosen_tag: Mapped[Optional[str]] = mapped_column(
+        comment="The episode type set by hand, which VODLoft keeps instead of its Site's; None follows the Site",
+    )
+    site_tag: Mapped[Optional[str]] = mapped_column(
+        comment="The type the episode's Site gave it, while it has one set by hand",
+    )
     went_live_date: Mapped[Optional[datetime]]
     published_date: Mapped[Optional[datetime]]
     scheduled_date: Mapped[Optional[datetime]]

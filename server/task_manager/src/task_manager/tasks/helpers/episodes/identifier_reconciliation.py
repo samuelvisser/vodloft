@@ -38,6 +38,9 @@ def reconcile_episode_identifier(
     if episode.part_of is not None or episode.season is None:
         return False
     collection = episode.collection
+    if episode.chosen_tag is not None:
+        # A type set by hand wins over what the Source says.
+        numbering = numbering.chosen(episode.chosen_tag)
     identification = EpisodeIdentifier(collection.episode_identifier)
     site = collection_site(collection)
     old_identifier = episode.episode_identifier

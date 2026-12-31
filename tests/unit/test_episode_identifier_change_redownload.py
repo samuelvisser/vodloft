@@ -16,6 +16,7 @@ def _fake_episode(*, status: str, identifier: str = "ep-extra.other.2500.1"):
         season_id=3,
         season=SimpleNamespace(id=3, season_number=1),
         part_of=None,
+        chosen_tag=None,
         index=2500,
         episode_identifier=identifier,
         publish_status=status,

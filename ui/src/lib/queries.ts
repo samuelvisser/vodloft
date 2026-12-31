@@ -70,6 +70,7 @@ import {
     EpisodeReadView,
     EpisodeReadViewPage,
 } from "../types/schemas/episode";
+import {EpisodeTypesSchema} from "../types/schemas/episode_type";
 import {
     DownloadedLocalMediaProfileSchema,
     MediaDownloadDomainViewRead,
@@ -1345,6 +1346,19 @@ export function useSameVideo(episodeSlug?: string) {
         queryFn: ({signal}) => fetchParsed(
             `${apiUrl()}/episodes/${encodeURIComponent(episodeSlug!)}/same-video`,
             SameVideoEpisodeSchema.array(),
+            signal,
+        ),
+    })
+}
+
+/** The episode's type, and the types it can be given by hand. */
+export function useEpisodeTypes(episodeSlug?: string, enabled = true) {
+    return useQuery({
+        queryKey: ['episode', episodeSlug, 'types'] as const,
+        enabled: !!episodeSlug && enabled,
+        queryFn: ({signal}) => fetchParsed(
+            `${apiUrl()}/episodes/${encodeURIComponent(episodeSlug!)}/type`,
+            EpisodeTypesSchema,
             signal,
         ),
     })

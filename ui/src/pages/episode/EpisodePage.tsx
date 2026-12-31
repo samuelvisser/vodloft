@@ -1,11 +1,12 @@
 import {sourceControls} from '../../lib/sourceControls'
 import {useFileChangeRules} from '../../lib/fileChanges'
 import {useState} from 'react'
+import {useQueryClient} from '@tanstack/react-query'
 import {Link, useLocation, useParams} from 'react-router-dom'
 import toast from '../../lib/toast'
 import {FontAwesomeIcon} from '@fortawesome/react-fontawesome'
 import type {IconProp} from '@fortawesome/fontawesome-svg-core'
-import {useCollection, useEpisode, useEpisodeDownloads, useLocalMediaProfiles, usePublishStatusLabels, useSameVideo, useSkippedByFilter, useSourceLookup, useWaitingForCountdown} from '../../lib/queries'
+import {useCollection, useEpisode, useEpisodeDownloads, useEpisodeTypes, useLocalMediaProfiles, usePublishStatusLabels, useSameVideo, useSkippedByFilter, useSourceLookup, useWaitingForCountdown} from '../../lib/queries'
 import {OperationStartError, useStartOperation} from '../../lib/operations'
 import {
     isCollectionLocalMediaProfileAvailableFor, isLocalMediaProfileAvailableForSite, isLocalMediaProfileChosenFor,
@@ -38,6 +39,7 @@ import EpisodeChapters from '../../components/Episode/EpisodeChapters'
 import {apiUrl} from '../../lib/api'
 import DurationPill from '../../components/common/DurationPill'
 import EpisodeTypePill from '../../components/Episode/EpisodeTypePill'
+import EpisodeTypeDialog from '../../components/Episode/EpisodeTypeDialog'
 import {fileWordsFor, wordsFor} from '../../lib/collectionWords'
 import {addLocalMediaProfilePath, preferredFormatLabel} from '../../types/local_media_profile'
 import MetadataRefreshDialogue from '../../components/ActionConfirmDialogue/MetadataRefreshDialogue'
@@ -205,6 +207,10 @@ export default function EpisodePage() {
     const {data: sameVideo = []} = useSameVideo(episodeId)
     const moved = !!seasonPlace?.belongsElsewhere
     const [reconciling, setReconciling] = useState(false)
+    const [changingType, setChangingType] = useState(false)
+    const queryClient = useQueryClient()
+    const canManage = can('library', 'manage')
+    const {data: episodeTypes} = useEpisodeTypes(episodeId, canManage)
     const collectionProfiles = profiles?.filter((profile) => (
         isCollectionLocalMediaProfileAvailableFor(profile, collection?.type)
         // A profile limited to other Sites or collections still shows the download it already made.
@@ -372,6 +378,14 @@ export default function EpisodePage() {
                                     operation: metadataRefreshOperation,
                                     onSelect: () => setMetadataRefreshConfirm(true),
                                 }] : []),
+                                ...(episodeTypes && episodeTypes.choices.length > 1 ? [{
+                                    label: 'Change type',
+                                    description: episodeTypes.chosen
+                                        ? `Set by hand; ${siteLabel} has it as ${episodeTypes.choices.find((choice) => choice.key === episodeTypes.siteTag)?.label ?? episodeTypes.siteTag}`
+                                        : `When ${siteLabel} gives it the wrong type`,
+                                    icon: faIcon('fass', 'tag'),
+                                    onSelect: () => setChangingType(true),
+                                }] : []),
                                 ...(moved && can('library', 'manage') ? [{
                                     label: `Move to its new ${words.season.singular}`,
                                     description: `Moves the ${words.episode.singular} and renames its files to match`,
@@ -445,6 +459,23 @@ export default function EpisodePage() {
                 </header>
 
                 <SeasonPlaceNote episodeSlug={episode.slug} canManage={can('library', 'manage')} onMove={() => setReconciling(true)} words={words} fileWords={fileWords}/>
+                {episodeTypes && (
+                    <EpisodeTypeDialog
+                        open={changingType}
+                        episodeSlug={episode.slug}
+                        types={episodeTypes}
+                        siteName={siteLabel}
+                        otherSeasons={sameVideo.filter((other) => other.slug !== episode.slug).map((other) => other.seasonName)}
+                        words={words}
+                        onDismiss={() => setChangingType(false)}
+                        onSaved={(saved) => {
+                            queryClient.setQueryData(['episode', episodeId, 'types'], saved)
+                            void queryClient.invalidateQueries({queryKey: ['episode']})
+                            void queryClient.invalidateQueries({queryKey: ['collection']})
+                            toast.success(`Type changed to ${saved.choices.find((choice) => choice.key === saved.tag)?.label ?? saved.tag}`)
+                        }}
+                    />
+                )}
                 <ReconcileDialog
                     open={reconciling}
                     path={`/episodes/${encodeURIComponent(episode.slug)}`}

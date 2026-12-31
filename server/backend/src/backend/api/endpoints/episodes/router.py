@@ -20,6 +20,7 @@ from backend.security.access import Area, Level
 from backend.types.download_profile_types import EpisodeTagKey
 from backend.security.deps import requires
 from backend.db.core import run_write_transaction
+from backend.services.episode_types import change_episode_type, episode_types, preview_episode_type
 from backend.services.episode_chapters import episode_chapters, preview_chapter_files, set_episode_chapters
 
 router = APIRouter(prefix="/episodes", tags=["Episodes"])
@@ -161,6 +162,46 @@ def episode_chapters_put(episode_slug: str, body: EpisodeChaptersAPIUpdate):
     with db_session() as s:
         try:
             return episode_chapters(s, episode_slug)
+        finally:
+            s.rollback()
+
+
+@router.get(
+    "/{episode_slug}/type", dependencies=[requires(Area.LIBRARY, Level.VIEW)], response_model=EpisodeTypesAPIRead,
+)
+def episode_type_get(episode_slug: str):
+    """The type of the episode, and the types it can be given."""
+    with db_session() as s:
+        try:
+            return EpisodeTypesAPIRead.model_validate(episode_types(s, episode_slug))
+        finally:
+            s.rollback()
+
+
+@router.get(
+    "/{episode_slug}/type/preview", dependencies=[requires(Area.LIBRARY, Level.MANAGE)],
+    response_model=EpisodeTypePreviewAPIRead,
+)
+def episode_type_preview(episode_slug: str, tag: str = Query(pattern=r"^[a-z][a-z-]*$", max_length=40)):
+    """What giving the episode, and the other episodes of its video, this type does. Changes nothing."""
+    with db_session() as s:
+        try:
+            return EpisodeTypePreviewAPIRead.model_validate(preview_episode_type(s, episode_slug, tag))
+        finally:
+            s.rollback()
+
+
+@router.put(
+    "/{episode_slug}/type", dependencies=[requires(Area.LIBRARY, Level.MANAGE)], response_model=EpisodeTypesAPIRead,
+)
+def episode_type_put(episode_slug: str, body: EpisodeTypeAPIUpdate):
+    """Give the episode, and the other episodes of its video, this type by hand, or its Site's again, then move their
+    files to their new names. Refused when it would now do something else than the preview the user agreed to
+    showed."""
+    run_write_transaction(lambda w: change_episode_type(w, episode_slug, body.tag, fingerprint=body.fingerprint))
+    with db_session() as s:
+        try:
+            return EpisodeTypesAPIRead.model_validate(episode_types(s, episode_slug))
         finally:
             s.rollback()
 
