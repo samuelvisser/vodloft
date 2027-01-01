@@ -37,12 +37,24 @@ class SignInNeededError(SourceRequestError):
         self.needed = needed
 
 
+def sign_in_data(needed: SignInNeeded | None) -> dict:
+    """What a message about a failure adds beside its words, such as an API answer, a toast or a state on Home: the
+    Site to sign in on, when signing in is what the failure needs (``{"signIn": {"siteKey", "siteName"}}``)."""
+    if needed is None:
+        return {}
+    return {"signIn": {"siteKey": needed.site_key, "siteName": needed.site_name}}
+
+
 def sign_in_fields(exc: BaseException) -> dict:
-    """What an API answer about a failure adds beside its message: the Site to sign in on, when signing in is what
-    the failure needs (``{"signIn": {"siteKey", "siteName"}}``)."""
-    if isinstance(exc, SignInNeededError):
-        return {"signIn": {"siteKey": exc.needed.site_key, "siteName": exc.needed.site_name}}
-    return {}
+    """What an API answer about a failure adds beside its message, as ``sign_in_data`` says."""
+    return sign_in_data(exc.needed if isinstance(exc, SignInNeededError) else None)
+
+
+def result_sign_in(result: object) -> SignInNeeded | None:
+    """The Site to sign in on that a failed download left in its task's result, or None."""
+    data = result.get("data") if isinstance(result, dict) else None
+    needed = data.get("sign_in") if isinstance(data, dict) else None
+    return SignInNeeded(**needed) if isinstance(needed, dict) else None
 
 
 def signed_in_at(site_key: str | None) -> bool:

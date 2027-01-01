@@ -240,3 +240,33 @@ def test_a_rename_or_new_numbering_says_which_files_kept_their_old_metadata():
     )
     summary = "Numbered 2 episode(s) again. VODLoft has no permission to update 1 file it adopted"
     assert outcome_words(_finished("collection.change_identification", "PARTIAL", {}, summary=summary)).endswith(summary)
+
+
+def test_a_download_that_needs_a_sign_in_names_the_site_in_its_toast(task_database):
+    from task_manager.scheduler.db import TaskOperation
+    from task_manager.scheduler.operations import tell_finished
+    from task_manager.scheduler.types import OperationStatus
+
+    session = task_database()
+    operation = _operation(session, kind="media.download")
+    message = "YouTube only shows this video to someone who is signed in, and VODLoft is not signed in on YouTube."
+    operation.status, operation.error = OperationStatus.FAILED.value, message
+    operation.result = {"summary": message, "data": {"sign_in": {"site_key": "youtube", "site_name": "YouTube", "message": message}}}
+    tell_finished(session, session.get(TaskOperation, operation.id), OperationStatus.RUNNING.value)
+    [event] = _events(session)
+    assert event.event == "operation_failed"
+    assert event.data["signIn"] == {"siteKey": "youtube", "siteName": "YouTube"}
+
+
+def test_a_download_that_failed_for_another_reason_has_no_sign_in(task_database):
+    from task_manager.scheduler.db import TaskOperation
+    from task_manager.scheduler.operations import tell_finished
+    from task_manager.scheduler.types import OperationStatus
+
+    session = task_database()
+    operation = _operation(session, kind="media.download")
+    operation.status, operation.error = OperationStatus.FAILED.value, "HTTP Error 404"
+    operation.result = {"summary": "HTTP Error 404", "data": {}}
+    tell_finished(session, session.get(TaskOperation, operation.id), OperationStatus.RUNNING.value)
+    [event] = _events(session)
+    assert "signIn" not in event.data

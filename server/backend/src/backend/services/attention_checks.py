@@ -16,6 +16,7 @@ from backend.services.attention import Found, sync_states
 from backend.services.media_access import media_locked
 from backend.services.media_download_collection import latest_download_runs
 from backend.services.removed_downloads import downloads_awaiting_keep_answer
+from backend.services.sign_in_needed import result_sign_in, sign_in_data
 from backend.services.sites import episode_site
 from backend.types.download_profile_types import MediaDownloadArtifactStatus
 from backend.types.happenings import Happening
@@ -73,6 +74,7 @@ def failed_downloads(
     found: dict[str, Found] = {}
     for download in session.scalars(select(MediaDownloadBase).where(MediaDownloadBase.id.in_(ids))):
         reason = _BROKEN_FILES.get(download.artifact_status)
+        needed = None
         if reason is None:
             run = runs.get(download.id)
             if (
@@ -82,11 +84,15 @@ def failed_downloads(
             ):
                 continue
             reason = (run.last_error or "").strip().splitlines()[0][:160] if run.last_error else "It failed"
+            needed = result_sign_in(run.result)
         media = download.media
         collection = media.collection if isinstance(media, Episode) else None
         found[f"download:{download.id}"] = Found(
             f"Download failed: {media.title}", reason, media_url(media), collection.id if collection else None,
-            {"collection": collection.title if collection else None, "episode": media.title},
+            {
+                "collection": collection.title if collection else None, "episode": media.title,
+                **sign_in_data(needed),
+            },
             dedupe_key=f"download_failed:{collection.id if collection else media.id}:{reason[:80]}",
         )
     sync_states(session, Happening.DOWNLOAD_FAILED, found, tell=tell, now=now)

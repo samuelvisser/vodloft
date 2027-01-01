@@ -196,3 +196,44 @@ def test_a_source_that_does_not_answer_once_keeps_its_sign_in_alert(db):
     # Once it answers without the problem, the alert closes.
     source_problems(db, [(wire, []), (other, None)])
     assert _states(db) == []
+
+
+def test_a_download_that_needs_a_sign_in_names_the_site_on_home(db):
+    from datetime import date
+
+    from task_manager.scheduler.db import TaskDefinition, TaskRun
+    from task_manager.scheduler.types import ResourceType, TaskStatus
+    from backend.db.models import Movie, VideoLocalMediaProfile
+    from backend.db.models.media_download import MovieMediaDownload
+    from backend.services.attention_checks import failed_downloads
+
+    profile = VideoLocalMediaProfile(slug="movies", name="Movies", preferred_format="format_1080p",
+                                     output_template="/downloads/{{ title }}.ext")
+    definition = TaskDefinition(key="download_movie", title="Download movie")
+    db.add_all([profile, definition])
+    db.flush()
+    message = "YouTube only shows this video to someone who is signed in, and VODLoft is not signed in on YouTube."
+    results = {
+        "signed-in": {"summary": message, "data": {"sign_in": {"site_key": "youtube", "site_name": "YouTube", "message": message}}},
+        "broken": {"summary": "HTTP Error 404", "data": {}},
+    }
+    for slug, result in results.items():
+        movie = Movie(source_key="ytdlp", uuid=slug, type="movie", slug=slug, title=slug, release_date=date(2020, 1, 1))
+        db.add(movie)
+        db.flush()
+        download = MovieMediaDownload(type="movie", media_item_id=movie.id, local_media_profile_id=profile.id,
+                                      artifact_status="absent", file_path=f"/downloads/{slug}.mp4")
+        db.add(download)
+        db.flush()
+        db.add(TaskRun(
+            definition=definition, resource_type=ResourceType.MEDIA_DOWNLOAD, resource_id=download.id,
+            status=TaskStatus.FAILED, started_at=NOW, finished_at=NOW, created_at=NOW,
+            last_error=result["summary"], result=result,
+        ))
+    db.flush()
+
+    failed_downloads(db, NOW, look_back=None)
+    states = {state.title: state for state in _states(db)}
+    assert states["Download failed: signed-in"].data["signIn"] == {"siteKey": "youtube", "siteName": "YouTube"}
+    assert states["Download failed: signed-in"].body == message
+    assert "signIn" not in states["Download failed: broken"].data
