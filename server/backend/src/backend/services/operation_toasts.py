@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from sqlalchemy.orm import Session
 
 from backend.services.download_ownership import NO_PERMISSION, access_refused_since, refused_files
+from backend.services.sign_in_needed import result_sign_in, sign_in_data
 from backend.types.collection_contracts import DEFAULT_WORDS, collection_contract
 from backend.types.happenings import Happening
 from backend.utils.helpers import name_in_text
@@ -509,5 +510,6 @@ def tell_operation_finished(session: Session, operation: Operation) -> None:
             "operationId": operation.id, "kind": operation.kind, "outcome": operation.status.lower(),
             **({"changes": changes} if changes else {}),
             **({"fileAccess": access} if access else {}),
+            **sign_in_data(result_sign_in(operation.result) if failed else None),
         },
     )

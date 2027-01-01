@@ -6,6 +6,7 @@ import {toast} from '../../lib/toast'
 import {apiUrl} from '../../lib/api'
 import {useFrontendPuller} from '../../lib/puller'
 import FilesRefusedToast from './FilesRefusedToast'
+import SignInAction, {SignInData} from '../common/SignInAction'
 import {quickDownloadFileUrl, quickDownloadToastId} from '../../lib/quickDownloads'
 import {FileAccess} from '../../types/schemas/file_access'
 import type {ToastRead} from '../../types/schemas/puller'
@@ -148,6 +149,23 @@ function show(item: ToastRead, navigate: (to: string) => void, repeats: Map<stri
           {changed.length > 0 && <Changes lines={changed}/>}
         </span>
       </FilesRefusedToast>
+    ), {id: `toast-${item.id}`, duration: Infinity})
+    return
+  }
+  const signIn = SignInData.safeParse(item.data.signIn).data
+  if (signIn) {
+    // Nothing helps until someone signs in on the Site, so it stays until it is closed or the button is pressed.
+    toast.error((t) => (
+      <span className="toast-with-action toast-with-action--stacked">
+        <Text item={item}/>
+        <span className="toast-with-action__buttons">
+          <SignInAction signIn={signIn} primary go={(to) => {
+            toast.dismiss(t.id)
+            navigate(to)
+          }}/>
+          <button type="button" className="btn" onClick={() => toast.dismiss(t.id)}>Close</button>
+        </span>
+      </span>
     ), {id: `toast-${item.id}`, duration: Infinity})
     return
   }

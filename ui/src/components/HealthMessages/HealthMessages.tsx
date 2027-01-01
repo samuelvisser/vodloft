@@ -5,6 +5,7 @@ import {Link, useNavigate} from 'react-router-dom'
 import {z} from 'zod'
 
 import {FileAccessInstructions} from '../common/FileAccessInstructions'
+import SignInAction, {SignInData} from '../common/SignInAction'
 import {faIcon} from '../../icons/faIcon'
 import {can} from '../../lib/access'
 import {groupCreatorSuggestion, putOffAttention, setHealthCheck} from '../../lib/queries'
@@ -48,6 +49,23 @@ export function AttentionAlert({state}: {state: AttentionRead}) {
             <span><strong>{state.title}</strong>{state.body && <small>{state.body}</small>}</span>
         </>
     )
+    const signIn = SignInData.safeParse(state.data.signIn).data
+    if (signIn) {
+        // A button can't sit inside the link, so the card holds both: signing in is the fix, the link shows more.
+        return (
+            <div className={`${alertClass(level)} health-suggestion`}>
+                <FontAwesomeIcon icon={icon}/>
+                <span>
+                    <strong>{state.title}</strong>
+                    {state.body && <small className="health-suggestion-detail">{state.body}</small>}
+                    <span className="health-suggestion-actions">
+                        <SignInAction signIn={signIn} primary/>
+                        {state.url && <Link className="btn btn-secondary" to={state.url}>View</Link>}
+                    </span>
+                </span>
+            </div>
+        )
+    }
     if (!state.url) return <div className={alertClass(level)}>{content}</div>
     return <Link className={alertClass(level)} to={state.url}>{content}<span>{action}</span></Link>
 }
